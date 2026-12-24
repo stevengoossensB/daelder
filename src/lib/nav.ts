@@ -1,4 +1,5 @@
 import { type AppIcon, BankIcon, ContactsIcon, DashboardIcon, JournalIcon, LedgerIcon, ProductsIcon, PurchaseIcon, ReportsIcon, SalesIcon, SettingsIcon } from '@/components/icons';
+import { type BookkeepingCountry } from '@/core/countries';
 
 export interface NavItem {
   href: string;
@@ -40,6 +41,21 @@ export const REPORT_LINKS = [
   { href: '/rapporten/periodes', title: 'Periodes', text: 'Status per kwartaal: open, btw afgesloten of jaar afgesloten.' },
   { href: '/rapporten/export', title: 'Export', text: 'Alle tabellen als CSV, alle documenten als zip en het jaaroverzicht als pdf.' },
 ];
+
+/** Where a Belgian administration has another report or another description; the rest is the same. */
+const BELGIAN_REPORT_TEXTS: Record<string, string> = {
+  '/rapporten/btw': 'Per kwartaal, maand of jaar, per rooster van de aangifte, met drill-down naar de boekingsregels en de intracommunautaire opgave.',
+  '/rapporten/periodes': 'Status per btw-periode: open, btw afgesloten of jaar afgesloten, met de bestanden voor Intervat.',
+};
+const CLIENT_LISTING_LINK = { href: '/rapporten/klantenlisting', title: 'Klantenlisting', text: 'Omzet en btw per Belgische btw-plichtige klant over een jaar, met het bestand voor Intervat.' };
+
+export function reportLinks(country: BookkeepingCountry): typeof REPORT_LINKS {
+  if (country !== 'BE') return REPORT_LINKS;
+  return REPORT_LINKS.flatMap((r) => {
+    const link = { ...r, text: BELGIAN_REPORT_TEXTS[r.href] ?? r.text };
+    return r.href === '/rapporten/btw' ? [link, CLIENT_LISTING_LINK] : [link];
+  });
+}
 
 export function isActive(item: Pick<NavItem, 'href'>, pathname: string): boolean {
   return item.href === '/' ? pathname === '/' : pathname === item.href || pathname.startsWith(`${item.href}/`);

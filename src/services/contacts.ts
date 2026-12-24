@@ -1,7 +1,10 @@
 import { and, asc, eq, gt, ilike, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
+import { isValidEnterpriseNumber, isValidVatId, normalizeEnterpriseNumber } from '@/core/belgium/identifiers';
 import { contacts } from '@/db/schema/public';
-import { type Ctx, notFound } from './context';
+import { type Tx } from '@/db/types';
+import { type Ctx, ServiceError, notFound } from './context';
+import { countryOf } from './country';
 import { type Page } from './pagination';
 import { mutate, parseInput, read } from './run';
 
@@ -19,6 +22,7 @@ export const contactSchema = z.object({
   email: z.string().nullable(),
   phone: z.string().nullable(),
   kvkNumber: z.string().nullable(),
+  enterpriseNumber: z.string().nullable(),
   vatId: z.string().nullable(),
   paymentTermDays: z.number().int().nullable(),
   defaultExpenseAccountId: z.uuid().nullable(),
@@ -43,6 +47,7 @@ const columns = {
   email: contacts.email,
   phone: contacts.phone,
   kvkNumber: contacts.kvkNumber,
+  enterpriseNumber: contacts.enterpriseNumber,
   vatId: contacts.vatId,
   paymentTermDays: contacts.paymentTermDays,
   defaultExpenseAccountId: contacts.defaultExpenseAccountId,
@@ -59,7 +64,8 @@ function toDto(r: { archivedAt: Date | null } & Omit<Contact, 'archived'>): Cont
 
 const text = (max: number) => z.string().trim().max(max).transform((s) => (s === '' ? null : s)).nullable();
 
-const contactFields = {
+/** Shared with the supplier that a purchase document can create. */
+export const contactFields = {
   isCustomer: z.boolean(),
   isSupplier: z.boolean(),
   companyName: z.string().trim().min(1).max(200),
@@ -72,6 +78,13 @@ const contactFields = {
   email: z.union([z.email(), z.literal('')]).transform((s) => (s === '' ? null : s)).nullable(),
   phone: text(40),
   kvkNumber: z.union([z.string().regex(/^\d{8}$/), z.literal('')]).transform((s) => (s === '' ? null : s)).nullable(),
+  /** Belgian enterprise number, with or without BE and dots. */
+  enterpriseNumber: z
+    .string()
+    .trim()
+    .transform((s) => (s === '' ? null : (normalizeEnterpriseNumber(s) ?? s)))
+    .refine((s) => s === null || isValidEnterpriseNumber(s), 'Ongeldig ondernemingsnummer')
+    .nullable(),
   vatId: z
     .string()
     .trim()
@@ -91,7 +104,8 @@ export const createContactInput = z
     ...contactFields,
     isCustomer: contactFields.isCustomer.default(true),
     isSupplier: contactFields.isSupplier.default(false),
-    countryCode: contactFields.countryCode.default('NL'),
+    /** The country of the administration when absent. */
+    countryCode: contactFields.countryCode.optional(),
     attention: contactFields.attention.optional(),
     addressLine1: contactFields.addressLine1.optional(),
     addressLine2: contactFields.addressLine2.optional(),
@@ -100,6 +114,7 @@ export const createContactInput = z
     email: contactFields.email.optional(),
     phone: contactFields.phone.optional(),
     kvkNumber: contactFields.kvkNumber.optional(),
+    enterpriseNumber: contactFields.enterpriseNumber.optional(),
     vatId: contactFields.vatId.optional(),
     paymentTermDays: contactFields.paymentTermDays.optional(),
     defaultExpenseAccountId: contactFields.defaultExpenseAccountId.optional(),
@@ -110,10 +125,17 @@ export const createContactInput = z
   })
   .strict();
 
+/** A Belgian administration checks the VAT number itself, because the listings depend on it (BE10, BE11). */
+export async function checkVatId(tx: Tx, ctx: Ctx, vatId: string | null | undefined): Promise<void> {
+  if (vatId && !isValidVatId(vatId) && (await countryOf(tx, ctx.administrationId)) === 'BE') throw new ServiceError('validation', 'Ongeldig btw-nummer.');
+}
+
 export async function createContact(ctx: Ctx, input: z.input<typeof createContactInput>): Promise<Contact> {
   const { idempotencyKey, ...data } = parseInput(createContactInput, input);
   return mutate(ctx, { action: 'contact.create', entityType: 'contact', input: data, idempotencyKey }, async (tx) => {
-    const [row] = await tx.insert(contacts).values({ administrationId: ctx.administrationId, ...data }).returning(columns);
+    await checkVatId(tx, ctx, data.vatId);
+    const countryCode = data.countryCode ?? (await countryOf(tx, ctx.administrationId));
+    const [row] = await tx.insert(contacts).values({ administrationId: ctx.administrationId, ...data, countryCode }).returning(columns);
     if (!row) throw new Error('insert returned nothing');
     return { result: toDto(row), entityId: row.id, summary: { companyName: row.companyName } };
   });
@@ -131,6 +153,7 @@ export const updateContactInput = z
 export async function updateContact(ctx: Ctx, input: z.input<typeof updateContactInput>): Promise<Contact> {
   const { idempotencyKey, id, archived, ...data } = parseInput(updateContactInput, input);
   return mutate(ctx, { action: 'contact.update', entityType: 'contact', input: { id, archived, ...data }, idempotencyKey }, async (tx) => {
+    await checkVatId(tx, ctx, data.vatId);
     const [row] = await tx
       .update(contacts)
       .set({ ...data, ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }) })

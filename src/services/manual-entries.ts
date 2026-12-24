@@ -7,6 +7,7 @@ import { insertJournalEntry } from '@/db/journal-store';
 import { bankAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
+import { countryOf } from './country';
 import { bookReversal } from './journal';
 import { mutate, parseInput, read } from './run';
 
@@ -187,6 +188,7 @@ function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
     baseRubric: c.baseRubric as VatCodeDef['baseRubric'],
     vatRubric: c.vatRubric as VatCodeDef['vatRubric'],
     deductionRubric: c.deductionRubric as VatCodeDef['deductionRubric'],
+    deductibleBps: c.deductibleBps,
     periodBasis: c.periodBasis as VatCodeDef['periodBasis'],
     requiresCustomerVatId: c.requiresCustomerVatId,
     invoiceNote: c.invoiceNote,
@@ -351,7 +353,8 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
     const warnings = await overpaidWarnings(tx, ctx, refs);
     // B21: corrections of earlier periods with a VAT difference above EUR 1.000 in total need a
     // suppletion. The total is that of all posted memoriaal entries in the quarter of this one (B41).
-    const vatEffect = built.some((l) => l.vatComponent === 'vat') ? await quarterMemoriaalVatEffect(tx, ctx, row.date) : 0n;
+    // Belgium has no suppletion: a correction always goes into the next return (BE5).
+    const vatEffect = built.some((l) => l.vatComponent === 'vat') && (await countryOf(tx, ctx.administrationId)) === 'NL' ? await quarterMemoriaalVatEffect(tx, ctx, row.date) : 0n;
     if (vatEffect > SUPPLETION_THRESHOLD_CENTS || vatEffect < -SUPPLETION_THRESHOLD_CENTS) {
       warnings.push({
         code: 'suppletion',

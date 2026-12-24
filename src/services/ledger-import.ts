@@ -30,6 +30,7 @@ import { administrations, bankAccounts, contacts, documents, journalEntries, led
 import { type Tx } from '@/db/types';
 import { getStorage } from '@/lib/storage';
 import { type Ctx, ServiceError, notFound } from './context';
+import { requireCountry } from './country';
 import { storeDocument } from './documents';
 import { mutate, parseInput, read } from './run';
 
@@ -420,6 +421,7 @@ export async function uploadLedgerFile(ctx: Ctx, input: z.input<typeof uploadLed
   const { idempotencyKey: key, ...data } = parseInput(uploadLedgerFileInput, input);
   const file = parseFile(data.bytes);
   const documentId = await mutate(ctx, { action: 'ledger_file.upload', entityType: 'document', input: { filename: data.filename, size: data.bytes.byteLength, fiscalYear: file.header.fiscalYear }, idempotencyKey: key }, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', 'De import van een auditfile (XAF)');
     const doc = await storeDocument(tx, ctx, { kind: 'ledger_file', filename: data.filename, mimeType: 'application/xml', bytes: data.bytes });
     if (doc.kind !== 'ledger_file') throw new ServiceError('validation', 'Dit bestand is al als ander soort document opgeslagen.');
     return { result: doc.id, entityId: doc.id, summary: { fiscalYear: file.header.fiscalYear, format: formatOf(file) } };
@@ -431,6 +433,7 @@ export async function uploadLedgerFile(ctx: Ctx, input: z.input<typeof uploadLed
 export async function previewLedgerImport(ctx: Ctx, input: z.input<typeof previewLedgerImportInput>): Promise<LedgerImportPreview> {
   const { documentId } = parseInput(previewLedgerImportInput, input);
   return read(ctx, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', 'De import van een auditfile (XAF)');
     const { doc, file } = await loadFile(tx, ctx, documentId);
     return buildPreview(tx, ctx, doc, file);
   });
@@ -680,6 +683,7 @@ async function importOpenItems(
 export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confirmLedgerImportInput>): Promise<LedgerImportResult> {
   const { idempotencyKey: key, ...data } = parseInput(confirmLedgerImportInput, input);
   return mutate(ctx, { action: 'ledger_import.confirm', entityType: 'ledger_import', input: data, idempotencyKey: key }, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', 'De import van een auditfile (XAF)');
     // Exclusive period guard first, as closing does, so no booking runs during the import.
     await tx.execute(sql`select app.lock_periods_for_closing()`);
     const { doc, file } = await loadFile(tx, ctx, data.documentId);

@@ -1,12 +1,14 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { quarterOf, quarterRange } from '@/core/vat-closing';
+import { type BookkeepingCountry } from '@/core/countries';
+import { type VatPeriod, vatPeriod, vatPeriodFromRange, vatPeriodName } from '@/core/belgium/periods';
 import { insertJournalEntry } from '@/db/journal-store';
 import { auditLog, fiscalYearClosings, journalEntries, journalLines, periodLocks, vatReturns } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { ServiceError, newRequestId } from './context';
+import { countryOf } from './country';
 
 /**
- * Reopening a closed fiscal year or VAT quarter (docs/voorstel-heropenen.md, B65-B68). Runs under the owner
+ * Reopening a closed fiscal year or VAT quarter (in Belgium also a VAT month; docs/voorstel-heropenen.md, B65-B68). Runs under the owner
  * role from scripts/reopen.ts only: the app role has no right to do this, and neither the UI nor MCP offers
  * it. Never imported by the app runtime.
  *
@@ -15,7 +17,7 @@ import { ServiceError, newRequestId } from './context';
  * same rules again. Must run as one plain transaction, without savepoints.
  */
 
-export type ReopenTarget = { kind: 'year'; year: number } | { kind: 'quarter'; year: number; quarter: number };
+export type ReopenTarget = { kind: 'year'; year: number } | { kind: 'quarter'; year: number; quarter: number } | { kind: 'month'; year: number; month: number };
 
 export interface ReopenInput {
   administrationId: string;
@@ -23,11 +25,12 @@ export interface ReopenInput {
   email: string;
   reason: string;
   target: ReopenTarget;
-  /** Quarter only: the user states that the return was not filed (an empty filing date does not prove that). */
+  /** Quarter or month only: the user states that the return was not filed (an empty filing date does not prove that). */
   notFiled?: boolean;
 }
 
 export interface ReopenReport {
+  country: BookkeepingCountry;
   confirmed: boolean;
   label: string;
   closedAt: string;
@@ -35,7 +38,7 @@ export interface ReopenReport {
   reversal: { entryNo: number; reversesEntryNo: number; date: string } | null;
   /** The accounts of the closing entry, with their balance on the last day of the period. Debit positive. */
   accounts: { code: string; name: string; beforeCents: number; afterCents: number }[];
-  /** Quarter only: bookings on Btw-afdracht after the quarter. A payment of this VAT means the return was filed. */
+  /** Quarter or month only: bookings on Btw-afdracht (Belgium: Btw-rekening) after the period. A payment of this VAT means the return was filed. */
   settlementEntries: { entryNo: number; date: string; description: string; amountCents: number }[];
   notes: string[];
 }
@@ -92,14 +95,22 @@ async function findYear(tx: Tx, administrationId: string, year: number): Promise
   return { label, start, end, closedAt: closing.closedAt, lockId: lock.id, ref: { fiscalYearClosingId: closing.id } };
 }
 
-async function findQuarter(tx: Tx, input: ReopenInput, year: number, quarter: number): Promise<Closed> {
-  const { start, end } = quarterRange(year, quarter);
-  const label = `Q${quarter} ${year}`;
+/** Q1 2026, or for a Belgian monthly return the name of the month. */
+const periodLabel = (p: VatPeriod) => (p.kind === 'quarter' ? `Q${p.number} ${p.year}` : `${vatPeriodName(p)} ${p.year}`);
+
+async function findVatPeriod(tx: Tx, input: ReopenInput, period: VatPeriod): Promise<Closed> {
+  const { start, end } = period;
+  const label = periodLabel(period);
+  const isMonth = period.kind === 'month';
+  const country = await countryOf(tx, input.administrationId);
   const [ret] = await tx
     .select()
     .from(vatReturns)
-    .where(and(eq(vatReturns.administrationId, input.administrationId), eq(vatReturns.periodStart, start), isNull(vatReturns.reopenedAt)));
+    .where(and(eq(vatReturns.administrationId, input.administrationId), eq(vatReturns.periodStart, start), eq(vatReturns.periodEnd, end), isNull(vatReturns.reopenedAt)));
   if (!ret) throw invalid(`${label} is niet afgesloten met een btw-aangifte in Daelder.`);
+  if (ret.filedOn && country === 'BE') {
+    throw invalid(`De aangifte over ${label} is ingediend op ${nl(ret.filedOn)}; deze periode blijft dicht. Boek de correctie in de eerste open periode, dan komt ze in de volgende aangifte.`);
+  }
   if (ret.filedOn) {
     throw invalid(
       `De aangifte over ${label} is ingediend op ${nl(ret.filedOn)}; dit kwartaal blijft dicht. Een btw-verschil tot en met EUR 1.000 gaat mee in de volgende aangifte ` +
@@ -109,18 +120,18 @@ async function findQuarter(tx: Tx, input: ReopenInput, year: number, quarter: nu
   const fullLock = await lastFullLock(tx, input.administrationId, start);
   if (fullLock) throw invalid(`Heropen eerst boekjaar ${fullLock.slice(0, 4)}.`);
   const locks = await tx
-    .select({ id: periodLocks.id, startDate: periodLocks.startDate, vatReturnId: periodLocks.vatReturnId })
+    .select({ id: periodLocks.id, startDate: periodLocks.startDate, endDate: periodLocks.endDate, vatReturnId: periodLocks.vatReturnId })
     .from(periodLocks)
     .where(and(eq(periodLocks.administrationId, input.administrationId), eq(periodLocks.kind, 'vat'), isNull(periodLocks.releasedAt)))
     .orderBy(asc(periodLocks.startDate));
   const last = locks.at(-1);
   if (last && last.startDate > end) {
-    const q = quarterOf(last.startDate);
-    throw invalid(`Heropen eerst Q${q.quarter} ${q.year}: kwartalen gaan van achter naar voren open.`);
+    const later = vatPeriodFromRange(last.startDate, last.endDate);
+    throw invalid(`Heropen eerst ${later ? periodLabel(later) : `de periode vanaf ${nl(last.startDate)}`}: ${isMonth || later?.kind === 'month' ? 'btw-perioden' : 'kwartalen'} gaan van achter naar voren open.`);
   }
   const lock = locks.find((l) => l.vatReturnId === ret.id);
   if (!lock) throw invalid(`${label} heeft geen btw-slot bij deze aangifte en kan zo niet worden heropend.`);
-  if (!input.notFiled) throw invalid(`Bevestig met --not-filed dat de aangifte over ${label} niet is ingediend. Is ze wel ingediend, dan blijft het kwartaal dicht.`);
+  if (!input.notFiled) throw invalid(`Bevestig met --not-filed dat de aangifte over ${label} niet is ingediend. Is ze wel ingediend, dan blijft ${isMonth ? 'de maand' : 'het kwartaal'} dicht.`);
   return { label, start, end, closedAt: ret.createdAt, lockId: lock.id, ref: { vatReturnId: ret.id } };
 }
 
@@ -148,7 +159,7 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
   // First, before any row lock: no booking of this administration runs until commit.
   await tx.execute(sql`select app.lock_periods_for_closing()`);
 
-  const closed = target.kind === 'year' ? await findYear(tx, administrationId, target.year) : await findQuarter(tx, input, target.year, target.quarter);
+  const closed = target.kind === 'year' ? await findYear(tx, administrationId, target.year) : await findVatPeriod(tx, input, target.kind === 'quarter' ? vatPeriod('quarter', target.year, target.quarter) : vatPeriod('month', target.year, target.month));
   const isYear = 'fiscalYearClosingId' in closed.ref;
   const closingId = 'fiscalYearClosingId' in closed.ref ? closed.ref.fiscalYearClosingId : closed.ref.vatReturnId;
   const [original] = await tx
@@ -200,10 +211,10 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
     administrationId,
     actorUserId: userId,
     source: 'system',
-    action: isYear ? 'fiscal_year.reopen' : 'vat_quarter.reopen',
+    action: isYear ? 'fiscal_year.reopen' : target.kind === 'month' ? 'vat_month.reopen' : 'vat_quarter.reopen',
     entityType: isYear ? 'fiscal_year_closing' : 'vat_return',
     entityId: closingId,
-    summary: { year: target.year, ...(target.kind === 'quarter' ? { quarter: target.quarter } : {}), reason, closedAt: closed.closedAt.toISOString(), reversalEntryNo: reversal?.entryNo ?? null },
+    summary: { year: target.year, ...(target.kind === 'quarter' ? { quarter: target.quarter } : {}), ...(target.kind === 'month' ? { month: target.month } : {}), reason, closedAt: closed.closedAt.toISOString(), reversalEntryNo: reversal?.entryNo ?? null },
     requestId: newRequestId(),
   });
   // Run the checks at commit now, so a dry run meets them too.
@@ -222,7 +233,9 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
            group by e.id, e.entry_no, e.date, e.description
            order by e.date, e.entry_no`)
       ).rows;
+  const country = await countryOf(tx, administrationId);
   return {
+    country,
     label: closed.label,
     closedAt: closed.closedAt.toISOString(),
     reversal,
@@ -231,10 +244,12 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
     notes: isYear
       ? [
           'De btw-kwartalen blijven afgesloten: boekingen met btw in dit jaar worden nog steeds geweigerd.',
-          `Verandert de winst en is de aangifte inkomstenbelasting over ${target.year} al gedaan, wijzig dan ook die aangifte (kan tot vijf jaar na het belastingjaar).`,
+          country === 'BE'
+            ? 'Verandert de winst en is de belastingaangifte over dit jaar al ingediend of is de jaarrekening al neergelegd, pas die dan ook aan.'
+            : `Verandert de winst en is de aangifte inkomstenbelasting over ${target.year} al gedaan, wijzig dan ook die aangifte (kan tot vijf jaar na het belastingjaar).`,
           'Sluit het jaar na de correctie opnieuw af in de app.',
         ]
-      : ['De opgeslagen aangifte vervalt en blijft bewaard. Sluit het kwartaal na de correctie opnieuw af in de app; dan volgt een nieuwe aangifte.'],
+      : [`De opgeslagen aangifte vervalt en blijft bewaard. Sluit ${target.kind === 'month' ? 'de maand' : 'het kwartaal'} na de correctie opnieuw af in de app; dan volgt een nieuwe aangifte.`],
   };
 }
 
@@ -256,6 +271,6 @@ export async function reopenPeriod(db: Tx, input: ReopenInput, opts: { confirm: 
     if (!(e instanceof DryRun)) throw e;
   }
   const notes = report!.notes;
-  if (input.target.kind === 'quarter' && !input.notFiled) notes.unshift('Heropenen kan alleen als deze aangifte niet is ingediend. Bevestig dat met --not-filed.');
+  if (input.target.kind !== 'year' && !input.notFiled) notes.unshift('Heropenen kan alleen als deze aangifte niet is ingediend. Bevestig dat met --not-filed.');
   return { confirmed: false, ...report!, notes };
 }

@@ -1,7 +1,18 @@
+import { type Grid, GRIDS } from '@/core/belgium/grids';
+import { GRID_LABELS, type VatPeriodStatus } from '@/core/belgium/vat-report';
 import { formatEuro } from '@/core/money';
 import { type AccountAmount, type BalanceSheet, type PeriodStatus, type ProfitAndLoss, RUBRIC_LABELS } from '@/core/reports';
 import { formatDateNl } from '@/core/sales-invoice';
 import { type Rubric } from '@/core/vat';
+
+interface BelgianVatColumn {
+  label: string;
+  period: { from: string };
+  grids: Record<Grid, number>;
+  dueCents: number;
+  deductibleCents: number;
+  totalCents: number;
+}
 
 /** Everything printed on the year overview (SPEC.md 9): profit and loss, balance sheet, VAT per quarter. */
 export interface YearOverviewView {
@@ -11,7 +22,9 @@ export interface YearOverviewView {
   profitAndLoss: ProfitAndLoss;
   balanceSheet: BalanceSheet;
   vatQuarters: { quarter: number; rubrics: Record<Rubric, { baseCents: number; vatCents: number }>; due5aCents: number; input5bCents: number; totalCents: number }[];
-  periodStatus: PeriodStatus;
+  /** Belgian administration: VAT per period, by grid. Then `vatQuarters` is empty. */
+  vatPeriods?: BelgianVatColumn[];
+  periodStatus: PeriodStatus & { vatPeriods?: VatPeriodStatus[] };
 }
 
 const esc = (s: string | null | undefined) =>
@@ -34,6 +47,44 @@ const VAT_ROWS: [string, (q: YearOverviewView['vatQuarters'][number]) => number]
   [`5b ${RUBRIC_LABELS['5b']}`, (q) => q.input5bCents],
   [RUBRIC_LABELS.total, (q) => q.totalCents],
 ];
+
+/** The grids with an amount in this year, in the order of the form, then the totals. */
+function vatRowsOf(columns: readonly BelgianVatColumn[]): [string, (c: BelgianVatColumn) => number][] {
+  return [
+    ...GRIDS.filter((g) => columns.some((c) => c.grids[g] !== 0)).map((g): [string, (c: BelgianVatColumn) => number] => [`${g} ${GRID_LABELS[g]}`, (c) => c.grids[g]]),
+    ['XX Verschuldigde btw', (c) => c.dueCents],
+    ['YY Aftrekbare btw', (c) => c.deductibleCents],
+    ['Te betalen (71), negatief is terug te krijgen (72)', (c) => c.totalCents],
+  ];
+}
+
+/** At most this many periods in one table, so that twelve months fit on the page. */
+const VAT_COLUMNS = 4;
+
+/** The Belgian VAT section: a table per four periods. */
+function belgianVatSection(v: YearOverviewView, periods: readonly BelgianVatColumn[]): string {
+  const status = (c: BelgianVatColumn) => {
+    const p = v.periodStatus.vatPeriods?.find((x) => x.start === c.period.from);
+    return p?.fullLocked ? 'afgesloten (jaar)' : p?.vatLocked ? 'aangifte afgesloten' : 'open';
+  };
+  const rows = vatRowsOf(periods);
+  const vatTable = (columns: readonly BelgianVatColumn[], last: boolean) => `
+<table>
+  <tr><th>Rooster</th>${columns.map((c) => `<th class="num">${esc(c.label)}</th>`).join('')}${last ? '<th class="num">Jaar</th>' : ''}</tr>
+  ${rows
+    .map(
+      ([label, pick]) =>
+        `<tr><td>${esc(label)}</td>${columns.map((c) => `<td class="num">${eur(pick(c))}</td>`).join('')}${last ? `<td class="num">${eur(periods.reduce((a, c) => a + pick(c), 0))}</td>` : ''}</tr>`,
+    )
+    .join('')}
+  <tr><td class="muted">Status</td>${columns.map((c) => `<td class="num muted">${esc(status(c))}</td>`).join('')}${last ? '<td></td>' : ''}</tr>
+</table>`;
+  const vatTables: string[] = [];
+  for (let i = 0; i < periods.length; i += VAT_COLUMNS) vatTables.push(vatTable(periods.slice(i, i + VAT_COLUMNS), i + VAT_COLUMNS >= periods.length));
+  return `<h2>Btw per aangifteperiode (op btw-datum)</h2>
+${vatTables.join('\n')}
+<p class="note">Alleen roosters met een bedrag staan in de tabel.</p>`;
+}
 
 /** A self-contained HTML page (no external resources) that Chromium prints to A4. */
 export function renderYearOverviewHtml(v: YearOverviewView): string {
@@ -68,6 +119,7 @@ export function renderYearOverviewHtml(v: YearOverviewView): string {
   .cols { display: flex; gap: 8mm; }
   .cols > div { flex: 1; }
   .vat { page-break-before: always; }
+  .vat table + table { margin-top: 6mm; }
   .note { margin-top: 4mm; color: #555; font-size: 8.5pt; }
 </style></head>
 <body>
@@ -107,13 +159,13 @@ export function renderYearOverviewHtml(v: YearOverviewView): string {
 ${b.balanced ? '' : '<p class="note">Let op: de balans is niet in evenwicht.</p>'}
 
 <div class="vat">
-<h2>Btw per kwartaal (exacte bedragen, op btw-datum)</h2>
+${v.vatPeriods ? belgianVatSection(v, v.vatPeriods) : `<h2>Btw per kwartaal (exacte bedragen, op btw-datum)</h2>
 <table>
   <tr><th>Rubriek</th>${vatHead}<th class="num">Jaar</th></tr>
   ${vatRows}
   <tr><td class="muted">Status</td>${v.vatQuarters.map((q) => `<td class="num muted">${esc(status(q.quarter))}</td>`).join('')}<td></td></tr>
 </table>
-<p class="note">De aangifte zelf rondt af op hele euro's (B9); dit overzicht toont de exacte bedragen uit de administratie. Rubrieken 1c, 1d, 3a en 3c worden niet ondersteund.</p>
+<p class="note">De aangifte zelf rondt af op hele euro's (B9); dit overzicht toont de exacte bedragen uit de administratie. Rubrieken 1c, 1d, 3a en 3c worden niet ondersteund.</p>`}
 </div>
 </body></html>`;
 }
