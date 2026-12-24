@@ -6,10 +6,12 @@ import { ServiceError } from '../../src/services/context';
 import { postJournalEntry } from '../../src/services/journal';
 import { confirmLedgerImport, listLedgerImports, previewLedgerImport, uploadLedgerFile } from '../../src/services/ledger-import';
 import { getAdministration } from '../../src/services/administration';
-import { getBalanceSheet, getProfitAndLoss, getTrialBalance, getVatReport } from '../../src/services/reports';
+import { createManualEntryDraft, postManualEntry } from '../../src/services/manual-entries';
+import { getBalanceSheet, getProfitAndLoss, getTrialBalance, getVatReport, todayInNetherlands } from '../../src/services/reports';
 import { ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, inAppTransaction } from '../helpers/db';
 import { VERWACHT, XAF_32, XAF_40, importAuditfile, suggestedMapping } from '../helpers/ledger-import';
+import { miniXaf } from '../helpers/mini-xaf';
 
 // PLAN.md fase 6: after importing the anonymised Moneybird auditfile into a fresh administration, the
 // kolommenbalans, balance sheet, profit and loss and VAT overview equal the Moneybird reports
@@ -442,5 +444,39 @@ describe('the import refuses and books nothing', () => {
     expect(accounts.rows[0]!.n).toBe(0);
     // The preview still works afterwards and nothing is imported.
     expect((await previewLedgerImport(T.ctx, { documentId: preview.documentId })).blockers).toEqual([]);
+  });
+});
+
+// B76: the imported period is read-only for good, so an auditfile of a year that is still running would
+// refuse every booking of the rest of that year.
+describe('an auditfile of a period that is not over yet', () => {
+  const day = (offset: number) => todayInNetherlands(new Date(Date.now() + offset * 86_400_000));
+  const upTo = (endDate: string) => {
+    const year = Number(endDate.slice(0, 4));
+    return miniXaf({ year, endDate, txs: [{ date: `${year}-01-01`, lines: [['4000', 2000], ['0500', -2000]] }] });
+  };
+
+  it('is refused in the preview and at confirm, and books nothing', async () => {
+    const T = await createTenant('XAF lopend jaar');
+    for (const endDate of [day(0), `${day(0).slice(0, 4)}-12-31`]) {
+      const bytes = upTo(endDate);
+      const preview = await uploadLedgerFile(T.ctx, { filename: 'lopend.xaf', bytes });
+      expect(preview.blockers.join(' ')).toMatch(/nog niet voorbij/);
+      await expect(importAuditfile(T.ctx, bytes)).rejects.toThrow(/nog niet voorbij/);
+    }
+    expect((await listLedgerImports(T.ctx)).items).toEqual([]);
+    expect(await journal(T.administrationId)).toEqual([]);
+  });
+
+  it('is accepted up to yesterday, and today can be booked', async () => {
+    const T = await createTenant('XAF tot gisteren');
+    const { result } = await importAuditfile(T.ctx, upTo(day(-1)));
+    expect(result).toMatchObject({ periodEnd: day(-1), bookkeepingStartDate: day(0) });
+    const lines = [
+      { ledgerAccountId: await accountId(T.administrationId, '4900'), amountCents: 100 },
+      { ledgerAccountId: await accountId(T.administrationId, '0520'), amountCents: -100 },
+    ];
+    const draft = await createManualEntryDraft(T.ctx, { date: day(0), description: 'Eerste eigen boeking', lines });
+    expect((await postManualEntry(T.ctx, { id: draft.id })).status).toBe('posted');
   });
 });

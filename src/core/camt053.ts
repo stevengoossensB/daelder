@@ -16,8 +16,8 @@ import { XmlError, type XmlElement, child, children, parseXml, textAt } from './
  *
  * Rules: only EUR; only booked entries (status BOOK) become transactions; when the file states the
  * number and sum of its entries (TxsSummry) they must match, otherwise the file is broken. Several
- * statements of the same account are merged when each one's opening balance is the previous
- * closing balance. Whether opening plus transactions equals closing is a warning, not an error
+ * statements of the same account, oldest or newest first, are merged when each one's opening balance
+ * is the previous closing balance. Whether opening plus transactions equals closing is a warning, not an error
  * (see statementWarnings), so a file with a missing entry can still be inspected.
  */
 
@@ -216,16 +216,18 @@ export function parseCamt053(text: string): ParsedStatement {
   const statements = children(body, 'Stmt').map(parseStatement);
   if (statements.length === 0) throw new BankFileError('Het bestand bevat geen afschrift.');
   const first = statements[0]!;
-  for (let i = 1; i < statements.length; i++) {
-    const prev = statements[i - 1]!;
-    const s = statements[i]!;
-    if (s.accountIban !== first.accountIban) throw new BankFileError('Het bestand bevat afschriften van meer dan één rekening. Importeer per rekening.');
+  if (statements.some((s) => s.accountIban !== first.accountIban)) throw new BankFileError('Het bestand bevat afschriften van meer dan één rekening. Importeer per rekening.');
+  // Reversed first when the newest is on top, so statements of the same day also end up oldest first.
+  const ordered = first.periodStart > statements.at(-1)!.periodStart ? statements.reverse() : statements;
+  ordered.sort((a, b) => (a.periodStart < b.periodStart ? -1 : a.periodStart > b.periodStart ? 1 : 0));
+  for (let i = 1; i < ordered.length; i++) {
+    const prev = ordered[i - 1]!;
+    const s = ordered[i]!;
     if (s.openingBalanceCents !== prev.closingBalanceCents) {
       throw new BankFileError(`Het afschrift van ${s.periodStart} sluit niet aan op het vorige afschrift in het bestand.`);
     }
   }
-  if (statements.length === 1) return first;
-  const ordered = [...statements].sort((a, b) => (a.periodStart < b.periodStart ? -1 : 1));
+  if (ordered.length === 1) return first;
   return {
     ...first,
     periodStart: ordered[0]!.periodStart,

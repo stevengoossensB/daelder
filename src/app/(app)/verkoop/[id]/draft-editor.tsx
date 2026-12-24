@@ -82,11 +82,11 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
       }
     });
     try {
-      return { totals: invoiceTotals(priced, defs), lineAmounts: amounts };
+      return { totals: invoiceTotals(priced, defs, invoice.creditedBefore), lineAmounts: amounts };
     } catch {
       return { totals: null, lineAmounts: amounts };
     }
-  }, [lines, defs, codeById]);
+  }, [lines, defs, codeById, invoice.creditedBefore]);
 
   const values = (): DraftValues => ({ invoiceDate, deliveryDate, reference, notes, lines });
   const setLine = (i: number, patch: Partial<LineValues>) => setLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));

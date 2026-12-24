@@ -69,6 +69,16 @@ describe('upload and extraction book nothing', () => {
     T = await createTenant('Inkoop upload');
   });
 
+  it('VAT outside the rounding margin still gives a proposal, with a warning; booking refuses it (B8a)', async () => {
+    extractorAnswers(answer({ total_amount: '60.52', amount_due: null, vat_lines: [{ rate_percent: '21', base_amount: '50.00', vat_amount: '10.52' }] }));
+    const doc = await uploadPurchaseDocument(T.ctx, { filename: 'bon.pdf', bytes: pdfBytes() });
+    expect(doc.extraction?.status).toBe('succeeded');
+    expect(doc.lines).toMatchObject([{ amountCents: 5000, vatCents: 1052 }]);
+    expect(doc.warnings.map((w) => w.code)).toContain('totals_mismatch');
+    await updatePurchaseDocumentDraft(T.ctx, { id: doc.id, newSupplier: { companyName: 'Afronding BV', countryCode: 'NL' } });
+    await expect(bookPurchaseDocument(T.ctx, { id: doc.id })).rejects.toSatisfy((e) => code(e) === 'validation');
+  });
+
   it('an upload becomes a draft with the proposal of the extraction, without a journal entry', async () => {
     const before = await entryCount(T.administrationId);
     extractorAnswers(answer());

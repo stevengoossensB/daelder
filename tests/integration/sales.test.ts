@@ -240,6 +240,27 @@ describe('journal entries (paragraph 7) and credit notes', () => {
     expect((await getSalesInvoice(T.ctx, inv.id)).openCents).toBe(12100 - 3025);
   });
 
+  it.each([
+    { cents: 1250, vat: [263, 262] },
+    { cents: 1002, vat: [210, 211] },
+  ])('two credit notes of half an invoice settle it to the cent: 2 x $cents (B73)', async ({ cents, vat }) => {
+    const c = await dutchCustomer(T.ctx, { companyName: `Helften ${cents} BV` });
+    const inv = await finalInvoice(T.ctx, c.id, { quantityMilli: 2000, amountCents: cents });
+    const half = async () => [{ description: 'Helft', quantityMilli: 1000, unitPriceCents: cents, vatCodeId: await vatCodeId(T.administrationId, 'V21') }];
+    // Both drafts are saved before either is final: finalizing recomputes the VAT.
+    const first = await createCreditNoteDraft(T.ctx, { invoiceId: inv.id });
+    const second = await createCreditNoteDraft(T.ctx, { invoiceId: inv.id });
+    await updateSalesInvoiceDraft(T.ctx, { id: first.id, lines: await half() });
+    await updateSalesInvoiceDraft(T.ctx, { id: second.id, lines: await half() });
+    expect(await finalizeSalesInvoice(T.ctx, { id: first.id })).toMatchObject({ vatCents: vat[0], creditedBefore: [] });
+    expect((await getSalesInvoice(T.ctx, second.id)).creditedBefore).toEqual([{ vatCode: 'V21', rateBps: 2100, baseCents: cents, vatCents: vat[0] }]);
+    expect((await updateSalesInvoiceDraft(T.ctx, { id: second.id, lines: await half() })).vatCents).toBe(vat[1]);
+    const done = await finalizeSalesInvoice(T.ctx, { id: second.id });
+    expect(done.vatCents).toBe(vat[1]);
+    expect((await entryLines(done.journalEntryId!)).find((l) => l.vat_component === 'vat')?.amount_cents).toBe(vat[1]);
+    expect((await getSalesInvoice(T.ctx, inv.id)).openCents).toBe(0);
+  });
+
   it('a credit note on a paid invoice is its own negative open item', async () => {
     const c = await dutchCustomer(T.ctx, { companyName: 'Betaald BV' });
     const inv = await finalInvoice(T.ctx, c.id, { amountCents: 10000 });

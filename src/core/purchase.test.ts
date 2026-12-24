@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type JournalLineDraft, isBalanced } from './journal';
-import { buildPurchaseEntry } from './postings';
+import { StatedVatError, buildPurchaseEntry } from './postings';
 import {
   type ParsedExtraction,
   type PurchaseLineDraft,
@@ -270,6 +270,17 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
   it('warns when the stated amounts do not add up to the total', () => {
     const p = propose({ total_amount: '125.00' });
     expect(p.warnings).toContainEqual({ code: 'totals_mismatch', message: expect.stringContaining('EUR 4,00') });
+  });
+
+  it.each([
+    ['VAT rounded per line by the supplier: 4 x 12.50, 4 x 2.63', '60.52', '50.00', '10.52'],
+    ['misread VAT', '65.00', '50.00', '15.00'],
+  ])('VAT outside the rounding margin gives a warning, not an error: %s', (_, total, base, vat) => {
+    const p = propose({ total_amount: total, vat_lines: [{ rate_percent: '21', base_amount: base, vat_amount: vat }] });
+    expect(p.lines).toMatchObject([{ vatCode: 'I21', amountCents: decimalToCents(base), vatCents: decimalToCents(vat) }]);
+    expect(p.warnings).toEqual([{ code: 'totals_mismatch', message: expect.stringContaining('Controleer de btw') }]);
+    // Booking still refuses it (B8a).
+    expect(() => book(p.lines)).toThrow(StatedVatError);
   });
 
   it('an unknown rate under "charged" falls back to IGEEN with a warning', () => {

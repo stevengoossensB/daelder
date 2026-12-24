@@ -194,18 +194,21 @@ export function storedPeriodWarning(input: { window: { from: string; to: string;
 
 /**
  * Drops transactions before the import start date (they are in the imported history) and moves the
- * opening balance and period start along, so the remaining statement is consistent on its own.
+ * opening balance and period start along, so the remaining statement is consistent on its own. When the
+ * file ends before the day in front of the start date, its balance on the start date is unknown: no balances.
  */
 export function withoutTransactionsBefore(s: ParsedStatement, startDate: string | null): { statement: ParsedStatement; skipped: number } {
   if (!startDate || s.periodStart >= startDate) return { statement: s, skipped: 0 };
   const skipped = s.transactions.filter((t) => t.bookingDate < startDate);
   const kept = s.transactions.filter((t) => t.bookingDate >= startDate);
+  const reachesStart = addDays(s.periodEnd, 1) >= startDate;
   return {
     statement: {
       ...s,
       periodStart: s.periodStart > startDate ? s.periodStart : startDate,
       periodEnd: s.periodEnd > startDate ? s.periodEnd : startDate,
-      openingBalanceCents: s.openingBalanceCents === null ? null : s.openingBalanceCents + sum(skipped.map((t) => t.amountCents)),
+      openingBalanceCents: s.openingBalanceCents === null || !reachesStart ? null : s.openingBalanceCents + sum(skipped.map((t) => t.amountCents)),
+      closingBalanceCents: reachesStart ? s.closingBalanceCents : null,
       transactions: kept,
     },
     skipped: skipped.length,
@@ -214,12 +217,16 @@ export function withoutTransactionsBefore(s: ParsedStatement, startDate: string 
 
 // ===== Deduplication (PLAN.md 5.5) =====
 
+const IBAN_SHAPE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+
 /**
  * The material of the dedupe key: account, booking date, signed amount and counter account. Equal in
- * every format of the same transaction; the service stores its hash.
+ * every format of the same transaction; the service stores its hash. A counter account that is not an
+ * IBAN is left out: the CSV gives it, CAMT does not.
  */
 export function dedupeKeyMaterial(accountIban: string, t: Pick<ParsedTransaction, 'bookingDate' | 'amountCents' | 'counterpartyIban'>): string {
-  return [normalizeIban(accountIban) ?? '', t.bookingDate, String(t.amountCents), normalizeIban(t.counterpartyIban) ?? ''].join('|');
+  const counterparty = normalizeIban(t.counterpartyIban) ?? '';
+  return [normalizeIban(accountIban) ?? '', t.bookingDate, String(t.amountCents), IBAN_SHAPE.test(counterparty) ? counterparty : ''].join('|');
 }
 
 /** The sequence number of each key within one file: 0 for the first occurrence, then 1, 2, ... */

@@ -1,6 +1,6 @@
 import { type JournalLineDraft, assertValidJournalLines, mergeLines } from './journal';
 import { type Cents, assertCents } from './money';
-import { type VatCodeDef, type VatComponent, type VatTag, creditNoteRubric, documentVatTotals, splitDeductible, vatFromGross, vatOnBase } from './vat';
+import { type VatCodeDef, type VatComponent, type VatTag, type VatTotal, creditNoteRubric, documentVatTotals, splitDeductible, vatFromGross, vatOnBase } from './vat';
 
 /** Journal entries per mechanism (PLAN.md paragraph 7). Accounts are passed in as ids. */
 
@@ -59,6 +59,8 @@ export function buildSalesEntry(input: {
   lines: readonly DocumentLine[];
   codes: ReadonlyMap<string, VatCodeDef>;
   accounts: { debtors: string; vatPayable: string };
+  /** The VAT per code as printed on the document; computed from the lines when left out. */
+  vatTotals?: readonly VatTotal[];
 }): JournalLineDraft[] {
   const { lines, codes, accounts } = input;
   checkDirection(lines, codes, 'sales');
@@ -75,7 +77,7 @@ export function buildSalesEntry(input: {
     });
     gross += l.amountCents;
   }
-  for (const t of documentVatTotals(lines, codes)) {
+  for (const t of input.vatTotals ?? documentVatTotals(lines, codes)) {
     const def = codes.get(t.vatCode)!;
     if (def.mechanism === 'reverse_charge') throw new Error('Reverse charge is a purchase mechanism');
     if (t.chargedVatCents !== 0) {

@@ -3,6 +3,7 @@ import { isBalanced } from './journal';
 import { STANDARD_VAT_CODES } from './seed-data';
 import {
   type FinalizationInput,
+  type CreditedVat,
   type InvoiceLineInput,
   addDays,
   buildSalesInvoiceEntry,
@@ -75,6 +76,39 @@ describe('invoice totals: VAT per code over the summed base (B8)', () => {
     expect(t.subtotalCents).toBe(subtotal);
     expect(t.vatCents).toBe(vat);
     expect(t.totalCents).toBe(subtotal + vat);
+  });
+
+  describe('credit notes for parts of one invoice add up to the invoice (B73)', () => {
+    /** Credits the parts one after another, as final credit notes. */
+    const creditAll = (parts: InvoiceLineInput[][]) => {
+      const before: CreditedVat[] = [];
+      return parts.map((lines) => {
+        const creditedBefore = [...before];
+        const t = invoiceTotals(lines, codes, creditedBefore);
+        const entry = buildSalesInvoiceEntry({ kind: 'credit_note', lines, codes, accounts, originalOpenCents: 0, creditedBefore });
+        expect(isBalanced(entry)).toBe(true);
+        expect(entry[0]).toMatchObject({ accountId: 'D', amountCents: -t.totalCents });
+        before.push(...t.perCode.map((c) => ({ vatCode: c.vatCode, rateBps: codes.get(c.vatCode)!.rateBps, baseCents: c.baseCents, vatCents: c.chargedVatCents })));
+        return t;
+      });
+    };
+
+    it.each([
+      { name: '2 x 12,50', parts: [[line(1250, 'V21')], [line(1250, 'V21')]], vat: [263, 262] },
+      { name: '2 x 10,02', parts: [[line(1002, 'V21')], [line(1002, 'V21')]], vat: [210, 211] },
+      { name: '21% and 9%', parts: [[line(1250, 'V21'), line(50, 'V9')], [line(50, 'V9')], [line(1250, 'V21')]], vat: [268, 4, 262] },
+      { name: 'reverse charge', parts: [[line(1250, 'VEUD')], [line(1250, 'VEUD')]], vat: [0, 0] },
+      { name: '100 x 0,03', parts: Array.from({ length: 100 }, () => [line(3, 'V21')]), vat: null },
+    ])('$name', ({ parts, vat }) => {
+      const credits = creditAll(parts);
+      if (vat) expect(credits.map((t) => t.vatCents)).toEqual(vat);
+      expect(credits.every((t) => t.vatCents >= 0)).toBe(true);
+      expect(credits.reduce((a, t) => a + t.totalCents, 0)).toBe(invoiceTotals(parts.flat(), codes).totalCents);
+    });
+
+    it('credit notes at another rate do not count', () => {
+      expect(invoiceTotals([line(1250, 'V21')], codes, [{ vatCode: 'V21', rateBps: 1900, baseCents: 1250, vatCents: 238 }]).vatCents).toBe(263);
+    });
   });
 
   it('a credit note is negative when signed', () => {
@@ -163,8 +197,9 @@ describe('finalization checks', () => {
     ['original is a credit note', { kind: 'credit_note' }, false],
     ['other customer', { sameContact: false }, false],
     ['credits more than the original', { alreadyCreditedCents: 1 }, false],
-  ])('credit note: %s', (_, over, ok) => {
-    const errs = validateFinalization(base({ kind: 'credit_note', credited: { ...credited, ...over } }));
+    ['the rest after a partial credit that was rounded up', { totalCents: 3025, alreadyCreditedCents: 1513, creditedBefore: [{ vatCode: 'V21', rateBps: 2100, baseCents: 1250, vatCents: 263 }] }, true],
+  ])('credit note: %s', (name, over, ok) => {
+    const errs = validateFinalization(base({ kind: 'credit_note', credited: { ...credited, ...over }, ...(name.startsWith('the rest') ? { lines: [line(1250, 'V21')] } : {}) }));
     expect(errs.length === 0).toBe(ok);
   });
 });

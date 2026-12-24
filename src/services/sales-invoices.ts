@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, getTableColumns, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  type CreditedVat,
   type InvoiceLineInput,
   addDays,
   buildSalesInvoiceEntry,
@@ -83,6 +84,8 @@ export const salesInvoiceSchema = salesInvoiceSummarySchema.extend({
   version: z.string(),
   notes: z.string().nullable(),
   creditedInvoiceNumber: z.string().nullable(),
+  /** Draft credit note: the VAT that final credit notes for the same invoice already credited (B73). */
+  creditedBefore: z.array(z.object({ vatCode: z.string(), rateBps: z.number().int(), baseCents: z.number().int(), vatCents: z.number().int() })),
   journalEntryId: z.uuid().nullable(),
   pdfDocumentId: z.uuid().nullable(),
   lines: z.array(salesInvoiceLineSchema),
@@ -209,17 +212,27 @@ async function resolveLines(tx: Tx, administrationId: string, contact: typeof co
   });
 }
 
-function totalsOf(lines: { quantityMilli: number; unitPriceCents: number; vatCode: VatRow }[]) {
-  const defs = vatCodeMap(lines.map((l) => toDef(l.vatCode)));
-  return invoiceTotals(lines.map((l) => ({ quantityMilli: l.quantityMilli, unitPriceCents: l.unitPriceCents, vatCode: l.vatCode.code })), defs);
+/** The VAT of the final credit notes for this invoice, from their snapshots (B73). */
+async function loadCreditedBefore(tx: Tx, administrationId: string, creditedInvoiceId: string | null): Promise<CreditedVat[]> {
+  if (!creditedInvoiceId) return [];
+  const rows = await tx
+    .select({ vatSnapshot: salesInvoices.vatSnapshot })
+    .from(salesInvoices)
+    .where(and(eq(salesInvoices.administrationId, administrationId), eq(salesInvoices.creditedInvoiceId, creditedInvoiceId), eq(salesInvoices.status, 'final')));
+  return rows.flatMap((r) => (r.vatSnapshot as VatSnapshot).perCode.map((c) => ({ vatCode: c.code, rateBps: c.rateBps, baseCents: c.baseCents, vatCents: c.vatCents })));
 }
 
-async function writeLines(tx: Tx, administrationId: string, invoiceId: string, lines: Awaited<ReturnType<typeof resolveLines>>) {
+function totalsOf(lines: { quantityMilli: number; unitPriceCents: number; vatCode: VatRow }[], creditedBefore: readonly CreditedVat[]) {
+  const defs = vatCodeMap(lines.map((l) => toDef(l.vatCode)));
+  return invoiceTotals(lines.map((l) => ({ quantityMilli: l.quantityMilli, unitPriceCents: l.unitPriceCents, vatCode: l.vatCode.code })), defs, creditedBefore);
+}
+
+async function writeLines(tx: Tx, administrationId: string, invoiceId: string, creditedInvoiceId: string | null, lines: Awaited<ReturnType<typeof resolveLines>>) {
   await tx.delete(salesInvoiceLines).where(and(eq(salesInvoiceLines.administrationId, administrationId), eq(salesInvoiceLines.invoiceId, invoiceId)));
   if (lines.length) {
     await tx.insert(salesInvoiceLines).values(lines.map(({ vatCode: _code, ...l }) => ({ ...l, administrationId, invoiceId })));
   }
-  const t = lines.length ? totalsOf(lines) : { subtotalCents: 0, vatCents: 0, totalCents: 0 };
+  const t = lines.length ? totalsOf(lines, await loadCreditedBefore(tx, administrationId, creditedInvoiceId)) : { subtotalCents: 0, vatCents: 0, totalCents: 0 };
   return { subtotalCents: t.subtotalCents, vatCents: t.vatCents, totalCents: t.totalCents };
 }
 
@@ -321,6 +334,7 @@ async function loadInvoice(tx: Tx, ctx: Ctx, id: string): Promise<SalesInvoice> 
     notes,
     version,
     creditedInvoiceNumber,
+    creditedBefore: row.status === 'draft' ? await loadCreditedBefore(tx, ctx.administrationId, row.creditedInvoiceId) : [],
     journalEntryId: entry?.id ?? null,
     pdfDocumentId: pdf?.id ?? null,
     lines,
@@ -409,7 +423,7 @@ export async function createSalesInvoiceDraft(ctx: Ctx, input: z.input<typeof cr
       })
       .returning({ id: salesInvoices.id });
     if (!row) throw new Error('insert returned nothing');
-    const totals = await writeLines(tx, ctx.administrationId, row.id, lines);
+    const totals = await writeLines(tx, ctx.administrationId, row.id, null, lines);
     await tx.update(salesInvoices).set(totals).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, row.id)));
     return { result: await loadInvoice(tx, ctx, row.id), entityId: row.id, summary: { lines: lines.length, totalCents: totals.totalCents } };
   });
@@ -429,7 +443,7 @@ export async function updateSalesInvoiceDraft(ctx: Ctx, input: z.input<typeof up
     if (data.deliveryDate !== undefined) set.deliveryDate = data.deliveryDate;
     if (data.reference !== undefined) set.reference = data.reference;
     if (data.notes !== undefined) set.notes = data.notes;
-    if (lineInputs) Object.assign(set, await writeLines(tx, ctx.administrationId, id, await resolveLines(tx, ctx.administrationId, contact, lineInputs)));
+    if (lineInputs) Object.assign(set, await writeLines(tx, ctx.administrationId, id, current.creditedInvoiceId, await resolveLines(tx, ctx.administrationId, contact, lineInputs)));
     if (Object.keys(set).length) await tx.update(salesInvoices).set(set).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, id)));
     return { result: await loadInvoice(tx, ctx, id), entityId: id, summary: { fields: Object.keys(set) } };
   });
@@ -481,7 +495,7 @@ export async function createCreditNoteDraft(ctx: Ctx, input: z.input<typeof crea
       })
       .returning({ id: salesInvoices.id });
     if (!row) throw new Error('insert returned nothing');
-    const totals = await writeLines(tx, ctx.administrationId, row.id, lines);
+    const totals = await writeLines(tx, ctx.administrationId, row.id, orig.id, lines);
     await tx.update(salesInvoices).set(totals).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, row.id)));
     return { result: await loadInvoice(tx, ctx, row.id), entityId: row.id, summary: { credits: orig.number, totalCents: totals.totalCents } };
   });
@@ -527,6 +541,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
     }
 
     let credited: Parameters<typeof validateFinalization>[0]['credited'] = null;
+    let creditedBefore: CreditedVat[] = [];
     let originalOpenCents = 0;
     let creditedRef: VatSnapshot['credited'] = null;
     if (inv.kind === 'credit_note' && inv.creditedInvoiceId) {
@@ -536,12 +551,14 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
         .select({ sum: sql<number>`coalesce(sum(${salesInvoices.totalCents}), 0)::bigint` })
         .from(salesInvoices)
         .where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.creditedInvoiceId, orig.id), eq(salesInvoices.status, 'final')));
+      creditedBefore = await loadCreditedBefore(tx, ctx.administrationId, orig.id);
       credited = {
         kind: orig.kind as 'invoice',
         status: orig.status as 'final',
         sameContact: orig.contactId === inv.contactId,
         totalCents: orig.totalCents ?? 0,
         alreadyCreditedCents: Number(prev?.sum ?? 0),
+        creditedBefore,
       };
       originalOpenCents = (await openAmounts(tx, ctx.administrationId, [orig.id])).get(orig.id) ?? 0;
       if (orig.number) creditedRef = { number: orig.number, invoiceDate: orig.invoiceDate };
@@ -588,7 +605,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
     });
     if (errors.length > 0) throw new FinalizationRefused('validation', errors.map((e) => e.message).join(' '), errors);
 
-    const totals = invoiceTotals(coreLines, defs);
+    const totals = invoiceTotals(coreLines, defs, creditedBefore);
     const vatSnapshot: VatSnapshot = {
       perCode: totals.perCode.map((t) => {
         const d = defs.get(t.vatCode)!;
@@ -618,7 +635,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       })
       .where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, id)));
 
-    const entryLines = buildSalesInvoiceEntry({ kind: inv.kind as 'invoice' | 'credit_note', lines: coreLines, codes: defs, accounts: { debtors, vatPayable }, originalOpenCents });
+    const entryLines = buildSalesInvoiceEntry({ kind: inv.kind as 'invoice' | 'credit_note', lines: coreLines, codes: defs, accounts: { debtors, vatPayable }, originalOpenCents, creditedBefore });
     const codeIdByCode = new Map(codeRows.map((c) => [c.code, c.id]));
     const label = inv.kind === 'credit_note' ? (adm.bookkeepingCountry === 'BE' ? 'Creditnota' : 'Creditfactuur') : 'Factuur';
     const entry = await insertJournalEntry(tx, ctx.administrationId, {
@@ -744,6 +761,7 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
   let seller: SellerSnapshot;
   let buyer: BuyerSnapshot;
   let vat: VatSnapshot;
+  let amounts: { subtotalCents: number | null; vatCents: number | null; totalCents: number | null } = inv;
   if (inv.status === 'final') {
     seller = inv.sellerSnapshot as SellerSnapshot;
     buyer = inv.buyerSnapshot as BuyerSnapshot;
@@ -755,7 +773,9 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
     seller = { name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode, kvkNumber: adm.kvkNumber, ...belgianSeller(adm), vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId };
     buyer = { companyName: contact.companyName, attention: contact.attention, addressLine1: contact.addressLine1, addressLine2: contact.addressLine2, postalCode: contact.postalCode, city: contact.city, countryCode: contact.countryCode, vatId: contact.vatId, kvkNumber: contact.kvkNumber, ...(adm.bookkeepingCountry === 'BE' ? { enterpriseNumber: contact.enterpriseNumber } : {}) };
     const codes = vatCodeMap(lineRows.map((r) => toDef(r.code)));
-    const totals = invoiceTotals(lines, codes);
+    const totals = invoiceTotals(lines, codes, await loadCreditedBefore(tx, ctx.administrationId, inv.creditedInvoiceId));
+    // The stored totals of a draft are from its last save; another credit note may be final since.
+    amounts = totals;
     let credited: VatSnapshot['credited'] = null;
     if (inv.creditedInvoiceId) {
       const [orig] = await tx.select({ number: salesInvoices.number, invoiceDate: salesInvoices.invoiceDate }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, inv.creditedInvoiceId)));
@@ -782,9 +802,9 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
     buyer,
     lines,
     vat,
-    subtotalCents: inv.subtotalCents ?? 0,
-    vatCents: inv.vatCents ?? 0,
-    totalCents: inv.totalCents ?? 0,
+    subtotalCents: amounts.subtotalCents ?? 0,
+    vatCents: amounts.vatCents ?? 0,
+    totalCents: amounts.totalCents ?? 0,
     logoDataUri: await logoDataUri(ctx, tx, seller.logoDocumentId),
   };
 }

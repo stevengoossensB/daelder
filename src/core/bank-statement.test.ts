@@ -225,6 +225,8 @@ describe('CAMT.053 variants and broken files', () => {
     expect(merged.periodEnd).toBe('2026-12-31');
     expect(merged.openingBalanceCents).toBe(158651);
     expect(merged.closingBalanceCents).toBe(749607);
+    // The newest statement first gives the same result.
+    expect(parseCamt053(head + second + stmt + tail)).toEqual(merged);
     const gap = second.replace('<Amt Ccy="EUR">4541.29</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-01-01</Dt>', '<Amt Ccy="EUR">1000.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-01-01</Dt>');
     expect(() => parseCamt053(head + stmt + gap + tail)).toThrow(/sluit niet aan/);
   });
@@ -253,6 +255,13 @@ describe('import start date and continuity', () => {
     expect(statementWarnings(r.statement)).toEqual([]);
     expect(withoutTransactionsBefore(s, null)).toEqual({ statement: s, skipped: 0 });
     expect(withoutTransactionsBefore(s, '2024-01-01').skipped).toBe(0);
+  });
+
+  it('a file that ends before the import start date only keeps a balance when it reaches that date', () => {
+    const s = parseCamt053(camtXml);
+    // The file ends on 2025-12-31.
+    expect(withoutTransactionsBefore(s, '2026-01-01').statement).toMatchObject({ periodStart: '2026-01-01', openingBalanceCents: 454129, closingBalanceCents: 454129, transactions: [] });
+    expect(withoutTransactionsBefore(s, '2026-01-02')).toMatchObject({ skipped: 66, statement: { periodStart: '2026-01-02', openingBalanceCents: null, closingBalanceCents: null, transactions: [] } });
   });
 
   it.each([
@@ -331,5 +340,7 @@ describe('dedupe sequence', () => {
       'NL61TEST0001234567|2025-01-02|-2256|NL90XBNK0000001001',
     );
     expect(dedupeKeyMaterial('NL61TEST0001234567', { bookingDate: '2025-01-02', amountCents: 5, counterpartyIban: null })).toBe('NL61TEST0001234567|2025-01-02|5|');
+    // CAMT does not give a counter account that is not an IBAN.
+    expect(dedupeKeyMaterial('NL61TEST0001234567', { bookingDate: '2025-01-02', amountCents: 5, counterpartyIban: '123456789' })).toBe('NL61TEST0001234567|2025-01-02|5|');
   });
 });
