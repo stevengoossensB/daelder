@@ -169,7 +169,7 @@ describe('a reopened period survives a restore', () => {
   it('keeps the released lock, the history and the reports, and can be reopened once more', async () => {
     const { ctx, administrationId, userId } = await createTenant('Heropend BV');
     const account = async (code: string) => (await asOwner<{ id: string }>('select id from ledger_accounts where administration_id = $1 and code = $2', [administrationId, code])).rows[0]!.id;
-    const d = await createManualEntryDraft(ctx, { date: '2024-02-01', description: 'Omzet', lines: [{ ledgerAccountId: await account('0510'), amountCents: 5000 }, { ledgerAccountId: await account('8000'), amountCents: -5000 }] });
+    const d = await createManualEntryDraft(ctx, { date: '2024-02-01', description: 'Omzet', lines: [{ ledgerAccountId: await account('100100'), amountCents: 5000 }, { ledgerAccountId: await account('700000'), amountCents: -5000 }] });
     await postManualEntry(ctx, { id: d.id });
     for (const quarter of [1, 2, 3, 4]) await closeVatQuarter(ctx, { year: 2024, quarter });
     await closeFiscalYear(ctx, { year: 2024 });

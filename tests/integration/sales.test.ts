@@ -193,9 +193,9 @@ describe('journal entries (paragraph 7) and credit notes', () => {
     const entry = await getJournalEntry(T.ctx, inv.journalEntryId!);
     expect(entry).toMatchObject({ date: '2026-06-15', vatDate: '2026-06-15', sourceType: 'sales_invoice' });
     expect(await entryLines(inv.journalEntryId!)).toEqual([
-      { code: '1100', amount_cents: 24200, vat_rubric: null, vat_component: null, sales_invoice_id: inv.id, contact_id: c.id },
-      { code: '8000', amount_cents: -20000, vat_rubric: '1a', vat_component: 'base', sales_invoice_id: null, contact_id: null },
-      { code: '1500', amount_cents: -4200, vat_rubric: '1a', vat_component: 'vat', sales_invoice_id: null, contact_id: null },
+      { code: '400000', amount_cents: 24200, vat_rubric: null, vat_component: null, sales_invoice_id: inv.id, contact_id: c.id },
+      { code: '700000', amount_cents: -20000, vat_rubric: '1a', vat_component: 'base', sales_invoice_id: null, contact_id: null },
+      { code: '451000', amount_cents: -4200, vat_rubric: '1a', vat_component: 'vat', sales_invoice_id: null, contact_id: null },
     ]);
   });
 
@@ -206,8 +206,8 @@ describe('journal entries (paragraph 7) and credit notes', () => {
     const entry = await getJournalEntry(T.ctx, inv.journalEntryId!);
     expect(entry).toMatchObject({ date: '2026-07-03', vatDate: '2026-06-30' });
     expect((await entryLines(inv.journalEntryId!)).map((l) => [l.code, l.amount_cents, l.vat_rubric])).toEqual([
-      ['1100', 10000, null],
-      ['8100', -10000, '3b'],
+      ['400000', 10000, null],
+      ['700100', -10000, '3b'],
     ]);
   });
 
@@ -248,11 +248,11 @@ describe('journal entries (paragraph 7) and credit notes', () => {
       `with e as (insert into journal_entries (administration_id, entry_no, date, vat_date, description, source_type, created_via) values ($1, 900001, '2026-06-20', '2026-06-20', 'Ontvangst', 'manual', 'system') returning id)
        insert into journal_lines (administration_id, entry_id, line_no, ledger_account_id, amount_cents, sales_invoice_id)
        select $1, e.id, x.n, x.acc, x.amt, x.inv from e, (values (1, $2::uuid, 12100, null::uuid), (2, $3::uuid, -12100, $4::uuid)) as x(n, acc, amt, inv)`,
-      [T.administrationId, await accountId(T.administrationId, '1000'), await accountId(T.administrationId, '1100'), inv.id],
+      [T.administrationId, await accountId(T.administrationId, '550000'), await accountId(T.administrationId, '400000'), inv.id],
     );
     expect((await getSalesInvoice(T.ctx, inv.id)).paid).toBe(true);
     const cn = await finalizeSalesInvoice(T.ctx, { id: (await createCreditNoteDraft(T.ctx, { invoiceId: inv.id })).id });
-    expect((await entryLines(cn.journalEntryId!))[0]).toMatchObject({ code: '1100', amount_cents: -12100, sales_invoice_id: cn.id });
+    expect((await entryLines(cn.journalEntryId!))[0]).toMatchObject({ code: '400000', amount_cents: -12100, sales_invoice_id: cn.id });
     expect((await getSalesInvoice(T.ctx, cn.id)).openCents).toBe(-12100);
   });
 

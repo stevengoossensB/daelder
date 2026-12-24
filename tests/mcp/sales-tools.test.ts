@@ -50,7 +50,7 @@ beforeAll(async () => {
   b.pdf = (await getSalesInvoicePdf(B.ctx, b.invoice)).documentId!;
   b.product = (await asOwner<{ id: string }>(
     `insert into products (administration_id, name, unit_price_cents, vat_code_id, revenue_account_id) values ($1, 'Product van B', 100, $2, $3) returning id`,
-    [B.administrationId, await vatCodeId(B.administrationId, 'V21'), await accountId(B.administrationId, '8000')],
+    [B.administrationId, await vatCodeId(B.administrationId, 'V21'), await accountId(B.administrationId, '700000')],
   )).rows[0]!.id;
 });
 
@@ -123,7 +123,7 @@ describe('sales flow via MCP', () => {
       name: 'Workshop',
       unit_price_cents: 75000,
       vat_code_id: await vatCodeId(A.administrationId, 'V21'),
-      revenue_account_id: await accountId(A.administrationId, '8000'),
+      revenue_account_id: await accountId(A.administrationId, '700000'),
       idempotency_key: 'product-1',
     });
     await call(client, 'update_product', { id: product.id, unit: 'dag', idempotency_key: 'product-1-unit' });
@@ -203,7 +203,7 @@ describe('MCP tenant isolation for the sales tools', () => {
       ['create_sales_invoice_draft', { contact_id: b.contact, idempotency_key: 'h3' }],
       ['update_sales_invoice_draft', { id: b.invoice, notes: 'Hacked', idempotency_key: 'h4' }],
       ['create_credit_note_draft', { invoice_id: b.invoice, idempotency_key: 'h5' }],
-      ['create_product', { name: 'x', unit_price_cents: 1, vat_code_id: v21B, revenue_account_id: await accountId(B.administrationId, '8000'), idempotency_key: 'h6' }],
+      ['create_product', { name: 'x', unit_price_cents: 1, vat_code_id: v21B, revenue_account_id: await accountId(B.administrationId, '700000'), idempotency_key: 'h6' }],
       ['create_contact', { company_name: 'x', default_sales_vat_code_id: v21B, idempotency_key: 'h7' }],
     ];
     for (const [name, args] of attempts) {

@@ -75,14 +75,14 @@ describe('ledger accounts', () => {
 
   it('refuses deleting an account that has journal lines, with a clear message', async () => {
     const acc = await createLedgerAccount(T.ctx, { code: '4255', name: 'In gebruik', type: 'expense' });
-    await postJournalEntry(T.ctx, { date: '2026-05-05', description: 'Gebruik', lines: [{ ledgerAccountId: acc.id, amountCents: 5 }, { ledgerAccountId: await accountId(T.administrationId, '1000'), amountCents: -5 }] });
+    await postJournalEntry(T.ctx, { date: '2026-05-05', description: 'Gebruik', lines: [{ ledgerAccountId: acc.id, amountCents: 5 }, { ledgerAccountId: await accountId(T.administrationId, '550000'), amountCents: -5 }] });
     const err = await deleteLedgerAccount(T.ctx, { id: acc.id }).catch((e: unknown) => e);
     expect((err as ServiceError).message).toBe('Dit item is nog in gebruik en kan niet worden verwijderd.');
   });
 
   it('refuses a duplicate code and deleting a system account', async () => {
-    await expect(createLedgerAccount(T.ctx, { code: '8000', name: 'Dubbel', type: 'revenue' })).rejects.toSatisfy((e) => code(e) === 'conflict');
-    const debtors = await accountId(T.administrationId, '1100');
+    await expect(createLedgerAccount(T.ctx, { code: '700000', name: 'Dubbel', type: 'revenue' })).rejects.toSatisfy((e) => code(e) === 'conflict');
+    const debtors = await accountId(T.administrationId, '400000');
     await expect(deleteLedgerAccount(T.ctx, { id: debtors })).rejects.toSatisfy((e) => code(e) === 'validation');
   });
 
@@ -107,9 +107,9 @@ describe('VAT codes', () => {
       date: '2026-05-01',
       description: 'Gebruik V21',
       lines: [
-        { ledgerAccountId: await accountId(T.administrationId, '1100'), amountCents: 121 },
-        { ledgerAccountId: await accountId(T.administrationId, '8000'), amountCents: -100, vatCodeId: v21, vatRubric: '1a', vatComponent: 'base' },
-        { ledgerAccountId: await accountId(T.administrationId, '1500'), amountCents: -21, vatCodeId: v21, vatRubric: '1a', vatComponent: 'vat' },
+        { ledgerAccountId: await accountId(T.administrationId, '400000'), amountCents: 121 },
+        { ledgerAccountId: await accountId(T.administrationId, '700000'), amountCents: -100, vatCodeId: v21, vatRubric: '1a', vatComponent: 'base' },
+        { ledgerAccountId: await accountId(T.administrationId, '451000'), amountCents: -21, vatCodeId: v21, vatRubric: '1a', vatComponent: 'vat' },
       ],
     });
     await expect(updateVatCode(T.ctx, { id: v21, rateBps: 2000 })).rejects.toSatisfy((e) => code(e) === 'validation');
@@ -125,7 +125,7 @@ describe('VAT codes', () => {
   });
 
   it('refuses rate 0 on a charged code with a specific message (N4)', async () => {
-    const v9 = await vatCodeId(T.administrationId, 'V9');
+    const v9 = await vatCodeId(T.administrationId, 'V6');
     const err = await updateVatCode(T.ctx, { id: v9, rateBps: 0 }).catch((e: unknown) => e);
     expect((err as ServiceError).message).toBe('Dit tarief past niet bij het mechanisme van de btw-code.');
   });
@@ -137,8 +137,8 @@ describe('VAT codes', () => {
 
 describe('journal entries', () => {
   it('posts, reads, lists and reverses; a reversal happens once', async () => {
-    const bank = await accountId(T.administrationId, '1000');
-    const priv = await accountId(T.administrationId, '0510');
+    const bank = await accountId(T.administrationId, '550000');
+    const priv = await accountId(T.administrationId, '100100');
     const posted = await postJournalEntry(T.ctx, { date: '2026-05-02', description: 'Storting', lines: [{ ledgerAccountId: bank, amountCents: 5000 }, { ledgerAccountId: priv, amountCents: -5000 }] });
     const entry = await getJournalEntry(T.ctx, posted.id);
     expect(entry.lines.map((l) => l.amountCents)).toEqual([5000, -5000]);
@@ -155,8 +155,8 @@ describe('journal entries', () => {
   });
 
   it('refuses an unbalanced entry before touching the database', async () => {
-    const bank = await accountId(T.administrationId, '1000');
-    const priv = await accountId(T.administrationId, '0510');
+    const bank = await accountId(T.administrationId, '550000');
+    const priv = await accountId(T.administrationId, '100100');
     await expect(postJournalEntry(T.ctx, { date: '2026-05-02', description: 'Scheef', lines: [{ ledgerAccountId: bank, amountCents: 5000 }, { ledgerAccountId: priv, amountCents: -4999 }] })).rejects.toSatisfy((e) => code(e) === 'validation');
     await expect(postJournalEntry(T.ctx, { date: '2026-05-02', description: 'Float', lines: [{ ledgerAccountId: bank, amountCents: 0.5 }, { ledgerAccountId: priv, amountCents: -0.5 }] })).rejects.toSatisfy((e) => code(e) === 'validation');
   });
@@ -168,8 +168,8 @@ describe('journal entries', () => {
         date: '2026-05-04',
         description: 'Verkeerde rubriek',
         lines: [
-          { ledgerAccountId: await accountId(T.administrationId, '4210'), amountCents: 21, vatCodeId: i21, vatRubric: '1a', vatComponent: 'vat' },
-          { ledgerAccountId: await accountId(T.administrationId, '1000'), amountCents: -21 },
+          { ledgerAccountId: await accountId(T.administrationId, '612300'), amountCents: 21, vatCodeId: i21, vatRubric: '1a', vatComponent: 'vat' },
+          { ledgerAccountId: await accountId(T.administrationId, '550000'), amountCents: -21 },
         ],
       }),
     ).rejects.toSatisfy((e) => code(e) === 'validation');
@@ -182,8 +182,8 @@ describe('journal entries', () => {
         date: '2026-05-04',
         description: '5b op kosten',
         lines: [
-          { ledgerAccountId: await accountId(T.administrationId, '4210'), amountCents: 21, vatCodeId: i21, vatRubric: '5b', vatComponent: 'vat' },
-          { ledgerAccountId: await accountId(T.administrationId, '1000'), amountCents: -21 },
+          { ledgerAccountId: await accountId(T.administrationId, '612300'), amountCents: 21, vatCodeId: i21, vatRubric: '5b', vatComponent: 'vat' },
+          { ledgerAccountId: await accountId(T.administrationId, '550000'), amountCents: -21 },
         ],
       }),
     ).rejects.toSatisfy((e) => e instanceof ServiceError && /Te vorderen btw/.test(e.message));
@@ -195,8 +195,8 @@ describe('journal entries', () => {
       await closer.query('begin');
       await closer.query(`select set_config('app.user_id', $1, true), set_config('app.administration_id', $2, true)`, [T.userId, T.administrationId]);
       await closer.query('select app.lock_periods_for_closing()');
-      const bank = await accountId(T.administrationId, '1000');
-      const priv = await accountId(T.administrationId, '0510');
+      const bank = await accountId(T.administrationId, '550000');
+      const priv = await accountId(T.administrationId, '100100');
       let done = false;
       const booking = postJournalEntry(T.ctx, { date: '2026-12-01', description: 'Tijdens afsluiten', lines: [{ ledgerAccountId: bank, amountCents: 3 }, { ledgerAccountId: priv, amountCents: -3 }] }).then((r) => {
         done = true;
@@ -219,8 +219,8 @@ describe('journal entries', () => {
   });
 
   it('refuses a reversal dated before the original', async () => {
-    const bank = await accountId(T.administrationId, '1000');
-    const priv = await accountId(T.administrationId, '0510');
+    const bank = await accountId(T.administrationId, '550000');
+    const priv = await accountId(T.administrationId, '100100');
     const posted = await postJournalEntry(T.ctx, { date: '2026-05-10', description: 'Later', lines: [{ ledgerAccountId: bank, amountCents: 10 }, { ledgerAccountId: priv, amountCents: -10 }] });
     await expect(reverseJournalEntry(T.ctx, { entryId: posted.id, date: '2026-05-09' })).rejects.toSatisfy((e) => code(e) === 'validation');
   });
@@ -233,9 +233,9 @@ describe('journal entries', () => {
       vatDate: '2026-09-30',
       description: 'Btw-datum in gesloten kwartaal',
       lines: [
-        { ledgerAccountId: await accountId(T.administrationId, '1100'), amountCents: 121 },
-        { ledgerAccountId: await accountId(T.administrationId, '8000'), amountCents: -100, vatCodeId: v21, vatRubric: '1a', vatComponent: 'base' },
-        { ledgerAccountId: await accountId(T.administrationId, '1500'), amountCents: -21, vatCodeId: v21, vatRubric: '1a', vatComponent: 'vat' },
+        { ledgerAccountId: await accountId(T.administrationId, '400000'), amountCents: 121 },
+        { ledgerAccountId: await accountId(T.administrationId, '700000'), amountCents: -100, vatCodeId: v21, vatRubric: '1a', vatComponent: 'base' },
+        { ledgerAccountId: await accountId(T.administrationId, '451000'), amountCents: -21, vatCodeId: v21, vatRubric: '1a', vatComponent: 'vat' },
       ],
     }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ServiceError);
@@ -244,8 +244,8 @@ describe('journal entries', () => {
 
   it('refuses an entry in a closed period (database lock)', async () => {
     await asOwner(`insert into period_locks (administration_id, kind, start_date, end_date) values ($1, 'full', '2024-01-01', '2024-12-31')`, [T.administrationId]);
-    const bank = await accountId(T.administrationId, '1000');
-    const priv = await accountId(T.administrationId, '0510');
+    const bank = await accountId(T.administrationId, '550000');
+    const priv = await accountId(T.administrationId, '100100');
     await expect(postJournalEntry(T.ctx, { date: '2024-06-01', description: 'Te laat', lines: [{ ledgerAccountId: bank, amountCents: 1 }, { ledgerAccountId: priv, amountCents: -1 }] })).rejects.toSatisfy((e) => code(e) === 'validation');
   });
 });

@@ -16,6 +16,7 @@ export interface SetupValues {
   city: string;
   iban: string;
   email: string;
+  vatPeriod: string;
   bookkeepingStartDate: string;
 }
 
@@ -35,6 +36,7 @@ export async function completeSetup(values: SetupValues): Promise<SetupResult> {
       postalCode: blank(values.postalCode),
       city: blank(values.city),
       ...parsed.data,
+      vatPeriod: values.vatPeriod === 'month' ? 'month' : 'quarter',
       bookkeepingStartDate: blank(values.bookkeepingStartDate),
     });
     return undefined;

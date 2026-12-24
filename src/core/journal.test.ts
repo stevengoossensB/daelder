@@ -12,10 +12,10 @@ describe('validateJournalLines', () => {
     ['unbalanced', [l('a', 100), l('b', -99)], ['unbalanced']],
     ['zero line', [l('a', 100), l('b', -100), l('c', 0)], ['zero_amount']],
     ['float amount', [l('a', 0.5), l('b', -0.5)], ['not_integer', 'not_integer']],
-    ['rubric without component', [l('a', 100, { vatRubric: '1a', vatCode: 'V21' }), l('b', -100)], ['rubric_without_component_or_code']],
-    ['rubric without code', [l('a', 100, { vatRubric: '1a', vatComponent: 'base' }), l('b', -100)], ['rubric_without_component_or_code']],
+    ['rubric without component', [l('a', 100, { vatRubric: '03', vatCode: 'V21' }), l('b', -100)], ['rubric_without_component_or_code']],
+    ['rubric without code', [l('a', 100, { vatRubric: '03', vatComponent: 'base' }), l('b', -100)], ['rubric_without_component_or_code']],
     ['component without rubric', [l('a', 100, { vatComponent: 'vat' }), l('b', -100)], ['component_without_rubric']],
-    ['rubric, component and code', [l('a', 100, { vatRubric: '5b', vatComponent: 'vat', vatCode: 'I21' }), l('b', -100)], []],
+    ['rubric, component and code', [l('a', 100, { vatRubric: '59', vatComponent: 'vat', vatCode: 'I21' }), l('b', -100)], []],
   ])('%s', (_name, lines, codes) => {
     expect(validateJournalLines(lines).map((e) => e.code)).toEqual(codes);
   });
@@ -31,10 +31,10 @@ describe('validateJournalLines', () => {
 
 describe('reverseLines', () => {
   it('negates every line and stays balanced', () => {
-    const lines = [l('a', 121), l('b', -100, { vatRubric: '1a', vatComponent: 'base', vatCode: 'V21' }), l('c', -21)];
+    const lines = [l('a', 121), l('b', -100, { vatRubric: '03', vatComponent: 'base', vatCode: 'V21' }), l('c', -21)];
     const rev = reverseLines(lines);
     expect(rev.map((x) => x.amountCents)).toEqual([-121, 100, 21]);
-    expect(rev[1]?.vatRubric).toBe('1a');
+    expect(rev[1]?.vatRubric).toBe('03');
     expect(validateJournalLines(rev)).toEqual([]);
   });
 });

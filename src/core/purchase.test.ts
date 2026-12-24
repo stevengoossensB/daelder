@@ -152,7 +152,7 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
     });
     expect(p.lines.map((l) => [l.vatCode, l.amountCents, l.vatCents])).toEqual([
       ['I21', 1000, 210],
-      ['I9', 2060, 185],
+      ['I6', 2060, 185],
     ]);
     const entry = book(p.lines);
     expect(rows(entry)).toEqual([
@@ -322,17 +322,17 @@ describe('the remembered category per supplier', () => {
       codes,
       accounts: proposalAccounts,
     });
-    expect(p.lines[0]).toMatchObject({ accountId: 'BOEKEN', vatCode: 'I9' });
+    expect(p.lines[0]).toMatchObject({ accountId: 'BOEKEN', vatCode: 'I6' });
   });
 
   it('remembers the account and code of the largest category line', () => {
     expect(
       rememberedDefaults([
         { accountId: 'A', vatCode: 'I21', amountCents: 500, isCategory: true },
-        { accountId: 'B', vatCode: 'I9', amountCents: -2000, isCategory: true },
+        { accountId: 'B', vatCode: 'I6', amountCents: -2000, isCategory: true },
         { accountId: 'VOORUIT', vatCode: 'IGEEN', amountCents: -9000, isCategory: false },
       ]),
-    ).toEqual({ accountId: 'B', vatCode: 'I9' });
+    ).toEqual({ accountId: 'B', vatCode: 'I6' });
     expect(rememberedDefaults([{ accountId: 'VOORUIT', vatCode: 'IGEEN', amountCents: -9000, isCategory: false }])).toBeNull();
   });
 });

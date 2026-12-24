@@ -46,7 +46,7 @@ async function entryCount(administrationId: string): Promise<number> {
 async function uploadAndBook(T: Tenant, a = answer(), opts: { account?: string; supplier?: string; fxRateE6?: number } = {}) {
   extractorAnswers(a);
   const doc = await uploadPurchaseDocument(T.ctx, { filename: 'factuur.pdf', bytes: pdfBytes() });
-  const account = await accountId(T.administrationId, opts.account ?? '4220');
+  const account = await accountId(T.administrationId, opts.account ?? '612400');
   const updated = await updatePurchaseDocumentDraft(T.ctx, {
     id: doc.id,
     ...(doc.contactId ? {} : { newSupplier: { companyName: opts.supplier ?? a.supplier.name ?? 'Leverancier', vatId: a.supplier.vat_id, countryCode: a.supplier.country_code ?? 'NL' } }),
@@ -87,7 +87,7 @@ describe('upload and extraction book nothing', () => {
       duplicate: false,
     });
     expect(doc.extraction?.supplier).toMatchObject({ name: 'Voorbeeld Hosting B.V.', vatId: 'NL000099998B57' });
-    expect(doc.lines).toMatchObject([{ vatCode: 'I21', amountCents: 10000, vatCents: 2100, ledgerAccountId: await accountId(T.administrationId, '4900') }]);
+    expect(doc.lines).toMatchObject([{ vatCode: 'I21', amountCents: 10000, vatCents: 2100, ledgerAccountId: await accountId(T.administrationId, '619000') }]);
     expect(await entryCount(T.administrationId)).toBe(before);
     const ext = await asOwner<{ status: string; result: unknown }>('select status, result from extractions where id = (select extraction_id from purchase_documents where id = $1)', [doc.id]);
     expect(ext.rows[0]).toMatchObject({ status: 'succeeded', result: answer() });
@@ -113,7 +113,7 @@ describe('upload and extraction book nothing', () => {
       id: doc.id,
       newSupplier: { companyName: 'Handmatig BV' },
       invoiceDate: '2026-03-05',
-      lines: [{ ledgerAccountId: await accountId(T.administrationId, '4200'), vatCodeId: await vatCodeId(T.administrationId, 'I21'), amountCents: 5000 }],
+      lines: [{ ledgerAccountId: await accountId(T.administrationId, '612000'), vatCodeId: await vatCodeId(T.administrationId, 'I21'), amountCents: 5000 }],
     });
     expect(filled.totalCents).toBe(6050);
     const booked = await bookPurchaseDocument(T.ctx, { id: doc.id });
@@ -184,12 +184,12 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     expect(await entryCount(T.administrationId)).toBe(before + 1);
     expect(doc).toMatchObject({ status: 'booked', totalCents: 12100, openCents: 12100, paid: false });
     expect(await bookingLines(doc.id)).toEqual([
-      ['4220', 10000, null, null],
-      ['1400', 2100, '5b', 'vat'],
-      ['1600', -12100, null, null],
+      ['612400', 10000, null, null],
+      ['411000', 2100, '5b', 'vat'],
+      ['440000', -12100, null, null],
     ]);
     const cred = await asOwner<{ contact_id: string; purchase_document_id: string }>(
-      `select l.contact_id, l.purchase_document_id from journal_lines l join ledger_accounts a on a.id = l.ledger_account_id where l.entry_id = $1 and a.code = '1600'`,
+      `select l.contact_id, l.purchase_document_id from journal_lines l join ledger_accounts a on a.id = l.ledger_account_id where l.entry_id = $1 and a.code = '440000'`,
       [doc.journalEntryId],
     );
     expect(cred.rows[0]).toEqual({ contact_id: doc.contactId, purchase_document_id: doc.id });
@@ -212,11 +212,11 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
       { supplier: 'Winkel Twee Tarieven' },
     );
     expect(await bookingLines(doc.id)).toEqual([
-      ['4220', 1000, null, null],
-      ['4220', 2060, null, null],
-      ['1400', 210, '5b', 'vat'],
-      ['1400', 185, '5b', 'vat'],
-      ['1600', -3455, null, null],
+      ['612400', 1000, null, null],
+      ['612400', 2060, null, null],
+      ['411000', 210, '5b', 'vat'],
+      ['411000', 185, '5b', 'vat'],
+      ['440000', -3455, null, null],
     ]);
   });
 
@@ -231,13 +231,13 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
         vat_treatment: 'reverse_charge',
         supply_type: 'services',
       }),
-      { account: '4210' },
+      { account: '612300' },
     );
     expect(await bookingLines(doc.id)).toEqual([
-      ['4210', 10000, '4b', 'base'],
-      ['1400', 2100, '5b', 'vat'],
-      ['1500', -2100, '4b', 'vat'],
-      ['1600', -10000, null, null],
+      ['612300', 10000, '4b', 'base'],
+      ['411000', 2100, '5b', 'vat'],
+      ['451000', -2100, '4b', 'vat'],
+      ['440000', -10000, null, null],
     ]);
     const entry = await asOwner<{ vat_date: string }>('select vat_date::text from journal_entries where id = $1', [doc.journalEntryId]);
     expect(entry.rows[0]?.vat_date).toBe('2026-02-27');
@@ -253,13 +253,13 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
         vat_treatment: 'intra_community',
         supply_type: 'goods',
       }),
-      { account: '0100' },
+      { account: '240100' },
     );
     expect(await bookingLines(doc.id)).toEqual([
-      ['0100', 124995, '4b', 'base'],
-      ['1400', 26249, '5b', 'vat'],
-      ['1500', -26249, '4b', 'vat'],
-      ['1600', -124995, null, null],
+      ['240100', 124995, '4b', 'base'],
+      ['411000', 26249, '5b', 'vat'],
+      ['451000', -26249, '4b', 'vat'],
+      ['440000', -124995, null, null],
     ]);
   });
 
@@ -273,15 +273,15 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
         vat_lines: [],
         vat_treatment: 'none',
       }),
-      { account: '4210', fxRateE6: 1_085_000 },
+      { account: '612300', fxRateE6: 1_085_000 },
     );
     expect(doc).toMatchObject({ currency: 'USD', fxRateE6: 1_085_000, totalForeignCents: 10850, totalCents: 10000 });
     expect(doc.lines[0]).toMatchObject({ vatCode: 'IBEUD', foreignAmountCents: 10850, amountCents: 10000 });
     expect(await bookingLines(doc.id)).toEqual([
-      ['4210', 10000, '4a', 'base'],
-      ['1400', 2100, '5b', 'vat'],
-      ['1500', -2100, '4a', 'vat'],
-      ['1600', -10000, null, null],
+      ['612300', 10000, '4a', 'base'],
+      ['411000', 2100, '5b', 'vat'],
+      ['451000', -2100, '4a', 'vat'],
+      ['440000', -10000, null, null],
     ]);
   });
 
@@ -299,10 +299,10 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
   });
 
   it('no VAT: gross on costs without rubric', async () => {
-    const doc = await uploadAndBook(T, answer({ invoice_number: 'ZB-1', total_amount: '35.00', vat_lines: [], vat_treatment: 'none' }), { supplier: 'Vereniging Zonder Btw', account: '4600' });
+    const doc = await uploadAndBook(T, answer({ invoice_number: 'ZB-1', total_amount: '35.00', vat_lines: [], vat_treatment: 'none' }), { supplier: 'Vereniging Zonder Btw', account: '616000' });
     expect(await bookingLines(doc.id)).toEqual([
-      ['4600', 3500, null, null],
-      ['1600', -3500, null, null],
+      ['616000', 3500, null, null],
+      ['440000', -3500, null, null],
     ]);
   });
 
@@ -313,10 +313,10 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
       { supplier: 'Hosting Met Vooruitbetaling' },
     );
     expect(await bookingLines(doc.id)).toEqual([
-      ['4220', 3050, null, null],
-      ['1190', -525, null, null],
-      ['1400', 641, '5b', 'vat'],
-      ['1600', -3166, null, null],
+      ['612400', 3050, null, null],
+      ['416000', -525, null, null],
+      ['411000', 641, '5b', 'vat'],
+      ['440000', -3166, null, null],
     ]);
     expect(doc).toMatchObject({ subtotalCents: 2525, vatCents: 641, totalCents: 3166 });
     expect(doc.warnings.map((w) => w.code)).toContain('prepayment_settled');
@@ -335,7 +335,7 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     await updatePurchaseDocumentDraft(T.ctx, {
       id: doc.id,
       newSupplier: { companyName: 'Rare Btw BV' },
-      lines: [{ ledgerAccountId: await accountId(T.administrationId, '4200'), vatCodeId: await vatCodeId(T.administrationId, 'I21'), amountCents: 10000, vatCents: 2500 }],
+      lines: [{ ledgerAccountId: await accountId(T.administrationId, '612000'), vatCodeId: await vatCodeId(T.administrationId, 'I21'), amountCents: 10000, vatCents: 2500 }],
     });
     const e = await bookPurchaseDocument(T.ctx, { id: doc.id }).catch((x: unknown) => x);
     expect(code(e)).toBe('validation');
@@ -346,17 +346,17 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
 describe('the remembered category per supplier', () => {
   it('the second document of the same supplier gets the remembered account and VAT code as proposal', async () => {
     const T = await createTenant('Inkoop onthouden');
-    const first = await uploadAndBook(T, answer(), { account: '4220' });
+    const first = await uploadAndBook(T, answer(), { account: '612400' });
     const contact = await asOwner<{ default_expense_account_id: string; default_purchase_vat_code_id: string; is_supplier: boolean }>(
       'select default_expense_account_id, default_purchase_vat_code_id, is_supplier from contacts where id = $1',
       [first.contactId],
     );
-    expect(contact.rows[0]).toEqual({ default_expense_account_id: await accountId(T.administrationId, '4220'), default_purchase_vat_code_id: await vatCodeId(T.administrationId, 'I21'), is_supplier: true });
+    expect(contact.rows[0]).toEqual({ default_expense_account_id: await accountId(T.administrationId, '612400'), default_purchase_vat_code_id: await vatCodeId(T.administrationId, 'I21'), is_supplier: true });
 
     extractorAnswers(answer({ invoice_number: 'VH-2026-0043', invoice_date: '2026-04-02' }));
     const second = await uploadPurchaseDocument(T.ctx, { filename: 'april.pdf', bytes: pdfBytes() });
     expect(second.contactId).toBe(first.contactId);
-    expect(second.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '4220'), vatCode: 'I21', amountCents: 10000 }]);
+    expect(second.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '612400'), vatCode: 'I21', amountCents: 10000 }]);
   });
 
   it('a horeca supplier remembered as "no deduction" keeps that over the rate on the receipt (B20)', async () => {
@@ -367,22 +367,22 @@ describe('the remembered category per supplier', () => {
     await updatePurchaseDocumentDraft(T.ctx, {
       id: first.id,
       newSupplier: { companyName: 'Café De Hoek', vatId: 'NL000000001B01' },
-      lines: [{ ledgerAccountId: await accountId(T.administrationId, '4320'), vatCodeId: await vatCodeId(T.administrationId, 'IGEEN'), amountCents: 2180 }],
+      lines: [{ ledgerAccountId: await accountId(T.administrationId, '615200'), vatCodeId: await vatCodeId(T.administrationId, 'IGEEN'), amountCents: 2180 }],
     });
     await bookPurchaseDocument(T.ctx, { id: first.id });
     extractorAnswers(lunch);
     const second = await uploadPurchaseDocument(T.ctx, { filename: 'lunch2.pdf', bytes: pdfBytes() });
-    expect(second.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '4320'), vatCode: 'IGEEN', amountCents: 2180, vatCents: null }]);
+    expect(second.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '615200'), vatCode: 'IGEEN', amountCents: 2180, vatCents: null }]);
   });
 
   it('choosing a known supplier on a draft brings its remembered category', async () => {
     const T = await createTenant('Inkoop kiezen');
-    const first = await uploadAndBook(T, answer(), { account: '4230' });
+    const first = await uploadAndBook(T, answer(), { account: '612200' });
     extractorAnswers(answer({ supplier: { name: 'Andere naam op de bon', vat_id: null, enterprise_number: null, country_code: 'NL', iban: null } }));
     const second = await uploadPurchaseDocument(T.ctx, { filename: 'x.pdf', bytes: pdfBytes() });
     expect(second.contactId).toBeNull();
     const linked = await updatePurchaseDocumentDraft(T.ctx, { id: second.id, contactId: first.contactId });
-    expect(linked.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '4230') }]);
+    expect(linked.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '612200') }]);
   });
 });
 
@@ -392,7 +392,7 @@ describe('warnings', () => {
     const doc = await uploadAndBook(
       T,
       answer({ document_type: 'receipt', customer_details_on_document: false, total_amount: '125.35', vat_lines: [{ rate_percent: '9', base_amount: '115.00', vat_amount: '10.35' }] }),
-      { supplier: 'Boekhandel', account: '4600' },
+      { supplier: 'Boekhandel', account: '616000' },
     );
     expect(doc.status).toBe('booked');
     expect(doc.warnings.map((w) => w.code)).toContain('no_customer_details');
@@ -500,8 +500,8 @@ describe('private payment and reversal', () => {
     expect(paid).toMatchObject({ openCents: 0, paid: true });
     expect(paid.privatePaymentEntryIds).toHaveLength(1);
     expect(await bookingLines(doc.id, 'private_payment')).toEqual([
-      ['1600', 12100, null, null],
-      ['0510', -12100, null, null],
+      ['440000', 12100, null, null],
+      ['100100', -12100, null, null],
     ]);
     expect(code(await registerPrivatePayment(T.ctx, { id: doc.id }).catch((x: unknown) => x))).toBe('validation');
     // A paid document cannot be reversed until the payment is.

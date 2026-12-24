@@ -11,15 +11,15 @@ const code = (c: string): VatCodeDef => {
 };
 const acc = (id: string, type: string, systemRole: string | null = null): ManualAccount => ({ id, type, systemRole });
 const A = {
-  bank: acc('1000', 'asset'),
-  debtors: acc('1100', 'asset', 'debtors'),
-  creditors: acc('1600', 'liability', 'creditors'),
-  receivable: acc('1400', 'asset', 'vat_receivable'),
-  payable: acc('1500', 'liability', 'vat_payable'),
-  office: acc('4200', 'expense'),
-  software: acc('4210', 'expense'),
-  revenue: acc('8000', 'revenue'),
-  equity: acc('0500', 'equity', 'equity'),
+  bank: acc('550000', 'asset'),
+  debtors: acc('400000', 'asset', 'debtors'),
+  creditors: acc('440000', 'liability', 'creditors'),
+  receivable: acc('411000', 'asset', 'vat_receivable'),
+  payable: acc('451000', 'liability', 'vat_payable'),
+  office: acc('612000', 'expense'),
+  software: acc('612300', 'expense'),
+  revenue: acc('700000', 'revenue'),
+  equity: acc('100000', 'equity', 'equity'),
 };
 
 describe('buildManualEntryLines (memoriaal, B31)', () => {
@@ -29,8 +29,8 @@ describe('buildManualEntryLines (memoriaal, B31)', () => {
       { account: A.office, amountCents: -12100, description: 'verkeerde rekening' },
     ]);
     expect(lines).toEqual([
-      { accountId: '4210', amountCents: 12100, description: null, vatCode: null, vatRubric: null, vatComponent: null, salesInvoiceId: null, purchaseDocumentId: null },
-      { accountId: '4200', amountCents: -12100, description: 'verkeerde rekening', vatCode: null, vatRubric: null, vatComponent: null, salesInvoiceId: null, purchaseDocumentId: null },
+      { accountId: '612300', amountCents: 12100, description: null, vatCode: null, vatRubric: null, vatComponent: null, salesInvoiceId: null, purchaseDocumentId: null },
+      { accountId: '612000', amountCents: -12100, description: 'verkeerde rekening', vatCode: null, vatRubric: null, vatComponent: null, salesInvoiceId: null, purchaseDocumentId: null },
     ]);
     expect(isBalanced(lines)).toBe(true);
   });
@@ -90,7 +90,7 @@ describe('buildManualEntryLines (memoriaal, B31)', () => {
 });
 
 describe('VAT transfer (B38): rubric-less lines on the VAT accounts, only between VAT accounts', () => {
-  const settlement = acc('1550', 'liability', 'vat_settlement');
+  const settlement = acc('451200', 'liability', 'vat_settlement');
 
   it('moves carried balances of Te betalen and Te vorderen btw to Btw-afdracht without rubrics', () => {
     const lines = buildManualEntryLines([
@@ -99,9 +99,9 @@ describe('VAT transfer (B38): rubric-less lines on the VAT accounts, only betwee
       { account: settlement, amountCents: -21250 },
     ]);
     expect(lines.map((l) => [l.accountId, l.amountCents, l.vatRubric, l.vatComponent])).toEqual([
-      ['1500', 91500, null, null],
-      ['1400', -70250, null, null],
-      ['1550', -21250, null, null],
+      ['451000', 91500, null, null],
+      ['411000', -70250, null, null],
+      ['451200', -21250, null, null],
     ]);
   });
 

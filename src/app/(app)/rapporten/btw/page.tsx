@@ -1,39 +1,55 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Fragment } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { RUBRICS, type Rubric } from '@/core/vat';
+import { type VatPeriodKind, periodsPerYear, vatPeriod, vatPeriodName } from '@/core/periods';
+import { type Grid, GRIDS } from '@/core/vat-report';
 import { requireSessionCtx } from '@/lib/session';
+import { getAdministration } from '@/services/administration';
 import { getVatReport, todayInBelgium } from '@/services/reports';
 import { FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, param, parseYear, qs } from '../shared';
 
 export const metadata: Metadata = { title: 'Btw-overzicht' };
 
-const RUBRIC_SET = new Set<string>(RUBRICS);
+const GRID_SET = new Set<string>(GRIDS);
 
-function currentQuarter(): number {
-  return Math.floor((Number(todayInBelgium().slice(5, 7)) - 1) / 3) + 1;
+/** The frames of the form, with the grids the app knows. */
+const SECTIONS: { title: string; grids: readonly Grid[] }[] = [
+  { title: 'Uitgaande handelingen', grids: ['00', '01', '02', '03', '44', '45', '46', '47', '48', '49'] },
+  { title: 'Inkomende handelingen', grids: ['81', '82', '83', '84', '85', '86', '87', '88'] },
+  { title: 'Verschuldigde btw', grids: ['54', '55', '56', '57', '61', '63'] },
+  { title: 'Aftrekbare btw', grids: ['59', '62', '64'] },
+];
+
+/** "k2" or "m5" in the address bar; the current period by default. */
+function selectedPeriod(value: string | undefined, kind: VatPeriodKind): { kind: VatPeriodKind; number: number } | null {
+  if (value === 'jaar') return null;
+  const m = /^([km])(\d{1,2})$/.exec(value ?? '');
+  const chosen: VatPeriodKind = m?.[1] === 'm' ? 'month' : 'quarter';
+  if (m && Number(m[2]) >= 1 && Number(m[2]) <= periodsPerYear(chosen)) return { kind: chosen, number: Number(m[2]) };
+  return { kind, number: Math.floor((Number(todayInBelgium().slice(5, 7)) - 1) / (12 / periodsPerYear(kind))) + 1 };
 }
 
 export default async function BtwPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
   const year = parseYear(sp);
-  const kw = param(sp, 'kwartaal');
-  const quarter = kw === 'jaar' ? null : kw && ['1', '2', '3', '4'].includes(kw) ? Number(kw) : currentQuarter();
-  const rubricParam = param(sp, 'rubriek');
-  const rubric = rubricParam && RUBRIC_SET.has(rubricParam) ? (rubricParam as Rubric) : undefined;
-  const component = param(sp, 'onderdeel') === 'vat' ? 'vat' : param(sp, 'onderdeel') === 'base' ? 'base' : undefined;
+  const { vatPeriod: usual } = await getAdministration(ctx);
+  const selected = selectedPeriod(param(sp, 'periode'), usual);
+  const gridParam = param(sp, 'rooster');
+  const grid = gridParam && GRID_SET.has(gridParam) ? (gridParam as Grid) : undefined;
   const cursor = param(sp, 'cursor');
 
   const report = await getVatReport(ctx, {
     year,
-    ...(quarter ? { quarter } : {}),
-    ...(rubric ? { drillDown: { rubric, ...(component ? { component } : {}), ...(cursor && /^\d+$/.test(cursor) ? { cursor } : {}) } } : {}),
+    ...(selected ? (selected.kind === 'month' ? { month: selected.number } : { quarter: selected.number }) : {}),
+    ...(grid ? { drillDown: { grid, ...(cursor && /^\d+$/.test(cursor) ? { cursor } : {}) } } : {}),
   });
-  const base = { jaar: year, kwartaal: quarter ?? 'jaar' };
-  const unsupported = new Set<string>(report.unsupportedRubrics);
+  const code = selected ? `${selected.kind === 'month' ? 'm' : 'k'}${selected.number}` : 'jaar';
+  const base = { jaar: year, periode: code };
+  const unsupported = new Set<string>(report.unsupportedGrids);
   const dd = report.drillDown;
 
   const extra = '@max-3xl/main:hidden';
@@ -58,40 +74,55 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
     );
   }
 
-  function amountLink(r: Rubric, c: 'base' | 'vat', cents: number) {
+  function amountLink(g: Grid) {
+    const cents = report.grids[g];
     if (cents === 0) return <Money cents={0} dashZero />;
-    const selected = dd?.rubric === r && dd.component === c;
+    const active = dd?.grid === g;
     return (
       <Link
-        href={`/rapporten/btw${qs({ ...base, rubriek: r, onderdeel: c })}#drilldown`}
-        className={selected ? 'bg-mark px-1 py-0.5 text-mark-foreground underline underline-offset-4' : 'underline-offset-4 hover:underline'}
-        aria-current={selected ? 'true' : undefined}
-        data-testid={`rubric-${r}-${c}`}
+        href={`/rapporten/btw${qs({ ...base, rooster: g })}#drilldown`}
+        className={active ? 'bg-mark px-1 py-0.5 text-mark-foreground underline underline-offset-4' : 'underline-offset-4 hover:underline'}
+        aria-current={active ? 'true' : undefined}
+        data-testid={`grid-${g}`}
       >
-        <Money cents={cents} bare className={selected ? 'text-mark-foreground' : undefined} />
+        <Money cents={cents} bare className={active ? 'text-mark-foreground' : undefined} />
       </Link>
     );
   }
 
-  const periodName = quarter ? `kwartaal ${quarter} ${year}` : String(year);
+  const totalRow = (rooster: string, label: string, cents: number, testId: string) => (
+    <TableRow data-testid={`grid-row-${rooster}`} className="font-semibold">
+      <TableCell className={narrow}>{rooster}</TableCell>
+      <TableCell className={`${wrap} ${narrow}`}>{label}</TableCell>
+      <TableCell className={`text-right ${narrow}`} data-testid={testId}>
+        <Money cents={cents} bare />
+      </TableCell>
+    </TableRow>
+  );
+
+  const periodName = selected ? `${vatPeriodName(selected)} ${year}` : String(year);
+  // Months for whoever files monthly, quarters otherwise; an odd choice from a link stays selectable.
+  const kinds: VatPeriodKind[] = selected && selected.kind !== usual ? [usual, selected.kind] : [usual];
   const wrap = 'whitespace-normal hyphens-auto';
   const narrow = '@max-xl/main:px-1.5';
-  const rubricClass = (r: Rubric) => (dd?.rubric === r && !dd.component ? 'bg-mark px-1 py-0.5 text-mark-foreground' : undefined);
 
   return (
     <div className="max-w-5xl">
       <ReportHeader
         title={`Btw-overzicht, ${periodName}`}
-        description={`Per btw-datum, van ${formatDateNl(report.period.from)} tot en met ${formatDateNl(report.period.to)}. Bedragen in EUR, exact; afronden op hele euro's gebeurt bij het afsluiten.`}
+        description={`Per btw-datum, van ${formatDateNl(report.period.from)} tot en met ${formatDateNl(report.period.to)}. Bedragen in EUR, tot op de cent zoals op de aangifte.`}
       >
         <FilterForm testId="vat-filter">
           <YearSelect year={year} />
-          <FilterField label="Periode" htmlFor="kwartaal">
-            <NativeSelect id="kwartaal" name="kwartaal" defaultValue={quarter ? String(quarter) : 'jaar'} className="w-36">
-              <option value="1">Kwartaal 1</option>
-              <option value="2">Kwartaal 2</option>
-              <option value="3">Kwartaal 3</option>
-              <option value="4">Kwartaal 4</option>
+          <FilterField label="Periode" htmlFor="periode">
+            <NativeSelect id="periode" name="periode" defaultValue={code} className="w-40">
+              {kinds.flatMap((k) =>
+                Array.from({ length: periodsPerYear(k) }, (_, i) => vatPeriod(k, year, i + 1)).map((p) => (
+                  <option key={`${k}${p.number}`} value={`${k === 'month' ? 'm' : 'k'}${p.number}`}>
+                    {vatPeriodName(p).replace(/^./, (c) => c.toUpperCase())}
+                  </option>
+                )),
+              )}
               <option value="jaar">Heel jaar</option>
             </NativeSelect>
           </FilterField>
@@ -112,51 +143,39 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
         <TableHeader>
           <TableRow>
             <TableHead className={`w-16 @max-xl/main:w-8 ${narrow}`}>
-              <span className="@max-xl/main:sr-only">Rubriek</span>
+              <span className="@max-xl/main:sr-only">Rooster</span>
             </TableHead>
             <TableHead className={narrow}>Omschrijving</TableHead>
-            <TableHead className={`w-36 text-right @max-xl/main:w-auto ${narrow}`}>Omzet</TableHead>
-            <TableHead className={`w-36 text-right @max-xl/main:w-auto ${narrow}`}>Btw</TableHead>
+            <TableHead className={`w-40 text-right @max-xl/main:w-auto ${narrow}`}>Bedrag</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {RUBRICS.filter((r) => r !== '5b').map((r) => (
-            <TableRow key={r} data-testid={`rubric-row-${r}`}>
-              <TableCell className={`font-semibold ${narrow}`}>
-                <span className={rubricClass(r)}>{r}</span>
-              </TableCell>
-              <TableCell className={`${wrap} ${narrow}`}>
-                {report.labels[r]}
-                {unsupported.has(r) && <span className="ml-2 text-xs text-muted-foreground">niet ondersteund</span>}
-              </TableCell>
-              <TableCell className={`text-right ${narrow}`}>{amountLink(r, 'base', report.rubrics[r].baseCents)}</TableCell>
-              <TableCell className={`text-right ${narrow}`}>{amountLink(r, 'vat', report.rubrics[r].vatCents)}</TableCell>
-            </TableRow>
+          {SECTIONS.map((section) => (
+            <Fragment key={section.title}>
+              <TableRow>
+                <TableCell colSpan={3} className={`pt-6 text-sm font-medium text-muted-foreground ${narrow}`}>
+                  {section.title}
+                </TableCell>
+              </TableRow>
+              {section.grids.map((g) => (
+                <TableRow key={g} data-testid={`grid-row-${g}`}>
+                  <TableCell className={`font-semibold ${narrow}`}>{g}</TableCell>
+                  <TableCell className={`${wrap} ${narrow}`}>
+                    {report.labels[g]}
+                    {unsupported.has(g) && <span className="ml-2 text-xs text-muted-foreground">vult de app niet in</span>}
+                  </TableCell>
+                  <TableCell className={`text-right ${narrow}`}>{amountLink(g)}</TableCell>
+                </TableRow>
+              ))}
+              {section.title === 'Verschuldigde btw' && totalRow('XX', 'Totaal verschuldigde btw', report.dueCents, 'vat-due')}
+              {section.title === 'Aftrekbare btw' && totalRow('YY', 'Totaal aftrekbare btw', report.deductibleCents, 'vat-deductible')}
+            </Fragment>
           ))}
-          <TableRow data-testid="rubric-row-5a" className="font-semibold">
-            <TableCell className={narrow}>5a</TableCell>
-            <TableCell className={`${wrap} ${narrow}`}>{report.labels['5a']}</TableCell>
-            <TableCell className="text-right" />
-            <TableCell className={`text-right ${narrow}`} data-testid="vat-due5a">
-              <Money cents={report.due5aCents} bare />
-            </TableCell>
-          </TableRow>
-          <TableRow data-testid="rubric-row-5b">
-            <TableCell className={`font-semibold ${narrow}`}>
-              <span className={rubricClass('5b')}>5b</span>
-            </TableCell>
-            <TableCell className={`${wrap} ${narrow}`}>{report.labels['5b']}</TableCell>
-            <TableCell className="text-right" />
-            <TableCell className={`text-right ${narrow}`} data-testid="vat-input5b">
-              {amountLink('5b', 'vat', report.input5bCents)}
-            </TableCell>
-          </TableRow>
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell className={narrow} />
-            <TableCell className={`${wrap} ${narrow}`}>{report.totalCents < 0 ? 'Totaal terug te vragen' : 'Totaal te betalen'}</TableCell>
-            <TableCell className="text-right" />
+            <TableCell className={narrow}>{report.totalCents < 0 ? '72' : '71'}</TableCell>
+            <TableCell className={`${wrap} ${narrow}`}>{report.totalCents < 0 ? 'Terug te krijgen van de Staat' : 'Te betalen aan de Staat'}</TableCell>
             <TableCell className={`text-right ${narrow}`} data-testid="vat-total">
               <Money cents={Math.abs(report.totalCents)} bare />
             </TableCell>
@@ -168,8 +187,7 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
         <section id="drilldown" className="mt-10 flex flex-col gap-3" aria-labelledby="drill-heading" data-testid="vat-drilldown">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="drill-heading" className="text-lg">
-              Rubriek {dd.rubric}
-              {dd.component ? (dd.component === 'base' ? ', omzet' : ', btw') : ''}: boekingsregels
+              Rooster {dd.grid}: boekingsregels
             </h2>
             <Link href={`/rapporten/btw${qs(base)}`} className="inline-flex min-h-10 items-center text-sm underline underline-offset-4">
               Sluiten
@@ -224,59 +242,55 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
               ))}
             </TableBody>
             <TableFooter>
-              {drillTotal(dd.component ? 'Totaal rubriek' : 'Totaal grondslag en btw', dd.totalReportedCents, 'drill-total')}
-              {!dd.component && (
-                <>
-                  {drillTotal('Waarvan grondslag (omzet)', dd.baseCents, 'drill-base')}
-                  {drillTotal('Waarvan btw', dd.vatCents, 'drill-vat')}
-                </>
-              )}
+              {drillTotal('Totaal rooster', dd.totalReportedCents, 'drill-total')}
             </TableFooter>
           </Table>
-          {dd.nextCursor && <NextPageLink href={`/rapporten/btw${qs({ ...base, rubriek: dd.rubric, onderdeel: dd.component, cursor: dd.nextCursor })}#drilldown`} />}
+          {dd.nextCursor && <NextPageLink href={`/rapporten/btw${qs({ ...base, rooster: dd.grid, cursor: dd.nextCursor })}#drilldown`} />}
         </section>
       )}
 
-      <section className="mt-10 flex flex-col gap-3" aria-labelledby="icp-heading" data-testid="icp-list">
-        <h2 id="icp-heading" className="text-lg">
-          ICP-lijst (rubriek 3b)
+      <section className="mt-10 flex flex-col gap-3" aria-labelledby="intra-heading" data-testid="intra-listing">
+        <h2 id="intra-heading" className="text-lg">
+          Intracommunautaire opgave
         </h2>
-        <p className="text-sm text-muted-foreground">De ICP-opgave doe je zelf bij de Belastingdienst; deze lijst helpt je daarbij.</p>
+        <p className="text-sm text-muted-foreground">Goederen (46) en diensten (44) aan btw-plichtige klanten in de EU, met de creditnota’s eraf. Het bestand voor Intervat maak je bij Periodes, nadat de periode is afgesloten.</p>
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead className="@max-xl/main:hidden">Land</TableHead>
               <TableHead className="@max-xl/main:pl-0">Btw-nummer</TableHead>
               <TableHead>Klant</TableHead>
-              <TableHead className="text-right">Diensten</TableHead>
+              <TableHead>Soort</TableHead>
+              <TableHead className="text-right">Bedrag</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {report.icp.items.length === 0 && (
+            {report.intraListing.items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} className="whitespace-normal text-muted-foreground">
+                <TableCell colSpan={5} className="whitespace-normal text-muted-foreground">
                   Geen leveringen of diensten aan EU-klanten in deze periode.
                 </TableCell>
               </TableRow>
             )}
-            {report.icp.items.map((i, n) => (
+            {report.intraListing.items.map((i, n) => (
               <TableRow key={`${i.contactId ?? 'x'}-${n}`}>
                 <TableCell className="@max-xl/main:hidden">{i.countryCode ?? '-'}</TableCell>
                 <TableCell className={`@max-xl/main:pl-0 ${tight}`}>{i.vatId ?? <span className="text-destructive">ontbreekt</span>}</TableCell>
                 <TableCell className={`${wrap} ${tight}`}>{i.name ?? '-'}</TableCell>
+                <TableCell className={tight}>{i.code === 'L' ? 'Goederen' : 'Diensten'}</TableCell>
                 <TableCell className={`text-right ${tight}`}>
-                  <Money cents={i.servicesCents} bare />
+                  <Money cents={i.amountCents} bare />
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
-          {report.icp.items.length > 0 && (
+          {report.intraListing.items.length > 0 && (
             <TableFooter>
               <TableRow>
                 <TableCell className="@max-xl/main:hidden" />
-                <TableCell colSpan={2}>Totaal</TableCell>
+                <TableCell colSpan={3}>Totaal</TableCell>
                 <TableCell className="text-right">
-                  <Money cents={report.icp.totalCents} bare />
+                  <Money cents={report.intraListing.totalCents} bare />
                 </TableCell>
               </TableRow>
             </TableFooter>

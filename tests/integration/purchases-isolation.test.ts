@@ -104,7 +104,7 @@ describe('A never changes B', () => {
     expect(code(await updatePurchaseDocumentDraft(A.ctx, { id: mine.id, contactId: b.contact }).catch((e: unknown) => e))).toBe('validation');
     const lineWith = async (account: string, vat: string) =>
       updatePurchaseDocumentDraft(A.ctx, { id: mine.id, lines: [{ ledgerAccountId: account, vatCodeId: vat, amountCents: 100 }] }).catch((e: unknown) => e);
-    expect(code(await lineWith(await accountId(B.administrationId, '4220'), await vatCodeId(A.administrationId, 'I21')))).toBe('validation');
-    expect(code(await lineWith(await accountId(A.administrationId, '4220'), await vatCodeId(B.administrationId, 'I21')))).toBe('validation');
+    expect(code(await lineWith(await accountId(B.administrationId, '612400'), await vatCodeId(A.administrationId, 'I21')))).toBe('validation');
+    expect(code(await lineWith(await accountId(A.administrationId, '612400'), await vatCodeId(B.administrationId, 'I21')))).toBe('validation');
   });
 });

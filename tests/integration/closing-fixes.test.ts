@@ -63,7 +63,7 @@ async function bookedPurchase(ctx: Ctx, invoiceNumber: string, invoiceDate: stri
   extractorAnswers(answer({ invoice_number: invoiceNumber, invoice_date: invoiceDate, due_date: invoiceDate }));
   const doc = await uploadPurchaseDocument(ctx, { filename: `${invoiceNumber}.pdf`, bytes: pdfBytes() });
   const updated = doc.contactId ? doc : await updatePurchaseDocumentDraft(ctx, { id: doc.id, newSupplier: { companyName: 'Voorbeeld Hosting B.V.', vatId: 'NL000099998B57', countryCode: 'NL' } });
-  const account = await accountId(ctx.administrationId, '4220');
+  const account = await accountId(ctx.administrationId, '612400');
   await updatePurchaseDocumentDraft(ctx, { id: doc.id, lines: updated.lines.map((l) => ({ description: l.description, ledgerAccountId: account, vatCodeId: l.vatCodeId, amountCents: l.amountCents!, vatCents: l.vatCents })) });
   return bookPurchaseDocument(ctx, { id: doc.id });
 }
@@ -76,7 +76,7 @@ const f = { q3Return: '' };
 
 beforeAll(async () => {
   F = await createTenant('Herstel BV');
-  acc = await accounts(F, ['0500', '1190', '1400', '1500', '1550', '1600', '1690', '4200', '4210', '8000']);
+  acc = await accounts(F, ['100000', '416000', '411000', '451000', '451200', '440000', '489000', '612000', '612300', '700000']);
   await completeSeller(F.ctx);
   const customer = await dutchCustomer(F.ctx);
   await finalInvoice(F.ctx, customer.id, { invoiceDate: '2025-02-10', amountCents: 10000 });
@@ -86,15 +86,15 @@ describe('the VAT lock protects the VAT accounts (finding 2, 0008)', () => {
   it('after closing Q1, a rubric-less line on Te vorderen btw in Q1 fails on the database (raw SQL as the app role)', async () => {
     expect(await closeVatQuarter(F.ctx, { year: 2025, quarter: 1 })).toMatchObject({ payableCents: 2100 });
     const err = await inAppTransaction(appCtx(F), async (c) => {
-      await rawEntry(c, F, '2025-03-15', [[acc['1400']!, 500], [acc['4200']!, -500]]);
+      await rawEntry(c, F, '2025-03-15', [[acc['411000']!, 500], [acc['612000']!, -500]]);
     });
     expect(err?.message).toMatch(/VAT period of 2025-03-15 is closed/);
-    expect(await balanceOn(F, acc['1400']!, { vatFrom: '2025-01-01', vatTo: '2025-03-31' })).toBe(0);
+    expect(await balanceOn(F, acc['411000']!, { vatFrom: '2025-01-01', vatTo: '2025-03-31' })).toBe(0);
   });
 
   it('postJournalEntry refuses a rubric-less line on a VAT account outside a VAT transfer (B38)', async () => {
     await expect(
-      postJournalEntry(F.ctx, { date: '2025-05-01', description: 'los', lines: [{ ledgerAccountId: acc['1400']!, amountCents: 500 }, { ledgerAccountId: acc['4200']!, amountCents: -500 }] }),
+      postJournalEntry(F.ctx, { date: '2025-05-01', description: 'los', lines: [{ ledgerAccountId: acc['411000']!, amountCents: 500 }, { ledgerAccountId: acc['612000']!, amountCents: -500 }] }),
     ).rejects.toThrow(/btw-rubriek nodig/);
   });
 });
@@ -103,7 +103,7 @@ describe('a VAT accounts mismatch can be repaired, and a VAT transfer stays out 
   let stray = '';
   it('a stray rubric-less posting blocks Q2; reversing it in the same quarter repairs it', async () => {
     const err = await inAppTransaction(appCtx(F), async (c) => {
-      stray = await rawEntry(c, F, '2025-05-01', [[acc['1400']!, 500], [acc['4200']!, -500]]);
+      stray = await rawEntry(c, F, '2025-05-01', [[acc['411000']!, 500], [acc['612000']!, -500]]);
     });
     expect(err).toBeUndefined();
     expect((await getVatQuarter(F.ctx, { year: 2025, quarter: 2 })).blockers).toMatchObject({ vatAccountsMismatch: true });
@@ -115,7 +115,7 @@ describe('a VAT accounts mismatch can be repaired, and a VAT transfer stays out 
   });
 
   it('a memoriaal VAT transfer (Te vorderen btw to Btw-afdracht, no rubric) is posted and left out of the Q2 closing', async () => {
-    const d = await createManualEntryDraft(F.ctx, { date: '2025-05-03', description: 'Overboeking btw', lines: [{ ledgerAccountId: acc['1400']!, amountCents: 300 }, { ledgerAccountId: acc['1550']!, amountCents: -300 }] });
+    const d = await createManualEntryDraft(F.ctx, { date: '2025-05-03', description: 'Overboeking btw', lines: [{ ledgerAccountId: acc['411000']!, amountCents: 300 }, { ledgerAccountId: acc['451200']!, amountCents: -300 }] });
     const posted = await postManualEntry(F.ctx, { id: d.id });
     expect(posted.status).toBe('posted');
     const q2 = await getVatQuarter(F.ctx, { year: 2025, quarter: 2 });
@@ -123,7 +123,7 @@ describe('a VAT accounts mismatch can be repaired, and a VAT transfer stays out 
     const closed = await closeVatQuarter(F.ctx, { year: 2025, quarter: 2 });
     expect(closed).toMatchObject({ closed: true, payableCents: 0, journalEntryId: null });
     // The transfer stays on the account: it was not swept by the closing.
-    expect(await balanceOn(F, acc['1400']!, { vatFrom: '2025-04-01', vatTo: '2025-06-30' })).toBe(300);
+    expect(await balanceOn(F, acc['411000']!, { vatFrom: '2025-04-01', vatTo: '2025-06-30' })).toBe(300);
   });
 });
 
@@ -226,7 +226,7 @@ describe('closing the year (findings 1, 6)', () => {
 
 describe('memoriaal (findings 10, 15, 18)', () => {
   it('a posted memoriaal is reversed in an open period and shows its reversal; a second reversal is refused clearly', async () => {
-    const d = await createManualEntryDraft(F.ctx, { date: '2026-02-10', description: 'Herindeling', lines: [{ ledgerAccountId: acc['4210']!, amountCents: 1500 }, { ledgerAccountId: acc['4200']!, amountCents: -1500 }] });
+    const d = await createManualEntryDraft(F.ctx, { date: '2026-02-10', description: 'Herindeling', lines: [{ ledgerAccountId: acc['612300']!, amountCents: 1500 }, { ledgerAccountId: acc['612000']!, amountCents: -1500 }] });
     const posted = await postManualEntry(F.ctx, { id: d.id });
     expect(posted).toMatchObject({ reversalEntryId: null, reversedOn: null });
     const reversed = await reverseManualEntry(F.ctx, { id: d.id, date: '2026-02-11' });
@@ -252,8 +252,8 @@ describe('memoriaal (findings 10, 15, 18)', () => {
       date: '2026-03-25',
       description: 'Betaling hoort bij P-2',
       lines: [
-        { ledgerAccountId: acc['1600']!, amountCents: -12100, purchaseDocumentId: doc1.id },
-        { ledgerAccountId: acc['1600']!, amountCents: 12100, purchaseDocumentId: doc2.id },
+        { ledgerAccountId: acc['440000']!, amountCents: -12100, purchaseDocumentId: doc1.id },
+        { ledgerAccountId: acc['440000']!, amountCents: 12100, purchaseDocumentId: doc2.id },
       ],
     });
     await postManualEntry(F.ctx, { id: d.id });
@@ -268,8 +268,8 @@ describe('memoriaal (findings 10, 15, 18)', () => {
       date: '2026-03-26',
       description: 'Op een tegengeboekt stuk',
       lines: [
-        { ledgerAccountId: acc['1600']!, amountCents: 100, purchaseDocumentId: doc3.id },
-        { ledgerAccountId: acc['1690']!, amountCents: -100 },
+        { ledgerAccountId: acc['440000']!, amountCents: 100, purchaseDocumentId: doc3.id },
+        { ledgerAccountId: acc['489000']!, amountCents: -100 },
       ],
     });
     await expect(postManualEntry(F.ctx, { id: d.id })).rejects.toThrow(/tegengeboekt stuk/);
@@ -283,8 +283,8 @@ describe('memoriaal (findings 10, 15, 18)', () => {
         date,
         description: 'Correctie voorbelasting',
         lines: [
-          { ledgerAccountId: acc['1400']!, amountCents: 60000, vatCodeId: i21 },
-          { ledgerAccountId: acc['4200']!, amountCents: -60000 },
+          { ledgerAccountId: acc['411000']!, amountCents: 60000, vatCodeId: i21 },
+          { ledgerAccountId: acc['612000']!, amountCents: -60000 },
         ],
       });
       return postManualEntry(F.ctx, { id: d.id });
@@ -320,9 +320,9 @@ describe('closing and memoriaal services refuse a viewer and a non-member (findi
 describe('the previous year must be closed with a lock (finding 7)', () => {
   it('a previous year without result still has to be closed first', async () => {
     const G = await createTenant('Vorig jaar BV');
-    const g = await accounts(G, ['1190', '1690']);
+    const g = await accounts(G, ['416000', '489000']);
     // 2024: only a balance sheet posting, so its result is 0.
-    const d = await createManualEntryDraft(G.ctx, { date: '2024-12-01', description: 'Vordering', lines: [{ ledgerAccountId: g['1190']!, amountCents: 1000 }, { ledgerAccountId: g['1690']!, amountCents: -1000 }] });
+    const d = await createManualEntryDraft(G.ctx, { date: '2024-12-01', description: 'Vordering', lines: [{ ledgerAccountId: g['416000']!, amountCents: 1000 }, { ledgerAccountId: g['489000']!, amountCents: -1000 }] });
     await postManualEntry(G.ctx, { id: d.id });
     await closeVatQuarter(G.ctx, { year: 2024, quarter: 4 });
     for (const q of [1, 2, 3, 4]) await closeVatQuarter(G.ctx, { year: 2025, quarter: q });
@@ -340,7 +340,7 @@ describe('an XAF-imported year (findings 3, 7, 20; O12, B39)', () => {
   beforeAll(async () => {
     H = await createTenant('Import BV');
     await importAuditfile(H.ctx);
-    h = await accounts(H, ['0500', '1400', '1500', '1550']);
+    h = await accounts(H, ['100000', '411000', '451000', '451200']);
   });
 
   it('imported history cannot be reversed: a clear message', async () => {
@@ -365,21 +365,21 @@ describe('an XAF-imported year (findings 3, 7, 20; O12, B39)', () => {
   });
 
   it('O12: the carried VAT balances move to Btw-afdracht with a transfer in Q1 2026, which Q1 does not sweep', async () => {
-    const p = await balanceOn(H, h['1500']!, { to: '2025-12-31' });
-    const r = await balanceOn(H, h['1400']!, { to: '2025-12-31' });
+    const p = await balanceOn(H, h['451000']!, { to: '2025-12-31' });
+    const r = await balanceOn(H, h['411000']!, { to: '2025-12-31' });
     expect(p !== 0 || r !== 0).toBe(true);
     const lines = [
-      ...(p !== 0 ? [{ ledgerAccountId: h['1500']!, amountCents: -p }] : []),
-      ...(r !== 0 ? [{ ledgerAccountId: h['1400']!, amountCents: -r }] : []),
-      { ledgerAccountId: h['1550']!, amountCents: p + r },
+      ...(p !== 0 ? [{ ledgerAccountId: h['451000']!, amountCents: -p }] : []),
+      ...(r !== 0 ? [{ ledgerAccountId: h['411000']!, amountCents: -r }] : []),
+      { ledgerAccountId: h['451200']!, amountCents: p + r },
     ];
     const d = await createManualEntryDraft(H.ctx, { date: '2026-01-02', description: 'Btw-saldi 2025 naar Btw-afdracht', lines });
     await postManualEntry(H.ctx, { id: d.id });
     const q1 = await getVatQuarter(H.ctx, { year: 2026, quarter: 1 });
     expect(q1).toMatchObject({ canClose: true, payableCents: 0, blockers: { vatAccountsMismatch: false, previousQuarterOpen: null } });
     await closeVatQuarter(H.ctx, { year: 2026, quarter: 1 });
-    expect(await balanceOn(H, h['1500']!)).toBe(0);
-    expect(await balanceOn(H, h['1400']!)).toBe(0);
+    expect(await balanceOn(H, h['451000']!)).toBe(0);
+    expect(await balanceOn(H, h['411000']!)).toBe(0);
   });
 });
 
@@ -388,7 +388,7 @@ describe('an XAF-imported year (findings 3, 7, 20; O12, B39)', () => {
 describe('closing a quarter waits for a booking that is still running (finding 18)', () => {
   it('the closing includes a VAT booking that commits while the closing waits for the period guard', async () => {
     const C = await createTenant('Gelijktijdig BV');
-    const c = await accounts(C, ['1190', '1500', '8000']);
+    const c = await accounts(C, ['416000', '451000', '700000']);
     const v21 = await vatCodeId(C.administrationId, 'V21');
     await completeSeller(C.ctx);
     await finalInvoice(C.ctx, (await dutchCustomer(C.ctx)).id, { invoiceDate: '2025-02-10', amountCents: 10000 });
@@ -398,9 +398,9 @@ describe('closing a quarter waits for a booking that is still running (finding 1
       await client.query(`select set_config('app.user_id', $1, true), set_config('app.administration_id', $2, true)`, [C.userId, C.administrationId]);
       await client.query(`select pg_advisory_xact_lock_shared(app.period_guard_key($1::uuid))`, [C.administrationId]);
       await rawEntry(client, C, '2025-03-01', [
-        [c['1190']!, 12100],
-        [c['8000']!, -10000, v21, '1a', 'base'],
-        [c['1500']!, -2100, v21, '1a', 'vat'],
+        [c['416000']!, 12100],
+        [c['700000']!, -10000, v21, '1a', 'base'],
+        [c['451000']!, -2100, v21, '1a', 'vat'],
       ]);
       const closing = closeVatQuarter(C.ctx, { year: 2025, quarter: 1 });
       await new Promise((r) => setTimeout(r, 300));
@@ -417,8 +417,8 @@ describe('the 0006 closing rules in the database (raw SQL as the app role, findi
   let r: Record<string, string>;
   beforeAll(async () => {
     R = await createTenant('Regels BV');
-    r = await accounts(R, ['0500', '1190', '1550', '8000']);
-    const d = await createManualEntryDraft(R.ctx, { date: '2024-03-01', description: 'Omzet zonder btw', lines: [{ ledgerAccountId: r['1190']!, amountCents: 5000 }, { ledgerAccountId: r['8000']!, amountCents: -5000 }] });
+    r = await accounts(R, ['100000', '416000', '451200', '700000']);
+    const d = await createManualEntryDraft(R.ctx, { date: '2024-03-01', description: 'Omzet zonder btw', lines: [{ ledgerAccountId: r['416000']!, amountCents: 5000 }, { ledgerAccountId: r['700000']!, amountCents: -5000 }] });
     await postManualEntry(R.ctx, { id: d.id });
   });
 

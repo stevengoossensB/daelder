@@ -73,8 +73,8 @@ describe('bank services: A sees and changes nothing of B', () => {
     expect(code(await reverseBankBooking(A.ctx, { id: b.booked }).catch((e: unknown) => e))).toBe('not_found');
     const own = (await listBankTransactions(A.ctx, { limit: 1 })).items[0]!;
     expect(code(await bookBankTransaction(A.ctx, { id: own.id, booking: { type: 'match', items: [{ kind: 'sales_invoice', id: b.invoice }] } }).catch((e: unknown) => e))).toBe('validation');
-    expect(code(await bookBankTransaction(A.ctx, { id: own.id, booking: { type: 'direct', ledgerAccountId: await accountId(B.administrationId, '4900') } }).catch((e: unknown) => e))).toBe('not_found');
-    expect(code(await bookBankTransaction(A.ctx, { id: own.id, booking: { type: 'direct', ledgerAccountId: await accountId(A.administrationId, '4900'), vatCodeId: await vatCodeId(B.administrationId, 'I21') } }).catch((e: unknown) => e))).toBe('not_found');
+    expect(code(await bookBankTransaction(A.ctx, { id: own.id, booking: { type: 'direct', ledgerAccountId: await accountId(B.administrationId, '619000') } }).catch((e: unknown) => e))).toBe('not_found');
+    expect(code(await bookBankTransaction(A.ctx, { id: own.id, booking: { type: 'direct', ledgerAccountId: await accountId(A.administrationId, '619000'), vatCodeId: await vatCodeId(B.administrationId, 'I21') } }).catch((e: unknown) => e))).toBe('not_found');
     expect(code(await bookBankTransaction(A.ctx, { id: own.id, booking: { type: 'match', items: [{ kind: 'purchase_document', id: b.purchase }] } }).catch((e: unknown) => e))).toBe('validation');
     expect(await confirmRuleProposals(A.ctx, { ids: [b.open] })).toEqual({ booked: [], failed: [] });
     const r = await asOwner<{ entry: string | null }>('select journal_entry_id as entry from bank_transactions where id = $1', [b.open]);
@@ -84,13 +84,13 @@ describe('bank services: A sees and changes nothing of B', () => {
   it('A cannot import into, rename or link the ledger account of B', async () => {
     expect(code(await importBankFile(A.ctx, { filename: 'x.csv', bytes: CSV_FIXTURE, bankAccountId: b.account }).catch((e: unknown) => e))).toBe('not_found');
     expect(code(await updateBankAccount(A.ctx, { id: b.account, name: 'Overgenomen' }).catch((e: unknown) => e))).toBe('not_found');
-    expect(code(await createBankAccount(A.ctx, { iban: 'NL20TEST0000000001', name: 'X', ledgerAccountId: await accountId(B.administrationId, '1000') }).catch((e: unknown) => e))).toBe('not_found');
+    expect(code(await createBankAccount(A.ctx, { iban: 'NL20TEST0000000001', name: 'X', ledgerAccountId: await accountId(B.administrationId, '550000') }).catch((e: unknown) => e))).toBe('not_found');
   });
 
   it('A cannot change or delete a rule of B, or create one on an account of B', async () => {
     expect(code(await updateBookingRule(A.ctx, { id: b.rule, isActive: false }).catch((e: unknown) => e))).toBe('not_found');
     expect(code(await deleteBookingRule(A.ctx, { id: b.rule }).catch((e: unknown) => e))).toBe('not_found');
-    expect(code(await createBookingRule(A.ctx, { name: 'X', matchField: 'description', matchValue: 'x', ledgerAccountId: await accountId(B.administrationId, '4900') }).catch((e: unknown) => e))).toBe('not_found');
+    expect(code(await createBookingRule(A.ctx, { name: 'X', matchField: 'description', matchValue: 'x', ledgerAccountId: await accountId(B.administrationId, '619000') }).catch((e: unknown) => e))).toBe('not_found');
     expect((await listBookingRules(B.ctx)).items[0]).toMatchObject({ id: b.rule, isActive: true });
   });
 
@@ -111,7 +111,7 @@ describe('bank services: A sees and changes nothing of B', () => {
       await c.end();
     }
     const err = await inAppTransaction({ userId: A.userId, administrationId: A.administrationId }, async (c) => {
-      await c.query(`insert into booking_rules (administration_id, name, match_field, match_operator, match_value, action, ledger_account_id) values ($1, 'x', 'description', 'contains', 'x', 'book', $2)`, [A.administrationId, await accountId(B.administrationId, '4900')]);
+      await c.query(`insert into booking_rules (administration_id, name, match_field, match_operator, match_value, action, ledger_account_id) values ($1, 'x', 'description', 'contains', 'x', 'book', $2)`, [A.administrationId, await accountId(B.administrationId, '619000')]);
     });
     expect(err).toBeInstanceOf(Error);
     const seen = await inAppTransaction({ userId: A.userId, administrationId: A.administrationId }, async (c) => {

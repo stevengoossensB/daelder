@@ -23,7 +23,7 @@ const rows = (lines: JournalLineDraft[]): Row[] =>
 describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () => {
   it.each<[string, Row[]]>([
     ['V21', [['DEB', 12100, null, null], ['OMZET', -10000, '1a', 'base'], ['BTW_TB', -2100, '1a', 'vat']]],
-    ['V9', [['DEB', 10900, null, null], ['OMZET', -10000, '1b', 'base'], ['BTW_TB', -900, '1b', 'vat']]],
+    ['V6', [['DEB', 10900, null, null], ['OMZET', -10000, '1b', 'base'], ['BTW_TB', -900, '1b', 'vat']]],
     ['V0', [['DEB', 10000, null, null], ['OMZET', -10000, '1e', 'base']]],
     ['VVERL', [['DEB', 10000, null, null], ['OMZET', -10000, '1e', 'base']]],
     ['VEUD', [['DEB', 10000, null, null], ['OMZET', -10000, '3b', 'base']]],
@@ -39,7 +39,7 @@ describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () =>
   it('a credit note is the exact mirror image of the invoice', () => {
     const lines = [
       { accountId: 'OMZET', amountCents: 1250, vatCode: 'V21' },
-      { accountId: 'OMZET', amountCents: 1150, vatCode: 'V9' },
+      { accountId: 'OMZET', amountCents: 1150, vatCode: 'V6' },
       { accountId: 'OMZET_EU', amountCents: 333, vatCode: 'VEUD' },
     ];
     const invoice = buildSalesEntry({ kind: 'invoice', lines, codes, accounts: salesAccounts });
@@ -55,7 +55,7 @@ describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () =>
         { accountId: 'OMZET', amountCents: 250, vatCode: 'V21' },
         { accountId: 'OMZET', amountCents: 250, vatCode: 'V21' },
         { accountId: 'OMZET', amountCents: 250, vatCode: 'V21' },
-        { accountId: 'OMZET', amountCents: 1150, vatCode: 'V9' },
+        { accountId: 'OMZET', amountCents: 1150, vatCode: 'V6' },
       ],
       codes,
       accounts: salesAccounts,
@@ -77,7 +77,7 @@ describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () =>
 describe('purchase entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () => {
   it.each<[string, Row[]]>([
     ['I21', [['KOST', 10000, null, null], ['BTW_TV', 2100, '5b', 'vat'], ['CRED', -12100, null, null]]],
-    ['I9', [['KOST', 10000, null, null], ['BTW_TV', 900, '5b', 'vat'], ['CRED', -10900, null, null]]],
+    ['I6', [['KOST', 10000, null, null], ['BTW_TV', 900, '5b', 'vat'], ['CRED', -10900, null, null]]],
     ['IGEEN', [['KOST', 10000, null, null], ['CRED', -10000, null, null]]],
     ['IVERL', [['KOST', 10000, '2a', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '2a', 'vat'], ['CRED', -10000, null, null]]],
     ['IEUD', [['KOST', 10000, '4b', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '4b', 'vat'], ['CRED', -10000, null, null]]],

@@ -36,11 +36,11 @@ const ctxA = () => ({ userId: A.userId, administrationId: A.administrationId });
 beforeAll(async () => {
   A = await createTenant('Constraints A');
   B = await createTenant('Constraints B');
-  bank = await accountId(A.administrationId, '1000');
-  revenue = await accountId(A.administrationId, '8000');
-  payable = await accountId(A.administrationId, '1500');
+  bank = await accountId(A.administrationId, '550000');
+  revenue = await accountId(A.administrationId, '700000');
+  payable = await accountId(A.administrationId, '451000');
   v21 = await vatCodeId(A.administrationId, 'V21');
-  bRevenue = await accountId(B.administrationId, '8000');
+  bRevenue = await accountId(B.administrationId, '700000');
 });
 
 describe('journal constraints as app role', () => {
@@ -154,9 +154,9 @@ describe('journal constraints as app role', () => {
 
     it('an entry with VAT lines whose VAT date falls in a full lock fails, even if its date is open (M3)', async () => {
       const ieud = await vatCodeId(A.administrationId, 'IEUD');
-      const receivable = await accountId(A.administrationId, '1400');
-      const creditors = await accountId(A.administrationId, '1600');
-      const cost = await accountId(A.administrationId, '4210');
+      const receivable = await accountId(A.administrationId, '411000');
+      const creditors = await accountId(A.administrationId, '440000');
+      const cost = await accountId(A.administrationId, '612300');
       const err = await inAppTransaction(ctxA(), async (c) => {
         await insertEntry(
           c,
@@ -203,7 +203,7 @@ describe('journal constraints as app role', () => {
 
     it('a lock of A does not block B', async () => {
       const err = await inAppTransaction({ userId: B.userId, administrationId: B.administrationId }, async (c) => {
-        await insertEntry(c, '2025-06-30', [[bRevenue, 100], [await accountId(B.administrationId, '1000'), -100]], B.administrationId);
+        await insertEntry(c, '2025-06-30', [[bRevenue, 100], [await accountId(B.administrationId, '550000'), -100]], B.administrationId);
       });
       expect(err).toBeUndefined();
     });
@@ -328,7 +328,7 @@ describe('journal constraints as app role', () => {
 
     it('a rubric that does not belong to the VAT code fails (M4)', async () => {
       const i21 = await vatCodeId(A.administrationId, 'I21');
-      const cost = await accountId(A.administrationId, '4210');
+      const cost = await accountId(A.administrationId, '612300');
       const err = await inAppTransaction(ctxA(), async (c) => {
         await insertEntry(c, '2026-04-02', [[cost, 2100, i21, '1a', 'vat'], [bank, -2100]]);
       });
@@ -364,7 +364,7 @@ describe('journal constraints as app role', () => {
     });
 
     it('a system account cannot change type, even without lines (K1)', async () => {
-      const debtors = await accountId(A.administrationId, '1100');
+      const debtors = await accountId(A.administrationId, '400000');
       const err = await inAppTransaction(ctxA(), async (c) => {
         await c.query(`update ledger_accounts set type = 'expense' where id = $1`, [debtors]);
       });

@@ -5,30 +5,56 @@ import winstEnVerlies from '../../tests/fixtures/verwacht/winst-en-verlies.json'
 import { isBalanced } from './journal';
 import { STANDARD_CHART } from './seed-data';
 import { buildTestAdministrationEntries } from './test-administration';
-import { sumByRubric } from './vat-report';
+import { type Grid, negativeGrids, purchaseGrid, sumGrids } from './vat-report';
 
 const entries = buildTestAdministrationEntries((code) => code);
 const allLines = entries.flatMap((e) => e.lines);
 
-describe('sumByRubric', () => {
+type Line = Parameters<typeof sumGrids>[0][number];
+const base = (vatRubric: Line['vatRubric'], amountCents: number, accountCode?: string): Line => ({ amountCents, vatRubric, vatComponent: 'base', accountCode });
+const vat = (vatRubric: Line['vatRubric'], amountCents: number): Line => ({ amountCents, vatRubric, vatComponent: 'vat' });
+
+describe('purchaseGrid (BE2)', () => {
   it.each([
-    ['sales base and VAT are reported positive', [{ amountCents: -10000, vatRubric: '1a', vatComponent: 'base' }, { amountCents: -2100, vatRubric: '1a', vatComponent: 'vat' }], '1a', 10000, 2100],
-    ['a credit note reduces the same rubric (O4)', [{ amountCents: 10000, vatRubric: '1a', vatComponent: 'base' }, { amountCents: 2100, vatRubric: '1a', vatComponent: 'vat' }], '1a', -10000, -2100],
-    ['reverse charge: base debit, VAT credit, both positive', [{ amountCents: 8000, vatRubric: '4b', vatComponent: 'base' }, { amountCents: -1680, vatRubric: '4b', vatComponent: 'vat' }], '4b', 8000, 1680],
-    ['input VAT 5b is a debit', [{ amountCents: 1680, vatRubric: '5b', vatComponent: 'vat' }], '5b', 0, 1680],
-    ['3b only has a base', [{ amountCents: -40000, vatRubric: '3b', vatComponent: 'base' }], '3b', 40000, 0],
-  ] as const)('%s', (_n, lines, rubric, base, vat) => {
-    const r = sumByRubric(lines);
-    expect(r.rubrics[rubric]).toEqual({ baseCents: base, vatCents: vat });
+    ['604000', '81'],
+    ['602000', '81'],
+    ['612300', '82'],
+    ['650000', '82'],
+    ['240100', '83'],
+    ['416000', '82'],
+    [null, '82'],
+  ])('%s -> %s', (code, grid) => {
+    expect(purchaseGrid(code)).toBe(grid);
+  });
+});
+
+describe('sumGrids', () => {
+  it.each<[string, Line[], Partial<Record<Grid, number>>, number]>([
+    ['a sale at 21%', [base('03', -10000), vat('54', -2100)], { '03': 10000, '54': 2100 }, 2100],
+    ['a sales credit note has its own grids', [base('49', 10000), vat('64', 2100)], { '49': 10000, '64': 2100 }, -2100],
+    ['a purchase of goods', [base('IN', 10000, '604000'), vat('59', 2100)], { '81': 10000, '59': 2100 }, -2100],
+    ['a fixed asset', [base('IN', 10000, '240100'), vat('59', 2100)], { '83': 10000, '59': 2100 }, -2100],
+    ['a purchase credit note lowers 82 and is in 85 and 63', [base('INC', -10000, '612300'), vat('63', -2100)], { '82': -10000, '85': 10000, '63': 2100 }, 2100],
+    ['a service from the EU', [base('88', 8000, '612300'), vat('55', -1680), vat('59', 1680)], { '82': 8000, '88': 8000, '55': 1680, '59': 1680 }, 0],
+    ['work by a co-contractor', [base('87', 10000, '602000'), vat('56', -2100), vat('59', 2100)], { '81': 10000, '87': 10000, '56': 2100, '59': 2100 }, 0],
+    ['a credit note on an EU service', [base('88C', -8000, '612300'), vat('62', 1680), vat('62', -1680)], { '82': -8000, '88': -8000, '84': 8000 }, 0],
+    ['an EU service only has a base', [base('44', -40000)], { '44': 40000 }, 0],
+    ['lines without a tag count nowhere', [{ amountCents: 5, vatRubric: null, vatComponent: null }], {}, 0],
+  ])('%s', (_name, lines, grids, total) => {
+    const r = sumGrids(lines);
+    expect(Object.fromEntries(Object.entries(r.grids).filter(([, c]) => c !== 0))).toEqual(grids);
+    expect(r.totalCents).toBe(total);
+    expect(r.dueCents - r.deductibleCents).toBe(total);
   });
 
-  it('ignores lines without rubric', () => {
-    expect(sumByRubric([{ amountCents: 5, vatRubric: null, vatComponent: null }]).totalCents).toBe(0);
+  it('negativeGrids names what the form cannot hold (BE6)', () => {
+    expect(negativeGrids(sumGrids([base('INC', -10000, '612300')]))).toEqual(['82']);
+    expect(negativeGrids(sumGrids([base('03', -10000)]))).toEqual([]);
   });
 });
 
 describe('fixed test administration (hand-calculated in tests/fixtures/verwacht)', () => {
-  it('books every standard VAT code at least once and contains a credit note', () => {
+  it('books the VAT codes of its documents and contains a credit note', () => {
     const used = new Set(entries.flatMap((e) => e.document.lines.map((l) => l.vatCode)));
     expect(used.size).toBe(14);
     expect(entries.some((e) => e.document.documentKind === 'credit_note')).toBe(true);
@@ -41,7 +67,7 @@ describe('fixed test administration (hand-calculated in tests/fixtures/verwacht)
   it('VAT return equals btw-overzicht.json', () => {
     const { _toelichting, ...expected } = btwOverzicht;
     void _toelichting;
-    expect(sumByRubric(allLines)).toEqual(expected);
+    expect(sumGrids(allLines.map((l) => ({ ...l, accountCode: l.accountId })))).toEqual(expected);
   });
 
   it('profit and loss and balance sheet equal the hand-calculated values', () => {

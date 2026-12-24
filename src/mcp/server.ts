@@ -40,7 +40,7 @@ export async function run<T extends object>(fn: () => Promise<T>) {
 }
 
 export function createMcpServer(ctx: Ctx): McpServer {
-  const server = new McpServer({ name: 'daelder', version: '0.2.0' });
+  const server = new McpServer({ name: 'dossio', version: '0.2.0' });
 
   server.registerTool(
     'get_administration',

@@ -53,7 +53,7 @@ export function ExportPanel({ years, defaultYear }: { years: number[]; defaultYe
       </section>
       <section className="flex flex-col gap-3 border-t border-rule pt-4 pb-8">
         <h2 className="text-lg">Jaaroverzicht</h2>
-        <p className="text-sm text-muted-foreground">Winst en verlies, balans per 31 december en de btw per kwartaal.</p>
+        <p className="text-sm text-muted-foreground">Winst en verlies, balans per 31 december en de btw per aangifteperiode. De bestanden voor Intervat staan bij Periodes en bij de Klantenlisting.</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-2">
             <Label htmlFor="export-year">Jaar</Label>

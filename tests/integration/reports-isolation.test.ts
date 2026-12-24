@@ -97,7 +97,7 @@ describe('report services: A sees nothing of B', () => {
   it('profit and loss, balance sheet, trial balance and year overview contain only A', async () => {
     expect(await getProfitAndLoss(A.ctx, { year: 2026 })).toMatchObject({ revenueTotalCents: 10000, expenseTotalCents: 0 });
     const bs = await getBalanceSheet(A.ctx, { date: '2026-12-31' });
-    expect(bs.balances).toEqual({ '1000': 2500, '1100': 12100, '1500': -2100, '0510': -2500 });
+    expect(bs.balances).toEqual({ '550000': 2500, '400000': 12100, '451000': -2100, '100100': -2500 });
     expect(bs).toMatchObject({ assetsCents: 14600, liabilitiesCents: 2100, equityCents: 2500, resultCents: 10000, balanced: true });
     const tb = await getTrialBalance(A.ctx, { year: 2026 });
     expect(tb.items.reduce((s, r) => s + r.debitCents, 0)).toBe(12100 + 2500);
@@ -113,7 +113,7 @@ describe('report services: A sees nothing of B', () => {
     expect(all.items.map((e) => e.sourceType).sort()).toEqual(['bank_transaction', 'sales_invoice']);
     const bIds = new Set(await idsOf(B.administrationId));
     expect(JSON.stringify(all).match(/[0-9a-f-]{36}/g)!.filter((id) => bIds.has(id))).toEqual([]);
-    const bBank = await accountId(B.administrationId, '1000');
+    const bBank = await accountId(B.administrationId, '550000');
     expect((await searchJournalEntries(A.ctx, { ledgerAccountId: bBank })).items).toEqual([]);
     expect(code(await getLedgerAccountStatement(A.ctx, { ledgerAccountId: bBank, year: 2026 }).catch((e: unknown) => e))).toBe('not_found');
     expect((await searchJournalEntries(A.ctx, { search: 'Klant van B' })).items).toEqual([]);
@@ -141,7 +141,7 @@ describe('report services: A sees nothing of B', () => {
       ['getBalanceSheet', () => getBalanceSheet(ctx, { date: '2026-12-31' })],
       ['getTrialBalance', () => getTrialBalance(ctx, { year: 2026 })],
       ['listOpenItems', () => listOpenItems(ctx)],
-      ['getLedgerAccountStatement', async () => getLedgerAccountStatement(ctx, { ledgerAccountId: await accountId(B.administrationId, '1000'), year: 2026 })],
+      ['getLedgerAccountStatement', async () => getLedgerAccountStatement(ctx, { ledgerAccountId: await accountId(B.administrationId, '550000'), year: 2026 })],
       ['searchJournalEntries', () => searchJournalEntries(ctx)],
       ['getDashboard', () => getDashboard(ctx)],
       ['getWorkCounts', () => getWorkCounts(ctx)],

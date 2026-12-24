@@ -19,7 +19,7 @@ export const ACCESS_TOKEN_TTL_SECONDS = 600;
 function createAuth() {
   const appUrl = env().APP_URL;
   return betterAuth({
-    appName: 'Daelder',
+    appName: 'Dossio',
     baseURL: appUrl,
     secret: env().BETTER_AUTH_SECRET,
     database: drizzleAdapter(drizzle(authPool()), { provider: 'pg', schema: authSchema, usePlural: true }),
@@ -31,7 +31,7 @@ function createAuth() {
     },
     plugins: [
       passkey({
-        rpName: 'Daelder',
+        rpName: 'Dossio',
         // No public sign-up: a passkey is registered with a one-time link from scripts/create-user,
         // passed as the WebAuthn `context`, or by a signed-in user.
         registration: {

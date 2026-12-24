@@ -138,12 +138,12 @@ describe('periods', () => {
 describe('profit and loss', () => {
   it('revenue is reported positive, expenses positive, result is revenue minus expenses', () => {
     const lines = [
-      ...entry('2026-01-10', [['1100', 12100], ['8000', -10000], ['1500', -2100]]),
-      ...entry('2026-01-11', [['4210', 5000], ['1400', 1050], ['1600', -6050]]),
+      ...entry('2026-01-10', [['400000', 12100], ['700000', -10000], ['451000', -2100]]),
+      ...entry('2026-01-11', [['612300', 5000], ['411000', 1050], ['440000', -6050]]),
     ];
     const pl = profitAndLoss(ACCOUNTS, lines, { from: '2026-01-01', to: '2026-03-31' });
-    expect(pl.revenue).toEqual([{ accountId: '8000', code: '8000', name: 'Omzet', amountCents: 10000 }]);
-    expect(pl.expenses).toEqual([{ accountId: '4210', code: '4210', name: 'Software en abonnementen', amountCents: 5000 }]);
+    expect(pl.revenue).toEqual([{ accountId: '700000', code: '700000', name: 'Omzet', amountCents: 10000 }]);
+    expect(pl.expenses).toEqual([{ accountId: '612300', code: '612300', name: 'Software en abonnementen', amountCents: 5000 }]);
     expect(pl).toMatchObject({ revenueTotalCents: 10000, expenseTotalCents: 5000, resultCents: 5000 });
   });
 
@@ -153,34 +153,34 @@ describe('profit and loss', () => {
     ['a line on the last day', '2026-03-31', 700],
     ['a line after the period', '2026-04-01', 0],
   ] as const)('%s', (_n, date, revenue) => {
-    const pl = profitAndLoss(ACCOUNTS, entry(date, [['1100', 700], ['8900', -700]]), quarterPeriod(2026, 1));
+    const pl = profitAndLoss(ACCOUNTS, entry(date, [['400000', 700], ['743000', -700]]), quarterPeriod(2026, 1));
     expect(pl.revenueTotalCents).toBe(revenue);
   });
 
   it('a credit note on an expense account lowers the expense; an account netting to zero is left out', () => {
-    const lines = [...entry('2026-02-01', [['4210', 8000], ['1600', -8000]]), ...entry('2026-02-02', [['1600', 1000], ['4210', -1000]]), ...entry('2026-02-03', [['4520', 300], ['1000', -300]]), ...entry('2026-02-04', [['1000', 300], ['4520', -300]])];
+    const lines = [...entry('2026-02-01', [['612300', 8000], ['440000', -8000]]), ...entry('2026-02-02', [['440000', 1000], ['612300', -1000]]), ...entry('2026-02-03', [['657000', 300], ['550000', -300]]), ...entry('2026-02-04', [['550000', 300], ['657000', -300]])];
     const pl = profitAndLoss(ACCOUNTS, lines, quarterPeriod(2026, 1));
-    expect(toRecord(pl.expenses)).toEqual({ '4210': 7000 });
+    expect(toRecord(pl.expenses)).toEqual({ '612300': 7000 });
   });
 
   it('the year-end closing entry is not part of the profit and loss', () => {
-    const lines = [...entry('2026-12-01', [['1100', 500], ['8000', -500]]), ...entry('2026-12-31', [['8000', 500], ['0500', -500]], { sourceType: 'year_close', fiscalYearClosingId: 'closing2026' })];
+    const lines = [...entry('2026-12-01', [['400000', 500], ['700000', -500]]), ...entry('2026-12-31', [['700000', 500], ['100000', -500]], { sourceType: 'year_close', fiscalYearClosingId: 'closing2026' })];
     expect(profitAndLoss(ACCOUNTS, lines, yearPeriod(2026)).resultCents).toBe(500);
   });
 
   it('only the entry of a fiscal year closing is left out, not any entry with source year_close', () => {
     // Imported history (phase 5) may carry source year_close without a closing row: it counts.
-    const lines = [...entry('2026-12-01', [['1100', 500], ['8000', -500]]), ...entry('2026-12-31', [['8000', 200], ['0500', -200]], { sourceType: 'year_close' })];
+    const lines = [...entry('2026-12-01', [['400000', 500], ['700000', -500]]), ...entry('2026-12-31', [['700000', 200], ['100000', -200]], { sourceType: 'year_close' })];
     expect(profitAndLoss(ACCOUNTS, lines, yearPeriod(2026)).resultCents).toBe(300);
   });
 
   it('a loss is a negative result', () => {
-    const pl = profitAndLoss(ACCOUNTS, entry('2026-05-01', [['4100', 2500], ['0510', -2500]]), yearPeriod(2026));
+    const pl = profitAndLoss(ACCOUNTS, entry('2026-05-01', [['610000', 2500], ['100100', -2500]]), yearPeriod(2026));
     expect(pl.resultCents).toBe(-2500);
   });
 
   it('refuses a line on an unknown account', () => {
-    expect(() => profitAndLoss(ACCOUNTS, entry('2026-05-01', [['9999', 1], ['1000', -1]]), yearPeriod(2026))).toThrow(/unknown ledger account/i);
+    expect(() => profitAndLoss(ACCOUNTS, entry('2026-05-01', [['9999', 1], ['550000', -1]]), yearPeriod(2026))).toThrow(/unknown ledger account/i);
   });
 
   it('the fixed test administration equals winst-en-verlies.json', () => {
@@ -198,34 +198,34 @@ describe('profit and loss', () => {
 describe('balance sheet', () => {
   it('assets = liabilities + equity + result of the current year, from lines up to the date', () => {
     const lines = [
-      ...entry('2026-01-02', [['1000', 100000], ['0510', -100000]]),
-      ...entry('2026-01-10', [['1100', 12100], ['8000', -10000], ['1500', -2100]]),
-      ...entry('2026-01-11', [['4210', 5000], ['1400', 1050], ['1600', -6050]]),
-      ...entry('2026-02-01', [['1000', 99], ['8900', -99]]),
+      ...entry('2026-01-02', [['550000', 100000], ['100100', -100000]]),
+      ...entry('2026-01-10', [['400000', 12100], ['700000', -10000], ['451000', -2100]]),
+      ...entry('2026-01-11', [['612300', 5000], ['411000', 1050], ['440000', -6050]]),
+      ...entry('2026-02-01', [['550000', 99], ['743000', -99]]),
     ];
     const b = balanceSheet(ACCOUNTS, lines, '2026-01-31');
-    expect(toRecord(b.assets)).toEqual({ '1000': 100000, '1100': 12100, '1400': 1050 });
-    expect(toRecord(b.liabilities)).toEqual({ '1500': 2100, '1600': 6050 });
-    expect(toRecord(b.equity)).toEqual({ '0510': 100000 });
-    expect(b.balances).toEqual({ '1000': 100000, '1100': 12100, '1400': 1050, '1500': -2100, '1600': -6050, '0510': -100000 });
+    expect(toRecord(b.assets)).toEqual({ '550000': 100000, '400000': 12100, '411000': 1050 });
+    expect(toRecord(b.liabilities)).toEqual({ '451000': 2100, '440000': 6050 });
+    expect(toRecord(b.equity)).toEqual({ '100100': 100000 });
+    expect(b.balances).toEqual({ '550000': 100000, '400000': 12100, '411000': 1050, '451000': -2100, '440000': -6050, '100100': -100000 });
     expect(b).toMatchObject({ assetsCents: 113150, liabilitiesCents: 8150, equityCents: 100000, resultCents: 5000, currentYearResultCents: 5000, priorYearsResultCents: 0, liabilitiesAndEquityCents: 113150, balanced: true });
   });
 
   it('a contra asset (accumulated depreciation) is a negative asset; an overdrawn bank too', () => {
-    const lines = [...entry('2026-01-01', [['0100', 120000], ['0510', -120000]]), ...entry('2026-12-31', [['4800', 40000], ['0110', -40000]]), ...entry('2026-12-31', [['4900', 500], ['1000', -500]])];
+    const lines = [...entry('2026-01-01', [['240100', 120000], ['100100', -120000]]), ...entry('2026-12-31', [['630200', 40000], ['240109', -40000]]), ...entry('2026-12-31', [['619000', 500], ['550000', -500]])];
     const b = balanceSheet(ACCOUNTS, lines, '2026-12-31');
-    expect(toRecord(b.assets)).toEqual({ '0100': 120000, '0110': -40000, '1000': -500 });
+    expect(toRecord(b.assets)).toEqual({ '240100': 120000, '240109': -40000, '550000': -500 });
     expect(b.assetsCents).toBe(79500);
     expect(b.resultCents).toBe(-40500);
     expect(b.balanced).toBe(true);
   });
 
   it('the result of an earlier year that is not closed is shown apart; after the closing entry it is equity', () => {
-    const y2025 = entry('2025-06-01', [['1000', 30000], ['8000', -30000]]);
-    const y2026 = entry('2026-02-01', [['1000', 5000], ['8000', -5000]]);
+    const y2025 = entry('2025-06-01', [['550000', 30000], ['700000', -30000]]);
+    const y2026 = entry('2026-02-01', [['550000', 5000], ['700000', -5000]]);
     const open = balanceSheet(ACCOUNTS, [...y2025, ...y2026], '2026-03-31');
     expect(open).toMatchObject({ resultCents: 35000, currentYearResultCents: 5000, priorYearsResultCents: 30000, equityCents: 0, balanced: true });
-    const closing = entry('2025-12-31', [['8000', 30000], ['0500', -30000]], { sourceType: 'year_close', fiscalYearClosingId: 'closing2025' });
+    const closing = entry('2025-12-31', [['700000', 30000], ['100000', -30000]], { sourceType: 'year_close', fiscalYearClosingId: 'closing2025' });
     const closed = balanceSheet(ACCOUNTS, [...y2025, ...closing, ...y2026], '2026-03-31');
     expect(closed).toMatchObject({ resultCents: 5000, currentYearResultCents: 5000, priorYearsResultCents: 0, equityCents: 30000, balanced: true });
     // On 31-12 itself the closing entry counts: the year's result is in equity.
@@ -242,7 +242,7 @@ describe('balance sheet', () => {
   });
 
   it('flags an unbalanced set of lines instead of hiding it', () => {
-    expect(balanceSheet(ACCOUNTS, [line('1000', 100)], '2026-12-31').balanced).toBe(false);
+    expect(balanceSheet(ACCOUNTS, [line('550000', 100)], '2026-12-31').balanced).toBe(false);
   });
 
   it('the fixed test administration equals balans.json', () => {
@@ -259,8 +259,8 @@ describe('balance sheet', () => {
 describe('VAT report', () => {
   it('selects lines by VAT date, not by entry date', () => {
     const lines = [
-      ...entry('2026-03-30', [['1100', 40000], ['8100', -40000, { vatRubric: '3b', vatComponent: 'base', vatCodeId: 'VEUD' }]], { vatDate: '2026-04-02' }),
-      ...entry('2026-04-01', [['1100', 12100], ['8000', -10000, { vatRubric: '1a', vatComponent: 'base', vatCodeId: 'V21' }], ['1500', -2100, { vatRubric: '1a', vatComponent: 'vat', vatCodeId: 'V21' }]], { vatDate: '2026-03-31' }),
+      ...entry('2026-03-30', [['400000', 40000], ['700100', -40000, { vatRubric: '3b', vatComponent: 'base', vatCodeId: 'VEUD' }]], { vatDate: '2026-04-02' }),
+      ...entry('2026-04-01', [['400000', 12100], ['700000', -10000, { vatRubric: '1a', vatComponent: 'base', vatCodeId: 'V21' }], ['451000', -2100, { vatRubric: '1a', vatComponent: 'vat', vatCodeId: 'V21' }]], { vatDate: '2026-03-31' }),
     ];
     const q1 = vatReport(lines, quarterPeriod(2026, 1));
     expect(q1.rubrics['1a']).toEqual({ baseCents: 10000, vatCents: 2100 });
@@ -300,7 +300,7 @@ describe('VAT report', () => {
   });
 
   it('a credit note in the next quarter is negative in that quarter (O4)', () => {
-    const lines = entry('2026-04-10', [['8000', 10000, { vatRubric: '1a', vatComponent: 'base', vatCodeId: 'V21' }], ['1500', 2100, { vatRubric: '1a', vatComponent: 'vat', vatCodeId: 'V21' }], ['1100', -12100]]);
+    const lines = entry('2026-04-10', [['700000', 10000, { vatRubric: '1a', vatComponent: 'base', vatCodeId: 'V21' }], ['451000', 2100, { vatRubric: '1a', vatComponent: 'vat', vatCodeId: 'V21' }], ['400000', -12100]]);
     expect(vatReport(lines, quarterPeriod(2026, 2))).toMatchObject({ rubrics: { '1a': { baseCents: -10000, vatCents: -2100 } }, totalCents: -2100 });
   });
 });
@@ -343,10 +343,10 @@ describe('ICP list (rubric 3b per customer)', () => {
 });
 
 describe('open items', () => {
-  const sales = (id: string, amount: number, date: string, contactId = 'k1') => entry(date, [['1100', amount, { salesInvoiceId: id, contactId }], ['8000', -amount]]);
-  const payment = (id: string, amount: number, date: string) => entry(date, [['1000', amount], ['1100', -amount, { salesInvoiceId: id }]]);
-  const purchase = (id: string, amount: number, date: string) => entry(date, [['4210', amount], ['1600', -amount, { purchaseDocumentId: id, contactId: 's1' }]]);
-  const pay = (id: string, amount: number, date: string) => entry(date, [['1600', amount, { purchaseDocumentId: id }], ['1000', -amount]]);
+  const sales = (id: string, amount: number, date: string, contactId = 'k1') => entry(date, [['400000', amount, { salesInvoiceId: id, contactId }], ['700000', -amount]]);
+  const payment = (id: string, amount: number, date: string) => entry(date, [['550000', amount], ['400000', -amount, { salesInvoiceId: id }]]);
+  const purchase = (id: string, amount: number, date: string) => entry(date, [['612300', amount], ['440000', -amount, { purchaseDocumentId: id, contactId: 's1' }]]);
+  const pay = (id: string, amount: number, date: string) => entry(date, [['440000', amount, { purchaseDocumentId: id }], ['550000', -amount]]);
 
   it('per invoice and per purchase document as of a date; payments after the date do not count', () => {
     const lines = [...sales('inv1', 12100, '2026-01-10'), ...payment('inv1', 5000, '2026-01-20'), ...payment('inv1', 7100, '2026-02-20'), ...sales('inv2', 2000, '2026-01-15', 'k2'), ...purchase('pd1', 6050, '2026-01-11'), ...pay('pd1', 6050, '2026-03-01')];
@@ -362,27 +362,27 @@ describe('open items', () => {
   });
 
   it('a credit note larger than what was open is its own negative open item', () => {
-    const lines = [...sales('inv1', 10000, '2026-01-10'), ...entry('2026-01-12', [['8000', 12000], ['1100', -10000, { salesInvoiceId: 'inv1' }], ['1100', -2000, { salesInvoiceId: 'cn1', contactId: 'k1' }]])];
+    const lines = [...sales('inv1', 10000, '2026-01-10'), ...entry('2026-01-12', [['700000', 12000], ['400000', -10000, { salesInvoiceId: 'inv1' }], ['400000', -2000, { salesInvoiceId: 'cn1', contactId: 'k1' }]])];
     expect(openItems(ACCOUNTS, lines).receivables).toEqual({ items: [{ kind: 'sales_invoice', documentId: 'cn1', contactId: 'k1', openCents: -2000, firstDate: '2026-01-12' }], unallocatedCents: 0, totalCents: -2000 });
   });
 
   it('lines on debtors or creditors without a document are unallocated; the total equals the ledger balance', () => {
     const r = openItems(ACCOUNTS, TEST_LINES, '2026-03-31');
-    expect(r.receivables).toEqual({ items: [], unallocatedCents: balans.balances['1100'], totalCents: balans.balances['1100'] });
-    expect(r.payables).toEqual({ items: [], unallocatedCents: -balans.balances['1600'], totalCents: -balans.balances['1600'] });
+    expect(r.receivables).toEqual({ items: [], unallocatedCents: balans.balances['400000'], totalCents: balans.balances['400000'] });
+    expect(r.payables).toEqual({ items: [], unallocatedCents: -balans.balances['440000'], totalCents: -balans.balances['440000'] });
   });
 });
 
 describe('ledger account statement', () => {
   const lines = [
-    ...entry('2025-12-20', [['1000', 50000], ['0510', -50000]]),
-    ...entry('2026-01-05', [['4520', 300], ['1000', -300]]),
-    ...entry('2026-01-05', [['1000', 12100], ['1100', -12100]]),
-    ...entry('2026-02-01', [['1000', 99], ['8900', -99]]),
+    ...entry('2025-12-20', [['550000', 50000], ['100100', -50000]]),
+    ...entry('2026-01-05', [['657000', 300], ['550000', -300]]),
+    ...entry('2026-01-05', [['550000', 12100], ['400000', -12100]]),
+    ...entry('2026-02-01', [['550000', 99], ['743000', -99]]),
   ];
 
   it('opening balance, lines in order with a running balance, totals and closing balance', () => {
-    const s = ledgerStatement('1000', lines, { from: '2026-01-01', to: '2026-01-31' });
+    const s = ledgerStatement('550000', lines, { from: '2026-01-01', to: '2026-01-31' });
     expect(s.openingBalanceCents).toBe(50000);
     expect(s.lines.map((l) => [l.date, l.amountCents, l.balanceCents])).toEqual([
       ['2026-01-05', -300, 49700],
@@ -392,7 +392,7 @@ describe('ledger account statement', () => {
   });
 
   it('lines of other accounts are ignored', () => {
-    expect(ledgerStatement('4520', lines, yearPeriod(2026)).lines.map((l) => l.amountCents)).toEqual([300]);
+    expect(ledgerStatement('657000', lines, yearPeriod(2026)).lines.map((l) => l.amountCents)).toEqual([300]);
   });
 
   it('the closing balances of all ledger accounts add up to 0 (property)', () => {

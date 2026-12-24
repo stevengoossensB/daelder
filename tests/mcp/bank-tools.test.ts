@@ -96,7 +96,7 @@ describe('bank tools with the real MCP client', () => {
       idempotency_key: 'book-a-1',
     });
     expect(booked.status).toBe('processed');
-    expect(booked.booking.lines.map((l) => [l.ledgerAccountCode, l.amountCents, l.salesInvoiceId])).toEqual([['1000', 12100, null], ['1100', -12100, inv.id]]);
+    expect(booked.booking.lines.map((l) => [l.ledgerAccountCode, l.amountCents, l.salesInvoiceId])).toEqual([['550000', 12100, null], ['400000', -12100, inv.id]]);
     const invoice = await call<{ paid: boolean }>(client, 'get_sales_invoice', { id: inv.id });
     expect(invoice.paid).toBe(true);
     const reversed = await call<{ status: string; reversedBookings: number }>(client, 'reverse_bank_booking', { id, idempotency_key: 'rev-a-1' });
@@ -118,7 +118,7 @@ describe('bank tools with the real MCP client', () => {
     const list = (await call<{ items: Tx[] }>(client, 'list_bank_transactions', { status: 'unprocessed' })).items;
     const direct = await call<{ warnings: { code: string }[] }>(client, 'book_bank_transaction', {
       id: list[0]!.id,
-      booking: { type: 'direct', ledger_account_id: await accountId(C.administrationId, '4200'), vat_code_id: await vatCodeId(C.administrationId, 'I21') },
+      booking: { type: 'direct', ledger_account_id: await accountId(C.administrationId, '612000'), vat_code_id: await vatCodeId(C.administrationId, 'I21') },
       idempotency_key: 'direct-c',
     });
     expect(direct.warnings.map((w) => w.code)).toEqual(['vat_without_document']);
@@ -126,7 +126,7 @@ describe('bank tools with the real MCP client', () => {
       name: 'Hosting',
       match_field: 'counterparty_name',
       match_value: 'cloudhost',
-      ledger_account_id: await accountId(C.administrationId, '4220'),
+      ledger_account_id: await accountId(C.administrationId, '612400'),
       vat_code_id: await vatCodeId(C.administrationId, 'I21'),
       idempotency_key: 'rule-c',
     });
@@ -187,7 +187,7 @@ describe('bank tools: a token of A never reads or changes B', () => {
     expect(await callError(client, 'reverse_bank_booking', { id: b.booked, idempotency_key: 'x2' })).toMatch(/not_found/);
     expect(await callError(client, 'update_booking_rule', { id: b.rule, is_active: false, idempotency_key: 'x3' })).toMatch(/not_found/);
     expect(await callError(client, 'import_bank_file', { filename: 'x.csv', content_base64: b64(CSV_FIXTURE), bank_account_id: b.account, idempotency_key: 'x4' })).toMatch(/not_found/);
-    expect(await callError(client, 'create_booking_rule', { name: 'x', match_field: 'description', match_value: 'x', ledger_account_id: await accountId(B.administrationId, '4900'), idempotency_key: 'x5' })).toMatch(/not_found/);
+    expect(await callError(client, 'create_booking_rule', { name: 'x', match_field: 'description', match_value: 'x', ledger_account_id: await accountId(B.administrationId, '619000'), idempotency_key: 'x5' })).toMatch(/not_found/);
     expect((await call<{ booked: unknown[] }>(client, 'confirm_booking_proposals', { ids: [b.open], idempotency_key: 'x6' })).booked).toEqual([]);
     const own = (await call<{ items: Tx[] }>(client, 'list_bank_transactions', { status: 'unprocessed' })).items[0]!;
     expect(await callError(client, 'book_bank_transaction', { id: own.id, booking: { type: 'match', items: [{ kind: 'sales_invoice', id: b.invoice }] }, idempotency_key: 'x7' })).toMatch(/validation/);

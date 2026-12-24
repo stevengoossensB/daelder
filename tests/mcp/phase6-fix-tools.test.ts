@@ -40,8 +40,8 @@ beforeAll(async () => {
   server = await startAppServer();
   A = await createTenant('MCP herstel A');
   B = await createTenant('MCP herstel B');
-  a.costs = await accountId(A.administrationId, '4200');
-  a.software = await accountId(A.administrationId, '4210');
+  a.costs = await accountId(A.administrationId, '612000');
+  a.software = await accountId(A.administrationId, '612300');
   a.draft = (await createManualEntryDraft(A.ctx, { date: '2026-05-01', description: 'Concept van A', lines: [] })).id;
   b.draft = (await createManualEntryDraft(B.ctx, { date: '2026-05-01', description: 'Concept van B', lines: [] })).id;
   await completeSeller(A.ctx);
@@ -101,7 +101,7 @@ describe('get_vat_quarter and get_trial_balance', () => {
     const tb = await call<{ items: { accountId: string; closingBalanceCents: number }[] }>(client, 'get_trial_balance', { year: 2025 });
     expect(tb.items.length).toBeGreaterThan(0);
     expect(tb.items.reduce((s, i) => s + i.closingBalanceCents, 0)).toBe(0);
-    const bAccounts = new Set([await accountId(B.administrationId, '8000'), await accountId(B.administrationId, '1100')]);
+    const bAccounts = new Set([await accountId(B.administrationId, '700000'), await accountId(B.administrationId, '400000')]);
     expect(tb.items.filter((i) => bAccounts.has(i.accountId))).toEqual([]);
     await client.close();
   });

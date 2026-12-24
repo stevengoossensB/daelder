@@ -25,15 +25,15 @@ const code = (e: unknown) => (e instanceof ServiceError ? e.code : String(e));
 beforeAll(async () => {
   A = await createTenant('Afsluiten isolatie A');
   B = await createTenant('Afsluiten isolatie B');
-  b.revenue = await accountId(B.administrationId, '8000');
-  b.costs = await accountId(B.administrationId, '4200');
-  b.debtors = await accountId(B.administrationId, '1100');
-  a.revenue = await accountId(A.administrationId, '8000');
-  a.costs = await accountId(A.administrationId, '4200');
+  b.revenue = await accountId(B.administrationId, '700000');
+  b.costs = await accountId(B.administrationId, '612000');
+  b.debtors = await accountId(B.administrationId, '400000');
+  a.revenue = await accountId(A.administrationId, '700000');
+  a.costs = await accountId(A.administrationId, '612000');
   await completeSeller(B.ctx);
   b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx)).id, { invoiceDate: '2024-02-01' })).id;
   b.draft = (await createManualEntryDraft(B.ctx, { date: '2024-05-01', description: 'Concept van B', lines: [{ ledgerAccountId: b.costs, amountCents: 100 }, { ledgerAccountId: b.revenue, amountCents: -100 }] })).id;
-  const p = await createManualEntryDraft(B.ctx, { date: '2024-05-02', description: 'Definitief van B', lines: [{ ledgerAccountId: b.costs, amountCents: 200 }, { ledgerAccountId: await accountId(B.administrationId, '4210'), amountCents: -200 }] });
+  const p = await createManualEntryDraft(B.ctx, { date: '2024-05-02', description: 'Definitief van B', lines: [{ ledgerAccountId: b.costs, amountCents: 200 }, { ledgerAccountId: await accountId(B.administrationId, '612300'), amountCents: -200 }] });
   b.posted = (await postManualEntry(B.ctx, { id: p.id })).id;
   b.vatReturn = (await closeVatQuarter(B.ctx, { year: 2024, quarter: 1 })).vatReturnId!;
   // A has data of its own, so an empty answer is not the reason a test passes.
@@ -58,7 +58,7 @@ describe('memoriaal services: A sees and changes nothing of B', () => {
     const refs = [
       { ledgerAccountId: b.costs, amountCents: 100 },
       { ledgerAccountId: a.costs, amountCents: 100, vatCodeId: await vatCodeId(B.administrationId, 'I21') },
-      { ledgerAccountId: await accountId(A.administrationId, '1100'), amountCents: 100, salesInvoiceId: b.invoice },
+      { ledgerAccountId: await accountId(A.administrationId, '400000'), amountCents: 100, salesInvoiceId: b.invoice },
     ];
     for (const line of refs) {
       const err = await createManualEntryDraft(A.ctx, { date: '2024-05-01', description: 'x', lines: [line, { ledgerAccountId: a.revenue, amountCents: -100 }] }).catch((e: unknown) => e);

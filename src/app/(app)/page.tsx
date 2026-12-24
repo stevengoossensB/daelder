@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Money } from '@/components/money';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { vatPeriodName } from '@/core/periods';
 import { formatEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { requireSessionCtx } from '@/lib/session';
@@ -34,8 +35,8 @@ export default async function DashboardPage() {
   const [d, receivables] = await Promise.all([getDashboard(ctx), listOpenItems(ctx, { kind: 'receivable', limit: 100 })]);
   const invoices = [...receivables.items].sort(byDueDate).slice(0, MAX_ROWS);
   const payable = d.vat.totalCents >= 0;
-  const prev = d.previousQuarterVat;
-  const quarter = `kwartaal\u00a0${d.vat.quarter}`;
+  const prev = d.previousPeriodVat;
+  const period = vatPeriodName(d.vat).replaceAll(' ', '\u00a0');
   const vatAmount = formatEuro(Math.abs(d.vat.totalCents)).replaceAll(' ', '\u00a0');
   return (
     <div data-testid="dashboard">
@@ -45,27 +46,27 @@ export default async function DashboardPage() {
         <h2 className="mb-2 max-w-4xl text-[2.625rem] leading-11 tracking-[-0.02em] text-balance md:text-[3.25rem] md:leading-14">
           {d.vat.totalCents === 0 ? (
             <>
-              Je hoeft <span data-testid="vat-amount">geen btw</span> te betalen over {quarter}.
+              Je hoeft <span data-testid="vat-amount">geen btw</span> te betalen over {period}.
             </>
           ) : payable ? (
             <>
-              Je betaalt <span data-testid="vat-amount">{vatAmount}</span> btw over {quarter}.
+              Je betaalt <span data-testid="vat-amount">{vatAmount}</span> btw over {period}.
             </>
           ) : (
             <>
-              Je krijgt <span data-testid="vat-amount">{vatAmount}</span> btw terug over {quarter}.
+              Je krijgt <span data-testid="vat-amount">{vatAmount}</span> btw terug over {period}.
             </>
           )}
         </h2>
         <p className="text-muted-foreground md:text-lg">
-          Aangifte uiterlijk {formatDateNl(d.vat.returnDueDate)}. Het bedrag is exact en nog niet afgerond.{' '}
-          <Link href={`/rapporten/btw?jaar=${d.vat.year}&kwartaal=${d.vat.quarter}`} className="text-foreground underline underline-offset-4 hover:decoration-2 max-md:flex max-md:min-h-10 max-md:items-center">
+          Aangifte uiterlijk {formatDateNl(d.vat.returnDueDate)}.{' '}
+          <Link href={`/rapporten/btw?jaar=${d.vat.year}&periode=${d.vat.kind === 'month' ? 'm' : 'k'}${d.vat.number}`} className="text-foreground underline underline-offset-4 hover:decoration-2 max-md:flex max-md:min-h-10 max-md:items-center">
             Bekijk het btw-rapport
           </Link>
         </p>
         {prev && !prev.vatLocked && (
           <p className="mt-2 text-warning" data-testid="vat-previous-open">
-            Kwartaal {prev.quarter} {prev.year} is nog niet afgesloten (aangifte uiterlijk {formatDateNl(prev.returnDueDate)}).
+            De btw-periode {prev.label} is nog niet afgesloten (aangifte uiterlijk {formatDateNl(prev.returnDueDate)}).
           </p>
         )}
       </div>
@@ -137,35 +138,35 @@ export default async function DashboardPage() {
         </section>
 
         <section className="min-w-0">
-          <h2 className="mb-3 text-lg">Btw {quarter}</h2>
+          <h2 className="mb-3 text-lg">Btw {period}</h2>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Rubriek</TableHead>
+                <TableHead>Totaal</TableHead>
                 <TableHead>Omschrijving</TableHead>
                 <TableHead className="text-right">EUR</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               <TableRow>
-                <TableCell>5a</TableCell>
+                <TableCell>XX</TableCell>
                 <TableCell>Verschuldigd</TableCell>
                 <TableCell className="text-right">
-                  <Money cents={d.vat.due5aCents} bare />
+                  <Money cents={d.vat.dueCents} bare />
                 </TableCell>
               </TableRow>
               <TableRow>
-                <TableCell>5b</TableCell>
-                <TableCell>Voorbelasting</TableCell>
+                <TableCell>YY</TableCell>
+                <TableCell>Aftrekbaar</TableCell>
                 <TableCell className="text-right">
-                  <Money cents={-d.vat.input5bCents} bare className="text-foreground" />
+                  <Money cents={-d.vat.deductibleCents} bare className="text-foreground" />
                 </TableCell>
               </TableRow>
             </TableBody>
             <TableFooter>
               <TableRow>
-                <TableCell>Totaal</TableCell>
-                <TableCell>{payable ? 'Te betalen' : 'Terug te vragen'}</TableCell>
+                <TableCell>{payable ? '71' : '72'}</TableCell>
+                <TableCell>{payable ? 'Te betalen' : 'Terug te krijgen'}</TableCell>
                 <TableCell className="text-right">
                   <Money cents={Math.abs(d.vat.totalCents)} bare />
                 </TableCell>

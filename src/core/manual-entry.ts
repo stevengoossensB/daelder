@@ -7,7 +7,7 @@ import { type VatCodeDef } from './vat';
  * optionally a VAT code and a document; rubric and component follow from the code and the account,
  * so a manual entry keeps the same invariants as every other posting:
  * - the VAT accounts hold exactly the VAT of the rubrics (what the VAT closing relies on), apart from a
- *   VAT transfer between the VAT accounts and Btw-afdracht (B38);
+ *   VAT transfer between the VAT accounts and Btw-rekening (B38);
  * - debtors and creditors lines refer to the invoice or document they belong to (open items).
  */
 
@@ -55,7 +55,7 @@ const VAT_ACCOUNT_ROLES = new Set(['vat_payable', 'vat_receivable']);
 const TRANSFER_ROLES = new Set(['vat_payable', 'vat_receivable', 'vat_settlement']);
 
 /**
- * A VAT transfer (B38): every line is on Te betalen btw, Te vorderen btw or Btw-afdracht without VAT
+ * A VAT transfer (B38): every line is on Verschuldigde btw, Terugvorderbare btw or Btw-rekening without VAT
  * (no code, no rubric), and at least one is on a VAT account. It only moves balances between those
  * accounts (for example balances carried over from an earlier package, O12) and has no effect on a
  * VAT return; the VAT closing leaves it out (app.is_vat_transfer in 0008 is the same rule).

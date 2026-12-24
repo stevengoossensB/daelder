@@ -106,7 +106,7 @@ function toUpdate(id: string, v: PurchaseDraftValues) {
   return {
     id,
     ...(s
-      ? { newSupplier: { companyName: s.companyName, vatId: s.vatId, enterpriseNumber: s.enterpriseNumber, countryCode: s.countryCode.toUpperCase() || 'NL' } }
+      ? { newSupplier: { companyName: s.companyName, vatId: s.vatId, enterpriseNumber: s.enterpriseNumber, countryCode: s.countryCode.toUpperCase() || 'BE' } }
       : { contactId: v.contactId || null }),
     invoiceNumber: v.invoiceNumber,
     invoiceDate: v.invoiceDate === '' ? null : v.invoiceDate,

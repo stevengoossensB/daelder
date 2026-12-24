@@ -30,7 +30,7 @@ export function ContactForm({ contact, vatCodes }: { contact?: Contact; vatCodes
     addressLine2: contact?.addressLine2 ?? '',
     postalCode: contact?.postalCode ?? '',
     city: contact?.city ?? '',
-    countryCode: contact?.countryCode ?? 'NL',
+    countryCode: contact?.countryCode ?? 'BE',
     email: contact?.email ?? '',
     phone: contact?.phone ?? '',
     enterpriseNumber: contact?.enterpriseNumber ?? '',
@@ -92,7 +92,7 @@ export function ContactForm({ contact, vatCodes }: { contact?: Contact; vatCodes
         <div className="flex w-full flex-wrap items-start gap-x-5 gap-y-4">
           <Field label="Postcode" htmlFor="postalCode" className="w-32"><Input id="postalCode" value={v.postalCode} onChange={set('postalCode')} /></Field>
           <Field label="Plaats" htmlFor="city" className="flex-[1_1_12rem] max-w-xs"><Input id="city" value={v.city} onChange={set('city')} /></Field>
-          <Field label="Land" htmlFor="countryCode" className="w-64 max-w-full" hint="Code van 2 letters, bijvoorbeeld NL."><Input id="countryCode" value={v.countryCode} onChange={set('countryCode')} className="w-20" maxLength={2} /></Field>
+          <Field label="Land" htmlFor="countryCode" className="w-64 max-w-full" hint="Code van 2 letters, bijvoorbeeld BE."><Input id="countryCode" value={v.countryCode} onChange={set('countryCode')} className="w-20" maxLength={2} /></Field>
         </div>
       </Section>
       <Section title="Registratie en facturen">

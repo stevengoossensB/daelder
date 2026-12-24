@@ -107,8 +107,8 @@ describe('reopening a fiscal year', () => {
     const before = await count();
     const r = await reopen(T, { kind: 'year', year: 2024 }, { confirm: false });
     expect(r).toMatchObject({ confirmed: false, label: 'Boekjaar 2024' });
-    expect(r.accounts).toContainEqual(expect.objectContaining({ code: '8000', beforeCents: 0, afterCents: -100099 }));
-    expect(r.accounts).toContainEqual(expect.objectContaining({ code: '0520', beforeCents: 0, afterCents: 5000 }));
+    expect(r.accounts).toContainEqual(expect.objectContaining({ code: '700000', beforeCents: 0, afterCents: -100099 }));
+    expect(r.accounts).toContainEqual(expect.objectContaining({ code: '100200', beforeCents: 0, afterCents: 5000 }));
     expect(await count()).toEqual(before);
     expect((await getPeriodStatus(T.ctx, { year: 2024 })).yearClosed).not.toBeNull();
     expect((await asOwner(`select 1 from audit_log where administration_id = $1 and action = 'fiscal_year.reopen'`, [T.administrationId])).rowCount).toBe(0);
@@ -123,9 +123,9 @@ describe('reopening a fiscal year', () => {
     expect(r.confirmed).toBe(true);
     expect(r.reversal).toMatchObject({ date: '2024-12-31' });
     // Back to the balances from before the closing.
-    expect(await balance(T, '8000')).toBe(-100099);
-    expect(await balance(T, '0520')).toBe(5000);
-    expect(await balance(T, '0500')).toBe(0);
+    expect(await balance(T, '700000')).toBe(-100099);
+    expect(await balance(T, '100200')).toBe(5000);
+    expect(await balance(T, '100000')).toBe(0);
 
     const entries = await asOwner<{ id: string; reverses: string | null; date: string }>(
       `select id, reverses_entry_id as reverses, date::text from journal_entries where administration_id = $1 and source_type = 'year_close' order by entry_no`,
@@ -159,9 +159,9 @@ describe('reopening a fiscal year', () => {
       date: '2024-11-01',
       description: 'Bon met btw',
       lines: [
-        { ledgerAccountId: await accountId(T.administrationId, '4200'), amountCents: 10000, vatCodeId: v21 },
-        { ledgerAccountId: await accountId(T.administrationId, '1400'), amountCents: 2100, vatCodeId: v21 },
-        { ledgerAccountId: await accountId(T.administrationId, '0510'), amountCents: -12100 },
+        { ledgerAccountId: await accountId(T.administrationId, '612000'), amountCents: 10000, vatCodeId: v21 },
+        { ledgerAccountId: await accountId(T.administrationId, '411000'), amountCents: 2100, vatCodeId: v21 },
+        { ledgerAccountId: await accountId(T.administrationId, '100100'), amountCents: -12100 },
       ],
     });
     await expect(postManualEntry(T.ctx, { id: d.id })).rejects.toThrow(/btw-periode/);
@@ -185,12 +185,12 @@ describe('reopening a fiscal year', () => {
     const imp = await importBankFile(T.ctx, { filename: 'dec.csv', bytes: ingCsv(IBAN, [FORGOTTEN]) });
     await expect(closeFiscalYear(T.ctx, { year: 2024 })).rejects.toThrow(/1 onverwerkte banktransactie/);
     const [tx] = (await listBankTransactions(T.ctx, { bankAccountId: imp.bankAccountId, status: 'unprocessed' })).items;
-    await bookBankTransaction(T.ctx, { id: tx!.id, booking: { type: 'direct', ledgerAccountId: await accountId(T.administrationId, '4200') } });
+    await bookBankTransaction(T.ctx, { id: tx!.id, booking: { type: 'direct', ledgerAccountId: await accountId(T.administrationId, '612000') } });
     const closed = await closeFiscalYear(T.ctx, { year: 2024 });
     const before = closedReports.pl.resultCents;
     expect(closed.resultCents).toBe(before - 1000);
     expect((await getProfitAndLoss(T.ctx, { year: 2024 })).resultCents).toBe(before - 1000);
-    for (const code of ['8000', '4200', '0520']) expect(await balance(T, code), code).toBe(0);
+    for (const code of ['700000', '612000', '100200']) expect(await balance(T, code), code).toBe(0);
     expect((await getPeriodStatus(T.ctx, { year: 2024 })).reopenings).toHaveLength(2);
     // And the year is closed for good again.
     const err = await inAppTransaction(appCtx(T), async (c) => {
@@ -216,7 +216,7 @@ describe('conditions for reopening a year', () => {
 
   it('never an imported year (B33), also not with raw SQL as the owner', async () => {
     const T = await createTenant('Import BV');
-    await importAuditfile(T.ctx, miniXaf({ startDate: '2025-01-01', opening: [['1300', 2000], ['0500', -2000]], txs: [{ date: '2025-04-10', lines: [['1300', 10000, 'A'], ['8000', -10000]] }] }), 'heropenen.xaf');
+    await importAuditfile(T.ctx, miniXaf({ startDate: '2025-01-01', opening: [['1300', 2000], ['100000', -2000]], txs: [{ date: '2025-04-10', lines: [['1300', 10000, 'A'], ['700000', -10000]] }] }), 'heropenen.xaf');
     await closeFiscalYear(T.ctx, { year: 2025 });
     await expect(reopen(T, { kind: 'year', year: 2025 })).rejects.toThrow(/geïmporteerd/);
     await expect(asOwner(`update fiscal_year_closings set reopened_at = now(), reopened_by_user_id = $2, reopen_reason = 'x' where administration_id = $1`, [T.administrationId, T.userId])).rejects.toThrow(/imported ledger history/);
@@ -268,10 +268,10 @@ describe('reopening a VAT quarter', () => {
   it('puts the VAT back on its accounts, keeps the old return, and the quarter closes again with a new one', async () => {
     const first = await getVatQuarter(T.ctx, { year: 2024, quarter: 1 });
     const report = await getVatReport(T.ctx, { year: 2024, quarter: 1 });
-    const settled = await balance(T, '1550');
+    const settled = await balance(T, '451200');
     await reopen(T, { kind: 'quarter', year: 2024, quarter: 2 }, { notFiled: true });
     await reopen(T, { kind: 'quarter', year: 2024, quarter: 1 }, { notFiled: true });
-    for (const [code, cents] of [['1500', -21021], ['1550', 0], ['4930', 0]] as const) expect(await balance(T, code), code).toBe(cents);
+    for (const [code, cents] of [['451000', -21021], ['451200', 0], ['4930', 0]] as const) expect(await balance(T, code), code).toBe(cents);
 
     const open = await getVatQuarter(T.ctx, { year: 2024, quarter: 1 });
     expect(open).toMatchObject({ closed: false, canClose: true, vatReturnId: null, payableCents: first.payableCents, roundingCents: first.roundingCents });
@@ -286,8 +286,8 @@ describe('reopening a VAT quarter', () => {
     expect(again.vatReturnId).not.toBe(first.vatReturnId);
     expect(again.payableCents).toBe(23100);
     expect((await getVatQuarter(T.ctx, { year: 2024, quarter: 1 })).journalEntryId).toBe(again.journalEntryId);
-    expect(await balance(T, '1500')).toBe(0);
-    expect(await balance(T, '1550')).toBe(settled - 2100);
+    expect(await balance(T, '451000')).toBe(0);
+    expect(await balance(T, '451200')).toBe(settled - 2100);
     const s = await getPeriodStatus(T.ctx, { year: 2024 });
     expect(s.quarters[0]).toMatchObject({ vatLocked: true, vatReturn: { id: again.vatReturnId, payableCents: 23100 } });
     expect(s.reopenings.map((r) => [r.kind, r.quarter])).toEqual([['quarter', 2], ['quarter', 1]]);
@@ -298,8 +298,8 @@ describe('reopening a VAT quarter', () => {
       date: '2024-04-25',
       description: 'Betaling btw Q1',
       lines: [
-        { ledgerAccountId: await accountId(T.administrationId, '1550'), amountCents: 23100 },
-        { ledgerAccountId: await accountId(T.administrationId, '0510'), amountCents: -23100 },
+        { ledgerAccountId: await accountId(T.administrationId, '451200'), amountCents: 23100 },
+        { ledgerAccountId: await accountId(T.administrationId, '100100'), amountCents: -23100 },
       ],
     });
     await postManualEntry(T.ctx, { id: d.id });
@@ -348,8 +348,8 @@ describe('year and quarter together', () => {
     expect(q4).toMatchObject({ payableCents: 1100, roundingCents: -67 });
     const closed = await closeFiscalYear(T.ctx, { year: 2024 });
     expect(closed.resultCents).toBe(first.resultCents + 5555 + 67);
-    for (const code of ['8000', '4930', '0520', '1500']) expect(await balance(T, code), code).toBe(0);
-    expect(await balance(T, '0500')).toBe(-(closed.resultCents - 5000));
+    for (const code of ['700000', '4930', '100200', '451000']) expect(await balance(T, code), code).toBe(0);
+    expect(await balance(T, '100000')).toBe(-(closed.resultCents - 5000));
     const before = await reports(T);
     expect(before.balance).toMatchObject({ balanced: true, resultCents: 0 });
     await both();

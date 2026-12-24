@@ -25,15 +25,23 @@ export default async function InstellingenPage() {
             <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/grootboekschema" />}>
               Grootboekschema
             </Button>
-            <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/import" />}>
-              Boekhouding importeren
-            </Button>
           </>
         }
       />
       <CompanyForm administration={administration} />
       <LogoForm hasLogo={logoId !== null} />
       <NumberingForm numbering={numbering} />
+      <p className="border-t border-rule py-4 text-sm text-muted-foreground">
+        Dossio is de Belgische versie van{' '}
+        <a className="underline underline-offset-4" href="https://github.com/JelmerIJff/daelder">
+          Daelder
+        </a>{' '}
+        van Jelmer IJff. Beide zijn vrije software onder de AGPL-3.0; de{' '}
+        <a className="underline underline-offset-4" href="https://github.com/stevengoossensb/dossio">
+          broncode van Dossio
+        </a>{' '}
+        staat op GitHub.
+      </p>
     </div>
   );
 }

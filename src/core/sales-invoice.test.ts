@@ -66,7 +66,7 @@ describe('invoice totals: VAT per code over the summed base (B8)', () => {
   it.each([
     { name: '21% on 100', lines: [line(10000, 'V21')], subtotal: 10000, vat: 2100 },
     { name: 'two lines rounded once: 2x 0,03 at 21%', lines: [line(3, 'V21'), line(3, 'V21')], subtotal: 6, vat: 1 },
-    { name: '21% and 9%', lines: [line(10000, 'V21'), line(5050, 'V9')], subtotal: 15050, vat: 2100 + 455 },
+    { name: '21% and 9%', lines: [line(10000, 'V21'), line(5050, 'V6')], subtotal: 15050, vat: 2100 + 455 },
     { name: 'reverse charge EU: no VAT', lines: [line(10000, 'VEUD')], subtotal: 10000, vat: 0 },
     { name: 'exempt', lines: [line(10000, 'VVRIJ')], subtotal: 10000, vat: 0 },
     { name: 'discount line', lines: [line(10000, 'V21'), line(-1000, 'V21')], subtotal: 9000, vat: 1890 },
@@ -143,7 +143,7 @@ describe('finalization checks', () => {
     ['EU services to a Dutch customer', { lines: [line(100, 'VEUD')], buyer: { ...nlBuyer, vatId: 'NL999999999B01' } }, 'buyer_country'],
     ['EU services outside the EU', { lines: [line(100, 'VEUD')], buyer: { ...deBuyer, countryCode: 'US' } }, 'buyer_country'],
     ['zero total', { lines: [line(100, 'V21'), line(-100, 'V21')] }, 'total'],
-    ['negative base for a code', { lines: [line(1000, 'V21'), line(-100, 'V9')] }, 'negative_base'],
+    ['negative base for a code', { lines: [line(1000, 'V21'), line(-100, 'V6')] }, 'negative_base'],
     ['credit note without original (B15)', { kind: 'credit_note' }, 'credited'],
     [
       'EU services and 21% with another delivery date',
@@ -184,7 +184,7 @@ describe('journal entry of an invoice (paragraph 7)', () => {
 
   it.each([
     { code: 'V21', expected: [['D', 12100, null, null, 'self'], ['R', -10000, '1a', 'base', null], ['VP', -2100, '1a', 'vat', null]] },
-    { code: 'V9', expected: [['D', 10900, null, null, 'self'], ['R', -10000, '1b', 'base', null], ['VP', -900, '1b', 'vat', null]] },
+    { code: 'V6', expected: [['D', 10900, null, null, 'self'], ['R', -10000, '1b', 'base', null], ['VP', -900, '1b', 'vat', null]] },
     { code: 'V0', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '1e', 'base', null]] },
     { code: 'VVERL', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '1e', 'base', null]] },
     { code: 'VEUD', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '3b', 'base', null]] },
@@ -197,7 +197,7 @@ describe('journal entry of an invoice (paragraph 7)', () => {
   });
 
   it('a credit note is the mirror image and reduces the open item of the original', () => {
-    const lines = [line(10000, 'V21'), line(5000, 'V9', 1000, 'R2')];
+    const lines = [line(10000, 'V21'), line(5000, 'V6', 1000, 'R2')];
     const invoice = buildSalesInvoiceEntry({ kind: 'invoice', lines, codes, accounts });
     const credit = buildSalesInvoiceEntry({ kind: 'credit_note', lines, codes, accounts, originalOpenCents: 17550 });
     expect(credit.map((l) => -l.amountCents)).toEqual(invoice.map((l) => l.amountCents));

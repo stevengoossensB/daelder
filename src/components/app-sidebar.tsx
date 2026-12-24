@@ -119,7 +119,7 @@ export function AppSidebar({ administrationName, userName, counts }: { administr
       <SidebarHeader className="flex-row items-center gap-0 border-rule px-4 py-1.5 max-md:border-b-2 md:px-3 md:pt-3.5 md:pb-2.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-2">
         <Link href="/" onClick={() => setOpenMobile(false)} className="flex h-11 flex-1 items-center gap-2 text-[1.0625rem] font-bold outline-hidden ring-sidebar-ring focus-visible:ring-2 md:pl-2 group-data-[collapsible=icon]:w-11 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:pl-0">
           <HeronMark className="size-7" />
-          <span className="group-data-[collapsible=icon]:sr-only">Daelder</span>
+          <span className="group-data-[collapsible=icon]:sr-only">Dossio</span>
         </Link>
         {isMobile ? (
           <Button variant="ghost" size="icon-lg" className="-mr-2" aria-label="Menu sluiten" onClick={() => setOpenMobile(false)}><CloseIcon className="size-5.5" /></Button>
@@ -156,7 +156,7 @@ export function MobileHeader() {
     <header className="sticky top-0 z-10 flex items-center border-b-2 border-rule bg-background py-1.5 pr-2 pl-4 md:hidden">
       <Link href="/" className="flex h-11 flex-1 items-center gap-2 text-[1.0625rem] font-bold">
         <HeronMark className="size-7" />
-        {!item || item.href === '/' ? 'Daelder' : item.title}
+        {!item || item.href === '/' ? 'Dossio' : item.title}
       </Link>
       <Button variant="ghost" size="icon-lg" aria-label="Menu openen" onClick={() => setOpenMobile(true)}><MenuIcon className="size-5.5" /></Button>
     </header>

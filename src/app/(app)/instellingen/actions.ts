@@ -24,6 +24,7 @@ export interface CompanyValues {
   phone: string;
   defaultPaymentTermDays: string;
   invoiceFooter: string;
+  vatPeriod: string;
   bookkeepingStartDate: string;
 }
 
@@ -35,7 +36,7 @@ export async function saveCompany(values: CompanyValues): Promise<ActionResult> 
     const term = Number(values.defaultPaymentTermDays);
     if (!Number.isInteger(term) || term < 0 || term > 365) throw new ServiceError('validation', 'De betaaltermijn is een aantal dagen tussen 0 en 365.');
     const country = values.countryCode.trim().toUpperCase();
-    if (!/^[A-Z]{2}$/.test(country)) throw new ServiceError('validation', 'Het land is een code van 2 letters, bijvoorbeeld NL.');
+    if (!/^[A-Z]{2}$/.test(country)) throw new ServiceError('validation', 'Het land is een code van 2 letters, bijvoorbeeld BE.');
     await updateAdministration(ctx, {
       name: values.name,
       legalName: blank(values.legalName),
@@ -48,6 +49,7 @@ export async function saveCompany(values: CompanyValues): Promise<ActionResult> 
       phone: blank(values.phone),
       defaultPaymentTermDays: term,
       invoiceFooter: blank(values.invoiceFooter),
+      vatPeriod: values.vatPeriod === 'month' ? 'month' : 'quarter',
       bookkeepingStartDate: blank(values.bookkeepingStartDate),
     });
     return undefined;

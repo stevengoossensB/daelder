@@ -3,17 +3,23 @@
 import { revalidatePath } from 'next/cache';
 import { type ActionResult, runAction } from '@/lib/action';
 import { requireSessionCtx } from '@/lib/session';
-import { closeFiscalYear, closeVatQuarter, setVatReturnFiledOn } from '@/services/closing';
+import { closeFiscalYear, closeVatPeriod, setVatReturnFiledOn } from '@/services/closing';
+
+export interface PeriodRef {
+  kind: 'month' | 'quarter';
+  year: number;
+  number: number;
+}
 
 function refresh() {
   revalidatePath('/rapporten', 'layout');
   revalidatePath('/');
 }
 
-export async function closeQuarterAction(year: number, quarter: number, filedOn: string | null): Promise<ActionResult<void>> {
+export async function closeVatPeriodAction(p: PeriodRef, filedOn: string | null): Promise<ActionResult<void>> {
   const ctx = await requireSessionCtx();
   const r = await runAction(async () => {
-    await closeVatQuarter(ctx, { year, quarter, filedOn: filedOn || null });
+    await closeVatPeriod(ctx, { year: p.year, ...(p.kind === 'month' ? { month: p.number } : { quarter: p.number }), filedOn: filedOn || null });
   });
   if (r.ok) refresh();
   return r;

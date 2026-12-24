@@ -32,14 +32,14 @@ async function snapshotB() {
 beforeAll(async () => {
   A = await createTenant('Isolatie A');
   B = await createTenant('Isolatie B');
-  bAccount = await accountId(B.administrationId, '4900');
+  bAccount = await accountId(B.administrationId, '619000');
   bVat = await vatCodeId(B.administrationId, 'I21');
   const posted = await postJournalEntry(B.ctx, {
     date: '2026-06-01',
     description: 'Boeking van B',
     lines: [
-      { ledgerAccountId: await accountId(B.administrationId, '1000'), amountCents: 700 },
-      { ledgerAccountId: await accountId(B.administrationId, '0510'), amountCents: -700 },
+      { ledgerAccountId: await accountId(B.administrationId, '550000'), amountCents: 700 },
+      { ledgerAccountId: await accountId(B.administrationId, '100100'), amountCents: -700 },
     ],
   });
   bEntry = posted.id;
@@ -92,7 +92,7 @@ describe('A cannot change B', () => {
             description: 'Hacked',
             lines: [
               { ledgerAccountId: bAccount, amountCents: 1 },
-              { ledgerAccountId: await accountId(A.administrationId, '1000'), amountCents: -1 },
+              { ledgerAccountId: await accountId(A.administrationId, '550000'), amountCents: -1 },
             ],
           }),
         'validation',
@@ -102,7 +102,7 @@ describe('A cannot change B', () => {
         () => postJournalEntry(aClaimingB(), { date: '2026-06-02', description: 'Hacked', lines: [{ ledgerAccountId: bAccount, amountCents: 1 }, { ledgerAccountId: bAccount, amountCents: -1 }] }),
         'forbidden',
       ],
-      ['updateLedgerAccount in A with default VAT code of B', async () => updateLedgerAccount(A.ctx, { id: await accountId(A.administrationId, '4900'), defaultVatCodeId: bVat }), 'validation'],
+      ['updateLedgerAccount in A with default VAT code of B', async () => updateLedgerAccount(A.ctx, { id: await accountId(A.administrationId, '619000'), defaultVatCodeId: bVat }), 'validation'],
     ];
     for (const [name, attempt, expected] of attempts) {
       await expect(attempt(), name).rejects.toSatisfy((e) => code(e) === expected);

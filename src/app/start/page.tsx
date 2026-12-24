@@ -26,6 +26,7 @@ export default async function StartPage() {
           city: a.city ?? '',
           iban: a.iban ?? '',
           email: a.email ?? '',
+          vatPeriod: a.vatPeriod,
           bookkeepingStartDate: a.bookkeepingStartDate ?? `${year}-01-01`,
         }}
       />

@@ -49,7 +49,7 @@ beforeAll(async () => {
   await completeSeller(A.ctx, 'Verkoop A');
   await completeSeller(B.ctx, 'Verkoop B');
   b.contact = (await dutchCustomer(B.ctx, { companyName: 'Klant van B' })).id;
-  b.product = (await createProduct(B.ctx, { name: 'Product van B', unitPriceCents: 5000, vatCodeId: await vatCodeId(B.administrationId, 'V21'), revenueAccountId: await accountId(B.administrationId, '8000') })).id;
+  b.product = (await createProduct(B.ctx, { name: 'Product van B', unitPriceCents: 5000, vatCodeId: await vatCodeId(B.administrationId, 'V21'), revenueAccountId: await accountId(B.administrationId, '700000') })).id;
   b.draft = (await draft(B.ctx, b.contact)).id;
   b.invoice = (await finalInvoice(B.ctx, b.contact)).id;
   b.pdf = (await getSalesInvoicePdf(B.ctx, b.invoice)).documentId!;
@@ -104,7 +104,7 @@ describe('A cannot change B', () => {
       ['createContact with B claimed', () => createContact(aClaimingB(), { companyName: 'Hacked' }), 'forbidden'],
       ['createContact in A with a VAT code of B', async () => createContact(A.ctx, { companyName: 'x', defaultSalesVatCodeId: await vatCodeId(B.administrationId, 'V21') }), 'validation'],
       ['updateProduct of B', () => updateProduct(A.ctx, { id: b.product, name: 'Hacked' }), 'not_found'],
-      ['createProduct in A on the revenue account of B', async () => createProduct(A.ctx, { name: 'x', unitPriceCents: 1, vatCodeId: aV21, revenueAccountId: await accountId(B.administrationId, '8000') }), 'validation'],
+      ['createProduct in A on the revenue account of B', async () => createProduct(A.ctx, { name: 'x', unitPriceCents: 1, vatCodeId: aV21, revenueAccountId: await accountId(B.administrationId, '700000') }), 'validation'],
       ['createProduct with B claimed', () => createProduct(aClaimingB(), { name: 'x', unitPriceCents: 1, vatCodeId: aV21, revenueAccountId: aV21 }), 'forbidden'],
       ['createSalesInvoiceDraft in A for the contact of B', () => createSalesInvoiceDraft(A.ctx, { contactId: b.contact }), 'validation'],
       ['createSalesInvoiceDraft in A with the product of B', () => createSalesInvoiceDraft(A.ctx, { contactId: aContact, lines: [{ productId: b.product }] }), 'validation'],
@@ -192,16 +192,16 @@ describe('contacts and products', () => {
   });
 
   it('a product sells: a purchase VAT code or a cost account is refused', async () => {
-    const revenue = await accountId(A.administrationId, '8000');
+    const revenue = await accountId(A.administrationId, '700000');
     await expect(createProduct(A.ctx, { name: 'x', unitPriceCents: 1, vatCodeId: await vatCodeId(A.administrationId, 'I21'), revenueAccountId: revenue })).rejects.toSatisfy((e) => code(e) === 'validation');
-    await expect(createProduct(A.ctx, { name: 'x', unitPriceCents: 1, vatCodeId: await vatCodeId(A.administrationId, 'V21'), revenueAccountId: await accountId(A.administrationId, '4900') })).rejects.toSatisfy((e) => code(e) === 'validation');
+    await expect(createProduct(A.ctx, { name: 'x', unitPriceCents: 1, vatCodeId: await vatCodeId(A.administrationId, 'V21'), revenueAccountId: await accountId(A.administrationId, '619000') })).rejects.toSatisfy((e) => code(e) === 'validation');
   });
 
   it('a draft line takes description, price, VAT code and account from the product', async () => {
-    const p = await createProduct(A.ctx, { name: 'Consult', unit: 'uur', unitPriceCents: 9500, vatCodeId: await vatCodeId(A.administrationId, 'V9'), revenueAccountId: await accountId(A.administrationId, '8900') });
+    const p = await createProduct(A.ctx, { name: 'Consult', unit: 'uur', unitPriceCents: 9500, vatCodeId: await vatCodeId(A.administrationId, 'V6'), revenueAccountId: await accountId(A.administrationId, '743000') });
     const contact = (await dutchCustomer(A.ctx, { companyName: 'Product BV' })).id;
     const d = await createSalesInvoiceDraft(A.ctx, { contactId: contact, lines: [{ productId: p.id, quantityMilli: 2000 }] });
-    expect(d.lines[0]).toMatchObject({ description: 'Consult', unitPriceCents: 9500, lineTotalCents: 19000, vatCode: 'V9', vatRateBps: 900, revenueAccountId: p.revenueAccountId, productId: p.id });
+    expect(d.lines[0]).toMatchObject({ description: 'Consult', unitPriceCents: 9500, lineTotalCents: 19000, vatCode: 'V6', vatRateBps: 900, revenueAccountId: p.revenueAccountId, productId: p.id });
     expect(d).toMatchObject({ subtotalCents: 19000, vatCents: 1710, totalCents: 20710 });
   });
 

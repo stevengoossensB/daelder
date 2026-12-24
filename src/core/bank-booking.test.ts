@@ -105,8 +105,8 @@ describe('buildBankBookingEntry: a journal entry for every booking type (PLAN.md
     ['IVERL (domestic reverse charge)', 'IVERL', -10000, [['K', 10000, '2a', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '2a', 'vat']]],
     ['IEUD (EU service)', 'IEUD', -10000, [['K', 10000, '4b', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '4b', 'vat']]],
     ['IEUG (EU goods)', 'IEUG', -10000, [['K', 10000, '4b', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '4b', 'vat']]],
-    ['I9', 'I9', -10900, [['K', 10000, null, null], ['BTW_TV', 900, '5b', 'vat']]],
-    ['V9', 'V9', 10900, [['K', -10000, '1b', 'base'], ['BTW_TB', -900, '1b', 'vat']]],
+    ['I6', 'I6', -10900, [['K', 10000, null, null], ['BTW_TV', 900, '5b', 'vat']]],
+    ['V6', 'V6', 10900, [['K', -10000, '1b', 'base'], ['BTW_TB', -900, '1b', 'vat']]],
     ['V0', 'V0', 10000, [['K', -10000, '1e', 'base']]],
     ['VVERL', 'VVERL', 10000, [['K', -10000, '1e', 'base']]],
     ['VEUD (EU service, 3b)', 'VEUD', 10000, [['K', -10000, '3b', 'base']]],
@@ -146,11 +146,11 @@ describe('buildBankBookingEntry: a journal entry for every booking type (PLAN.md
 
   it('every entry is balanced, for amounts on the rounding edge', () => {
     for (const amount of [-1, -5, -12101, 7, 99999]) {
-      for (const vatCode of ['I21', 'I9', 'IGEEN', 'IEUD', 'IBEUD']) {
+      for (const vatCode of ['I21', 'I6', 'IGEEN', 'IEUD', 'IBEUD']) {
         if (amount > 0) continue;
         expect(isBalanced(buildBankBookingEntry({ amountCents: amount, bankAccountId: 'B', codes, accounts, booking: { type: 'direct', accountId: 'K', vatCode } }))).toBe(true);
       }
-      for (const vatCode of ['V21', 'V9', 'V0']) {
+      for (const vatCode of ['V21', 'V6', 'V0']) {
         if (amount < 0) continue;
         expect(isBalanced(buildBankBookingEntry({ amountCents: amount, bankAccountId: 'B', codes, accounts, booking: { type: 'direct', accountId: 'K', vatCode } }))).toBe(true);
       }

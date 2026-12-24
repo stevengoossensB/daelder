@@ -150,8 +150,8 @@ describe('fixed test administration equals tests/fixtures/verwacht', () => {
   it('open items reconcile with the debtors and creditors balances (no documents in the seed: unallocated)', async () => {
     const o = await listOpenItems(seeded, { date: '2026-03-31' });
     expect(o.items).toEqual([]);
-    expect(o.receivables).toEqual({ count: 0, totalCents: balans.balances['1100'], unallocatedCents: balans.balances['1100'] });
-    expect(o.payables).toEqual({ count: 0, totalCents: -balans.balances['1600'], unallocatedCents: -balans.balances['1600'] });
+    expect(o.receivables).toEqual({ count: 0, totalCents: balans.balances['400000'], unallocatedCents: balans.balances['400000'] });
+    expect(o.payables).toEqual({ count: 0, totalCents: -balans.balances['440000'], unallocatedCents: -balans.balances['440000'] });
   });
 
   it('journal entries: newest first, filters and cursor', async () => {
@@ -163,9 +163,9 @@ describe('fixed test administration equals tests/fixtures/verwacht', () => {
     expect([...p1.items, ...p2.items].map((e) => e.id)).toEqual(all.items.slice(0, 10).map((e) => e.id));
     expect((await searchJournalEntries(seeded, { search: 'afrondingsgeval' })).items.map((e) => e.description)).toEqual(['V-09 Afrondingsgeval']);
     expect((await searchJournalEntries(seeded, { search: '100%_' })).items).toEqual([]);
-    const eu = await searchJournalEntries(seeded, { ledgerAccountId: await accountId(TEST_ADMINISTRATION_ID, '8100') });
+    const eu = await searchJournalEntries(seeded, { ledgerAccountId: await accountId(TEST_ADMINISTRATION_ID, '700100') });
     expect(eu.items.map((e) => e.description)).toEqual(['V-05 Dienst aan EU-klant']);
-    expect(eu.items[0]!.lines.map((l) => l.ledgerAccountCode).sort()).toEqual(['1100', '8100']);
+    expect(eu.items[0]!.lines.map((l) => l.ledgerAccountCode).sort()).toEqual(['400000', '700100']);
     expect((await searchJournalEntries(seeded, { from: '2026-03-01', to: '2026-03-31' })).items.map((e) => e.date.slice(0, 7))).toEqual(['2026-03', '2026-03', '2026-03']);
     expect((await searchJournalEntries(seeded, { sourceType: 'sales_invoice' })).items).toEqual([]);
   });
@@ -253,9 +253,9 @@ describe('reports on invoices, purchase documents and bank bookings', () => {
   });
 
   it('the bank ledger card has the payment with a running balance; all cards add up to 0', async () => {
-    const bank = await accountId(T.administrationId, '1000');
+    const bank = await accountId(T.administrationId, '550000');
     const s = await getLedgerAccountStatement(T.ctx, { ledgerAccountId: bank, year: 2026 });
-    expect(s).toMatchObject({ account: { code: '1000' }, openingBalanceCents: 0, debitCents: 5000, creditCents: 0, closingBalanceCents: 5000, lineCount: 1 });
+    expect(s).toMatchObject({ account: { code: '550000' }, openingBalanceCents: 0, debitCents: 5000, creditCents: 0, closingBalanceCents: 5000, lineCount: 1 });
     expect(s.items.map((l) => [l.date, l.amountCents, l.balanceCents, l.sourceType, l.sourceId])).toEqual([['2026-07-02', 5000, 5000, 'bank_transaction', ids.bankTx]]);
     const later = await getLedgerAccountStatement(T.ctx, { ledgerAccountId: bank, from: '2026-08-01', to: '2026-12-31' });
     expect(later).toMatchObject({ openingBalanceCents: 5000, closingBalanceCents: 5000, items: [] });
@@ -271,7 +271,7 @@ describe('reports on invoices, purchase documents and bank bookings', () => {
 
   it('journal entries by source, ledger account and text', async () => {
     expect((await searchJournalEntries(T.ctx, { sourceType: 'sales_invoice' })).items.map((e) => e.salesInvoiceId).sort()).toEqual([ids.inv, ids.eu].sort());
-    const bank = await searchJournalEntries(T.ctx, { ledgerAccountId: await accountId(T.administrationId, '1000') });
+    const bank = await searchJournalEntries(T.ctx, { ledgerAccountId: await accountId(T.administrationId, '550000') });
     expect(bank.items.map((e) => e.bankTransactionId)).toEqual([ids.bankTx]);
     expect((await searchJournalEntries(T.ctx, { search: ids.invNumber })).items.map((e) => e.sourceType)).toContain('sales_invoice');
   });

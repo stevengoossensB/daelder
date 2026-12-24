@@ -97,7 +97,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
                 <TableHead>Rekening</TableHead>
                 <TableHead className="text-right">Debet (EUR)</TableHead>
                 <TableHead className="text-right">Credit (EUR)</TableHead>
-                <TableHead className="max-md:hidden">Rubriek</TableHead>
+                <TableHead className="max-md:hidden">Btw-label</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

@@ -42,7 +42,7 @@ beforeAll(async () => {
   server = await startAppServer();
   A = await createTenant('MCP Memoriaal A');
   B = await createTenant('MCP Memoriaal B');
-  b.costs = await accountId(B.administrationId, '4200');
+  b.costs = await accountId(B.administrationId, '612000');
   b.draft = (await createManualEntryDraft(B.ctx, { date: '2026-05-01', description: 'Concept van B', lines: [{ ledgerAccountId: b.costs, amountCents: 100 }] })).id;
   await completeSeller(B.ctx);
   b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx)).id)).id;
@@ -67,9 +67,9 @@ describe('manual entry tools with the real MCP client', () => {
 
   it('creates a draft in the administration of the token; nothing is booked; the same key gives the same draft', async () => {
     const client = await connect(A);
-    const costs = await accountId(A.administrationId, '4200');
-    const software = await accountId(A.administrationId, '4210');
-    const receivable = await accountId(A.administrationId, '1400');
+    const costs = await accountId(A.administrationId, '612000');
+    const software = await accountId(A.administrationId, '612300');
+    const receivable = await accountId(A.administrationId, '411000');
     const i21 = await vatCodeId(A.administrationId, 'I21');
     const args = {
       date: '2026-05-01',
@@ -104,13 +104,13 @@ describe('manual entry tools with the real MCP client', () => {
 
   it('a token of A cannot refer to accounts or invoices of B and never sees or changes B', async () => {
     const client = await connect(A);
-    const own = await accountId(A.administrationId, '4200');
+    const own = await accountId(A.administrationId, '612000');
     const err = await callError(client, 'create_manual_entry_draft', { date: '2026-05-01', description: 'x', lines: [{ ledger_account_id: b.costs, amount_cents: 100 }, { ledger_account_id: own, amount_cents: -100 }], idempotency_key: 'me-b1' });
     expect(err).toMatch(/bestaat niet in deze administratie/);
     const err2 = await callError(client, 'create_manual_entry_draft', {
       date: '2026-05-01',
       description: 'x',
-      lines: [{ ledger_account_id: await accountId(A.administrationId, '1100'), amount_cents: 100, sales_invoice_id: b.invoice }, { ledger_account_id: own, amount_cents: -100 }],
+      lines: [{ ledger_account_id: await accountId(A.administrationId, '400000'), amount_cents: 100, sales_invoice_id: b.invoice }, { ledger_account_id: own, amount_cents: -100 }],
       idempotency_key: 'me-b2',
     });
     expect(err2).toMatch(/bestaat niet in deze administratie/);

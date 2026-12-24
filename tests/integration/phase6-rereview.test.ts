@@ -21,10 +21,10 @@ describe('an imported year that starts mid-quarter (N2, B60)', () => {
     const bytes = miniXaf({
       startDate: '2025-03-15',
       // The opening balance is booked on the first day of the period, so the books start mid-quarter.
-      opening: [['1300', 2000], ['0500', -2000]],
+      opening: [['1300', 2000], ['100000', -2000]],
       txs: [
-        { date: '2025-04-10', lines: [['1300', 10000, 'A'], ['8000', -10000]] },
-        { date: '2025-11-10', lines: [['1300', 5000, 'A'], ['8000', -5000]] },
+        { date: '2025-04-10', lines: [['1300', 10000, 'A'], ['700000', -10000]] },
+        { date: '2025-11-10', lines: [['1300', 5000, 'A'], ['700000', -5000]] },
       ],
     });
     await importAuditfile(T.ctx, bytes, 'halverwege.xaf');
@@ -60,7 +60,7 @@ describe('XAF import and period locks in the import year (X-N2, B61)', () => {
     const T = await createTenant('Slot BV');
     await asOwner(`update administrations set bookkeeping_start_date = '2025-01-01' where id = $1`, [T.administrationId]);
     await closeVatQuarter(T.ctx, { year: 2025, quarter: 1 });
-    const preview = await uploadLedgerFile(T.ctx, { filename: 'slot.xaf', bytes: miniXaf({ txs: [{ date: '2025-04-10', lines: [['1300', 10000, 'A'], ['8000', -10000]] }] }) });
+    const preview = await uploadLedgerFile(T.ctx, { filename: 'slot.xaf', bytes: miniXaf({ txs: [{ date: '2025-04-10', lines: [['1300', 10000, 'A'], ['700000', -10000]] }] }) });
     expect(preview.blockers.join(' ')).toMatch(/afgesloten periode .*01-01-2025 t\/m 31-03-2025/);
   });
 });
@@ -68,7 +68,7 @@ describe('XAF import and period locks in the import year (X-N2, B61)', () => {
 describe('a document line on debtors without a relation (X-N6, B55)', () => {
   it('becomes an imported invoice of the "zonder relatie" placeholder, not of the opening balance one', async () => {
     const T = await createTenant('Zonder relatie BV');
-    await importAuditfile(T.ctx, miniXaf({ txs: [{ date: '2025-06-01', lines: [['1300', 7500], ['8000', -7500]] }] }), 'los.xaf');
+    await importAuditfile(T.ctx, miniXaf({ txs: [{ date: '2025-06-01', lines: [['1300', 7500], ['700000', -7500]] }] }), 'los.xaf');
     const invoices = (await listSalesInvoices(T.ctx, {})).items.filter((i) => i.isImported);
     expect(invoices).toHaveLength(1);
     expect(invoices[0]).toMatchObject({ totalCents: 7500, openCents: 7500 });
@@ -82,8 +82,8 @@ describe('a year closing entry only moves result and equity accounts (X-N1, 0010
   beforeAll(async () => {
     R = await createTenant('Afsluitpost BV');
     r = {};
-    for (const c of ['0500', '1190', '1690', '8000']) r[c] = await accountId(R.administrationId, c);
-    const d = await createManualEntryDraft(R.ctx, { date: '2024-03-01', description: 'Omzet zonder btw', lines: [{ ledgerAccountId: r['1190']!, amountCents: 5000 }, { ledgerAccountId: r['8000']!, amountCents: -5000 }] });
+    for (const c of ['100000', '416000', '489000', '700000']) r[c] = await accountId(R.administrationId, c);
+    const d = await createManualEntryDraft(R.ctx, { date: '2024-03-01', description: 'Omzet zonder btw', lines: [{ ledgerAccountId: r['416000']!, amountCents: 5000 }, { ledgerAccountId: r['700000']!, amountCents: -5000 }] });
     await postManualEntry(R.ctx, { id: d.id });
   });
 
@@ -95,7 +95,7 @@ describe('a year closing entry only moves result and equity accounts (X-N1, 0010
          values ($1, 900001, '2024-12-31', '2024-12-31', 'Afsluiting', 'year_close', $2, 'system') returning id`,
         [R.administrationId, y.rows[0]!.id],
       );
-      const lines: [string, number][] = [[r['8000']!, 5000], [r['0500']!, -5000], [r['1190']!, -100000], [r['1690']!, 100000]];
+      const lines: [string, number][] = [[r['700000']!, 5000], [r['100000']!, -5000], [r['416000']!, -100000], [r['489000']!, 100000]];
       let n = 1;
       for (const [account, amount] of lines) {
         await c.query(`insert into journal_lines (administration_id, entry_id, line_no, ledger_account_id, amount_cents) values ($1, $2, $3, $4, $5)`, [R.administrationId, e.rows[0]!.id, n++, account, amount]);

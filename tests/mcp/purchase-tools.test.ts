@@ -100,7 +100,7 @@ describe('from upload to booked journal entry through MCP', () => {
     const replay = await call<{ id: string }>(client, 'upload_purchase_document', { filename: 'factuur.pdf', content_base64: b64(bytes), idempotency_key: 'mcp-upload-1' });
     expect(replay.id).toBe(draft.id);
 
-    const hosting = await accountId(A.administrationId, '4220');
+    const hosting = await accountId(A.administrationId, '612400');
     const updated = await call<{ contactId: string; totalCents: number }>(client, 'update_purchase_document_draft', {
       id: draft.id,
       new_supplier: { company_name: 'Voorbeeld Hosting B.V.', vat_id: 'NL000099998B57', country_code: 'NL' },
@@ -115,9 +115,9 @@ describe('from upload to booked journal entry through MCP', () => {
       [booked.journalEntryId],
     );
     expect(lines.rows).toEqual([
-      { code: '4220', amount_cents: 10000 },
-      { code: '1400', amount_cents: 2100 },
-      { code: '1600', amount_cents: -12100 },
+      { code: '612400', amount_cents: 10000 },
+      { code: '411000', amount_cents: 2100 },
+      { code: '440000', amount_cents: -12100 },
     ]);
     const via = await asOwner<{ created_via: string }>('select created_via from journal_entries where id = $1', [booked.journalEntryId]);
     expect(via.rows[0]?.created_via).toBe('mcp');
@@ -196,7 +196,7 @@ describe('MCP tenant isolation: a token of A never reads or changes B', () => {
     const before = await asOwner(`select * from purchase_documents where administration_id = $1 order by id`, [B.administrationId]);
     const client = await connect(A);
     const vat = await vatCodeId(A.administrationId, 'I21');
-    const account = await accountId(A.administrationId, '4220');
+    const account = await accountId(A.administrationId, '612400');
     for (const [name, args] of [
       ['update_purchase_document_draft', { id: b.draft, description: 'gekaapt', lines: [{ ledger_account_id: account, vat_code_id: vat, amount_cents: 1 }] }],
       ['book_purchase_document', { id: b.draft }],

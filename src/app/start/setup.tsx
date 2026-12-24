@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Field, FormError } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { isSupportedLegalForm, LEGAL_FORMS } from '@/core/legal-forms';
 import type { ErrorDetail } from '@/lib/action';
 import { parseCompanyIdentifiers } from '@/lib/company-input';
@@ -16,7 +17,7 @@ type Step = 1 | 2 | 3;
 const TITLES: Record<Step, string> = {
   1: 'Wat voor bedrijf heb je?',
   2: 'Je bedrijfsgegevens',
-  3: 'Vanaf wanneer houd je je boekhouding bij?',
+  3: 'Je btw-aangifte en startdatum',
 };
 
 const PRIMARY = 'h-14 px-7 text-lg';
@@ -67,7 +68,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
     goTo(3);
   }
 
-  async function save(target: string) {
+  async function save() {
     // An incomplete date reads as empty; do not save that as "no start date".
     const date = document.getElementById('bookkeepingStartDate') as HTMLInputElement | null;
     if (date?.validity.badInput) return refuse('bookkeepingStartDate', 'Vul een geldige datum in.');
@@ -85,7 +86,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
         return;
       }
       // Stays pending until the next page is there.
-      router.push(target);
+      router.push('/');
       router.refresh();
     } catch {
       setError('Opslaan is niet gelukt. Probeer het opnieuw.');
@@ -97,8 +98,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
     e.preventDefault();
     if (step === 1) return goTo(2);
     if (step === 2) return submitDetails();
-    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    void save(submitter?.value === 'import' ? '/instellingen/import' : '/');
+    void save();
   }
 
   return (
@@ -144,7 +144,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
                 );
               })}
             </fieldset>
-            <p className="text-sm">Daelder werkt nu voor de eenmanszaak met btw-aangifte per kwartaal. De kleineondernemersregeling (KOR) wordt niet ondersteund.</p>
+            <p className="text-sm">Dossio werkt voor een vennootschap en een eenmanszaak met een boekjaar dat gelijkloopt met het kalenderjaar. De vrijstellingsregeling voor kleine ondernemingen wordt niet ondersteund.</p>
           </>
         )}
 
@@ -165,12 +165,20 @@ export function Setup({ initial }: { initial: SetupValues }) {
         )}
 
         {step === 3 && (
-          <Field label="Startdatum" htmlFor="bookkeepingStartDate" className="text-sm">
+          <>
+          <Field label="Btw-aangifte" htmlFor="vatPeriod" className="text-sm">
+            <NativeSelect id="vatPeriod" name="vatPeriod" value={v.vatPeriod} onChange={(e) => setV((p) => ({ ...p, vatPeriod: e.target.value }))} className="max-w-56">
+              <option value="quarter">Per kwartaal</option>
+              <option value="month">Per maand</option>
+            </NativeSelect>
+          </Field>
+          <Field label="Startdatum van je boekhouding" htmlFor="bookkeepingStartDate" className="text-sm">
             <Input {...input('bookkeepingStartDate')} type="date" aria-describedby="start-date-hint" className="max-w-56 dark:[color-scheme:dark]" />
             <p id="start-date-hint" className="text-xs text-muted-foreground">
-              Banktransacties van vóór deze datum slaat Daelder over bij het importeren.
+              Banktransacties van vóór deze datum slaat Dossio over bij het importeren.
             </p>
           </Field>
+          </>
         )}
 
         <FormError error={error} details={details} />
@@ -187,10 +195,6 @@ export function Setup({ initial }: { initial: SetupValues }) {
             <Button type="submit" value="home" size="lg" className={PRIMARY} disabled={pending}>
               {pending ? 'Bezig met opslaan...' : 'Naar mijn boekhouding'}
             </Button>
-            <Button type="submit" value="import" variant="outline" size="lg" className="h-auto min-h-12 py-2 text-left whitespace-normal" disabled={pending}>
-              Opslaan en oude boekhouding importeren
-            </Button>
-            <p className="text-sm text-muted-foreground">Voor wie overstapt van een ander pakket en een auditfile (XAF) heeft.</p>
             <Button type="button" variant="ghost" size="lg" className="-ml-5" onClick={() => goTo(2)} disabled={pending}>Terug</Button>
           </div>
         )}

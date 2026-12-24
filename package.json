@@ -1,8 +1,8 @@
 {
-  "name": "daelder",
+  "name": "dossio",
   "version": "0.2.0",
   "private": true,
-  "description": "Self-hosted double-entry bookkeeping for Dutch businesses, with an MCP server",
+  "description": "Self-hosted double-entry bookkeeping for Belgian businesses, with an MCP server",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
@@ -23,7 +23,6 @@
     "create-user": "tsx scripts/create-user.ts",
     "eval:extractie": "tsx scripts/eval-extractie.ts",
     "anonymize:fixtures": "tsx scripts/anonymize-fixtures.ts",
-    "anonymize:xaf": "tsx scripts/anonymize-xaf.ts",
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx scripts/restore.ts",
     "reopen": "tsx scripts/reopen.ts",

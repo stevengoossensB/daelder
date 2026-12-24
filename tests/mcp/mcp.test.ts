@@ -35,7 +35,7 @@ beforeAll(async () => {
   server = await startAppServer();
   A = await createTenant('MCP A BV');
   B = await createTenant('MCP B BV');
-  await asOwner(`update ledger_accounts set name = 'Alleen in B' where administration_id = $1 and code = '4900'`, [B.administrationId]);
+  await asOwner(`update ledger_accounts set name = 'Alleen in B' where administration_id = $1 and code = '619000'`, [B.administrationId]);
 });
 
 afterAll(async () => {

@@ -62,7 +62,7 @@ beforeAll(async () => {
   B = await createTenant('MCP Rapporten B');
   await completeSeller(B.ctx, 'Bedrijf B');
   b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx, { companyName: 'Klant van B' })).id, { invoiceDate: '2026-02-10', amountCents: 55500 })).id;
-  b.bank = await accountId(B.administrationId, '1100');
+  b.bank = await accountId(B.administrationId, '400000');
 });
 
 afterAll(async () => {
@@ -132,16 +132,16 @@ describe('report tools with the real MCP client', () => {
   it('list_open_items, get_ledger_account_statement and list_journal_entries', async () => {
     const client = await connect(A);
     const open = await call<{ receivables: { totalCents: number }; payables: { totalCents: number }; items: unknown[] }>(client, 'list_open_items', { date: '2026-03-31' });
-    expect(open).toMatchObject({ receivables: { totalCents: balans.balances['1100'] }, payables: { totalCents: -balans.balances['1600'] }, items: [] });
-    const debtors = await accountId(A.administrationId, '1100');
+    expect(open).toMatchObject({ receivables: { totalCents: balans.balances['400000'] }, payables: { totalCents: -balans.balances['440000'] }, items: [] });
+    const debtors = await accountId(A.administrationId, '400000');
     const card = await call<{ openingBalanceCents: number; closingBalanceCents: number; lineCount: number; items: { balanceCents: number }[]; nextCursor: string | null }>(client, 'get_ledger_account_statement', {
       ledger_account_id: debtors,
       year: 2026,
       quarter: 1,
       limit: 100,
     });
-    expect(card).toMatchObject({ openingBalanceCents: 0, closingBalanceCents: balans.balances['1100'], nextCursor: null });
-    expect(card.items.at(-1)!.balanceCents).toBe(balans.balances['1100']);
+    expect(card).toMatchObject({ openingBalanceCents: 0, closingBalanceCents: balans.balances['400000'], nextCursor: null });
+    expect(card.items.at(-1)!.balanceCents).toBe(balans.balances['400000']);
     expect(card.items).toHaveLength(card.lineCount);
     const p1 = await call<{ items: { entryNo: number; lines: { ledgerAccountCode: string }[] }[]; nextCursor: string }>(client, 'list_journal_entries', { limit: 10 });
     expect(p1.items).toHaveLength(10);
@@ -149,7 +149,7 @@ describe('report tools with the real MCP client', () => {
     const p2 = await call<{ items: { entryNo: number }[]; nextCursor: string | null }>(client, 'list_journal_entries', { limit: 10, cursor: p1.nextCursor });
     expect(p2.items.map((e) => e.entryNo)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
     expect(p2.nextCursor).toBeNull();
-    const eu = await call<{ items: { description: string }[] }>(client, 'list_journal_entries', { ledger_account_id: await accountId(A.administrationId, '8100') });
+    const eu = await call<{ items: { description: string }[] }>(client, 'list_journal_entries', { ledger_account_id: await accountId(A.administrationId, '700100') });
     expect(eu.items.map((e) => e.description)).toEqual(['V-05 Dienst aan EU-klant']);
     expect((await call<{ items: unknown[] }>(client, 'list_journal_entries', { source_type: 'bank_transaction' })).items).toEqual([]);
     expect(await callError(client, 'list_journal_entries', { limit: 101 })).toMatch(/limit|Invalid|too_big|validation/i);
