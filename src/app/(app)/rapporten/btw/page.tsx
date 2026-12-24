@@ -5,8 +5,10 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { RUBRICS, type Rubric } from '@/core/vat';
 import { requireSessionCtx } from '@/lib/session';
+import { getAdministration } from '@/services/administration';
 import { getVatReport, todayInNetherlands } from '@/services/reports';
 import { FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, param, parseYear, qs } from '../shared';
+import { BelgianVatReport } from './belgian-report';
 
 export const metadata: Metadata = { title: 'Btw-overzicht' };
 
@@ -19,6 +21,8 @@ function currentQuarter(): number {
 export default async function BtwPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
+  const { bookkeepingCountry, vatPeriod } = await getAdministration(ctx);
+  if (bookkeepingCountry === 'BE') return <BelgianVatReport ctx={ctx} sp={sp} usual={vatPeriod} />;
   const year = parseYear(sp);
   const kw = param(sp, 'kwartaal');
   const quarter = kw === 'jaar' ? null : kw && ['1', '2', '3', '4'].includes(kw) ? Number(kw) : currentQuarter();

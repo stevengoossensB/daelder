@@ -15,6 +15,8 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { VatPeriodKind } from '../../core/belgium/periods';
+import type { BookkeepingCountry } from '../../core/countries';
 import type { LegalForm } from '../../core/legal-forms';
 import { users } from './auth';
 
@@ -41,7 +43,11 @@ export const administrations = pgTable(
     postalCode: text('postal_code'),
     city: text('city'),
     countryCode: text('country_code').notNull().default('NL'),
+    /** Whose bookkeeping and VAT rules apply (BE1); countryCode is only the address. Fixed after the first booking. */
+    bookkeepingCountry: text('bookkeeping_country').$type<BookkeepingCountry>().notNull().default('NL'),
     kvkNumber: text('kvk_number'),
+    /** Belgium: ten digits (BE9). */
+    enterpriseNumber: text('enterprise_number'),
     vatId: text('vat_id'),
     iban: text('iban'),
     email: text('email'),
@@ -50,7 +56,7 @@ export const administrations = pgTable(
     invoiceNumberFormat: text('invoice_number_format').notNull().default('{jjjj}-{nnnn}'),
     defaultPaymentTermDays: integer('default_payment_term_days').notNull().default(14),
     invoiceFooter: text('invoice_footer'),
-    vatPeriod: text('vat_period').notNull().default('quarter'),
+    vatPeriod: text('vat_period').$type<VatPeriodKind>().notNull().default('quarter'),
     korEnabled: boolean('kor_enabled').notNull().default(false),
     bookkeepingStartDate: date('bookkeeping_start_date'),
     legalForm: text('legal_form').$type<LegalForm>().notNull().default('sole_proprietorship'),
@@ -59,11 +65,14 @@ export const administrations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    check('administrations_vat_period_check', sql`${t.vatPeriod} = 'quarter'`),
+    check('administrations_vat_period_check', sql`${t.vatPeriod} = 'quarter' or (${t.vatPeriod} = 'month' and ${t.bookkeepingCountry} = 'BE')`),
     // B22: KOR is not supported in v1.
     check('administrations_kor_check', sql`${t.korEnabled} = false`),
     // Another legal form needs its own ledger schema and year closing first (B70).
-    check('administrations_legal_form_check', sql`${t.legalForm} = 'sole_proprietorship'`),
+    // Belgium has one for the company (BE7).
+    check('administrations_legal_form_check', sql`${t.legalForm} = 'sole_proprietorship' or (${t.legalForm} = 'company' and ${t.bookkeepingCountry} = 'BE')`),
+    check('administrations_bookkeeping_country_check', sql`${t.bookkeepingCountry} in ('NL', 'BE')`),
+    check('administrations_enterprise_number_check', sql`${t.enterpriseNumber} is null or ${t.enterpriseNumber} ~ '^[01][0-9]{9}$'`),
     check('administrations_payment_term_check', sql`${t.defaultPaymentTermDays} between 0 and 365`),
     check('administrations_country_check', sql`${t.countryCode} ~ '^[A-Z]{2}$'`),
   ],
@@ -98,6 +107,8 @@ export const vatCodes = pgTable(
     baseRubric: text('base_rubric'),
     vatRubric: text('vat_rubric'),
     deductionRubric: text('deduction_rubric'),
+    /** The deductible part of the VAT; less than everything only in Belgium (BE4). */
+    deductibleBps: integer('deductible_bps').notNull().default(10000),
     periodBasis: text('period_basis').notNull().default('invoice_date'),
     requiresCustomerVatId: boolean('requires_customer_vat_id').notNull().default(false),
     invoiceNote: text('invoice_note'),
@@ -110,25 +121,27 @@ export const vatCodes = pgTable(
     check('vat_codes_direction_check', sql`${t.direction} in ('sales', 'purchase')`),
     check('vat_codes_mechanism_check', sql`${t.mechanism} in ('charged', 'reverse_charge', 'none')`),
     check('vat_codes_rate_check', sql`${t.rateBps} between 0 and 10000`),
-    check(
-      'vat_codes_rubric_check',
-      sql`coalesce(${t.baseRubric}, '1a') in ('1a','1b','1c','1d','1e','2a','3a','3b','3c','4a','4b')
-        and coalesce(${t.vatRubric}, '1a') in ('1a','1b','1c','1d','2a','4a','4b')
-        and coalesce(${t.deductionRubric}, '5b') = '5b'`,
-    ),
     check('vat_codes_period_basis_check', sql`${t.periodBasis} in ('invoice_date', 'delivery_date')`),
-    // Same rules as validateVatCodeDef in src/core/vat-validation.ts.
+    // Same rules as validateVatCodeDef in src/core/vat-validation.ts (the Netherlands) and
+    // validateBelgianVatCodeDef in src/core/belgium/vat-validation.ts. A trigger ties them to the country.
     check(
       'vat_codes_mapping_check',
       // coalesce: a NULL comparison must not let a row pass the check.
-      sql`coalesce((${t.direction} = 'sales' and ${t.deductionRubric} is null and ${t.mechanism} <> 'reverse_charge'
+      sql`coalesce((${t.deductibleBps} = 10000 and ((${t.direction} = 'sales' and ${t.deductionRubric} is null and ${t.mechanism} <> 'reverse_charge'
           and (${t.baseRubric} is null or ${t.baseRubric} in ('1a','1b','1c','1d','1e','3a','3b','3c'))
           and ((${t.mechanism} = 'charged' and ${t.rateBps} > 0 and ${t.vatRubric} in ('1a','1b','1c','1d') and ${t.baseRubric} = ${t.vatRubric})
                or (${t.mechanism} = 'none' and ${t.vatRubric} is null)))
         or (${t.direction} = 'purchase' and (
              (${t.mechanism} = 'charged' and ${t.rateBps} > 0 and ${t.baseRubric} is null and ${t.vatRubric} is null and ${t.deductionRubric} = '5b')
           or (${t.mechanism} = 'reverse_charge' and ${t.baseRubric} in ('2a','4a','4b') and ${t.vatRubric} = ${t.baseRubric} and ${t.deductionRubric} = '5b')
-          or (${t.mechanism} = 'none' and ${t.baseRubric} is null and ${t.vatRubric} is null and ${t.deductionRubric} is null))), false)`,
+          or (${t.mechanism} = 'none' and ${t.baseRubric} is null and ${t.vatRubric} is null and ${t.deductionRubric} is null)))))
+        or (${t.direction} = 'sales' and ${t.deductionRubric} is null and ${t.deductibleBps} = 10000 and (
+             (${t.mechanism} = 'charged' and ${t.vatRubric} = '54' and (${t.rateBps}, ${t.baseRubric}) in ((600, '01'), (1200, '02'), (2100, '03')))
+          or (${t.mechanism} = 'none' and ${t.vatRubric} is null and (${t.baseRubric} is null or ${t.baseRubric} in ('00','44','45','46','47')))))
+        or (${t.direction} = 'purchase' and ${t.deductibleBps} between 0 and 10000 and (
+             (${t.mechanism} = 'charged' and ${t.rateBps} > 0 and ${t.baseRubric} = 'IN' and ${t.vatRubric} is null and ${t.deductionRubric} = '59')
+          or (${t.mechanism} = 'reverse_charge' and (${t.baseRubric}, ${t.vatRubric}) in (('86', '55'), ('87', '56'), ('87', '57'), ('88', '55')) and ${t.deductionRubric} = '59')
+          or (${t.mechanism} = 'none' and ${t.deductibleBps} = 10000 and (${t.baseRubric} is null or ${t.baseRubric} = 'IN') and ${t.vatRubric} is null and ${t.deductionRubric} is null))), false)`,
     ),
   ],
 );
@@ -260,13 +273,14 @@ export const journalLines = pgTable(
       foreignColumns: [vatCodes.administrationId, vatCodes.id],
     }),
     check('journal_lines_amount_check', sql`${t.amountCents} <> 0`),
-    check('journal_lines_rubric_values_check', sql`${t.vatRubric} is null or ${t.vatRubric} in ('1a','1b','1c','1d','1e','2a','3a','3b','3c','4a','4b','5b')`),
     check('journal_lines_component_values_check', sql`${t.vatComponent} is null or ${t.vatComponent} in ('base', 'vat')`),
     check(
       'journal_lines_component_rubric_check',
       sql`coalesce(${t.vatComponent} is null
-        or (${t.vatComponent} = 'base' and ${t.vatRubric} <> '5b')
-        or (${t.vatComponent} = 'vat' and ${t.vatRubric} in ('1a','1b','1c','1d','2a','4a','4b','5b')), false)`,
+        or (${t.vatComponent} = 'base' and ${t.vatRubric} in ('1a','1b','1c','1d','1e','2a','3a','3b','3c','4a','4b'))
+        or (${t.vatComponent} = 'vat' and ${t.vatRubric} in ('1a','1b','1c','1d','2a','4a','4b','5b'))
+        or (${t.vatComponent} = 'base' and ${t.vatRubric} in ('00','01','02','03','44','45','46','47','48','49','IN','86','87','88','INC','86C','87C','88C'))
+        or (${t.vatComponent} = 'vat' and ${t.vatRubric} in ('54','55','56','57','59','61','62','63','64')), false)`,
     ),
     check(
       'journal_lines_rubric_requires_component_and_code',
@@ -387,6 +401,8 @@ export const contacts = pgTable(
     email: text('email'),
     phone: text('phone'),
     kvkNumber: text('kvk_number'),
+    /** Belgium: ten digits (BE9). */
+    enterpriseNumber: text('enterprise_number'),
     vatId: text('vat_id'),
     paymentTermDays: integer('payment_term_days'),
     defaultExpenseAccountId: uuid('default_expense_account_id'),
@@ -402,6 +418,7 @@ export const contacts = pgTable(
     foreignKey({ name: 'contacts_default_purchase_vat_code_fk', columns: [t.administrationId, t.defaultPurchaseVatCodeId], foreignColumns: [vatCodes.administrationId, vatCodes.id] }),
     foreignKey({ name: 'contacts_default_sales_vat_code_fk', columns: [t.administrationId, t.defaultSalesVatCodeId], foreignColumns: [vatCodes.administrationId, vatCodes.id] }),
     check('contacts_country_check', sql`${t.countryCode} ~ '^[A-Z]{2}$'`),
+    check('contacts_enterprise_number_check', sql`${t.enterpriseNumber} is null or ${t.enterpriseNumber} ~ '^[01][0-9]{9}$'`),
     check('contacts_payment_term_check', sql`${t.paymentTermDays} is null or ${t.paymentTermDays} between 0 and 365`),
     check('contacts_name_check', sql`length(${t.companyName}) between 1 and 200`),
   ],
@@ -727,6 +744,7 @@ export const vatReturns = pgTable(
     administrationId: administrationId(),
     periodStart: date('period_start').notNull(),
     periodEnd: date('period_end').notNull(),
+    /** The return as closed: rounded Dutch rubrics, or the exact Belgian grids. */
     rubrics: jsonb('rubrics').notNull(),
     payableCents: money('payable_cents').notNull(),
     filedOn: date('filed_on'),

@@ -237,17 +237,20 @@ describe('journal constraints as app role', () => {
     });
 
     it('a closing waits for a concurrent booking to commit', async () => {
+      // Its own administration: A has a later year closed, which refuses this date (B75).
+      const C = await createTenant('Gelijktijdig BV');
+      const [cBank, cRevenue] = [await accountId(C.administrationId, '1000'), await accountId(C.administrationId, '8000')];
       const closer = await appClient();
       const booker = await appClient();
       try {
         for (const c of [closer, booker]) {
           await c.query('begin');
-          await c.query(`select set_config('app.user_id', $1, true), set_config('app.administration_id', $2, true)`, [A.userId, A.administrationId]);
+          await c.query(`select set_config('app.user_id', $1, true), set_config('app.administration_id', $2, true)`, [C.userId, C.administrationId]);
         }
-        await insertEntry(booker, '2022-06-01', [[bank, 100], [revenue, -100]]);
+        await insertEntry(booker, '2022-06-01', [[cBank, 100], [cRevenue, -100]], C.administrationId);
         let closed = false;
         const closing = closer
-          .query(`insert into period_locks (administration_id, kind, start_date, end_date) values ($1, 'full', '2022-01-01', '2022-12-31')`, [A.administrationId])
+          .query(`insert into period_locks (administration_id, kind, start_date, end_date) values ($1, 'full', '2022-01-01', '2022-12-31')`, [C.administrationId])
           .then(() => {
             closed = true;
           });

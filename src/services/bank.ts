@@ -40,6 +40,7 @@ import {
 } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
+import { countryOf } from './country';
 import { storeDocument } from './documents';
 import { mutate, parseInput, read } from './run';
 
@@ -192,6 +193,7 @@ function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
     baseRubric: c.baseRubric as VatCodeDef['baseRubric'],
     vatRubric: c.vatRubric as VatCodeDef['vatRubric'],
     deductionRubric: c.deductionRubric as VatCodeDef['deductionRubric'],
+    deductibleBps: c.deductibleBps,
     periodBasis: c.periodBasis as VatCodeDef['periodBasis'],
     requiresCustomerVatId: c.requiresCustomerVatId,
     invoiceNote: c.invoiceNote,
@@ -203,7 +205,9 @@ async function loadBooks(tx: Tx, administrationId: string) {
   const accountRows = await tx.select().from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, administrationId));
   const role = (r: string) => accountRows.find((a) => a.systemRole === r)?.id;
   const bankLedgers = new Set((await tx.select({ id: bankAccounts.ledgerAccountId }).from(bankAccounts).where(eq(bankAccounts.administrationId, administrationId))).map((r) => r.id));
+  const [adm] = await tx.select({ legalForm: administrations.legalForm }).from(administrations).where(eq(administrations.id, administrationId));
   return {
+    legalForm: adm?.legalForm,
     codeById: new Map(codeRows.map((c) => [c.id, c])),
     codeIdByCode: new Map(codeRows.map((c) => [c.code, c.id])),
     defs: vatCodeMap(codeRows.map(toDef)),
@@ -393,14 +397,18 @@ export async function listBankAccounts(ctx: Ctx, input: { includeArchived?: bool
   });
 }
 
-/** The ledger account for a new bank account: 1000 Bank if still free, else a new account 1010, 1020, ... */
+/**
+ * The ledger account for a new bank account: 1000 Bank if still free, else a new account 1010, 1020, ...
+ * In Belgium 550000, 550100, 550200, ... (BE8).
+ */
 async function ledgerForNewBankAccount(tx: Tx, ctx: Ctx, name: string): Promise<string> {
+  const range = (await countryOf(tx, ctx.administrationId)) === 'BE' ? { free: '550000', first: 550100, end: 560000, step: 100, last: 559900 } : { free: '1000', first: 1010, end: 1090, step: 10, last: 1080 };
   const accounts = await tx.select().from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, ctx.administrationId));
   const used = new Set((await tx.select({ id: bankAccounts.ledgerAccountId }).from(bankAccounts).where(eq(bankAccounts.administrationId, ctx.administrationId))).map((r) => r.id));
-  const free = accounts.find((a) => a.code === '1000' && a.type === 'asset' && !a.systemRole && !a.archivedAt && !used.has(a.id));
+  const free = accounts.find((a) => a.code === range.free && a.type === 'asset' && !a.systemRole && !a.archivedAt && !used.has(a.id));
   if (free && !(await hasOwnLines(tx, ctx, free.id))) return free.id;
   const codes = new Set(accounts.map((a) => a.code));
-  for (let n = 1010; n < 1090; n += 10) {
+  for (let n = range.first; n < range.end; n += range.step) {
     if (codes.has(String(n))) continue;
     const [row] = await tx
       .insert(ledgerAccounts)
@@ -408,7 +416,7 @@ async function ledgerForNewBankAccount(tx: Tx, ctx: Ctx, name: string): Promise<
       .returning({ id: ledgerAccounts.id });
     return row!.id;
   }
-  throw new ServiceError('validation', 'Er is geen vrije rekeningcode tussen 1000 en 1080 voor een nieuwe bankrekening.');
+  throw new ServiceError('validation', `Er is geen vrije rekeningcode tussen ${range.free} en ${range.last} voor een nieuwe bankrekening.`);
 }
 
 /** Lines on the account other than imported history (opening balance, ledger import, year close: see 0004_bank.sql). */
@@ -800,7 +808,8 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
     vatReceivable: requireRole(books, 'vat_receivable', 'Te vorderen btw'),
     vatSettlement: requireRole(books, 'vat_settlement', 'Btw-afdracht'),
     privateDeposits: requireRole(books, 'private_deposits', 'Privéstortingen'),
-    privateWithdrawals: requireRole(books, 'private_withdrawals', 'Privé-opnamen'),
+    // A Belgian company has one current account with its director instead of private accounts (BE7).
+    privateWithdrawals: books.legalForm === 'company' ? requireRole(books, 'private_deposits', 'Rekening-courant') : requireRole(books, 'private_withdrawals', 'Privé-opnamen'),
     transfers: requireRole(books, 'transfers', 'Kruisposten'),
   };
   let spec: BankBookingSpec;

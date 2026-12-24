@@ -10,6 +10,7 @@ import { renderYearOverviewHtml } from '@/lib/pdf/year-overview-html';
 import { signDocumentUrl } from '@/lib/signed-url';
 import { getStorage } from '@/lib/storage';
 import { createZip, type ZipEntry } from '@/lib/zip';
+import { intervatFile } from './belgium/intervat';
 import { type Ctx } from './context';
 import { documentWithUrlSchema, storeDocument } from './documents';
 import { getYearOverview, todayInNetherlands } from './reports';
@@ -19,24 +20,36 @@ import { mutate, parseInput, read } from './run';
  * Export (SPEC.md 9): every table of schema public as CSV, all documents as a zip, and the year
  * overview as PDF. The file is stored as a document of kind 'export' and returned with a download URL
  * that is valid for five minutes (PLAN.md 8). Everything is read as the app role inside the tenant
- * transaction, so RLS limits it to the active administration.
+ * transaction, so RLS limits it to the active administration. A Belgian administration can also get the
+ * files for Intervat (docs/beslissingen.md BE12), which the user uploads there.
  */
 
-export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf'] as const;
+export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing'] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
+
+/** Files for Intervat about one VAT period. */
+const PERIOD_KINDS: ReadonlySet<ExportKind> = new Set(['intervat_vat_return', 'intervat_intra_listing']);
 
 export const requestExportInput = z
   .object({
     kind: z.enum(EXPORT_KINDS),
     year: z.number().int().min(1900).max(9999).optional(),
+    quarter: z.number().int().min(1).max(4).optional(),
+    month: z.number().int().min(1).max(12).optional(),
+    /** VAT return: ask for the refund of the credit. */
+    askRefund: z.boolean().optional(),
+    /** VAT return, last period of the year: there are no customers for the annual listing. */
+    noClientListing: z.boolean().optional(),
     idempotencyKey: z.string().min(1).max(200).optional(),
   })
   .strict()
-  .refine((v) => v.kind !== 'year_overview_pdf' || v.year !== undefined, { message: 'Een jaaroverzicht heeft een jaar nodig.', path: ['year'] });
+  .refine((v) => v.kind !== 'year_overview_pdf' || v.year !== undefined, { message: 'Een jaaroverzicht heeft een jaar nodig.', path: ['year'] })
+  .refine((v) => !v.kind.startsWith('intervat_') || v.year !== undefined, { message: 'Een bestand voor Intervat heeft een jaar nodig.', path: ['year'] })
+  .refine((v) => !PERIOD_KINDS.has(v.kind) || (v.quarter === undefined) !== (v.month === undefined), { message: 'Geef een kwartaal of een maand.', path: ['quarter'] });
 
 export const exportResultSchema = documentWithUrlSchema.extend({
   exportKind: z.enum(EXPORT_KINDS),
-  fileCount: z.number().int().describe('Aantal bestanden in de zip (1 bij een pdf).'),
+  fileCount: z.number().int().describe('Aantal bestanden in de zip (1 bij een pdf of xml).'),
 });
 export type ExportResult = z.infer<typeof exportResultSchema>;
 
@@ -135,9 +148,10 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
   const { idempotencyKey: key, ...q } = parseInput(requestExportInput, input);
   const today = todayInNetherlands();
   // Work that does not need the transaction is done before it: files from storage, the PDF.
-  let prepared: { files?: ZipEntry[]; pdf?: Uint8Array } = {};
+  let prepared: { files?: ZipEntry[]; pdf?: Uint8Array; xml?: { filename: string; xml: string } } = {};
   if (q.kind === 'documents_zip') prepared = { files: await documentsZip(ctx) };
   if (q.kind === 'year_overview_pdf') prepared = { pdf: await renderYearOverviewPdf(ctx, q.year!) };
+  if (q.kind.startsWith('intervat_')) prepared = { xml: await intervatFile(ctx, q) };
   const stored = await mutate(ctx, { action: 'export.request', entityType: 'document', input: q, idempotencyKey: key }, async (tx) => {
     let file: { filename: string; mimeType: string; bytes: Uint8Array; count: number };
     if (q.kind === 'tables_csv') {
@@ -146,11 +160,13 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
     } else if (q.kind === 'documents_zip') {
       const files = prepared.files!;
       file = { filename: `daelder-documenten-${today}.zip`, mimeType: ZIP, bytes: createZip(files), count: files.length };
+    } else if (prepared.xml) {
+      file = { filename: prepared.xml.filename, mimeType: 'application/xml', bytes: Buffer.from(prepared.xml.xml, 'utf8'), count: 1 };
     } else {
       file = { filename: `daelder-jaaroverzicht-${q.year}.pdf`, mimeType: 'application/pdf', bytes: prepared.pdf!, count: 1 };
     }
     const doc = await storeDocument(tx, ctx, { kind: 'export', filename: file.filename, mimeType: file.mimeType, bytes: file.bytes });
-    return { result: { doc, count: file.count }, entityId: doc.id, summary: { exportKind: q.kind, year: q.year ?? null, sizeBytes: doc.sizeBytes, fileCount: file.count } };
+    return { result: { doc, count: file.count }, entityId: doc.id, summary: { exportKind: q.kind, year: q.year ?? null, ...(q.quarter !== undefined ? { quarter: q.quarter } : {}), ...(q.month !== undefined ? { month: q.month } : {}), sizeBytes: doc.sizeBytes, fileCount: file.count } };
   });
   const signed = signDocumentUrl({ administrationId: ctx.administrationId, userId: ctx.userId, documentId: stored.doc.id });
   return { ...stored.doc, downloadUrl: signed.url, downloadUrlExpiresAt: signed.expiresAt, exportKind: q.kind, fileCount: stored.count };

@@ -1,10 +1,18 @@
+import { type BookkeepingCountry } from './countries';
+
 /**
  * The legal forms the onboarding shows. Only the sole proprietorship works: the standard ledger schema,
  * private bookings and the year closing are made for it. The others are listed so that people know
  * before they start; the database refuses them too (administrations_legal_form_check).
  */
 export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship'] as const;
-export type LegalForm = (typeof SUPPORTED_LEGAL_FORMS)[number];
+
+/**
+ * In Belgium a company works too: it has its own equity accounts in the Belgian chart and keeps its
+ * capital and reserves at the year closing (docs/beslissingen.md BE7).
+ */
+export const BELGIAN_SUPPORTED_LEGAL_FORMS = ['company', 'sole_proprietorship'] as const;
+export type LegalForm = (typeof SUPPORTED_LEGAL_FORMS | typeof BELGIAN_SUPPORTED_LEGAL_FORMS)[number];
 
 export const LEGAL_FORMS: { id: string; name: string; description: string }[] = [
   { id: 'sole_proprietorship', name: 'Eenmanszaak', description: 'Eén eigenaar, ook als je zzp’er bent' },
@@ -13,6 +21,17 @@ export const LEGAL_FORMS: { id: string; name: string; description: string }[] = 
   { id: 'foundation_or_association', name: 'Stichting of vereniging', description: 'Zonder eigenaar' },
 ];
 
-export function isSupportedLegalForm(id: string): id is LegalForm {
-  return (SUPPORTED_LEGAL_FORMS as readonly string[]).includes(id);
+export const BELGIAN_LEGAL_FORMS: { id: string; name: string; description: string }[] = [
+  { id: 'company', name: 'Vennootschap', description: 'BV, NV, CV of een andere vennootschap die een balans neerlegt, ook als holding' },
+  { id: 'sole_proprietorship', name: 'Eenmanszaak', description: 'Zelfstandige in hoofd- of bijberoep, ook met een vrij beroep' },
+  { id: 'partnership', name: 'Maatschap', description: 'Samen met een of meer vennoten, zonder rechtspersoon' },
+  { id: 'foundation_or_association', name: 'Vzw of stichting', description: 'Zonder winstuitkering' },
+];
+
+export function legalFormsOf(country: BookkeepingCountry): { id: string; name: string; description: string }[] {
+  return country === 'BE' ? BELGIAN_LEGAL_FORMS : LEGAL_FORMS;
+}
+
+export function isSupportedLegalForm(id: string, country: BookkeepingCountry = 'NL'): id is LegalForm {
+  return ((country === 'BE' ? BELGIAN_SUPPORTED_LEGAL_FORMS : SUPPORTED_LEGAL_FORMS) as readonly string[]).includes(id);
 }

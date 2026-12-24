@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { allContacts, allLedgerAccounts, allVatCodes } from '@/lib/lookups';
 import { requireSessionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
+import { getBookkeepingCountry } from '@/services/country';
 import { getDocument } from '@/services/documents';
 import { getPurchaseDocument } from '@/services/purchases';
 import { FinalView } from './final-view';
@@ -24,11 +25,15 @@ export default async function InkoopstukPage({ params }: { params: Promise<{ id:
 
   if (doc.status !== 'draft') return <FinalView ctx={ctx} doc={doc} preview={preview} />;
 
-  const [contacts, accounts, vatCodes] = await Promise.all([allContacts(ctx), allLedgerAccounts(ctx), allVatCodes(ctx)]);
-  const categoryAccounts = accounts.filter((a) => !a.archived && ((a.type === 'expense' && !a.systemRole) || (a.type === 'asset' && !a.systemRole && a.code.startsWith('0')) || a.code === '1190'));
+  const [contacts, accounts, vatCodes, country] = await Promise.all([allContacts(ctx), allLedgerAccounts(ctx), allVatCodes(ctx), getBookkeepingCountry(ctx)]);
+  // The Belgian chart has its fixed assets in class 2 and 416000 as its counterpart of 1190.
+  const fixedAssets = country === 'BE' ? '2' : '0';
+  const otherReceivable = country === 'BE' ? '416000' : '1190';
+  const categoryAccounts = accounts.filter((a) => !a.archived && ((a.type === 'expense' && !a.systemRole) || (a.type === 'asset' && !a.systemRole && a.code.startsWith(fixedAssets)) || a.code === otherReceivable));
   const purchaseCodes = vatCodes.filter((c) => c.direction === 'purchase' && !c.archived);
   return (
     <ReviewEditor
+      country={country}
       key={doc.id}
       doc={doc}
       contacts={contacts.map((c) => ({ id: c.id, companyName: c.companyName }))}

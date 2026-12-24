@@ -2,10 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { requireSessionCtx } from '@/lib/session';
+import { getAdministration } from '@/services/administration';
 import { type ClosingBlockers, getVatQuarter, listFiscalYearClosings } from '@/services/closing';
-import { type Reopening, getPeriodStatus } from '@/services/reports';
+import { getPeriodStatus } from '@/services/reports';
 import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, parseYear, qs } from '../shared';
+import { BelgianPeriods } from './belgian-periods';
 import { CloseQuarterButton, CloseYearButton, SetFiledOnButton } from './close-buttons';
+import { Reopenings } from './reopenings';
 
 export const metadata: Metadata = { title: 'Periodes' };
 
@@ -88,25 +91,12 @@ function Blockers({ b, year, quarter }: { b: ClosingBlockers; year: number; quar
   );
 }
 
-/** Earlier closings that were reopened; they stay visible after closing again. */
-function Reopenings({ items }: { items: Reopening[] }) {
-  if (items.length === 0) return null;
-  return (
-    <ul className="flex flex-col gap-1 text-sm text-muted-foreground" data-testid="reopenings">
-      {items.map((r) => (
-        <li key={r.reopenedAt}>
-          Heropend op {formatDateNl(r.reopenedAt.slice(0, 10))}
-          {r.reopenedBy ? ` door ${r.reopenedBy}` : ''} (was afgesloten op {formatDateNl(r.closedAt.slice(0, 10))}). Reden: {r.reason}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export default async function PeriodesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
   const year = parseYear(sp);
+  const { bookkeepingCountry, legalForm } = await getAdministration(ctx);
+  if (bookkeepingCountry === 'BE') return <BelgianPeriods ctx={ctx} year={year} legalForm={legalForm} />;
   const status = await getPeriodStatus(ctx, { year });
   const details = await Promise.all(status.quarters.map((q) => getVatQuarter(ctx, { year, quarter: q.quarter })));
   const { items: closings } = await listFiscalYearClosings(ctx);

@@ -1,7 +1,7 @@
 import { type JournalLineDraft, validateJournalLines } from './journal';
 import { type Cents, formatEuro } from './money';
 import { type AccountType, type SystemRole } from './seed-data';
-import { type Rubric, type VatCodeDef, vatOnBase } from './vat';
+import { type Rubric, type VatCodeDef, type VatTag as AnyVatTag, vatOnBase } from './vat';
 import { type XmlElement, XmlError, child, children, parseXml, textAt } from './xml';
 
 /**
@@ -597,7 +597,7 @@ export function bankAccountsOf(file: XafFile): XafBankAccount[] {
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 function rubricsOfCode(def: VatCodeDef): string[] {
-  return [...new Set([def.baseRubric, def.vatRubric, def.deductionRubric].filter((r): r is Rubric => r !== null))];
+  return [...new Set([def.baseRubric, def.vatRubric, def.deductionRubric].filter((r): r is AnyVatTag => r !== null))];
 }
 
 /**
@@ -710,7 +710,7 @@ export class XafMappingError extends Error {
 
 interface VatTag {
   vatCode: string;
-  vatRubric: Rubric | null;
+  vatRubric: AnyVatTag | null;
   vatComponent: 'base' | 'vat' | null;
   /** A VAT line of a charged code: VAT that is on the document. */
   charged: boolean;
@@ -738,7 +738,7 @@ interface VatTag {
  */
 function vatTags(file: XafFile, t: XafTransaction, mapping: ImportMapping, notes?: string[]): Map<number, VatTag> {
   const tags = new Map<number, VatTag>();
-  type Expected = { accountId: string; role: 'vat_payable' | 'vat_receivable'; def: VatCodeDef; rubric: Rubric | null; amount: bigint; baseLines: number };
+  type Expected = { accountId: string; role: 'vat_payable' | 'vat_receivable'; def: VatCodeDef; rubric: AnyVatTag | null; amount: bigint; baseLines: number };
   const expected = new Map<string, Expected>();
   const what = `transactie ${t.nr} in dagboek ${t.journalId}`;
   t.lines.forEach((l, i) => {
@@ -752,7 +752,7 @@ function vatTags(file: XafFile, t: XafTransaction, mapping: ImportMapping, notes
       const x = file.vatCodes.find((c) => c.id === v.vatId)!;
       // Without vatAmnt: our rate over the base line, rounded half away from zero (B8), same sign as the base.
       const vatAmount = v.amountCents ?? vatOnBase(l.amountCents, def.rateBps);
-      const add = (side: 'pay' | 'claim', amount: number, rubric: Rubric | null) => {
+      const add = (side: 'pay' | 'claim', amount: number, rubric: AnyVatTag | null) => {
         if (amount === 0) return;
         const accountId = side === 'pay' ? x.payAccountId : x.claimAccountId;
         const role = side === 'pay' ? 'vat_payable' : 'vat_receivable';

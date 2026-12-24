@@ -1,5 +1,5 @@
 import { type Cents } from './money';
-import { type Rubric, type VatComponent } from './vat';
+import { type VatComponent, type VatTag } from './vat';
 
 /** One journal line. Positive is debit, negative is credit. */
 export interface JournalLineDraft {
@@ -7,7 +7,7 @@ export interface JournalLineDraft {
   amountCents: Cents;
   description?: string | null;
   vatCode?: string | null;
-  vatRubric?: Rubric | null;
+  vatRubric?: VatTag | null;
   vatComponent?: VatComponent | null;
 }
 
@@ -35,6 +35,20 @@ export function validateJournalLines(lines: readonly JournalLineDraft[]): Journa
   });
   if (sum !== 0n) errors.push({ code: 'unbalanced', differenceCents: Number(sum) });
   return errors;
+}
+
+/** The first day an entry can have. Closing starts at the first entry, and no year before this one can be closed. */
+export const FIRST_ENTRY_YEAR = 2000;
+
+export class EntryDateError extends Error {
+  constructor(public readonly date: string) {
+    super(`Entry date ${date} is before ${FIRST_ENTRY_YEAR}`);
+  }
+}
+
+/** Refuses a date with a mistyped year (0026): entries are never deleted, so it would block every closing. */
+export function assertEntryDate(date: string): void {
+  if (date < `${FIRST_ENTRY_YEAR}-01-01`) throw new EntryDateError(date);
 }
 
 export class UnbalancedEntryError extends Error {

@@ -21,6 +21,9 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 > Beginnen: [docs/deploy.md](docs/deploy.md). Waarom iets zo geboekt wordt, met bron:
 > [docs/beslissingen.md](docs/beslissingen.md).
 
+> **België:** Daelder werkt ook voor een Belgische vennootschap of eenmanszaak, met btw-aangifte per kwartaal of per maand.
+> Je kiest het land bij de eerste keer inloggen. Zie [Belgium](#belgium).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
   <img alt="The dashboard: the VAT to pay this quarter, bank transactions to process, open invoices and the VAT return in short" src="docs/images/dashboard-light.png">
@@ -61,6 +64,23 @@ The names and amounts in the pictures are invented.
 
 Not supported: filing the VAT return, bank connections (PSD2), the small businesses scheme (KOR), quotes, recurring
 invoices and payroll. [SPEC.md](SPEC.md) has the full scope (Dutch).
+
+## Belgium
+
+The first setup asks for the country of your books. The Netherlands is the default; choose Belgium for a Belgian company or
+*eenmanszaak*. The choice is fixed after the first booking. A Belgian administration has:
+
+- the Belgian chart of accounts (MAR) and VAT codes for 21%, 12%, 6%, *medecontractant*, EU and import
+- a VAT return per grid (*rooster*) with drill-down, per quarter or per month
+- the intra-Community listing and the annual client listing
+- XML files of the return and both listings, which you upload to Intervat yourself
+- invoices with the enterprise number and a structured payment reference, which the bank import recognises
+
+Not supported for Belgium: importing an audit file, Peppol, CODA, the annual accounts for the NBB and the small businesses
+exemption scheme. The XML files were checked against the Intervat schema, not on Intervat itself. The choices, sources and open questions are in
+[docs/beslissingen.md](docs/beslissingen.md) (BE and OE numbers, Dutch).
+
+Daelder is not affiliated with or endorsed by the FOD Financiën.
 
 ## Status and disclaimer
 

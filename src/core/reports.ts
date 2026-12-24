@@ -1,6 +1,6 @@
 import { type Cents } from './money';
 import { type AccountType } from './seed-data';
-import { type Rubric, type VatComponent } from './vat';
+import { type Rubric, type VatComponent, type VatTag, isDutchRubric } from './vat';
 import { type RubricTotals, reportedCents, sumByRubric } from './vat-report';
 
 /**
@@ -33,10 +33,12 @@ export interface ReportLine {
   entryDescription: string;
   lineNo: number;
   accountId: string;
+  /** Code of the account, where the report needs it (grid 81, 82 or 83 on the Belgian VAT return). */
+  accountCode?: string | null;
   amountCents: Cents;
   description?: string | null;
   vatCodeId?: string | null;
-  vatRubric?: Rubric | null;
+  vatRubric?: VatTag | null;
   vatComponent?: VatComponent | null;
   contactId?: string | null;
   salesInvoiceId?: string | null;
@@ -92,6 +94,11 @@ export function quarterPeriod(year: number, quarter: number): Period {
   return { from: `${pad(year, 4)}-${pad(firstMonth)}-01`, to: lastDayOfMonth(year, firstMonth + 2) };
 }
 
+export function monthPeriod(year: number, month: number): Period {
+  if (!Number.isInteger(year) || year < 1000 || year > 9999 || !Number.isInteger(month) || month < 1 || month > 12) throw new ReportError('invalid month');
+  return { from: `${pad(year, 4)}-${pad(month)}-01`, to: lastDayOfMonth(year, month) };
+}
+
 export function yearPeriod(year: number): Period {
   if (!Number.isInteger(year) || year < 1000 || year > 9999) throw new ReportError('invalid year');
   return { from: `${pad(year, 4)}-01-01`, to: `${pad(year, 4)}-12-31` };
@@ -104,10 +111,10 @@ export function vatReturnDueDate(year: number, quarter: number): string {
   return month > 12 ? lastDayOfMonth(year + 1, 1) : lastDayOfMonth(year, month);
 }
 
-/** A period given as from/to, as a quarter of a year, or as a whole year. Exactly one form. */
-export function resolvePeriod(input: { from?: string; to?: string; year?: number; quarter?: number }): Period {
+/** A period given as from/to, as a quarter or month of a year, or as a whole year. Exactly one form. */
+export function resolvePeriod(input: { from?: string; to?: string; year?: number; quarter?: number; month?: number }): Period {
   const byDates = input.from !== undefined || input.to !== undefined;
-  const byYear = input.year !== undefined || input.quarter !== undefined;
+  const byYear = input.year !== undefined || input.quarter !== undefined || input.month !== undefined;
   if (byDates && byYear) throw new ReportError('give either from and to, or year (and quarter)');
   if (byDates) {
     if (input.from === undefined || input.to === undefined) throw new ReportError('give both from and to');
@@ -116,6 +123,8 @@ export function resolvePeriod(input: { from?: string; to?: string; year?: number
     return p;
   }
   if (input.year === undefined) throw new ReportError('give from and to, or a year');
+  if (input.quarter !== undefined && input.month !== undefined) throw new ReportError('give a quarter or a month, not both');
+  if (input.month !== undefined) return monthPeriod(input.year, input.month);
   return input.quarter === undefined ? yearPeriod(input.year) : quarterPeriod(input.year, input.quarter);
 }
 
@@ -333,7 +342,7 @@ export function vatReport(lines: readonly ReportLine[], period: Period): VatRepo
   assertPeriod(period);
   const selected: VatDrillLine[] = [];
   for (const l of lines) {
-    if (!l.vatRubric || !l.vatComponent || !inPeriod(l.vatDate, period)) continue;
+    if (!l.vatRubric || !isDutchRubric(l.vatRubric) || !l.vatComponent || !inPeriod(l.vatDate, period)) continue;
     selected.push({ ...l, vatRubric: l.vatRubric, vatComponent: l.vatComponent, reportedCents: reportedCents(l) });
   }
   selected.sort((a, b) => (a.vatDate !== b.vatDate ? (a.vatDate < b.vatDate ? -1 : 1) : a.entryNo !== b.entryNo ? a.entryNo - b.entryNo : a.lineNo - b.lineNo));
@@ -357,7 +366,7 @@ export interface IcpCustomer {
 export interface IcpLine {
   amountCents: Cents;
   vatDate: string;
-  vatRubric?: Rubric | null;
+  vatRubric?: VatTag | null;
   vatComponent?: VatComponent | null;
   customer: IcpCustomer | null;
 }
@@ -564,7 +573,7 @@ function addDay(date: string): string {
 }
 
 /** True if the union of the locks covers every day of the period. */
-function covered(locks: readonly PeriodLockInput[], p: Period): boolean {
+export function locksCover(locks: readonly PeriodLockInput[], p: Period): boolean {
   let next = p.from;
   for (const l of [...locks].sort((a, b) => (a.startDate < b.startDate ? -1 : 1))) {
     if (l.startDate > next) break;
@@ -588,8 +597,8 @@ export function periodStatus(
       quarter,
       from: p.from,
       to: p.to,
-      vatLocked: covered(locks.filter((l) => l.kind === 'vat'), p),
-      fullLocked: covered(locks.filter((l) => l.kind === 'full'), p),
+      vatLocked: locksCover(locks.filter((l) => l.kind === 'vat'), p),
+      fullLocked: locksCover(locks.filter((l) => l.kind === 'full'), p),
       vatReturn: returns.find((r) => r.periodStart === p.from) ?? null,
       returnDueDate: vatReturnDueDate(year, quarter),
     };

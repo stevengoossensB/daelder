@@ -251,6 +251,9 @@ pnpm prod exec app daelder reopen --administration <id> --year 2026 --email jij@
 Voor een btw-kwartaal: `--quarter 2027-Q1` in plaats van `--year`, met `--not-filed` als bevestiging dat de
 aangifte niet is ingediend. Boek daarna de correctie en sluit de periode opnieuw af onder Rapporten, Periodes.
 
+Voor een Belgische administratie met maandaangifte: `--month 2027-01` in plaats van `--quarter`, ook met `--not-filed`.
+Een Belgische administratie met kwartaalaangifte gebruikt `--quarter`, net als een Nederlandse.
+
 ## MCP-server
 
 Het endpoint is `http://localhost:3100/mcp` (OAuth via Better Auth). Claude Code op dezelfde computer

@@ -17,9 +17,12 @@ export default async function StartPage() {
     <AuthShell>
       <Setup
         initial={{
+          country: a.bookkeepingCountry,
           legalForm: a.legalForm,
           name: a.name === UNNAMED_ADMINISTRATION ? '' : a.name,
           kvkNumber: a.kvkNumber ?? '',
+          enterpriseNumber: a.enterpriseNumber ?? '',
+          vatPeriod: a.vatPeriod,
           vatId: a.vatId ?? '',
           addressLine1: a.addressLine1 ?? '',
           postalCode: a.postalCode ?? '',

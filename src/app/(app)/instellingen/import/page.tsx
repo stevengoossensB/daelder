@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { PageHeader } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatDateNl } from '@/core/sales-invoice';
 import { requireSessionCtx } from '@/lib/session';
+import { getBookkeepingCountry } from '@/services/country';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
 import { listLedgerImports } from '@/services/ledger-import';
 import { listVatCodes } from '@/services/vat-codes';
@@ -14,6 +16,8 @@ export const metadata: Metadata = { title: 'Boekhouding importeren (XAF)' };
 
 export default async function ImportPage() {
   const ctx = await requireSessionCtx();
+  // The XAF auditfile is Dutch.
+  if ((await getBookkeepingCountry(ctx)) !== 'NL') notFound();
   const [accounts, vatCodes, imports] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), listVatCodes(ctx, {}), listLedgerImports(ctx)]);
   return (
     <div className="flex max-w-5xl flex-col gap-8">

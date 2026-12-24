@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
+import { EntryDateError, FIRST_ENTRY_YEAR } from '@/core/journal';
 import { auditLog, idempotencyKeys } from '@/db/schema/public';
 import { NoMembershipError, withAdministration } from '@/db/tenant';
 import { type Tx } from '@/db/types';
@@ -22,11 +23,15 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/can only be made in the transaction of its/, 'Een afsluitboeking of -slot kan alleen bij het afsluiten zelf worden gemaakt.'],
   [/VAT return .*|VAT accounts are not 0/, 'De btw-afsluiting is niet volledig of past niet bij de aangifte.'],
   [/year closing|Fiscal year closing/, 'De jaarafsluiting is niet volledig of brengt niet alle resultaat- en privérekeningen naar 0.'],
+  [/There already is a VAT return that overlaps/, 'Er is al een btw-aangifte voor (een deel van) deze periode.'],
   [/VAT period of .* is closed/, 'De btw-periode van deze boeking is afgesloten.'],
+  [/lies before a closed fiscal year/, 'Deze datum ligt voor een afgesloten boekjaar. Boek in een open periode na dat jaar.'],
   [/Period of .* is closed/, 'De periode van deze boeking is afgesloten.'],
   [/not balanced|at least two lines/, 'De journaalpost is niet in balans.'],
   [/does not belong to the VAT code/, 'De rubriek hoort niet bij de btw-code van de regel.'],
   [/is in use: a new rate/, 'Deze btw-code is al gebruikt; maak voor een ander tarief of andere rubrieken een nieuwe code.'],
+  [/country and legal form cannot change/, 'Land en rechtsvorm kunnen niet meer veranderen zodra er boekingen zijn.'],
+  [/has a rubric of another country/, 'De rubrieken van deze btw-code horen bij een ander land.'],
   [/cannot change/, 'Type en systeemrol van deze rekening kunnen niet meer veranderen.'],
   [/system role and cannot be deleted/, 'Een rekening met een systeemrol kan niet worden verwijderd.'],
   [/period_locks_no_overlap/, 'Deze periode overlapt met een al afgesloten periode.'],
@@ -40,6 +45,10 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
 
 /** Maps Postgres constraint errors to service errors with a Dutch message; other errors pass through. */
 export function mapDbError(e: unknown): unknown {
+  if (e instanceof EntryDateError) {
+    const [y, m, d] = e.date.split('-');
+    return new ServiceError('validation', `De datum ${d}-${m}-${y} ligt voor ${FIRST_ENTRY_YEAR}. Controleer het jaartal.`);
+  }
   const err = (e as { cause?: unknown })?.cause ?? e;
   const code = (err as { code?: string })?.code;
   const detail = (err as { message?: string })?.message ?? 'Databasefout';

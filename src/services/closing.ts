@@ -1,11 +1,15 @@
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { vatPeriodName, vatPeriodsToClose } from '@/core/belgium/periods';
+import { FIRST_ENTRY_YEAR } from '@/core/journal';
 import { RUBRICS } from '@/core/vat';
 import { VatClosingError, buildVatClosing, buildYearClosing, quarterOf, quarterRange, quartersToClose, shiftDate } from '@/core/vat-closing';
 import { insertJournalEntry } from '@/db/journal-store';
-import { fiscalYearClosings, journalEntries, ledgerAccounts, periodLocks, vatReturns } from '@/db/schema/public';
+import { administrations, fiscalYearClosings, journalEntries, ledgerAccounts, periodLocks, vatReturns } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
+import { loadVatPeriods } from './belgium/periods';
 import { type Ctx, ServiceError } from './context';
+import { countryOf, requireCountry } from './country';
 import { mutate, parseInput, read } from './run';
 
 /**
@@ -13,10 +17,13 @@ import { mutate, parseInput, read } from './run';
  * MCP (PLAN.md 8). Each closing runs in one transaction that starts with
  * `app.lock_periods_for_closing()`, so no booking runs while the period is being closed. Reopening is in
  * reopen.ts (owner role, script only); a reopened closing and its released lock no longer count here.
+ * A Belgian administration closes its VAT periods in belgium/closing.ts and its fiscal year here.
  */
 
+const ONLY = 'Een btw-kwartaal met rubrieken';
+
 const idempotencyKey = z.string().min(1).max(200).optional();
-const year = z.number().int().min(2000).max(2999);
+const year = z.number().int().min(FIRST_ENTRY_YEAR).max(2999);
 
 const amounts = z.object({ baseCents: z.number().int(), vatCents: z.number().int() });
 export const vatReturnRubricsSchema = z.object({
@@ -87,15 +94,15 @@ export type FiscalYearClosing = z.infer<typeof fiscalYearClosingSchema>;
 // ===== Helpers =====
 
 /** Today in the Netherlands. */
-function today(): string {
+export function today(): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(new Date());
 }
 
-async function lockPeriods(tx: Tx): Promise<void> {
+export async function lockPeriods(tx: Tx): Promise<void> {
   await tx.execute(sql`select app.lock_periods_for_closing()`);
 }
 
-async function systemAccount(tx: Tx, ctx: Ctx, role: string, name: string): Promise<string> {
+export async function systemAccount(tx: Tx, ctx: Ctx, role: string, name: string): Promise<string> {
   const [a] = await tx.select({ id: ledgerAccounts.id }).from(ledgerAccounts).where(and(eq(ledgerAccounts.administrationId, ctx.administrationId), eq(ledgerAccounts.systemRole, role)));
   if (!a) throw new ServiceError('validation', `De rekening ${name} ontbreekt in het grootboekschema.`);
   return a.id;
@@ -105,7 +112,7 @@ async function systemAccount(tx: Tx, ctx: Ctx, role: string, name: string): Prom
  * Whether `date` lies in a lock of one of the given kinds. The period of an XAF import counts as
  * VAT-closed (B39): its VAT was filed by the earlier package, and the database keeps it read-only (B33).
  */
-async function isLocked(tx: Tx, ctx: Ctx, date: string, kinds: ('vat' | 'full')[]): Promise<boolean> {
+export async function isLocked(tx: Tx, ctx: Ctx, date: string, kinds: ('vat' | 'full')[]): Promise<boolean> {
   const r = await tx.execute<{ n: number }>(sql`
     select (select count(*)::int from period_locks
              where administration_id = ${ctx.administrationId} and released_at is null and kind in (${sql.join(kinds.map((k) => sql`${k}`), sql`, `)})
@@ -139,7 +146,7 @@ async function isCovered(tx: Tx, ctx: Ctx, from: string, to: string, start: stri
  * moves the setting past the imported year, but that year is still part of the books). Null: nothing
  * booked and no setting.
  */
-async function bookkeepingStart(tx: Tx, ctx: Ctx): Promise<string | null> {
+export async function bookkeepingStart(tx: Tx, ctx: Ctx): Promise<string | null> {
   const r = await tx.execute<{ d: string | null }>(sql`
     select least((select bookkeeping_start_date from administrations where id = ${ctx.administrationId}),
                  (select least(min(date), min(vat_date)) from journal_entries where administration_id = ${ctx.administrationId}))::text as d`);
@@ -222,7 +229,7 @@ async function computeQuarter(tx: Tx, ctx: Ctx, y: number, q: number): Promise<Q
  * memoriaal entries are counted but do not block: they can be re-dated, and the database refuses a
  * date in a closed period when they are finalized or posted.
  */
-async function periodCounts(tx: Tx, ctx: Ctx, start: string, end: string): Promise<{ bank: number; drafts: number; draftSales: number; draftManual: number }> {
+export async function periodCounts(tx: Tx, ctx: Ctx, start: string, end: string): Promise<{ bank: number; drafts: number; draftSales: number; draftManual: number }> {
   const r = await tx.execute<{ bank: number; drafts: number; draft_sales: number; draft_manual: number }>(sql`
     select
       (select count(*)::int from bank_transactions t
@@ -293,6 +300,7 @@ export const vatQuarterInput = z.object({ year, quarter: z.number().int().min(1)
 export async function getVatQuarter(ctx: Ctx, input: z.input<typeof vatQuarterInput>): Promise<VatQuarter> {
   const q = parseInput(vatQuarterInput, input);
   return read(ctx, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', ONLY);
     const { start, end } = quarterRange(q.year, q.quarter);
     const [closed] = await tx.select().from(vatReturns).where(and(eq(vatReturns.administrationId, ctx.administrationId), eq(vatReturns.periodStart, start), isNull(vatReturns.reopenedAt)));
     if (closed) return closedView(tx, ctx, closed);
@@ -321,6 +329,7 @@ export async function getVatQuarter(ctx: Ctx, input: z.input<typeof vatQuarterIn
 /** The closed VAT quarters, newest first (a return whose quarter was reopened no longer counts). */
 export async function listVatReturns(ctx: Ctx): Promise<{ items: VatQuarter[] }> {
   return read(ctx, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', ONLY);
     const rows = await tx.select().from(vatReturns).where(and(eq(vatReturns.administrationId, ctx.administrationId), isNull(vatReturns.reopenedAt))).orderBy(desc(vatReturns.periodStart));
     const items: VatQuarter[] = [];
     for (const r of rows) items.push(await closedView(tx, ctx, r));
@@ -379,6 +388,7 @@ export const closeVatQuarterInput = z
 export async function closeVatQuarter(ctx: Ctx, input: z.input<typeof closeVatQuarterInput>): Promise<VatQuarter> {
   const { idempotencyKey: key, ...data } = parseInput(closeVatQuarterInput, input);
   return mutate(ctx, { action: 'vat_quarter.close', entityType: 'vat_return', input: data, idempotencyKey: key, stillHolds: vatReturnCounts }, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', ONLY);
     // First, before any booking or row lock: no booking of this administration runs until commit.
     await lockPeriods(tx);
     const { start, end } = quarterRange(data.year, data.quarter);
@@ -433,7 +443,8 @@ export const closeFiscalYearInput = z.object({ year, idempotencyKey }).strict();
 /**
  * Closes a fiscal year (PLAN.md 5.6, B32): the closing entry per 31-12 brings revenue, expenses and
  * the private accounts to Eigen vermogen, then a full lock. Requires the VAT locks of every quarter of
- * the year (from the quarter of the bookkeeping start date) and a closed previous year.
+ * the year (from the quarter of the bookkeeping start date) and a closed previous year. A Belgian
+ * administration needs its own VAT periods closed; a Belgian company keeps its equity accounts (BE7).
  */
 export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFiscalYearInput>): Promise<FiscalYearClosing> {
   const { idempotencyKey: key, ...data } = parseInput(closeFiscalYearInput, input);
@@ -457,8 +468,15 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
     const prevEnd = shiftDate(first, -1);
     if (start !== null && prevEnd >= start && !(await isLocked(tx, ctx, prevEnd, ['full']))) throw new ServiceError('validation', `Sluit eerst boekjaar ${data.year - 1} af.`);
 
+    const country = await countryOf(tx, ctx.administrationId);
     const open: string[] = [];
-    for (const q of quartersToClose(data.year, start)) {
+    if (country === 'BE') {
+      for (const p of vatPeriodsToClose(await loadVatPeriods(tx, ctx, data.year), start)) {
+        if (!(await isCovered(tx, ctx, p.start, p.end, start))) open.push(vatPeriodName(p));
+      }
+      if (open.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-perioden af: ${open.join(', ')} ${data.year}.`, { openPeriods: open });
+    }
+    for (const q of country === 'NL' ? quartersToClose(data.year, start) : []) {
       if (!(await isCovered(tx, ctx, q.start, q.end, start))) open.push(`Q${q.quarter}`);
     }
     if (open.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-kwartalen af: ${open.join(', ')} ${data.year}.`, { openQuarters: open });
@@ -474,8 +492,9 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
          order by a.code`);
       return r.rows.map((b) => ({ accountId: b.id, type: b.type, systemRole: b.system_role, balanceCents: Number(b.balance) }));
     };
+    const [adm] = await tx.select({ legalForm: administrations.legalForm }).from(administrations).where(eq(administrations.id, ctx.administrationId));
     const equity = await systemAccount(tx, ctx, 'equity', 'Eigen vermogen');
-    const closing = buildYearClosing({ balances: await balancesOn(last), equityAccountId: equity });
+    const closing = buildYearClosing({ balances: await balancesOn(last), equityAccountId: equity, legalForm: adm!.legalForm });
 
     const [row] = await tx.insert(fiscalYearClosings).values({ administrationId: ctx.administrationId, year: data.year, closedByUserId: ctx.userId, createdVia: ctx.source }).returning();
     if (!row) throw new Error('fiscal year closing insert returned nothing');
@@ -520,6 +539,7 @@ export const setVatReturnFiledOnInput = z.object({ vatReturnId: z.uuid(), filedO
 export async function setVatReturnFiledOn(ctx: Ctx, input: z.input<typeof setVatReturnFiledOnInput>): Promise<VatQuarter> {
   const { idempotencyKey: key, ...data } = parseInput(setVatReturnFiledOnInput, input);
   return mutate(ctx, { action: 'vat_return.set_filed_on', entityType: 'vat_return', input: data, idempotencyKey: key }, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', ONLY);
     const [r] = await tx.select().from(vatReturns).where(and(eq(vatReturns.administrationId, ctx.administrationId), eq(vatReturns.id, data.vatReturnId), isNull(vatReturns.reopenedAt))).for('update');
     if (!r) throw new ServiceError('not_found', 'Btw-aangifte niet gevonden.');
     if (r.filedOn) throw new ServiceError('conflict', `De indieningsdatum van deze aangifte staat al op ${r.filedOn}.`);

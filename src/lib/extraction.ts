@@ -2,7 +2,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
-import { EXTRACTION_PROMPT_VERSION, type ExtractionAnswer, extractionAnswerSchema } from '@/core/purchase';
+import { type z } from 'zod';
+import { type BookkeepingCountry } from '@/core/countries';
+import { BELGIAN_EXTRACTION_PROMPT_VERSION, type BelgianExtractionAnswer, EXTRACTION_PROMPT_VERSION, type ExtractionAnswer, belgianExtractionAnswerSchema, extractionAnswerSchema } from '@/core/purchase';
 
 /**
  * Reading a receipt or purchase invoice with the Claude API (PLAN.md 3, phase 4), or for now with
@@ -49,11 +51,29 @@ Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk 
 - customer_details_on_document is true als naam en adres van de koper op het stuk staan.
 - Datums als jjjj-mm-dd. Een creditfactuur is document_type "credit_note" met positieve bedragen.`;
 
-function claudeExtractor(model: string): Extractor {
+const BELGIAN_SYSTEM_PROMPT = `Je leest inkoopstukken uit voor de boekhouding van een Belgische onderneming (de koper).
+Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk staat; vul null in als een gegeven ontbreekt of onleesbaar is, en verzin niets.
+
+- Leverancier is de verkoper, nooit de koper. Btw-nummer en IBAN zonder spaties.
+- Bedragen als decimale tekst met een punt en twee decimalen ("1249.95"), zonder valutateken of duizendtallen.
+- total_amount is het totaal inclusief btw vóór verrekening van een vooruitbetaling of tegoed; amount_due alleen als het te betalen bedrag daarvan afwijkt.
+- vat_lines: een regel per btw-tarief, met grondslag en btw-bedrag zoals op het stuk. Staat er alleen een totaal inclusief btw en een percentage, bereken dan de grondslag als totaal min btw.
+- vat_treatment: "charged" bij Belgische btw; "reverse_charge" als er btw verlegd, medecontractant, autoliquidation, reverse charge of Steuerschuldnerschaft des Leistungsempfängers staat; "intra_community" bij een intracommunautaire levering met 0% en btw-nummers van beide partijen; "foreign_vat" als er btw van een ander land is berekend; "none" als er geen btw op het stuk staat.
+- customer_details_on_document is true als naam en adres van de koper op het stuk staan.
+- Datums als jjjj-mm-dd. Een creditnota is document_type "credit_note" met positieve bedragen.`;
+
+/** Instructions and schema per country of the administration. */
+const VARIANTS = {
+  NL: { promptVersion: EXTRACTION_PROMPT_VERSION, system: SYSTEM_PROMPT, schema: extractionAnswerSchema },
+  BE: { promptVersion: BELGIAN_EXTRACTION_PROMPT_VERSION, system: BELGIAN_SYSTEM_PROMPT, schema: belgianExtractionAnswerSchema },
+};
+
+function claudeExtractor(model: string, country: BookkeepingCountry): Extractor {
+  const variant = VARIANTS[country];
   const client = new Anthropic();
   return {
     model,
-    promptVersion: EXTRACTION_PROMPT_VERSION,
+    promptVersion: variant.promptVersion,
     async extract(input) {
       const data = Buffer.from(input.bytes).toString('base64');
       const source: Anthropic.Beta.BetaContentBlockParam =
@@ -65,8 +85,8 @@ function claudeExtractor(model: string): Extractor {
         model,
         max_tokens: 16000,
         ...(withFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-        system: SYSTEM_PROMPT,
-        output_config: { effort: 'high', format: betaZodOutputFormat(extractionAnswerSchema) },
+        system: variant.system,
+        output_config: { effort: 'high', format: betaZodOutputFormat<z.ZodType>(variant.schema) },
         messages: [{ role: 'user', content: [source, { type: 'text', text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
       });
       if (response.stop_reason === 'refusal') throw new ExtractionError('Het model weigerde dit stuk uit te lezen.');
@@ -86,11 +106,12 @@ function claudeExtractor(model: string): Extractor {
 export const DEFAULT_OPENAI_MODEL = 'gpt-6.1-terra';
 
 /** The same schema and instructions through the OpenAI Responses API with structured outputs. */
-function openAiExtractor(model: string): Extractor {
+function openAiExtractor(model: string, country: BookkeepingCountry): Extractor {
+  const variant = VARIANTS[country];
   const client = new OpenAI();
   return {
     model,
-    promptVersion: EXTRACTION_PROMPT_VERSION,
+    promptVersion: variant.promptVersion,
     async extract(input) {
       const data = Buffer.from(input.bytes).toString('base64');
       const file: OpenAI.Responses.ResponseInputContent =
@@ -99,9 +120,9 @@ function openAiExtractor(model: string): Extractor {
           : { type: 'input_image', image_url: `data:${input.mimeType};base64,${data}`, detail: 'high' };
       const response = await client.responses.create({
         model,
-        instructions: SYSTEM_PROMPT,
+        instructions: variant.system,
         input: [{ role: 'user', content: [file, { type: 'input_text', text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
-        text: { format: zodTextFormat(extractionAnswerSchema, 'inkoopstuk') },
+        text: { format: zodTextFormat<z.ZodType>(variant.schema, 'inkoopstuk') },
       });
       if (response.status === 'incomplete') throw new ExtractionError(`Het antwoord van het model was afgebroken (${response.incomplete_details?.reason ?? 'onbekend'}).`);
       const refusal = response.output.flatMap((o) => (o.type === 'message' ? o.content : [])).find((c) => c.type === 'refusal');
@@ -135,6 +156,11 @@ export const MOCK_ANSWER: ExtractionAnswer = {
   description: 'Hosting maart 2026',
 };
 
+export const BELGIAN_MOCK_ANSWER: BelgianExtractionAnswer = {
+  ...MOCK_ANSWER,
+  supplier: { name: 'Voorbeeld Hosting BV', vat_id: 'BE0123456749', enterprise_number: '0123456749', country_code: 'BE', iban: 'BE68539007547034' },
+};
+
 export function mockExtractor(answer: unknown = MOCK_ANSWER): Extractor {
   return {
     model: 'mock',
@@ -152,11 +178,11 @@ export function setExtractor(e: Extractor | null): void {
   override = e;
 }
 
-export function getExtractor(): Extractor {
+export function getExtractor(country: BookkeepingCountry = 'NL'): Extractor {
   if (override) return override;
-  if (process.env.EXTRACTION_MOCK === '1') return mockExtractor();
+  if (process.env.EXTRACTION_MOCK === '1') return mockExtractor(country === 'BE' ? BELGIAN_MOCK_ANSWER : MOCK_ANSWER);
   // Claude is the default (SPEC.md); OpenAI when chosen, or when only an OpenAI key is set.
   const provider = process.env.EXTRACTION_PROVIDER || (!process.env.ANTHROPIC_API_KEY && process.env.OPENAI_API_KEY ? 'openai' : 'anthropic');
-  if (provider === 'openai') return openAiExtractor(process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL);
-  return claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL);
+  if (provider === 'openai') return openAiExtractor(process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, country);
+  return claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, country);
 }

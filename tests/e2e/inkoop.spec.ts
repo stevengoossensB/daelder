@@ -119,3 +119,23 @@ test('purchase invoice from upload to booked journal entry, with a remembered su
   await expect(page.getByTestId('journal-entry')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('warnings').getByRole('link', { name: 'Bekijk het andere stuk' })).toHaveAttribute('href', `/inkoop/${id1}`);
 });
+
+test('choosing a supplier keeps amounts that were corrected on the screen', async ({ page }) => {
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  await upload(page, generatedPdf(), 'eerste.pdf');
+  await page.getByLabel('Kostenrekening regel 1').selectOption({ label: '4220 Hosting en domeinen' });
+  await page.getByRole('button', { name: 'Boeken', exact: true }).click();
+  await expect(page.getByTestId('journal-entry')).toBeVisible({ timeout: 20_000 });
+  // Under another name the supplier is not recognised on the next document, so it has to be chosen
+  await ownerQuery("update contacts set company_name = 'Hosting onder andere naam', vat_id = null, kvk_number = null where administration_id = (select id from administrations where name = $1)", [administration]);
+
+  await upload(page, generatedPdf(), 'tweede.pdf');
+  await page.getByRole('button', { name: 'Bestaande leverancier kiezen' }).click();
+  await page.getByLabel('Bedrag excl. btw regel 1').fill('90,00');
+  await page.getByLabel('Btw-bedrag regel 1').fill('18,90');
+  await page.getByLabel('Leverancier', { exact: true }).selectOption({ label: 'Hosting onder andere naam' });
+  await expect(page.getByTestId('form-success')).toContainText('Je eigen regels zijn behouden');
+  await expect(page.getByTestId('total-total')).toHaveText('EUR 108,90');
+});

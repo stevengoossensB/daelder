@@ -89,6 +89,36 @@ test('close a VAT quarter, get refused on a new invoice in it, and post a memori
   await expect(page.getByTestId('journal-entry-item').first()).toContainText('Tegenboeking');
 });
 
+test('a memoriaal line without an account is refused, not left out', async ({ page }) => {
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  await page.goto('/memoriaal/nieuw');
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Privé opzij gezet');
+  await page.getByLabel('Rekening regel 1').selectOption({ label: '0500 - Eigen vermogen' });
+  await page.getByLabel('Debet regel 1').fill('100,00');
+  await page.getByLabel('Rekening regel 2').selectOption({ label: '0510 - Privéstortingen' });
+  await page.getByLabel('Credit regel 2').fill('100,00');
+  // Two lines that cancel out, so the totals agree with and without them
+  for (const [n, side] of [[3, 'Debet'], [4, 'Credit']] as const) {
+    await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+    await page.getByLabel(`${side} regel ${n}`).fill('50,00');
+  }
+  await expect(page.getByTestId('total-difference')).toHaveText('EUR 0,00');
+  for (const name of ['Definitief maken', 'Concept opslaan']) {
+    await page.getByRole('button', { name }).click();
+    await expect(page.getByTestId('form-error')).toContainText('Regel 3: kies een rekening');
+    await expect(page).toHaveURL(/\/memoriaal\/nieuw$/);
+  }
+
+  // A line that is still completely empty is left out
+  await page.getByLabel('Debet regel 3').fill('');
+  await page.getByLabel('Credit regel 4').fill('');
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page.getByTestId('entry-posted')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('entry-line')).toHaveCount(2);
+});
+
 test('a quarter reopened with the script is open again on the screen, with who, when and why, and closes again', async ({ page }) => {
   const { administration, email, registrationPath } = createUserWithAdministration();
   await addVirtualAuthenticator(page);

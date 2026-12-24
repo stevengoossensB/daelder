@@ -12,6 +12,7 @@ import {
   validateFinalization,
   validateNumberFormat,
 } from '@/core/sales-invoice';
+import { type BookkeepingCountry } from '@/core/countries';
 import { type VatCodeDef, vatCodeMap } from '@/core/vat';
 import { insertJournalEntry, nextNumber } from '@/db/journal-store';
 import {
@@ -32,6 +33,7 @@ import { type BuyerSnapshot, type InvoiceView, type SellerSnapshot, type VatSnap
 import { renderPdf } from '@/lib/pdf/render';
 import { getStorage } from '@/lib/storage';
 import { type Ctx, ServiceError, notFound } from './context';
+import { countryOf } from './country';
 import { storeDocument } from './documents';
 import { mutate, parseInput, read } from './run';
 
@@ -147,10 +149,16 @@ function toDef(c: VatRow): VatCodeDef {
     baseRubric: c.baseRubric as VatCodeDef['baseRubric'],
     vatRubric: c.vatRubric as VatCodeDef['vatRubric'],
     deductionRubric: c.deductionRubric as VatCodeDef['deductionRubric'],
+    deductibleBps: c.deductibleBps,
     periodBasis: c.periodBasis as VatCodeDef['periodBasis'],
     requiresCustomerVatId: c.requiresCustomerVatId,
     invoiceNote: c.invoiceNote,
   };
+}
+
+/** What the invoice of a Belgian seller shows on top of the rest; nothing for the Netherlands. */
+function belgianSeller(adm: typeof administrations.$inferSelect): Pick<SellerSnapshot, 'bookkeepingCountry' | 'enterpriseNumber' | 'legalForm'> {
+  return adm.bookkeepingCountry === 'BE' ? { bookkeepingCountry: 'BE', enterpriseNumber: adm.enterpriseNumber, legalForm: adm.legalForm } : {};
 }
 
 async function loadVatCodes(tx: Tx, administrationId: string): Promise<VatRow[]> {
@@ -547,6 +555,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       city: adm.city,
       countryCode: adm.countryCode,
       kvkNumber: adm.kvkNumber,
+      ...belgianSeller(adm),
       vatId: adm.vatId,
       iban: adm.iban,
       email: adm.email,
@@ -564,8 +573,10 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       countryCode: contact.countryCode,
       vatId: contact.vatId,
       kvkNumber: contact.kvkNumber,
+      ...(adm.bookkeepingCountry === 'BE' ? { enterpriseNumber: contact.enterpriseNumber } : {}),
     };
     const errors = validateFinalization({
+      country: adm.bookkeepingCountry,
       kind: inv.kind as 'invoice' | 'credit_note',
       invoiceDate: inv.invoiceDate,
       deliveryDate: inv.deliveryDate,
@@ -609,7 +620,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
 
     const entryLines = buildSalesInvoiceEntry({ kind: inv.kind as 'invoice' | 'credit_note', lines: coreLines, codes: defs, accounts: { debtors, vatPayable }, originalOpenCents });
     const codeIdByCode = new Map(codeRows.map((c) => [c.code, c.id]));
-    const label = inv.kind === 'credit_note' ? 'Creditfactuur' : 'Factuur';
+    const label = inv.kind === 'credit_note' ? (adm.bookkeepingCountry === 'BE' ? 'Creditnota' : 'Creditfactuur') : 'Factuur';
     const entry = await insertJournalEntry(tx, ctx.administrationId, {
       date: inv.invoiceDate,
       vatDate: invoiceVatDate({ kind: inv.kind as 'invoice' | 'credit_note', invoiceDate: inv.invoiceDate, deliveryDate: inv.deliveryDate, lines: coreLines, codes: defs }),
@@ -741,8 +752,8 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
     const [adm] = await tx.select().from(administrations).where(eq(administrations.id, ctx.administrationId));
     const contact = await loadContact(tx, ctx.administrationId, inv.contactId);
     if (!adm) throw notFound('Administratie');
-    seller = { name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode, kvkNumber: adm.kvkNumber, vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId };
-    buyer = { companyName: contact.companyName, attention: contact.attention, addressLine1: contact.addressLine1, addressLine2: contact.addressLine2, postalCode: contact.postalCode, city: contact.city, countryCode: contact.countryCode, vatId: contact.vatId, kvkNumber: contact.kvkNumber };
+    seller = { name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode, kvkNumber: adm.kvkNumber, ...belgianSeller(adm), vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId };
+    buyer = { companyName: contact.companyName, attention: contact.attention, addressLine1: contact.addressLine1, addressLine2: contact.addressLine2, postalCode: contact.postalCode, city: contact.city, countryCode: contact.countryCode, vatId: contact.vatId, kvkNumber: contact.kvkNumber, ...(adm.bookkeepingCountry === 'BE' ? { enterpriseNumber: contact.enterpriseNumber } : {}) };
     const codes = vatCodeMap(lineRows.map((r) => toDef(r.code)));
     const totals = invoiceTotals(lines, codes);
     let credited: VatSnapshot['credited'] = null;
@@ -778,8 +789,8 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
   };
 }
 
-export function invoicePdfFilename(v: { kind: string; number: string | null }): string {
-  return `${v.kind === 'credit_note' ? 'creditfactuur' : 'factuur'}-${(v.number ?? 'concept').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
+export function invoicePdfFilename(v: { kind: string; number: string | null }, country: BookkeepingCountry = 'NL'): string {
+  return `${v.kind === 'credit_note' ? (country === 'BE' ? 'creditnota' : 'creditfactuur') : 'factuur'}-${(v.number ?? 'concept').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
 }
 
 /**
@@ -796,9 +807,9 @@ export async function getSalesInvoicePdf(ctx: Ctx, id: string): Promise<{ filena
     const view = doc ? null : await invoiceView(tx, ctx, iid);
     const [inv] = await tx.select({ kind: salesInvoices.kind, number: salesInvoices.number }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
     if (!inv) throw notFound('Factuur');
-    return { doc, view, inv };
+    return { doc, view, inv, country: await countryOf(tx, ctx.administrationId) };
   });
-  const filename = invoicePdfFilename(found.inv);
+  const filename = invoicePdfFilename(found.inv, found.country);
   if (found.doc) return { filename, bytes: await getStorage().get(found.doc.key), documentId: found.doc.id };
   const view = found.view!;
   const bytes = await renderPdf(renderInvoiceHtml(view));

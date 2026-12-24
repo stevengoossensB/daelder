@@ -10,7 +10,7 @@ export interface ComboOption {
 
 /**
  * A small keyboard combobox: typing filters, arrows move, Enter chooses the highlighted option
- * (when the text was edited) and then calls onCommit with the chosen value.
+ * and then calls onCommit with the chosen value.
  */
 export function Combobox({
   id,
@@ -92,9 +92,11 @@ export function Combobox({
           } else if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
-            const pick = open && (query !== null || !selected) ? filtered[active] : undefined;
-            if (pick) choose(pick);
-            else if (selected) onCommit(selected.value);
+            const pick = filtered[active];
+            // Without a match nothing is highlighted, so Enter does nothing.
+            if (open) {
+              if (pick) choose(pick);
+            } else if (selected) onCommit(selected.value);
           }
         }}
       />
@@ -112,7 +114,8 @@ export function Combobox({
                 e.preventDefault();
                 choose(o);
               }}
-              onMouseEnter={() => setActive(i)}
+              // Not onMouseEnter: that also fires when the list opens under a pointer that does not move.
+              onMouseMove={() => setActive(i)}
             >
               {o.label}
             </li>

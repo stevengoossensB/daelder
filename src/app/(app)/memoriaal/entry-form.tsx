@@ -71,6 +71,9 @@ function lineCents(l: LineState): number | null {
   }
 }
 
+/** Nothing was filled in; such a line is left out when saving. */
+const isEmpty = (l: LineState) => !l.accountId && !l.debit.trim() && !l.credit.trim() && !l.description.trim() && !l.vatCodeId && !l.ref;
+
 export function EntryForm({ entry, options }: { entry: ManualEntry | null; options: FormOptions }) {
   const router = useRouter();
   const posted = entry?.status === 'posted';
@@ -138,6 +141,11 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
       setError('Een bedrag is niet geldig. Gebruik bijvoorbeeld 1.234,56.');
       return;
     }
+    const noAccount = lines.findIndex((l) => !l.accountId && !isEmpty(l));
+    if (noAccount >= 0) {
+      setError(`Regel ${noAccount + 1}: kies een rekening, of verwijder de regel.`);
+      return;
+    }
     run(async () => {
       const saved = await saveEntryDraft(entry?.id ?? null, values());
       if (!saved.ok) return fail(saved);
@@ -186,7 +194,9 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
       )}
       {!posted && (
         <p className="text-sm text-muted-foreground" data-testid="vat-transfer-hint">
-          Tip: een memoriaalboeking met alleen regels zonder btw-code op 1400, 1500 en 1550 is een btw-overboeking. Daarmee boek je een meegenomen btw-saldo over naar Btw-afdracht.
+          {options.country === 'BE'
+            ? 'Tip: een memoriaalboeking met alleen regels zonder btw-code op 411000, 451000 en 451200 is een btw-overboeking. Daarmee boek je een meegenomen btw-saldo over naar de Btw-rekening.'
+            : 'Tip: een memoriaalboeking met alleen regels zonder btw-code op 1400, 1500 en 1550 is een btw-overboeking. Daarmee boek je een meegenomen btw-saldo over naar Btw-afdracht.'}
         </p>
       )}
       <div className="grid gap-4 border-t border-rule pt-5 @xl/main:grid-cols-[10rem_1fr]">

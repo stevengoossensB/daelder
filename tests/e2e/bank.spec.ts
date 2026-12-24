@@ -209,6 +209,48 @@ test('direct booking with the keyboard: d, type to filter, Enter, Enter', async 
   expect(await journalLine(page, '1000 Bank')).toEqual({ debit: '', credit: 'EUR 10,00' });
 });
 
+test('direct booking books the highlighted VAT code, and nothing when no code matches', async ({ page }) => {
+  await signUp(page);
+  const csv = ingCsv('NL61TEST0009999996', [
+    { date: `${YEAR}-03-05`, amountCents: -10900, name: 'Boekhandel', iban: 'NL02TEST0000000088', description: 'Vakboek' },
+    { date: `${YEAR}-03-06`, amountCents: -12100, name: 'Opleider', iban: 'NL02TEST0000000099', description: 'Cursus' },
+  ]);
+  await importFile(page, 'ing.csv', 'text/csv', csv);
+  await page.getByRole('button', { name: /Transacties verwerken/ }).click();
+  const vat = page.getByRole('combobox', { name: 'Btw-code' });
+  const highlighted = page.getByRole('option', { selected: true });
+
+  await expect(page.getByTestId('tx-amount')).toHaveText('EUR -109,00');
+  await page.keyboard.press('d');
+  await expect(page.getByRole('combobox', { name: 'Grootboekrekening' })).toBeFocused();
+  await page.keyboard.type('4600');
+  // The pointer already rests where the list of VAT codes opens; that must not change the highlighted code
+  const box = (await vat.boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + box.height + 20);
+  await page.keyboard.press('Enter');
+  await expect(vat).toBeFocused();
+  await expect(highlighted).toHaveText('I21 - Inkoop 21%');
+  await page.keyboard.press('ArrowDown');
+  await expect(highlighted).toHaveText('I9 - Inkoop 9%');
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByTestId('tx-amount')).toHaveText('EUR -121,00');
+  await page.keyboard.press('d');
+  await expect(page.getByRole('combobox', { name: 'Grootboekrekening' })).toBeFocused();
+  await page.keyboard.type('4600');
+  await page.keyboard.press('Enter');
+  await expect(vat).toBeFocused();
+  await page.keyboard.type('bestaat niet');
+  await expect(page.getByText('Geen resultaten')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('direct-form')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Verwerkt', exact: true }).click();
+  await expect(page.getByTestId('tx-row')).toHaveCount(1);
+  expect(await journalLine(page, 'Opleiding en vakliteratuur')).toEqual({ debit: 'EUR 100,00', credit: '' });
+  expect(await journalLine(page, 'Te vorderen btw')).toEqual({ debit: 'EUR 9,00', credit: '' });
+});
+
 test('a rule proposes, "Bevestig alle voorstellen" books with the VAT warning, and an account can be archived', async ({ page }) => {
   await signUp(page);
   await page.goto('/bank/regels');

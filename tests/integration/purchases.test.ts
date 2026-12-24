@@ -384,6 +384,19 @@ describe('the remembered category per supplier', () => {
     const linked = await updatePurchaseDocumentDraft(T.ctx, { id: second.id, contactId: first.contactId });
     expect(linked.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '4230') }]);
   });
+
+  it('choosing a known supplier keeps lines that were changed by hand', async () => {
+    const T = await createTenant('Inkoop kiezen na correctie');
+    const first = await uploadAndBook(T, answer(), { account: '4230' });
+    extractorAnswers(answer({ supplier: { name: 'Andere naam op de bon', vat_id: null, kvk_number: null, country_code: 'NL', iban: null } }));
+    const second = await uploadPurchaseDocument(T.ctx, { filename: 'x.pdf', bytes: pdfBytes() });
+    const own = { description: 'Eigen tekst', ledgerAccountId: await accountId(T.administrationId, '4210'), vatCodeId: await vatCodeId(T.administrationId, 'I21'), amountCents: 9000, vatCents: 1890 };
+    await updatePurchaseDocumentDraft(T.ctx, { id: second.id, lines: [own] });
+    const linked = await updatePurchaseDocumentDraft(T.ctx, { id: second.id, contactId: first.contactId });
+    expect(linked.contactId).toBe(first.contactId);
+    expect(linked.lines).toHaveLength(1);
+    expect(linked.lines).toMatchObject([own]);
+  });
 });
 
 describe('warnings', () => {

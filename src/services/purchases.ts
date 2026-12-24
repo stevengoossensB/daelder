@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { type BookkeepingCountry } from '@/core/countries';
 import { detectUploadType, UPLOAD_EXTENSIONS } from '@/core/file-type';
 import { UnbalancedEntryError } from '@/core/journal';
-import { StatedVatError, buildPrivatePaymentEntry, buildPurchaseEntry } from '@/core/postings';
+import { StatedVatError, buildPrivatePaymentEntry, buildSignedPurchaseEntry } from '@/core/postings';
 import {
   type ParsedExtraction,
   type PurchaseLineDraft,
@@ -26,6 +27,8 @@ import { getExtractor } from '@/lib/extraction';
 import { heicToJpeg, prepareForExtraction } from '@/lib/images';
 import { signUploadUrl } from '@/lib/upload-url';
 import { type Ctx, ServiceError, notFound } from './context';
+import { checkVatId, contactFields } from './contacts';
+import { countryOf, getBookkeepingCountry } from './country';
 import { readDocument, storeDocument } from './documents';
 import { mutate, parseInput, read } from './run';
 
@@ -56,6 +59,8 @@ export const extractedSupplierSchema = z.object({
   name: z.string().nullable(),
   vatId: z.string().nullable(),
   kvkNumber: z.string().nullable(),
+  /** Belgian administrations only. */
+  enterpriseNumber: z.string().nullable().optional(),
   countryCode: z.string().nullable(),
   iban: z.string().nullable(),
 });
@@ -138,6 +143,7 @@ function toDef(c: VatRow): VatCodeDef {
     baseRubric: c.baseRubric as VatCodeDef['baseRubric'],
     vatRubric: c.vatRubric as VatCodeDef['vatRubric'],
     deductionRubric: c.deductionRubric as VatCodeDef['deductionRubric'],
+    deductibleBps: c.deductibleBps,
     periodBasis: c.periodBasis as VatCodeDef['periodBasis'],
     requiresCustomerVatId: c.requiresCustomerVatId,
     invoiceNote: c.invoiceNote,
@@ -147,10 +153,13 @@ function toDef(c: VatRow): VatCodeDef {
 async function loadBooks(tx: Tx, administrationId: string) {
   const codeRows = await tx.select().from(vatCodes).where(eq(vatCodes.administrationId, administrationId));
   const accountRows = await tx.select().from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, administrationId)).orderBy(asc(ledgerAccounts.code));
+  const country = await countryOf(tx, administrationId);
+  const belgian = country === 'BE';
   const role = (r: string) => accountRows.find((a) => a.systemRole === r)?.id;
-  const fallbackExpense = accountRows.find((a) => a.code === '4900' && a.type === 'expense')?.id ?? accountRows.find((a) => a.type === 'expense' && !a.archivedAt)?.id;
-  const prepayment = accountRows.find((a) => a.code === '1190' && a.type === 'asset')?.id ?? role('suspense');
+  const fallbackExpense = accountRows.find((a) => a.code === (belgian ? '619000' : '4900') && a.type === 'expense')?.id ?? accountRows.find((a) => a.type === 'expense' && !a.archivedAt)?.id;
+  const prepayment = accountRows.find((a) => a.code === (belgian ? '416000' : '1190') && a.type === 'asset')?.id ?? role('suspense');
   return {
+    country,
     codeRows,
     codeById: new Map(codeRows.map((c) => [c.id, c])),
     codeIdByCode: new Map(codeRows.map((c) => [c.code, c.id])),
@@ -164,8 +173,8 @@ async function loadBooks(tx: Tx, administrationId: string) {
 }
 type Books = Awaited<ReturnType<typeof loadBooks>>;
 
-/** A line that counts as the supplier's category: an expense account or a fixed asset (class 0). */
-const isCategoryAccount = (a: AccountRow | undefined) => !!a && !a.systemRole && (a.type === 'expense' || (a.type === 'asset' && a.code.startsWith('0')));
+/** A line that counts as the supplier's category: an expense account or a fixed asset (class 0; class 2 in Belgium). */
+const isCategoryAccount = (a: AccountRow | undefined, country: BookkeepingCountry) => !!a && !a.systemRole && (a.type === 'expense' || (a.type === 'asset' && a.code.startsWith(country === 'BE' ? '2' : '0')));
 
 interface LineRow {
   description: string;
@@ -226,6 +235,11 @@ function proposalRows(lines: readonly PurchaseLineDraft[], currency: string, fxR
   });
 }
 
+function sameLines(a: readonly LineRow[], b: readonly LineRow[]): boolean {
+  const key = (rows: readonly LineRow[]) => JSON.stringify(rows.map((l) => [l.description, l.ledgerAccountId, l.vatCodeId, l.amountCents, l.vatCents, l.foreignAmountCents]));
+  return key(a) === key(b);
+}
+
 function rememberedFor(contact: typeof contacts.$inferSelect | undefined, books: Books) {
   if (!contact?.defaultExpenseAccountId) return null;
   const codeOf = (id: string | null | undefined) => (id ? (books.codeById.get(id)?.code ?? null) : null);
@@ -238,7 +252,7 @@ function rememberedFor(contact: typeof contacts.$inferSelect | undefined, books:
 
 function propose(extraction: ParsedExtraction, contact: typeof contacts.$inferSelect | undefined, books: Books) {
   if (!books.fallbackExpense || !books.prepayment) throw new ServiceError('validation', 'Er is geen kostenrekening of rekening voor vooruitbetalingen in het grootboekschema.');
-  return proposePurchase({ extraction, remembered: rememberedFor(contact, books), codes: books.defs, accounts: { fallbackExpense: books.fallbackExpense, prepayment: books.prepayment } });
+  return proposePurchase({ extraction, remembered: rememberedFor(contact, books), codes: books.defs, accounts: { fallbackExpense: books.fallbackExpense, prepayment: books.prepayment }, country: books.country });
 }
 
 /** Creditors balance per document, as owed to the supplier (positive). */
@@ -253,9 +267,9 @@ async function openAmounts(tx: Tx, administrationId: string, ids: string[]): Pro
   return new Map(rows.map((r) => [r.id ?? '', Number(r.open)]));
 }
 
-function parsedResult(result: unknown): ParsedExtraction | null {
+function parsedResult(result: unknown, country: BookkeepingCountry): ParsedExtraction | null {
   if (result === null || result === undefined) return null;
-  const r = parseExtraction(result);
+  const r = parseExtraction(result, country);
   return r.ok ? r.value : null;
 }
 
@@ -335,7 +349,7 @@ async function loadView(tx: Tx, ctx: Ctx, id: string): Promise<PurchaseDocument>
     ? await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.derivedFromDocumentId, d.documentId)))
     : [];
   const open = await openAmounts(tx, ctx.administrationId, [id]);
-  const parsed = ext?.status === 'succeeded' ? parsedResult(ext.result) : null;
+  const parsed = ext?.status === 'succeeded' ? parsedResult(ext.result, books.country) : null;
 
   const warnings: PurchaseWarning[] = [];
   if (parsed) {
@@ -369,7 +383,7 @@ async function loadView(tx: Tx, ctx: Ctx, id: string): Promise<PurchaseDocument>
   if (d.currency !== 'EUR' && !d.fxRateE6) {
     warnings.push({ code: 'foreign_currency', message: `De bedragen staan in ${d.currency}. Vul de koers in: de ECB-koers of de laatst bekende verkoopkoers op de btw-datum (B24).` });
   }
-  warnings.push(...purchaseWarnings({ totalCents: d.totalCents ?? 0, customerDetailsOnDocument: d.customerDetailsOnDocument }));
+  warnings.push(...purchaseWarnings({ totalCents: d.totalCents ?? 0, customerDetailsOnDocument: d.customerDetailsOnDocument }, books.country));
   warnings.push(...(await duplicatesOf(tx, ctx, d)).map(duplicateWarning));
 
   const booking = entries.find((e) => e.sourceType === 'purchase_document' && !e.reversesEntryId);
@@ -485,7 +499,7 @@ export async function uploadPurchaseDocument(ctx: Ctx, input: z.input<typeof upl
   if (!type) throw new ServiceError('validation', 'Upload een pdf of een foto (jpeg, png, webp of heic).');
   const jpeg = type === 'image/heic' ? await heicToJpeg(data.bytes) : null;
   const sha256 = createHash('sha256').update(data.bytes).digest('hex');
-  const extractor = getExtractor();
+  const extractor = getExtractor(await getBookkeepingCountry(ctx));
   const out = await mutate(ctx, { action: 'purchase_document.upload', entityType: 'purchase_document', input: { sha256, filename: data.filename }, idempotencyKey: key }, async (tx) => {
     const base = data.filename.replace(/\.[^.]*$/, '') || 'bon';
     const original = await storeDocument(tx, ctx, { kind: 'purchase', filename: `${base}.${UPLOAD_EXTENSIONS[type]}`, mimeType: type, bytes: data.bytes });
@@ -526,7 +540,8 @@ export async function extractPurchaseDocument(ctx: Ctx, input: { id: string }): 
   });
   if (!pending) return getPurchaseDocument(ctx, id);
 
-  const extractor = getExtractor();
+  const country = await getBookkeepingCountry(ctx);
+  const extractor = getExtractor(country);
   let outcome: { ok: true; raw: unknown; parsed: ParsedExtraction } | { ok: false; error: string };
   let tokens: { input: number | null; output: number | null } = { input: null, output: null };
   try {
@@ -534,7 +549,7 @@ export async function extractPurchaseDocument(ctx: Ctx, input: { id: string }): 
     const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);
     const res = await extractor.extract(prepared);
     tokens = { input: res.inputTokens, output: res.outputTokens };
-    const parsed = parseExtraction(res.raw);
+    const parsed = parseExtraction(res.raw, country);
     outcome = parsed.ok ? { ok: true, raw: res.raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` };
   } catch (e) {
     outcome = { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 1000) };
@@ -567,7 +582,7 @@ export async function extractPurchaseDocument(ctx: Ctx, input: { id: string }): 
     const books = await loadBooks(tx, ctx.administrationId);
     const e = outcome.parsed;
     const candidates = await tx
-      .select({ id: contacts.id, companyName: contacts.companyName, vatId: contacts.vatId, kvkNumber: contacts.kvkNumber })
+      .select({ id: contacts.id, companyName: contacts.companyName, vatId: contacts.vatId, kvkNumber: contacts.kvkNumber, enterpriseNumber: contacts.enterpriseNumber })
       .from(contacts)
       .where(and(eq(contacts.administrationId, ctx.administrationId), isNull(contacts.archivedAt)));
     const match = matchSupplier(e.supplier, candidates);
@@ -638,7 +653,9 @@ export const updatePurchaseDocumentDraftInput = z
         companyName: z.string().trim().min(1).max(200),
         vatId: optionalText(20),
         kvkNumber: optionalText(8),
-        countryCode: z.string().regex(/^[A-Z]{2}$/).default('NL'),
+        enterpriseNumber: contactFields.enterpriseNumber.optional(),
+        /** The country of the administration when absent. */
+        countryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
       })
       .strict()
       .optional(),
@@ -663,9 +680,10 @@ export async function updatePurchaseDocumentDraft(ctx: Ctx, input: z.input<typeo
     const books = await loadBooks(tx, ctx.administrationId);
     let contactId = data.contactId === undefined ? d.contactId : data.contactId;
     if (data.newSupplier) {
+      await checkVatId(tx, ctx, data.newSupplier.vatId);
       const [c] = await tx
         .insert(contacts)
-        .values({ administrationId: ctx.administrationId, isSupplier: true, isCustomer: false, ...data.newSupplier })
+        .values({ administrationId: ctx.administrationId, isSupplier: true, isCustomer: false, ...data.newSupplier, countryCode: data.newSupplier.countryCode ?? books.country })
         .returning({ id: contacts.id });
       contactId = c!.id;
     } else if (data.contactId) {
@@ -721,12 +739,15 @@ export async function updatePurchaseDocumentDraft(ctx: Ctx, input: z.input<typeo
         .orderBy(asc(purchaseDocumentLines.position));
       const contactChanged = contactId !== d.contactId && contactId !== null;
       const ext = d.extractionId ? (await tx.select().from(extractions).where(and(eq(extractions.administrationId, ctx.administrationId), eq(extractions.id, d.extractionId))))[0] : undefined;
-      const parsed = ext?.status === 'succeeded' ? parsedResult(ext.result) : null;
+      const parsed = ext?.status === 'succeeded' ? parsedResult(ext.result, books.country) : null;
       if (contactChanged && parsed) {
-        // A newly chosen supplier brings its remembered category: propose the lines again.
-        const [contact] = await tx.select().from(contacts).where(and(eq(contacts.administrationId, ctx.administrationId), eq(contacts.id, contactId!)));
-        const remembered = rememberedFor(contact, books);
-        if (remembered) rows = proposalRows(propose({ ...parsed, currency }, contact, books).lines, currency, fxRateE6, books);
+        // A newly chosen supplier brings its remembered category: propose the lines again, unless they were changed by hand.
+        const contactOf = async (id: string | null) => (id ? (await tx.select().from(contacts).where(and(eq(contacts.administrationId, ctx.administrationId), eq(contacts.id, id))))[0] : undefined);
+        const contact = await contactOf(contactId);
+        if (rememberedFor(contact, books)) {
+          const proposed = proposalRows(propose({ ...parsed, currency: d.currency }, await contactOf(d.contactId), books).lines, d.currency, d.fxRateE6, books);
+          if (sameLines(current, proposed)) rows = proposalRows(propose({ ...parsed, currency }, contact, books).lines, currency, fxRateE6, books);
+        }
       }
       if (!rows && (data.currency !== undefined || data.fxRateE6 !== undefined)) {
         rows = current.map((l) => ({
@@ -782,11 +803,11 @@ export async function bookPurchaseDocument(ctx: Ctx, input: { id: string; confir
     if (rows.length === 0 || rows.some((l) => l.amountCents === null)) throw new ServiceError('validation', 'Vul de bedragen van alle regels in.');
     const lines = coreLines(rows, books);
     let totals: ReturnType<typeof purchaseTotals>;
-    let entryLines: ReturnType<typeof buildPurchaseEntry>;
+    let entryLines: ReturnType<typeof buildSignedPurchaseEntry>;
     let vatDate: string;
     try {
       totals = purchaseTotals(lines, books.defs);
-      entryLines = buildPurchaseEntry({ kind: 'invoice', lines, codes: books.defs, accounts: { creditors, vatPayable, vatReceivable } });
+      entryLines = buildSignedPurchaseEntry({ lines, codes: books.defs, accounts: { creditors, vatPayable, vatReceivable } });
       vatDate = purchaseVatDate({ invoiceDate: d.invoiceDate, deliveryDate: d.deliveryDate, vatCodes: lines.map((l) => l.vatCode), codes: books.defs });
     } catch (e) {
       if (e instanceof Error && /afwijkende leverdatum/.test(e.message)) throw new ServiceError('validation', e.message);
@@ -820,7 +841,7 @@ export async function bookPurchaseDocument(ctx: Ctx, input: { id: string; confir
       })),
     });
 
-    const remember = rememberedDefaults(rows.map((r) => ({ accountId: r.ledgerAccountId, vatCode: r.vatCodeId, amountCents: r.amountCents ?? 0, isCategory: isCategoryAccount(books.accountById.get(r.ledgerAccountId)) })));
+    const remember = rememberedDefaults(rows.map((r) => ({ accountId: r.ledgerAccountId, vatCode: r.vatCodeId, amountCents: r.amountCents ?? 0, isCategory: isCategoryAccount(books.accountById.get(r.ledgerAccountId), books.country) })));
     await tx
       .update(contacts)
       .set({ isSupplier: true, ...(remember ? { defaultExpenseAccountId: remember.accountId, defaultPurchaseVatCodeId: remember.vatCode } : {}) })

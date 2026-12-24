@@ -1,8 +1,8 @@
-import { type Rubric, type VatCodeDef, type VatComponent } from './vat';
+import { type VatCodeDef, type VatComponent, type VatTag, creditNoteRubric, isDutchRubric } from './vat';
 
-const SALES_BASE = new Set<Rubric>(['1a', '1b', '1c', '1d', '1e', '3a', '3b', '3c']);
-const SALES_VAT = new Set<Rubric>(['1a', '1b', '1c', '1d']);
-const REVERSE = new Set<Rubric>(['2a', '4a', '4b']);
+const SALES_BASE = new Set<VatTag>(['1a', '1b', '1c', '1d', '1e', '3a', '3b', '3c']);
+const SALES_VAT = new Set<VatTag>(['1a', '1b', '1c', '1d']);
+const REVERSE = new Set<VatTag>(['2a', '4a', '4b']);
 
 export type VatCodeError =
   | 'rate_out_of_range'
@@ -44,8 +44,24 @@ export function validateVatCodeDef(def: Pick<VatCodeDef, 'direction' | 'rateBps'
   return e;
 }
 
-/** Whether a journal line's rubric and component belong to the mapping of its VAT code. */
-export function isRubricAllowed(def: Pick<VatCodeDef, 'baseRubric' | 'vatRubric' | 'deductionRubric'>, rubric: Rubric, component: VatComponent): boolean {
-  if (component === 'base') return def.baseRubric === rubric;
-  return def.vatRubric === rubric || def.deductionRubric === rubric;
+/**
+ * Whether a journal line's rubric and component belong to the mapping of its VAT code: its own rubrics
+ * and, in Belgium, their credit note variants and `IN`/`INC` for the non-deductible VAT of a
+ * reverse-charge purchase (BE3, BE4).
+ */
+export function isRubricAllowed(
+  def: Pick<VatCodeDef, 'direction' | 'mechanism' | 'baseRubric' | 'vatRubric' | 'deductionRubric'>,
+  rubric: VatTag,
+  component: VatComponent,
+): boolean {
+  const own = component === 'base' ? [def.baseRubric] : [def.vatRubric, def.deductionRubric];
+  if (own.some((r) => r !== null && (r === rubric || creditNoteRubric(def, r) === rubric))) return true;
+  return (
+    component === 'base' &&
+    (rubric === 'IN' || rubric === 'INC') &&
+    def.direction === 'purchase' &&
+    def.mechanism === 'reverse_charge' &&
+    def.baseRubric !== null &&
+    !isDutchRubric(def.baseRubric)
+  );
 }

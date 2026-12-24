@@ -42,6 +42,8 @@ The backup test needs `pg_dump` 18 and otherwise runs it from the `postgres:18` 
   Register tools in `src/mcp/tool-manifest.ts`.
 - **Do not guess Dutch tax rules.** Look them up at belastingdienst.nl or wetten.overheid.nl and record the choice with
   its source in `docs/beslissingen.md`.
+- **Belgian rules sit next to the Dutch ones**, in the `belgium` folders, and never change them. Look them up at
+  financien.belgium.be and record them with a BE number in the same file.
 - Migrations that have been merged are not edited; add a new one.
 - Interface text is Dutch, code and commit messages are English.
 

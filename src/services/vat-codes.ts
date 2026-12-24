@@ -1,13 +1,22 @@
 import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { RUBRICS } from '@/core/vat';
+import { validateBelgianVatCodeDef } from '@/core/belgium/vat-validation';
+import { type BookkeepingCountry } from '@/core/countries';
+import { VAT_TAGS, type VatCodeDef } from '@/core/vat';
 import { validateVatCodeDef } from '@/core/vat-validation';
 import { vatCodes } from '@/db/schema/public';
 import { type Ctx, ServiceError, notFound } from './context';
+import { countryOf } from './country';
 import { type ListInput, type Page, listInput } from './pagination';
 import { mutate, parseInput, read } from './run';
 
-const rubric = z.enum(RUBRICS);
+/** A rubric of the Dutch return, or a tag of the Belgian one (BE1). */
+const rubric = z.enum(VAT_TAGS);
+
+const validate = (country: BookkeepingCountry, def: Omit<VatCodeDef, 'code' | 'name' | 'periodBasis' | 'requiresCustomerVatId' | 'invoiceNote'>): string[] => {
+  if (country === 'BE') return validateBelgianVatCodeDef(def);
+  return [...validateVatCodeDef(def), ...((def.deductibleBps ?? 10000) === 10000 ? [] : ['deductible_out_of_range'])];
+};
 
 export const vatCodeSchema = z.object({
   id: z.uuid(),
@@ -19,6 +28,7 @@ export const vatCodeSchema = z.object({
   baseRubric: rubric.nullable(),
   vatRubric: rubric.nullable(),
   deductionRubric: rubric.nullable(),
+  deductibleBps: z.number().int().describe('Aftrekbaar deel van de btw in basispunten; 10000 is alles, 5000 is 50% (België).'),
   periodBasis: z.enum(['invoice_date', 'delivery_date']),
   requiresCustomerVatId: z.boolean(),
   invoiceNote: z.string().nullable(),
@@ -36,6 +46,7 @@ const columns = {
   baseRubric: vatCodes.baseRubric,
   vatRubric: vatCodes.vatRubric,
   deductionRubric: vatCodes.deductionRubric,
+  deductibleBps: vatCodes.deductibleBps,
   periodBasis: vatCodes.periodBasis,
   requiresCustomerVatId: vatCodes.requiresCustomerVatId,
   invoiceNote: vatCodes.invoiceNote,
@@ -74,18 +85,19 @@ export const createVatCodeInput = z
     baseRubric: rubric.nullable().default(null),
     vatRubric: rubric.nullable().default(null),
     deductionRubric: rubric.nullable().default(null),
+    deductibleBps: z.number().int().min(0).max(10000).default(10000),
     periodBasis: z.enum(['invoice_date', 'delivery_date']).default('invoice_date'),
     requiresCustomerVatId: z.boolean().default(false),
-    invoiceNote: z.string().max(200).nullable().default(null),
+    invoiceNote: z.string().max(1000).nullable().default(null),
     idempotencyKey: z.string().min(1).max(200).optional(),
   })
   .strict();
 
 export async function createVatCode(ctx: Ctx, input: z.input<typeof createVatCodeInput>): Promise<VatCode> {
   const { idempotencyKey, ...data } = parseInput(createVatCodeInput, input);
-  const errors = validateVatCodeDef(data);
-  if (errors.length > 0) throw new ServiceError('validation', 'De rubrieken passen niet bij richting en mechanisme van de btw-code.', errors);
   return mutate(ctx, { action: 'vat_code.create', entityType: 'vat_code', input: data, idempotencyKey }, async (tx) => {
+    const errors = validate(await countryOf(tx, ctx.administrationId), data);
+    if (errors.length > 0) throw new ServiceError('validation', 'De rubrieken passen niet bij richting en mechanisme van de btw-code.', errors);
     const [row] = await tx.insert(vatCodes).values({ administrationId: ctx.administrationId, ...data }).returning(columns);
     if (!row) throw new Error('insert returned nothing');
     return { result: toDto(row), entityId: row.id, summary: { code: row.code } };
@@ -96,7 +108,7 @@ export const updateVatCodeInput = z
   .object({
     id: z.uuid(),
     name: z.string().trim().min(1).max(200).optional(),
-    invoiceNote: z.string().max(200).nullable().optional(),
+    invoiceNote: z.string().max(1000).nullable().optional(),
     rateBps: z.number().int().min(0).max(10000).optional(),
     archived: z.boolean().optional(),
     idempotencyKey: z.string().min(1).max(200).optional(),
@@ -110,7 +122,7 @@ export async function updateVatCode(ctx: Ctx, input: z.input<typeof updateVatCod
     if (data.rateBps !== undefined) {
       const [current] = await tx.select().from(vatCodes).where(and(eq(vatCodes.administrationId, ctx.administrationId), eq(vatCodes.id, id)));
       if (!current) throw notFound('Btw-code');
-      const errors = validateVatCodeDef({ ...(current as unknown as Parameters<typeof validateVatCodeDef>[0]), rateBps: data.rateBps });
+      const errors = validate(await countryOf(tx, ctx.administrationId), { ...(current as unknown as VatCodeDef), rateBps: data.rateBps });
       if (errors.length > 0) throw new ServiceError('validation', 'Dit tarief past niet bij het mechanisme van de btw-code.', errors);
     }
     const [row] = await tx

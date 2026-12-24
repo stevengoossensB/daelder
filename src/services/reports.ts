@@ -28,8 +28,11 @@ import {
   vatReturnDueDate,
   yearPeriod,
 } from '@/core/reports';
+import { previousVatPeriod, belgianVatReturnDueDate, vatPeriodLabel, type VatPeriod } from '@/core/belgium/periods';
+import { type VatPeriodStatus, belgianVatReport, vatPeriodStatus } from '@/core/belgium/vat-report';
+import { type Grid } from '@/core/belgium/grids';
 import { type AccountType } from '@/core/seed-data';
-import { RUBRICS, type Rubric, type VatComponent } from '@/core/vat';
+import { RUBRICS, type VatComponent, type VatTag } from '@/core/vat';
 import {
   administrations,
   bankAccounts,
@@ -46,7 +49,9 @@ import {
   vatReturns,
 } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
+import { loadVatPeriods, vatPeriodOn } from './belgium/periods';
 import { type Ctx, ServiceError, notFound } from './context';
+import { countryOf, requireCountry } from './country';
 import { parseInput, read } from './run';
 
 export { RUBRIC_LABELS, UNSUPPORTED_RUBRICS };
@@ -61,20 +66,21 @@ export { RUBRIC_LABELS, UNSUPPORTED_RUBRICS };
 
 const isoDate = z.iso.date();
 
-/** A period as from/to, as year and quarter, or as a whole year. */
+/** A period as from/to, as year and quarter or month, or as a whole year. */
 export const periodInput = z
   .object({
     from: isoDate.optional(),
     to: isoDate.optional(),
     year: z.number().int().min(1900).max(9999).optional(),
     quarter: z.number().int().min(1).max(4).optional(),
+    month: z.number().int().min(1).max(12).optional(),
   })
   .strict();
 export type PeriodInput = z.input<typeof periodInput>;
 
 export const periodSchema = z.object({ from: z.string(), to: z.string() });
 
-function period(input: z.infer<typeof periodInput>): Period {
+export function period(input: z.infer<typeof periodInput>): Period {
   try {
     return resolvePeriod(input);
   } catch (e) {
@@ -83,9 +89,9 @@ function period(input: z.infer<typeof periodInput>): Period {
   }
 }
 
-const offsetCursor = z.string().regex(/^\d{1,9}$/);
+export const offsetCursor = z.string().regex(/^\d{1,9}$/);
 
-function pageOf<T>(all: readonly T[], limit: number, cursor: string | undefined): { items: T[]; nextCursor: string | null } {
+export function pageOf<T>(all: readonly T[], limit: number, cursor: string | undefined): { items: T[]; nextCursor: string | null } {
   const start = cursor ? Number(cursor) : 0;
   const items = all.slice(start, start + limit);
   return { items, nextCursor: start + limit < all.length ? String(start + limit) : null };
@@ -104,7 +110,7 @@ interface Books {
   vatCodeById: Map<string, string>;
 }
 
-async function loadBooks(tx: Tx, administrationId: string): Promise<Books> {
+export async function loadBooks(tx: Tx, administrationId: string): Promise<Books> {
   const rows = await tx
     .select({ id: ledgerAccounts.id, code: ledgerAccounts.code, name: ledgerAccounts.name, type: ledgerAccounts.type, systemRole: ledgerAccounts.systemRole })
     .from(ledgerAccounts)
@@ -125,7 +131,7 @@ interface LineFilter {
 }
 
 /** Journal lines with their entry, filtered in SQL. */
-async function loadLines(tx: Tx, administrationId: string, f: LineFilter = {}): Promise<ReportLine[]> {
+export async function loadLines(tx: Tx, administrationId: string, f: LineFilter = {}): Promise<ReportLine[]> {
   if (f.accountIds && f.accountIds.length === 0) return [];
   const rows = await tx
     .select({
@@ -162,8 +168,11 @@ async function loadLines(tx: Tx, administrationId: string, f: LineFilter = {}): 
       ),
     )
     .orderBy(asc(journalEntries.entryNo), asc(journalLines.lineNo));
-  return rows.map((r) => ({ ...r, vatRubric: r.vatRubric as Rubric | null, vatComponent: r.vatComponent as VatComponent | null }));
+  return rows.map((r) => ({ ...r, vatRubric: r.vatRubric as VatTag | null, vatComponent: r.vatComponent as VatComponent | null }));
 }
+
+/** The Belgian grids depend on the account class, so the lines need the account code. */
+export const withAccountCodes = (lines: readonly ReportLine[], books: Books): ReportLine[] => lines.map((l) => ({ ...l, accountCode: books.byId.get(l.accountId)?.code }));
 
 const accountIdsWithRole = (books: Books, roles: string[]) => books.accounts.filter((a) => a.systemRole && roles.includes(a.systemRole)).map((a) => a.id);
 
@@ -332,7 +341,7 @@ async function loadIcpLines(tx: Tx, administrationId: string, p: Period): Promis
   }));
 }
 
-function includesYearEnd(p: Period): boolean {
+export function includesYearEnd(p: Period): boolean {
   for (let y = Number(p.from.slice(0, 4)); y <= Number(p.to.slice(0, 4)); y++) if (p.from <= `${y}-12-31` && p.to >= `${y}-10-01`) return true;
   return false;
 }
@@ -345,6 +354,7 @@ export async function getVatReport(ctx: Ctx, input: z.input<typeof vatReportInpu
   const q = parseInput(vatReportInput, input);
   const p = period(q);
   return read(ctx, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', 'Het btw-overzicht met rubrieken');
     const books = await loadBooks(tx, ctx.administrationId);
     const report = vatReport(await loadLines(tx, ctx.administrationId, { vatDateFrom: p.from, vatDateTo: p.to, withRubric: true }), p);
     const icp: IcpList = icpList(await loadIcpLines(tx, ctx.administrationId, p), p);
@@ -412,7 +422,10 @@ export async function getVatReport(ctx: Ctx, input: z.input<typeof vatReportInpu
 /** ICP list on its own (rubric 3b per customer VAT id). */
 export async function getIcpList(ctx: Ctx, input: PeriodInput): Promise<IcpList> {
   const p = period(parseInput(periodInput, input));
-  return read(ctx, async (tx) => icpList(await loadIcpLines(tx, ctx.administrationId, p), p));
+  return read(ctx, async (tx) => {
+    await requireCountry(tx, ctx, 'NL', 'De ICP-opgave');
+    return icpList(await loadIcpLines(tx, ctx.administrationId, p), p);
+  });
 }
 
 // ===== Open items =====
@@ -564,7 +577,7 @@ export type LedgerStatementView = z.infer<typeof ledgerStatementSchema>;
 /** Grootboekkaart: opening balance, the lines of the period with a running balance, closing balance. */
 export async function getLedgerAccountStatement(ctx: Ctx, input: z.input<typeof ledgerStatementInput>): Promise<LedgerStatementView> {
   const q = parseInput(ledgerStatementInput, input);
-  const p = period({ from: q.from, to: q.to, year: q.year, quarter: q.quarter });
+  const p = period({ from: q.from, to: q.to, year: q.year, quarter: q.quarter, month: q.month });
   return read(ctx, async (tx) => {
     const books = await loadBooks(tx, ctx.administrationId);
     const account = books.byId.get(q.ledgerAccountId);
@@ -785,11 +798,28 @@ export const periodStatusSchema = z.object({
       returnDueDate: z.string().describe('Uiterste aangiftedatum (laatste dag van de maand na het kwartaal, O9).'),
     }),
   ),
+  vatPeriods: z
+    .array(
+      z.object({
+        kind: z.enum(['month', 'quarter']),
+        year: z.number().int(),
+        number: z.number().int(),
+        start: z.string(),
+        end: z.string(),
+        vatLocked: z.boolean().describe('Btw-slot: boekingen met btw in deze periode worden geweigerd.'),
+        fullLocked: z.boolean().describe('Volledig slot: elke boeking in deze periode wordt geweigerd.'),
+        vatReturn: z.object({ id: z.uuid(), periodStart: z.string(), periodEnd: z.string(), payableCents: z.number().int(), filedOn: z.string().nullable() }).nullable(),
+        returnDueDate: z.string().describe('Uiterste datum voor de btw-aangifte en de intracommunautaire opgave.'),
+      }),
+    )
+    .optional()
+    .describe('Alleen bij een Belgische administratie, in plaats van quarters: de aangifteperioden, per kwartaal of per maand.'),
   reopenings: z
     .array(
       z.object({
-        kind: z.enum(['year', 'quarter']),
+        kind: z.enum(['year', 'quarter', 'month']),
         quarter: z.number().int().nullable(),
+        month: z.number().int().optional().describe('Alleen bij een Belgische maandaangifte.'),
         closedAt: z.string(),
         reopenedAt: z.string(),
         reopenedBy: z.string().nullable(),
@@ -800,8 +830,10 @@ export const periodStatusSchema = z.object({
 });
 
 export interface Reopening {
-  kind: 'year' | 'quarter';
+  kind: 'year' | 'quarter' | 'month';
   quarter: number | null;
+  /** Belgian monthly return only. */
+  month?: number;
   closedAt: string;
   reopenedAt: string;
   reopenedBy: string | null;
@@ -809,25 +841,29 @@ export interface Reopening {
 }
 
 export interface PeriodStatusView extends PeriodStatus {
+  /** Belgian administration only, instead of `quarters` (then empty). */
+  vatPeriods?: VatPeriodStatus[];
   reopenings: Reopening[];
 }
 
 /** Closings of the year that were reopened (reopen.ts), oldest first. */
 async function loadReopenings(tx: Tx, ctx: Ctx, year: number): Promise<Reopening[]> {
-  const r = await tx.execute<{ kind: 'year' | 'quarter'; quarter: number | null; closed_at: string; reopened_at: string; name: string | null; reason: string }>(sql`
-    select x.kind, x.quarter, to_json(x.closed_at) #>> '{}' as closed_at, to_json(x.reopened_at) #>> '{}' as reopened_at, u.name, x.reason
-      from (select 'year' as kind, null::int as quarter, closed_at, reopened_at, reopened_by_user_id as user_id, reopen_reason as reason
+  const r = await tx.execute<{ kind: 'year' | 'quarter' | 'month'; quarter: number | null; month: number | null; closed_at: string; reopened_at: string; name: string | null; reason: string }>(sql`
+    select x.kind, x.quarter, x.month, to_json(x.closed_at) #>> '{}' as closed_at, to_json(x.reopened_at) #>> '{}' as reopened_at, u.name, x.reason
+      from (select 'year' as kind, null::int as quarter, null::int as month, closed_at, reopened_at, reopened_by_user_id as user_id, reopen_reason as reason
               from fiscal_year_closings
              where administration_id = ${ctx.administrationId} and year = ${year} and reopened_at is not null
             union all
-            select 'quarter', extract(quarter from period_start)::int, created_at, reopened_at, reopened_by_user_id, reopen_reason
-              from vat_returns
+            select case when monthly then 'month' else 'quarter' end, case when not monthly then extract(quarter from period_start)::int end,
+                   case when monthly then extract(month from period_start)::int end, created_at, reopened_at, reopened_by_user_id, reopen_reason
+              from (select *, extract(month from period_start) = extract(month from period_end) as monthly from vat_returns) r
              where administration_id = ${ctx.administrationId} and extract(year from period_start) = ${year} and reopened_at is not null) x
       left join auth.users u on u.id = x.user_id
      order by x.reopened_at`);
   return r.rows.map((x) => ({
     kind: x.kind,
     quarter: x.quarter,
+    ...(x.month !== null ? { month: x.month } : {}),
     closedAt: new Date(x.closed_at).toISOString(),
     reopenedAt: new Date(x.reopened_at).toISOString(),
     reopenedBy: x.name,
@@ -849,16 +885,21 @@ async function loadPeriodStatus(tx: Tx, ctx: Ctx, year: number): Promise<PeriodS
     .select({ year: fiscalYearClosings.year, closedAt: fiscalYearClosings.closedAt })
     .from(fiscalYearClosings)
     .where(and(eq(fiscalYearClosings.administrationId, ctx.administrationId), eq(fiscalYearClosings.year, year), isNull(fiscalYearClosings.reopenedAt)));
+  const lockInput = locks.map((l) => ({ ...l, kind: l.kind as 'vat' | 'full' }));
   const status = periodStatus(
     year,
-    locks.map((l) => ({ ...l, kind: l.kind as 'vat' | 'full' })),
+    lockInput,
     returns,
     closings.map((c) => ({ year: c.year, closedAt: c.closedAt.toISOString() })),
   );
-  return { ...status, reopenings: await loadReopenings(tx, ctx, year) };
+  const reopenings = await loadReopenings(tx, ctx, year);
+  if ((await countryOf(tx, ctx.administrationId)) === 'BE') {
+    return { ...status, quarters: [], vatPeriods: vatPeriodStatus(await loadVatPeriods(tx, ctx, year), lockInput, returns), reopenings };
+  }
+  return { ...status, reopenings };
 }
 
-/** Per quarter of a year: VAT lock, full lock and the VAT return; and whether the year is closed. */
+/** Per quarter of a year (Belgium: per VAT period): VAT lock, full lock and the VAT return; and whether the year is closed. */
 export async function getPeriodStatus(ctx: Ctx, input: z.input<typeof periodStatusInput>): Promise<PeriodStatusView> {
   const { year } = parseInput(periodStatusInput, input);
   return read(ctx, (tx) => loadPeriodStatus(tx, ctx, year));
@@ -871,19 +912,20 @@ export const dashboardInput = z.object({ date: isoDate.optional().describe('Peil
 const quarterVatSchema = z.object({
   year: z.number().int(),
   quarter: z.number().int(),
+  month: z.number().int().optional().describe('Alleen bij een Belgische maandaangifte: de maand waarover from, to en de bedragen gaan.'),
   from: z.string(),
   to: z.string(),
   returnDueDate: z.string(),
   vatLocked: z.boolean(),
-  due5aCents: z.number().int(),
-  input5bCents: z.number().int(),
+  due5aCents: z.number().int().describe('Verschuldigde btw: rubriek 5a, bij een Belgische administratie het totaal XX.'),
+  input5bCents: z.number().int().describe('Aftrekbare btw: rubriek 5b, bij een Belgische administratie het totaal YY.'),
   totalCents: z.number().int().describe('Positief: te betalen. Negatief: terug te vragen.'),
 });
 
 export const dashboardSchema = z.object({
   date: z.string(),
-  vat: quarterVatSchema.describe('Btw van dit kwartaal (exact, op btw-datum).'),
-  previousQuarterVat: quarterVatSchema.describe('Btw van het vorige kwartaal, met of het al is afgesloten.'),
+  vat: quarterVatSchema.describe('Btw van dit kwartaal, of van deze maand bij een Belgische maandaangifte (exact, op btw-datum).'),
+  previousQuarterVat: quarterVatSchema.describe('Btw van het vorige kwartaal (of de vorige maand), met of het al is afgesloten.'),
   bank: z.object({ unprocessedCount: z.number().int(), unprocessedOnArchivedAccounts: z.number().int() }),
   purchases: z.object({
     draftCount: z.number().int().describe('Conceptbonnen die nog geboekt moeten worden.'),
@@ -926,6 +968,30 @@ export async function getWorkCounts(ctx: Ctx): Promise<WorkCounts> {
   return read(ctx, (tx) => loadWorkCounts(tx, ctx));
 }
 
+/** VAT of the running and the previous Belgian VAT period, in the shape of the Dutch quarters. */
+async function belgianDashboardVat(tx: Tx, ctx: Ctx, books: Books, date: string): Promise<Pick<Dashboard, 'vat' | 'previousQuarterVat'>> {
+  const current = await vatPeriodOn(tx, ctx, date);
+  const previous = await vatPeriodOn(tx, ctx, previousVatPeriod(current).end);
+  const lines = withAccountCodes(await loadLines(tx, ctx.administrationId, { vatDateFrom: previous.start, vatDateTo: current.end, withRubric: true }), books);
+  const vatOf = async (v: VatPeriod) => {
+    const r = belgianVatReport(lines, { from: v.start, to: v.end });
+    const status = (await loadPeriodStatus(tx, ctx, v.year)).vatPeriods?.find((p) => p.start === v.start);
+    return {
+      year: v.year,
+      quarter: quarterOf(v.start).quarter,
+      ...(v.kind === 'month' ? { month: v.number } : {}),
+      from: v.start,
+      to: v.end,
+      returnDueDate: belgianVatReturnDueDate(v),
+      vatLocked: status?.vatLocked ?? false,
+      due5aCents: r.dueCents,
+      input5bCents: r.deductibleCents,
+      totalCents: r.totalCents,
+    };
+  };
+  return { vat: await vatOf(current), previousQuarterVat: await vatOf(previous) };
+}
+
 /** Dashboard (SPEC.md 10): VAT this quarter, unprocessed transactions, unpaid purchase documents, open sales invoices. */
 export async function getDashboard(ctx: Ctx, input: z.input<typeof dashboardInput> = {}): Promise<Dashboard> {
   const q = parseInput(dashboardInput, input);
@@ -949,8 +1015,9 @@ export async function getDashboard(ctx: Ctx, input: z.input<typeof dashboardInpu
     const total = (vs: OpenItemView[]) => vs.reduce((a, v) => a + v.openCents, 0);
     return {
       date,
-      vat: await quarterVat(current.year, current.quarter),
-      previousQuarterVat: await quarterVat(previous.year, previous.quarter),
+      ...((await countryOf(tx, ctx.administrationId)) === 'BE'
+        ? await belgianDashboardVat(tx, ctx, books, date)
+        : { vat: await quarterVat(current.year, current.quarter), previousQuarterVat: await quarterVat(previous.year, previous.quarter) }),
       bank: { unprocessedCount: work.unprocessedCount, unprocessedOnArchivedAccounts: work.unprocessedOnArchivedAccounts },
       purchases: { draftCount: work.purchaseDraftCount, unpaidCount: unpaid.length, unpaidCents: total(unpaid) },
       sales: { openCount: open.length, openCents: total(open), overdueCount: overdue.length, overdueCents: total(overdue) },
@@ -966,7 +1033,9 @@ export interface YearOverview {
   profitAndLoss: ProfitAndLoss;
   balanceSheet: BalanceSheet;
   vatQuarters: { quarter: number; period: Period; rubrics: VatReportView['rubrics']; due5aCents: number; input5bCents: number; totalCents: number }[];
-  periodStatus: PeriodStatus;
+  /** Belgian administration only, instead of `vatQuarters` (then empty). */
+  vatPeriods?: { label: string; period: Period; grids: Record<Grid, number>; dueCents: number; deductibleCents: number; totalCents: number }[];
+  periodStatus: PeriodStatusView;
 }
 
 /** Profit and loss, balance sheet per 31-12 and the VAT return per quarter of a year. */
@@ -974,19 +1043,29 @@ export async function getYearOverview(ctx: Ctx, input: { year: number }): Promis
   const { year } = parseInput(periodStatusInput, input);
   const y = yearPeriod(year);
   return read(ctx, async (tx) => {
-    const [adm] = await tx.select({ name: administrations.name }).from(administrations).where(eq(administrations.id, ctx.administrationId));
+    const [adm] = await tx.select({ name: administrations.name, country: administrations.bookkeepingCountry }).from(administrations).where(eq(administrations.id, ctx.administrationId));
     const books = await loadBooks(tx, ctx.administrationId);
     const lines = await loadLines(tx, ctx.administrationId, { dateTo: y.to });
     const vatLines = await loadLines(tx, ctx.administrationId, { vatDateFrom: y.from, vatDateTo: y.to, withRubric: true });
+    const belgian = adm?.country === 'BE';
+    const belgianLines = belgian ? withAccountCodes(vatLines, books) : [];
     return {
       year,
       administrationName: adm?.name ?? '',
       profitAndLoss: profitAndLoss(books.accounts, lines, y),
       balanceSheet: balanceSheet(books.accounts, lines, y.to),
-      vatQuarters: [1, 2, 3, 4].map((quarter) => {
+      vatQuarters: (belgian ? [] : [1, 2, 3, 4]).map((quarter) => {
         const r = vatReport(vatLines, quarterPeriod(year, quarter));
         return { quarter, period: r.period, rubrics: r.rubrics, due5aCents: r.due5aCents, input5bCents: r.input5bCents, totalCents: r.totalCents };
       }),
+      ...(belgian
+        ? {
+            vatPeriods: (await loadVatPeriods(tx, ctx, year)).map((v) => {
+              const r = belgianVatReport(belgianLines, { from: v.start, to: v.end });
+              return { label: vatPeriodLabel(v), period: r.period, grids: r.grids, dueCents: r.dueCents, deductibleCents: r.deductibleCents, totalCents: r.totalCents };
+            }),
+          }
+        : {}),
       periodStatus: await loadPeriodStatus(tx, ctx, year),
     };
   });

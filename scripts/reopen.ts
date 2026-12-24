@@ -6,9 +6,9 @@ import { ServiceError } from '../src/services/context';
 import { type ReopenReport, type ReopenTarget, reopenPeriod } from '../src/services/reopen';
 import { required } from './env';
 
-// Reopens a closed fiscal year or VAT quarter (owner role; docs/deploy.md, docs/voorstel-heropenen.md).
+// Reopens a closed fiscal year or VAT quarter, or a Belgian VAT month (owner role; docs/deploy.md, docs/voorstel-heropenen.md).
 // Without --confirm it only shows what would happen. With --confirm it needs a backup of at most an hour old.
-const USAGE = `Gebruik: reopen --administration <id> (--year <jaar> | --quarter <jaar>-Q<1-4> [--not-filed]) --email <eigenaar> --reason "<reden>" [--confirm]`;
+const USAGE = `Gebruik: reopen --administration <id> (--year <jaar> | --quarter <jaar>-Q<1-4> [--not-filed] | --month <jaar>-<maand> [--not-filed]) --email <eigenaar> --reason "<reden>" [--confirm]`;
 const MAX_BACKUP_AGE_MS = 3_600_000;
 
 function usage(message: string): never {
@@ -23,6 +23,7 @@ function parse() {
         administration: { type: 'string' },
         year: { type: 'string' },
         quarter: { type: 'string' },
+        month: { type: 'string' },
         email: { type: 'string' },
         reason: { type: 'string' },
         'not-filed': { type: 'boolean' },
@@ -34,9 +35,13 @@ function parse() {
   }
 }
 
-function parseTarget(year: string | undefined, quarter: string | undefined): ReopenTarget {
-  if ((year === undefined) === (quarter === undefined)) usage('Geef --year of --quarter op, niet allebei.');
+function parseTarget(year: string | undefined, quarter: string | undefined, month: string | undefined): ReopenTarget {
+  if ([year, quarter, month].filter((v) => v !== undefined).length !== 1) usage('Geef --year of --quarter op (of --month bij een Belgische maandaangifte), niet allebei.');
   if (year !== undefined) return /^2\d{3}$/.test(year) ? { kind: 'year', year: Number(year) } : usage(`Ongeldig jaar: ${year}`);
+  if (month !== undefined) {
+    const x = /^(2\d{3})-(0[1-9]|1[0-2])$/.exec(month);
+    return x ? { kind: 'month', year: Number(x[1]), month: Number(x[2]) } : usage(`Ongeldige maand: ${month}`);
+  }
   const m = /^(2\d{3})-Q([1-4])$/i.exec(quarter!);
   return m ? { kind: 'quarter', year: Number(m[1]), quarter: Number(m[2]) } : usage(`Ongeldig kwartaal: ${quarter}`);
 }
@@ -58,7 +63,7 @@ function print(r: ReopenReport): void {
     for (const a of r.accounts) console.log(`  ${a.code} ${a.name.padEnd(42)} ${money(a.beforeCents).padStart(14)} ${money(a.afterCents).padStart(14)}`);
   }
   if (r.settlementEntries.length > 0) {
-    console.log('\nLet op: na dit kwartaal staan deze boekingen op Btw-afdracht. Is de btw van dit kwartaal erbij, dan is de aangifte al gedaan:');
+    console.log(`\nLet op: na ${target.kind === 'month' ? 'deze maand' : 'dit kwartaal'} staan deze boekingen op ${r.country === 'BE' ? 'Btw-rekening' : 'Btw-afdracht'}. Is de btw van ${target.kind === 'month' ? 'deze maand' : 'dit kwartaal'} erbij, dan is de aangifte al gedaan:`);
     for (const s of r.settlementEntries) console.log(`  ${date(s.date)}  boeking ${s.entryNo}  ${money(s.amountCents)}  ${s.description}`);
   }
   console.log('');
@@ -66,7 +71,7 @@ function print(r: ReopenReport): void {
 }
 
 const values = parse();
-const target = parseTarget(values.year, values.quarter);
+const target = parseTarget(values.year, values.quarter, values.month);
 if (!values.administration && values.email) {
   // The id is not shown in the app, so list the administrations this user owns.
   const { db, close } = ownerDb(required('DATABASE_OWNER_URL'));

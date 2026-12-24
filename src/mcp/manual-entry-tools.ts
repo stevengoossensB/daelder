@@ -25,7 +25,7 @@ const lineInput = z
     ledger_account_id: uuid.describe('Grootboekrekening (list_ledger_accounts). Niet de rekening van een bankrekening.'),
     amount_cents: z.number().int().describe('Bedrag in eurocent: positief is debet, negatief is credit.'),
     description: z.string().max(500).nullable().optional(),
-    vat_code_id: uuid.nullable().optional().describe('Btw-code (list_vat_codes). Verplicht op Te betalen en Te vorderen btw; de rubriek volgt uit code en rekening.'),
+    vat_code_id: uuid.nullable().optional().describe('Btw-code (list_vat_codes). Verplicht op Te betalen en Te vorderen btw (België: Verschuldigde en Terugvorderbare btw); de rubriek volgt uit code en rekening.'),
     sales_invoice_id: uuid.nullable().optional().describe('Verplicht op een Debiteuren-regel: de verkoopfactuur waar het bedrag bij hoort.'),
     purchase_document_id: uuid.nullable().optional().describe('Verplicht op een Crediteuren-regel: het inkoopstuk waar het bedrag bij hoort.'),
   })

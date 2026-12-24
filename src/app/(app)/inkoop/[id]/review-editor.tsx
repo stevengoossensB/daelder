@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
 import { CloseIcon, PlusIcon } from '@/components/icons';
 import { Money } from '@/components/money';
@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { type BookkeepingCountry } from '@/core/countries';
 import { formatEuro, parseEuro } from '@/core/money';
 import { purchaseTotals, toEuroCents } from '@/core/purchase';
 import { vatCodeMap } from '@/core/vat';
@@ -39,12 +40,14 @@ interface ContactOption {
 }
 
 export function ReviewEditor({
+  country,
   doc,
   contacts: initialContacts,
   accounts,
   vatCodes,
   preview,
 }: {
+  country: BookkeepingCountry;
   doc: PurchaseDocument;
   contacts: ContactOption[];
   accounts: LedgerAccount[];
@@ -59,7 +62,8 @@ export function ReviewEditor({
   const [newName, setNewName] = useState(extracted?.name ?? '');
   const [newVatId, setNewVatId] = useState(extracted?.vatId ?? '');
   const [newKvk, setNewKvk] = useState(extracted?.kvkNumber ?? '');
-  const [newCountry, setNewCountry] = useState(extracted?.countryCode ?? 'NL');
+  const [newNumber, setNewNumber] = useState(extracted?.enterpriseNumber ?? '');
+  const [newCountry, setNewCountry] = useState(extracted?.countryCode ?? country);
   const [invoiceNumber, setInvoiceNumber] = useState(doc.invoiceNumber ?? '');
   const [invoiceDate, setInvoiceDate] = useState(doc.invoiceDate ?? '');
   const [deliveryDate, setDeliveryDate] = useState(doc.deliveryDate ?? '');
@@ -79,6 +83,12 @@ export function ReviewEditor({
       vat: l.vatCents === null ? '' : plainEuro(l.vatCents),
     })),
   );
+  /** Lines changed on this screen are never replaced by a new proposal. A ref, because an answer from the server can arrive after the change. */
+  const linesEdited = useRef(false);
+  const editLines = (change: (p: PurchaseLineValues[]) => PurchaseLineValues[]) => {
+    linesEdited.current = true;
+    setLines(change);
+  };
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
   const [saved, setSaved] = useState<string | null>(null);
@@ -123,7 +133,7 @@ export function ReviewEditor({
 
   const values = (): PurchaseDraftValues => ({
     contactId,
-    newSupplier: creating ? { companyName: newName, vatId: newVatId, kvkNumber: newKvk, countryCode: newCountry } : null,
+    newSupplier: creating ? { companyName: newName, vatId: newVatId, kvkNumber: newKvk, enterpriseNumber: newNumber, countryCode: newCountry } : null,
     invoiceNumber,
     invoiceDate,
     deliveryDate,
@@ -133,11 +143,11 @@ export function ReviewEditor({
     fxRate,
     lines,
   });
-  const setLine = (i: number, patch: Partial<PurchaseLineValues>) => setLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const setLine = (i: number, patch: Partial<PurchaseLineValues>) => editLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   function addLine() {
     const last = lines.at(-1);
-    setLines((p) => [
+    editLines((p) => [
       ...p,
       {
         description: '',
@@ -149,7 +159,7 @@ export function ReviewEditor({
     ]);
   }
 
-  /** A chosen supplier brings its remembered category: the server proposes the lines again. */
+  /** A chosen supplier brings its remembered category: the server proposes the lines again, unless they were changed. */
   function pickSupplier(id: string) {
     setContactId(id);
     if (!id) return;
@@ -161,7 +171,9 @@ export function ReviewEditor({
         setDetails(r.details);
         return;
       }
-      if (r.data.lines) setLines(r.data.lines);
+      if (!r.data.lines) return;
+      if (linesEdited.current) setSaved('Leverancier gekozen. Je eigen regels zijn behouden; controleer de kostenrekening en de btw-code.');
+      else setLines(r.data.lines);
     });
   }
 
@@ -292,9 +304,13 @@ export function ReviewEditor({
                 <fieldset className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-4">
                   <legend className="mb-3 text-lg">Nieuwe leverancier</legend>
                   <Field label="Naam leverancier" htmlFor="newName" className="w-full @lg/form:max-w-sm"><Input id="newName" value={newName} onChange={(e) => setNewName(e.target.value)} /></Field>
-                  <Field label="Btw-id leverancier" htmlFor="newVatId" className="flex-[1_1_11rem] @lg/form:max-w-56"><Input id="newVatId" value={newVatId} onChange={(e) => setNewVatId(e.target.value)} /></Field>
-                  <Field label="KVK-nummer leverancier" htmlFor="newKvk" className="flex-[1_1_11rem] @lg/form:max-w-48"><Input id="newKvk" value={newKvk} onChange={(e) => setNewKvk(e.target.value)} /></Field>
-                  <Field label="Land leverancier" htmlFor="newCountry" hint="Landcode van twee letters, bijvoorbeeld NL." className="w-full @lg/form:max-w-72"><Input id="newCountry" className="w-20" value={newCountry} maxLength={2} onChange={(e) => setNewCountry(e.target.value.toUpperCase())} /></Field>
+                  <Field label={country === 'BE' ? 'Btw-nummer leverancier' : 'Btw-id leverancier'} htmlFor="newVatId" className="flex-[1_1_11rem] @lg/form:max-w-56"><Input id="newVatId" value={newVatId} onChange={(e) => setNewVatId(e.target.value)} /></Field>
+                  {country === 'BE' ? (
+                    <Field label="Ondernemingsnummer leverancier" htmlFor="newNumber" className="flex-[1_1_11rem] @lg/form:max-w-48"><Input id="newNumber" value={newNumber} onChange={(e) => setNewNumber(e.target.value)} /></Field>
+                  ) : (
+                    <Field label="KVK-nummer leverancier" htmlFor="newKvk" className="flex-[1_1_11rem] @lg/form:max-w-48"><Input id="newKvk" value={newKvk} onChange={(e) => setNewKvk(e.target.value)} /></Field>
+                  )}
+                  <Field label="Land leverancier" htmlFor="newCountry" hint={`Landcode van twee letters, bijvoorbeeld ${country}.`} className="w-full @lg/form:max-w-72"><Input id="newCountry" className="w-20" value={newCountry} maxLength={2} onChange={(e) => setNewCountry(e.target.value.toUpperCase())} /></Field>
                   <div>
                     <Button type="button" variant="link" className="px-0" onClick={() => setCreating(false)}>Bestaande leverancier kiezen</Button>
                   </div>
@@ -372,7 +388,7 @@ export function ReviewEditor({
                         />
                       </TableCell>
                       <TableCell className={`${cell} self-end @3xl/form:pr-0`}>
-                        <Button type="button" variant="ghost" size="icon" className="text-muted-foreground @3xl/form:w-full" aria-label={`Regel ${n} verwijderen`} onClick={() => setLines((p) => p.filter((_, j) => j !== i))}><CloseIcon className="size-4" /></Button>
+                        <Button type="button" variant="ghost" size="icon" className="text-muted-foreground @3xl/form:w-full" aria-label={`Regel ${n} verwijderen`} onClick={() => editLines((p) => p.filter((_, j) => j !== i))}><CloseIcon className="size-4" /></Button>
                       </TableCell>
                     </TableRow>
                   );

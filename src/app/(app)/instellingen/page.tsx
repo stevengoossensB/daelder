@@ -25,9 +25,12 @@ export default async function InstellingenPage() {
             <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/grootboekschema" />}>
               Grootboekschema
             </Button>
-            <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/import" />}>
-              Boekhouding importeren
-            </Button>
+            {/* The XAF auditfile is Dutch; there is no import for a Belgian administration yet. */}
+            {administration.bookkeepingCountry === 'NL' && (
+              <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/import" />}>
+                Boekhouding importeren
+              </Button>
+            )}
           </>
         }
       />
