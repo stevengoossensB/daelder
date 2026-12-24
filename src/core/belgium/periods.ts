@@ -1,5 +1,5 @@
 /**
- * Dates and VAT periods (docs/beslissingen.md BE5). A Belgian business files its VAT return per
+ * Dates and VAT periods (docs/beslissingen-belgie.md BE5). A Belgian business files its VAT return per
  * quarter or per month; the fiscal year is the calendar year.
  */
 

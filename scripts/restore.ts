@@ -30,3 +30,4 @@ if (values.database) {
 const storage = values['storage-dir'] ? new LocalStorage(path.resolve(values['storage-dir'])) : getStorage();
 const manifest = await restoreBackup({ from: path.resolve(values.from), urls, storage });
 console.log(`Restored the backup of ${manifest.createdAt} with ${manifest.documents.length} documents.`);
+for (const m of manifest.missing ?? []) console.error(`WARNING: ${m.filename} (${m.key}) was not in this backup: ${m.reason}`);

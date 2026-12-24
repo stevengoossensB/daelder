@@ -3,7 +3,7 @@ import { type Cents, assertCents } from '../money';
 import { VatClosingError, type VatClosingLineInput } from '../vat-closing';
 import { type GridTotals, sumGrids } from './grids';
 
-/** Closing a VAT period in Belgium (docs/beslissingen.md BE5, BE6). The year closing is shared: buildYearClosing. */
+/** Closing a VAT period in Belgium (docs/beslissingen-belgie.md BE5, BE6). The year closing is shared: buildYearClosing. */
 
 export interface BelgianVatClosingLine extends VatClosingLineInput {
   /** Decides between grids 81, 82 and 83 for a purchase. */

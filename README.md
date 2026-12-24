@@ -78,7 +78,7 @@ The first setup asks for the country of your books. The Netherlands is the defau
 
 Not supported for Belgium: importing an audit file, Peppol, CODA, the annual accounts for the NBB and the small businesses
 exemption scheme. The XML files were checked against the Intervat schema, not on Intervat itself. The choices, sources and open questions are in
-[docs/beslissingen.md](docs/beslissingen.md) (BE and OE numbers, Dutch).
+[docs/beslissingen-belgie.md](docs/beslissingen-belgie.md) (BE and OE numbers, Dutch).
 
 Daelder is not affiliated with or endorsed by the FOD Financiën.
 

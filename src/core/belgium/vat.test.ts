@@ -52,7 +52,7 @@ describe('documentVatTotals: per invoice per code, not per line', () => {
   });
 });
 
-describe('standard VAT codes (docs/beslissingen.md BE1-BE4)', () => {
+describe('standard VAT codes (docs/beslissingen-belgie.md BE1-BE4)', () => {
   it.each([
     ['V21', 'sales', 2100, 'charged', '03', '54', null, 10000],
     ['V12', 'sales', 1200, 'charged', '02', '54', null, 10000],

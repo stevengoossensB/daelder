@@ -85,6 +85,8 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
   const [success, setSuccess] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<{ code: string; message: string }[]>([]);
+  // The page also has the warnings that still hold: the state is lost when a new entry gets its own page.
+  const shownWarnings = [...warnings, ...(entry?.warnings ?? []).filter((w) => !warnings.some((x) => x.code === w.code))];
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [reverseDate, setReverseDate] = useState(new Date().toISOString().slice(0, 10));
   const [reversing, setReversing] = useState(false);
@@ -328,11 +330,11 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
         </dl>
       </div>
 
-      {warnings.length > 0 && (
+      {shownWarnings.length > 0 && (
         <Alert data-testid="entry-warnings">
           <AlertDescription>
             <ul className="list-disc pl-5">
-              {warnings.map((w) => (
+              {shownWarnings.map((w) => (
                 <li key={w.code + w.message}>{w.message}</li>
               ))}
             </ul>
@@ -367,6 +369,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                     run(async () => {
                       const r = await reverseEntry(entry.id, reverseDate);
                       if (r.ok) {
+                        setWarnings([]);
                         setReversing(false);
                         router.refresh();
                       } else fail(r);

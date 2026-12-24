@@ -391,6 +391,19 @@ export interface XafAccountBalance {
   closingCents: Cents;
 }
 
+/**
+ * Whether the file already holds the year-end closing of the previous package: revenue and expense accounts have
+ * movements, all end at zero, and an entry on the last day touches them. That entry is imported as an ordinary
+ * one, so the profit and loss of the year shows zero (B79).
+ */
+export function hasYearEndClosing(file: XafFile): boolean {
+  const balances = accountBalances(file);
+  const result = file.accounts.filter((a) => a.kind === 'profit_loss').map((a) => balances.get(a.id)!);
+  if (!result.some((b) => b.debitCents !== 0 || b.creditCents !== 0) || result.some((b) => b.closingCents !== 0)) return false;
+  const ids = new Set(result.map((b) => b.accountId));
+  return file.transactions.some((t) => t.date === file.header.endDate && t.lines.some((l) => ids.has(l.accountId) && l.amountCents !== 0));
+}
+
 /** Opening balance, debit and credit movements and closing balance per account (all accounts). */
 export function accountBalances(file: XafFile): Map<string, XafAccountBalance> {
   const out = new Map<string, XafAccountBalance>(file.accounts.map((a) => [a.id, { accountId: a.id, openingCents: 0, debitCents: 0, creditCents: 0, closingCents: 0 }]));

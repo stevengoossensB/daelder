@@ -9,7 +9,7 @@ export interface BelgianAccountDef extends LedgerAccountDef {
 
 /**
  * Standard chart of accounts, following the Belgian minimum chart (MAR, KB 21-10-2018) with six
- * digits (docs/beslissingen.md BE8).
+ * digits (docs/beslissingen-belgie.md BE8).
  */
 export const BELGIAN_CHART: readonly BelgianAccountDef[] = [
   { code: '100000', name: 'Kapitaal', type: 'equity', systemRole: null, defaultVatCode: null, legalForm: null },
@@ -100,7 +100,7 @@ export function chartForLegalForm(form: LegalForm): (Omit<LedgerAccountDef, 'leg
   });
 }
 
-// Wording on the invoice (KB nr. 1 art. 5; docs/beslissingen.md BE9).
+// Wording on the invoice (KB nr. 1 art. 5; docs/beslissingen-belgie.md BE9).
 const NOTE_COCONTRACTANT =
   'Verlegging van heffing. Bij gebrek aan schriftelijke betwisting binnen een termijn van één maand na de ontvangst van de factuur, wordt de afnemer geacht te erkennen dat hij een belastingplichtige is gehouden tot de indiening van periodieke aangiften. Als die voorwaarde niet vervuld is, is de afnemer ten aanzien van die voorwaarde aansprakelijk voor de betaling van de verschuldigde belasting, interesten en geldboeten.';
 const NOTE_EU_SERVICES = 'Btw verlegd: artikel 44 en 196 van richtlijn 2006/112/EG';
@@ -108,7 +108,7 @@ const NOTE_EU_GOODS = 'Vrijgestelde intracommunautaire levering: artikel 39bis v
 const NOTE_EXPORT = 'Niet onderworpen aan Belgische btw of vrijgesteld wegens uitvoer';
 const NOTE_EXEMPT = 'Vrijgesteld van btw: artikel 44 van het Btw-wetboek';
 
-/** Standard VAT codes and their grids (docs/beslissingen.md BE1-BE4). */
+/** Standard VAT codes and their grids (docs/beslissingen-belgie.md BE1-BE4). */
 export const BELGIAN_VAT_CODES: readonly VatCodeDef[] = [
   { code: 'V21', name: 'Verkoop 21%', direction: 'sales', rateBps: 2100, mechanism: 'charged', baseRubric: '03', vatRubric: '54', deductionRubric: null, deductibleBps: 10000, periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },
   { code: 'V12', name: 'Verkoop 12%', direction: 'sales', rateBps: 1200, mechanism: 'charged', baseRubric: '02', vatRubric: '54', deductionRubric: null, deductibleBps: 10000, periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },

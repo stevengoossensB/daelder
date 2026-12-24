@@ -5,7 +5,7 @@ import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
 import { read } from './run';
 
-/** Whose bookkeeping and VAT rules the administration follows (docs/beslissingen.md BE1). */
+/** Whose bookkeeping and VAT rules the administration follows (docs/beslissingen-belgie.md BE1). */
 export async function countryOf(tx: Tx, administrationId: string): Promise<BookkeepingCountry> {
   const [row] = await tx.select({ country: administrations.bookkeepingCountry }).from(administrations).where(eq(administrations.id, administrationId));
   if (!row) throw notFound('Administratie');

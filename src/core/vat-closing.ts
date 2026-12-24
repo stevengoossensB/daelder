@@ -202,7 +202,7 @@ export interface AccountBalance {
 }
 
 export interface YearClosing {
-  /** Profit (positive) or loss (negative): minus the sum of the revenue and expense balances. */
+  /** Profit (positive) or loss (negative): minus the sum of the revenue and expense balances, also of earlier years (B79). */
   resultCents: Cents;
   /** Net balance of the private accounts (debit positive: more withdrawn than deposited). */
   privateCents: Cents;

@@ -21,7 +21,7 @@ import { finalInvoice, germanCustomer } from '../../helpers/sales';
 import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
 
 // What is specific to a Belgian administration: a company, monthly returns, the listings and the files for
-// Intervat (docs/beslissingen.md BE5, BE7, BE10-BE12).
+// Intervat (docs/beslissingen-belgie.md BE5, BE7, BE10-BE12).
 
 type Tenant = Awaited<ReturnType<typeof createBelgianTenant>>;
 

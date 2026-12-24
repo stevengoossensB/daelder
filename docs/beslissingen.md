@@ -3,6 +3,8 @@
 Fiscale en boekhoudkundige keuzes met bron. Opgezocht op 11-11-2026. Een regel die
 hier niet staat is niet opgezocht: eerst opzoeken, dan hier vastleggen, dan bouwen.
 
+De keuzes voor een Belgische administratie staan in [beslissingen-belgie.md](beslissingen-belgie.md).
+
 Bronnen (afkortingen):
 
 - **T26** Toelichting bij de btw-aangifte 2026 (versie oktober 2026):
@@ -113,6 +115,7 @@ fiscale regels, tenzij een bron is genoemd.
 | B40 | Afsluiten, aanvulling op B32. Een kwartaal wordt ook tegengehouden door conceptbonnen zonder enige datum; conceptfacturen en concept-memoriaalboekingen in het kwartaal worden getoond maar houden niet tegen (ze krijgen bij definitief maken een open datum, de database weigert een gesloten). Een jaar wordt tegengehouden door onverwerkte banktransacties en conceptbonnen in het hele jaar (na het volledige slot kunnen ze nooit meer worden geboekt), kan niet worden afgesloten als het voor de start van de boekhouding ligt, en vereist een volledig slot op het vorige jaar tenzij dat helemaal voor de start ligt (niet langer: saldi 0). Zonder start (niets geboekt, geen startdatum) kan een leeg jaar worden afgesloten, net als zijn kwartalen. De bankimport neemt eerst de gedeelde periodelock. Een transactie tot en met het laatste volledig afgesloten jaar of de geïmporteerde periode die nog niet in de administratie staat, kan daar nooit meer worden geboekt: dan weigert de import het hele bestand (niets opgeslagen, ook geen rekening of document), met datum en aantal en de verwijzing naar het noodscript voor heropenen (fase 7) of een bestand dat na de afgesloten periode begint (review-ronde 2, N1). Transacties in die periode die al zijn opgeslagen worden overgeslagen met waarschuwing `locked_period`. De import waarschuwt verder (`vat_period_closed`) als een transactie in een btw-afgesloten kwartaal valt: die kan alleen zonder btw worden geboekt. De start van de boekhouding voor het afsluiten is de vroegste van de ingestelde startdatum en de eerste boeking (N3): een eerdere boeking, zoals een met de hand gemaakte beginbalans op 31-12, haalt dat kwartaal en jaar bij het afsluiten erbij (een lege aangifte en een jaarafsluiting); het kwartaalscherm toont die start (`bookkeepingStart`). De indieningsdatum van een aangifte kan na afsluiten eenmalig worden ingevuld, na afloop van het kwartaal; de database weigert een tweede wijziging en elke andere wijziging. De weigering kijkt naar de laatste einddatum van een volledig slot of import, niet naar elk slot apart. Een open jaar vóór een afgesloten jaar kan alleen vóór de start van de boekhouding liggen (een jaar sluit pas als het vorige gesloten is of vóór de start valt), en daar kan evenmin worden geboekt; de melding noemt die dagen dan "afgesloten", wat grof maar veilig is. Tot het heropenscript van fase 7 bestaat, is een vergeten bestand van na een jaarafsluiting alleen zo te verwerken; daarom is dat script een harde eis voor fase 7. | Review fase 6, bevindingen 1, 6, 7, 8 en 9; B28 |
 | B41 | Memoriaal, aanvulling op B31. Een definitieve memoriaalboeking kan worden tegengeboekt in een open periode; ze blijft definitief en toont haar tegenboeking (niet via MCP, net als definitief maken). Een regel mag niet verwijzen naar een tegengeboekt inkoopstuk. Gearchiveerde rekeningen en btw-codes blijven toegestaan, zodat een correctie op de oorspronkelijke rekening mogelijk blijft. De waarschuwing over suppletie (B21) kijkt naar het totale btw-effect van alle memoriaalboekingen met een btw-datum in hetzelfde kwartaal, niet naar een boeking. | Review fase 6, bevindingen 10 en 15; B21 |
 | B42 | Te betalen en te vorderen btw staan na een kwartaalafsluiting op 0 voor de boekingen met een btw-datum in dat kwartaal, niet per se op de balansdatum: een EU-dienst met btw-datum 28-03 en boekdatum 05-04 staat per 31-03 al in de aangifte maar nog niet op de balans (B10, O6). De balans blijft in evenwicht; het verschil is tijdelijk en verdwijnt op de boekdatum. Inherent aan aangeven op btw-datum. | Review fase 6, bevinding 4; B10, O6 |
+| B78 | Melding bij btw-correcties, aanvulling op B21 en B41. Een correctie met btw-codes komt altijd in de aangifte van het kwartaal van de boeking. Gaat ze over een tijdvak dat al is aangegeven en is het verschil meer dan EUR 1.000, dan loopt ze via een suppletie met een eigen naheffing of teruggaaf; staat ze ook in de volgende aangifte, dan telt ze dubbel. De melding noemt dat en zegt hoe het wel moet: zonder btw-codes, met het btw-bedrag op Btw-afdracht. Ze komt ook bij het tegenboeken van een memoriaalboeking in een ander kwartaal, blijft op het scherm staan zolang het kwartaal open is, en staat op een inkoopconcept dat een stuk uit een afgesloten btw-kwartaal vervangt. Zo'n concept boek je dan eerst met de oude bedragen en de oude btw (B8a weigert nieuwe bedragen met de oude btw); het hele verschil gaat daarna via het memoriaal. De app blokkeert niets en dient geen suppletie in. | SUP p.2 en 3; B21, B41 |
 
 ## XAF-import, aanvullingen na review (12-11-2026)
 
@@ -147,67 +150,4 @@ Uitwerking van de bevindingen van de boekhoud-reviewer op de XAF-import. Boekhou
 | B73 | Meer creditfacturen op één factuur: de btw per code is de btw over alles wat tot en met deze creditfactuur is gecrediteerd (één keer afgerond, B8), min de btw die al gecrediteerd is. Zo tellen de creditfacturen samen op tot de btw van de factuur. Los afronden gaf bij 2 x EUR 12,50 twee keer EUR 2,63 op een factuur met EUR 5,25 btw, waardoor de tweede creditfactuur werd geweigerd; bij 2 x EUR 10,02 bleef er een cent open. De btw op een latere creditfactuur kan daardoor een cent afwijken van grondslag x tarief. Creditfacturen met een ander tarief tellen niet mee. Er is geen bron gevonden die de afronding van gedeeltelijke creditfacturen voorschrijft; dit is een eigen keuze. | B8, B15; keuze 24-12-2026 |
 | B74 | Een journaalpost met een datum of btw-datum voor 01-01-2000 wordt geweigerd. Afsluiten begint bij de eerste boeking (B40) en kan niet voor 2000, en boekingen worden nooit verwijderd. Een typefout als 0026 zou daarom elke kwartaal- en jaarafsluiting voorgoed tegenhouden, ook na een tegenboeking. Geldt voor alle boekingen, ook een geïmporteerde auditfile. | B40; keuze 24-12-2026 |
 | B75 | Een journaalpost met een datum voor een afgesloten boekjaar wordt door de database geweigerd, ook als dat oudere jaar zelf geen slot heeft. B40 ging daar al van uit, maar het slot dekte alleen het afgesloten jaar zelf. Zo'n boeking veranderde de balans van het gesloten jaar en kwam in het resultaat van het volgende jaar terecht. Een vergeten bon van voor dat jaar boek je in een open periode, of je heropent eerst het jaar (B65-B68). | B40; keuze 24-12-2026 |
-
-## België als tweede land (24-12-2026)
-
-Fiscale en boekhoudkundige keuzes voor een Belgische administratie, met bron. Opgezocht op 24-12-2026. Ze gelden
-naast de Nederlandse keuzes hierboven en vervangen die niet. De algemene B-nummers (onveranderlijke stukken,
-afsluiten, heropenen, bankimport, dubbele facturen) gelden voor beide landen. Wat hierboven staat over de
-Nederlandse btw, rubrieken, factuureisen, afronding op hele euro's, XAF en het Nederlandse rekeningschema geldt
-alleen voor een Nederlandse administratie. De code staat in de mappen `belgium` onder `src/core` en `src/services`.
-
-> **Controleer dit met je boekhouder.** De site van de FOD Financiën vroeg tijdens het opzoeken om een captcha, dus de
-> officiële toelichting is niet rechtstreeks gelezen. De keuzes steunen op de bronnen in de kolom "Bron" en op de
-> officiële XSD-schema's van Intervat. De officiële pagina's om tegen te controleren:
-> [btw-kalender](https://financien.belgium.be/nl/ondernemingen/btw/btw-kalender),
-> [toelichting bij de periodieke aangifte](https://financien.belgium.be/sites/default/files/downloads/165-625-richtlijnen-2019.pdf),
-> [jaarlijkse klantenlisting](https://financien.belgium.be/nl/ondernemingen/btw/aangifte/jaarlijkse_klantenlisting).
-
-Bronnen (afkortingen):
-
-- **KAL** btw-kalender en roosters: https://factuursimpel.be/tools/btw-kalender
-- **BLG** nieuwe btw-ketting en termijnen (28-05-2026): blogitaa.be
-- **TAR** tariefwijzigingen 2026: dovacc.be
-- **ODOO** Belgische lokalisatie van Odoo 18 (`l10n_be`): btw-codes, roosters en MAR-rekeningen, https://github.com/odoo/odoo/tree/18.0/addons/l10n_be
-- **XSD** schema's van Intervat, versie 0.7: `NewTVA-in`, `NewICO-in` en `NewLK-in`
-- **KB1** koninklijk besluit nr. 1 (facturen), art. 5 en art. 20
-- **PRA** tekst van KB nr. 1 art. 20 §3: practicali.be
-
-### Vastgelegd voor België
-
-| # | Beslissing | Bron |
-|---|---|---|
-| BE1 | Elke journaalregel met btw draagt het rooster van de aangifte als label. Aankopen krijgen het label `IN`; pas het rapport verdeelt dat over 81, 82 en 83. Zo blijft een rooster altijd herleidbaar tot de boekingen. | Keuze; roosters: ODOO, KAL |
-| BE2 | Uitgaande handelingen: 00 (0% en bijzondere regeling), 01 (6%), 02 (12%), 03 (21%), 44 (EU-diensten), 45 (medecontractant), 46 (EU-goederen), 47 (uitvoer en buitenland). Aankopen gaan volgens de rekening: klasse 60 naar 81, klasse 2 naar 83, de rest naar 82. EU-goederen ook in 86, EU-diensten ook in 88, andere verleggingen ook in 87. Btw: 54, 55, 56, 57 verschuldigd; 59 aftrekbaar. XX en YY zijn de totalen, 71 is te betalen, 72 terug te krijgen. | ODOO, KAL |
-| BE3 | Creditnota's staan niet negatief in het gewone rooster, maar in een eigen rooster. Verkoop: 48 (bij 44 en 46) of 49 (de rest), met de btw in 64. Aankoop: 85 of 84 (bij 86 en 88), met de teruggestorte btw in 63. Bij aankopen met verlegging vermindert de creditnota ook 86, 87 of 88, en staan de verlegde btw en haar aftrek allebei in 62. | ODOO |
-| BE4 | Deels aftrekbare btw: code `I21A50` trekt de helft af (auto's); de andere helft is kost. `INAFTR` boekt inclusief btw, zonder aftrek (restaurant). Het percentage is data op de btw-code: een eigen verhouding voor beroepsgebruik voeg je als nieuwe code toe. | Btw-wetboek art. 45; ODOO |
-| BE5 | Aangifte per kwartaal (standaard) of per maand, instelbaar per administratie. Kwartaal: uiterlijk de 25e van de maand erna, zonder verschuiving in het weekend. Maand: uiterlijk de 20e, een weekend of feestdag schuift door naar de volgende werkdag. Uitzondering: kwartaal 1 van 2026 op 27 april. De intracommunautaire opgave heeft dezelfde datum. Overstappen van maand naar kwartaal kan als de laatste maand van het kwartaal is afgesloten. | KAL, BLG |
-| BE6 | De aangifte is exact tot op de cent, zonder afronding. Een rooster kan niet negatief zijn; de app maakt dan geen bestand en zegt welk rooster het is. Een nihilaangifte heeft rooster 71 met 0. | XSD |
-| BE7 | Rechtsvormen: vennootschap (de standaard bij een Belgische administratie) en eenmanszaak. Vennootschap: het resultaat gaat bij de jaarafsluiting naar 140000, kapitaal en reserves blijven staan, en privéuitgaven lopen via 489100 Rekening-courant bestuurder. Eenmanszaak: resultaat en privé gaan naar 100000. De rechtsvorm staat vast na de eerste boeking. | Boekhoudkundige keuze |
-| BE8 | Rekeningschema volgens het minimum algemeen rekeningstelsel (MAR), met zes cijfers. Elke bankrekening krijgt een eigen rekening: 550000, 550100, enzovoort. | KB van 21-10-2018; ODOO |
-| BE9 | Op de factuur: naam, adres, ondernemingsnummer (bij een vennootschap met "RPR"), btw-nummer, datum, volgnummer, btw per tarief en bij een vrijstelling of verlegging de reden. De clausule voor de medecontractant geldt sinds 1-1-2023. Een controlecijfer bewaakt het ondernemings- en btw-nummer. Elke factuur krijgt een gestructureerde mededeling (`+++123/4567/89002+++`) uit het factuurnummer; de bankimport herkent die. De rechtbank van de zetel vult de gebruiker in als voettekst. | KB1 art. 5; PRA (KB 26-10-2022, BS 10-11-2022) |
-| BE10 | De intracommunautaire opgave bevat per klant de bedragen uit 44 (code S) en 46 (code L), verminderd met de creditnota's uit 48. Een klant zonder geldig EU-btw-nummer houdt het bestand tegen. | XSD; KAL |
-| BE11 | Klantenlisting: Belgische btw-plichtige klanten met meer dan 250 euro omzet zonder btw in het kalenderjaar, zonder verkoop die vrijgesteld is onder artikel 44. Uiterlijk 31 maart. Is er niets te melden, dan zegt de laatste aangifte van het jaar dat. | [FOD Financiën](https://financien.belgium.be/nl/ondernemingen/btw/aangifte/jaarlijkse_klantenlisting); KAL |
-| BE12 | Daelder maakt de XML-bestanden voor Intervat (aangifte, intracommunautaire opgave, klantenlisting). De gebruiker laadt ze zelf op; de app dient niets in. De aangifte en de opgave kunnen pas na het afsluiten van de periode. Terugbetaling vraag je bij het maken van het bestand, hooguit het bedrag in 72. | XSD |
-| BE13 | Btw op een kassaticket zonder klantgegevens is niet aftrekbaar. De app waarschuwt, maar blokkeert niet. | KB1; KB nr. 3 art. 3 |
-| BE14 | De vrijstellingsregeling voor kleine ondernemingen wordt niet ondersteund. De database weigert ze, met dezelfde controle als voor de KOR (B22). | Keuze |
-| BE15 | Tarieven 6%, 12% en 21% zijn data op de btw-code. Sinds 1-3-2026 vallen hotels en campings onder 12% en pesticiden onder 21%. De gebruiker kiest de code; de app kent het tarief per product niet. | TAR |
-| BE16 | Een correctie van een ingediende aangifte gaat in de eerstvolgende open periode. | BLG |
-| BE17 | Het land hoort bij de administratie (`bookkeeping_country`), Nederland is de standaard. Het bepaalt het rekeningschema, de btw-codes, de rechtsvormen en de aangifte. Het staat vast na de eerste boeking, net als de rechtsvorm. Bestaande administraties blijven Nederlands en migratie 0015 wijzigt hun gegevens niet. Een Nederlandse btw-code past niet op een Belgische administratie en omgekeerd; de database bewaakt dat. | Keuze eigenaar 24-12-2026 |
-| BE18 | Auditfiles in XAF zijn een Nederlands formaat. De import is er daarom alleen voor een Nederlandse administratie. | Keuze |
-
-### Open vragen voor België
-
-| # | Vraag | Gevolg tot het is opgelost |
-|---|---|---|
-| OE1 | Hoort onderaanneming op 602000 in rooster 81 of 82? | De app zet klasse 60 volledig in 81. |
-| OE2 | Horen verkopen die vrijgesteld zijn onder artikel 44 in rooster 00 of nergens? | Ze komen in geen rooster. |
-| OE3 | Btw op diensten van buiten de EU: rooster 56 of 57? | 56, met de grondslag in 87. 57 is alleen voor invoer met vergunning ET 14.000. |
-| OE4 | Driehoeksverkeer (code T in de opgave). | Niet ondersteund. |
-| OE5 | Rooster 61 en andere herzieningen. | De app vult 61 niet in; het btw-overzicht zegt dat. |
-| OE6 | Bestemming van het resultaat van een vennootschap (dividend, wettelijke reserve, 69x). | Alleen via een memoriaalboeking. |
-| OE7 | Gebroken of verlengd boekjaar. | Alleen het kalenderjaar. |
-| OE8 | De rekening-courant van de bestuurder met een debetsaldo is een vordering. | De balans toont ze als negatieve schuld. |
-| OE9 | De bestanden voor Intervat zijn gecontroleerd met schema 0.7, niet op Intervat zelf. Het actuele schema voor de aangifte is 0.9. Schema 0.7 van de opgave kent Kroatië en Noord-Ierland niet. | Laad het eerste bestand op en kijk het na voor je ondertekent. |
-| OE10 | Een memoriaalcorrectie houdt het oorspronkelijke rooster en kan het negatief maken. | De app weigert dan het bestand (BE6). |
-| OE11 | De forfaitaire aftrek van 50% voor auto's hangt af van de gekozen methode. | `I21A50` is een standaard, geen advies. |
+| B79 | Resultaat van eerdere jaren in een auditfile. Een beginbalans op 1 januari kan bedragen op omzet- en kostenrekeningen hebben, als het vorige pakket het oude jaar niet had afgesloten. Dat is resultaat van eerdere jaren: het telt niet mee in de winst-en-verliesrekening van het geïmporteerde jaar en staat op de balans onder het resultaat van eerdere jaren. Sluit je dat jaar daarna in Daelder af, dan gaat ook dat oude resultaat naar Eigen vermogen; de afsluiting noemt het apart van het resultaat van het jaar. Dit sluit aan op B56, waar dezelfde post al beginsaldo is. Heeft het vorige pakket het geïmporteerde jaar zelf al afgesloten, dan eindigen alle resultaatrekeningen op nul en toont de winst-en-verliesrekening EUR 0. De import waarschuwt daarvoor en past geen boeking aan. | Boekhoudkundige keuze, geen fiscale regel |

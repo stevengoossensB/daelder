@@ -202,16 +202,25 @@ export interface ProfitAndLoss {
 }
 
 /**
+ * An opening balance on 1 January is what earlier years left behind. On a revenue or expense account that is
+ * result of an earlier year that was not closed, not result of the year it is dated in (B79).
+ */
+function isResultOfEarlierYears(l: ReportLine): boolean {
+  return l.sourceType === 'opening_balance' && l.date.endsWith('-01-01');
+}
+
+/**
  * Revenue and expense accounts over the period, by entry date. The closing entry of a fiscal year
  * closing moves the result to equity and is left out, so a closed year still shows its result. It is
- * recognised by its closing row, not by its source type, which the database allows without one.
+ * recognised by its closing row, not by its source type, which the database allows without one. Result of
+ * earlier years in an opening balance is left out too (B79).
  */
 export function profitAndLoss(accounts: readonly ReportAccount[], lines: readonly ReportLine[], period: Period): ProfitAndLoss {
   assertPeriod(period);
   const index = accountIndex(accounts);
   const sums = new Sums();
   for (const l of lines) {
-    if (!inPeriod(l.date, period) || l.fiscalYearClosingId) continue;
+    if (!inPeriod(l.date, period) || l.fiscalYearClosingId || isResultOfEarlierYears(l)) continue;
     const a = accountOf(index, l.accountId);
     if (a.type === 'revenue' || a.type === 'expense') sums.add(a.id, l.amountCents);
   }
@@ -244,7 +253,7 @@ export interface BalanceSheet {
   resultCents: Cents;
   /** The part of resultCents booked in the calendar year of `date`. */
   currentYearResultCents: Cents;
-  /** The part of resultCents from earlier years that are not closed yet. */
+  /** The part of resultCents from earlier years that are not closed yet, also from an opening balance (B79). */
   priorYearsResultCents: Cents;
   /** Liabilities + equity + result. */
   liabilitiesAndEquityCents: Cents;
@@ -260,16 +269,24 @@ export function balanceSheet(accounts: readonly ReportAccount[], lines: readonly
   const sums = new Sums();
   let result = 0n;
   let currentYear = 0n;
+  let openingResult = 0n;
+  // Net amount per account of the closing entries of this year: a reopened closing adds up to zero.
+  const closing = new Sums();
   for (const l of lines) {
     if (l.date > date) continue;
+    if (l.date >= yearStart && l.fiscalYearClosingId) closing.add(l.accountId, l.amountCents);
     const a = accountOf(index, l.accountId);
     if (a.type === 'revenue' || a.type === 'expense') {
       result -= BigInt(l.amountCents);
-      if (l.date >= yearStart) currentYear -= BigInt(l.amountCents);
+      if (l.date < yearStart) continue;
+      if (isResultOfEarlierYears(l)) openingResult -= BigInt(l.amountCents);
+      else currentYear -= BigInt(l.amountCents);
     } else {
       sums.add(a.id, l.amountCents);
     }
   }
+  // The closing entry of the year also clears the result of earlier years in its opening balance (B79).
+  if (accounts.some((a) => closing.get(a.id) !== 0)) currentYear += openingResult;
   const assets = rows(index, sums, 'asset', 1);
   const liabilities = rows(index, sums, 'liability', -1);
   const equity = rows(index, sums, 'equity', -1);

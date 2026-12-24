@@ -16,7 +16,7 @@ import { mutate, parseInput, read } from '../run';
 import { loadVatPeriods } from './periods';
 
 /**
- * Closing a Belgian VAT period, a quarter or a month (docs/beslissingen.md BE5). It follows the closing
+ * Closing a Belgian VAT period, a quarter or a month (docs/beslissingen-belgie.md BE5). It follows the closing
  * of a Dutch quarter in ../closing.ts: not available via MCP (PLAN.md 8), one transaction that starts
  * with `app.lock_periods_for_closing()`. The fiscal year is closed in ../closing.ts for both countries.
  */

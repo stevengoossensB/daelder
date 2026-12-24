@@ -1,6 +1,7 @@
 import { type JournalLineDraft, assertValidJournalLines, mergeLines } from './journal';
 import { type Cents, assertCents } from './money';
-import { type VatCodeDef, type VatComponent, type VatTag, type VatTotal, creditNoteRubric, documentVatTotals, splitDeductible, vatFromGross, vatOnBase } from './vat';
+import { type VatCodeDef, type VatTotal, documentVatTotals, vatFromGross, vatOnBase } from './vat';
+import { type VatComponent, type VatTag, creditNoteRubric, splitDeductible } from './vat';
 
 /** Journal entries per mechanism (PLAN.md paragraph 7). Accounts are passed in as ids. */
 

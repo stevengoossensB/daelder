@@ -12,7 +12,7 @@ import { closePools } from '../../src/db/pools';
 import { bookTestAdministration } from '../../src/db/seed';
 import { UnsafeDatabaseRoleError, assertSafeAppRole } from '../../src/db/tenant';
 import { resetEnvForTests } from '../../src/env';
-import { LocalStorage, getStorage, storageKey } from '../../src/lib/storage';
+import { LocalStorage, type Storage, getStorage, storageKey } from '../../src/lib/storage';
 import { type Ctx } from '../../src/services/context';
 import { closeFiscalYear, closeVatQuarter } from '../../src/services/closing';
 import { createManualEntryDraft, postManualEntry } from '../../src/services/manual-entries';
@@ -139,6 +139,58 @@ describe('backup and restore', () => {
     dump.writeUInt8(dump.readUInt8(last) ^ 0xff, last);
     await writeFile(path.join(copy, 'database.dump'), dump);
     await expect(verifyBackup(copy)).rejects.toThrow(/does not match/);
+  });
+
+  it('a restore that stops halfway leaves the database empty and can be run again', async () => {
+    const backups = path.join(work, 'backups');
+    const [name] = (await readdir(backups)).filter((n) => n.startsWith('daelder-'));
+    const from = path.join(backups, name!);
+    const urls = restoreUrls();
+    await pointAppAt(original);
+    await dropDatabase(original.superuserUrl, RESTORE_DATABASE);
+    const storage = new LocalStorage(path.join(work, 'halfway'));
+    const full: Storage = { get: (key) => storage.get(key), put: () => Promise.reject(new Error('disk full')) };
+    await expect(restoreBackup({ from, urls, storage: full })).rejects.toThrow('disk full');
+    const manifest = await restoreBackup({ from, urls, storage });
+    for (const d of manifest.documents) expect(sha256(await storage.get(d.key))).toBe(d.sha256);
+  });
+
+  it('a missing or damaged document is reported and does not stop the backup', async () => {
+    const { administrationId } = await createTenant('Backup zonder bon');
+    const add = async (name: string) => {
+      const bytes = new Uint8Array(randomBytes(64));
+      const key = storageKey(administrationId, 'export', sha256(bytes), 'zip');
+      await getStorage().put(key, bytes, 'application/zip');
+      await asOwner(
+        `insert into documents (administration_id, storage_key, original_filename, mime_type, size_bytes, sha256, kind, uploaded_via)
+         values ($1, $2, $3, 'application/zip', 64, $4, 'export', 'system')`,
+        [administrationId, key, name, sha256(bytes)],
+      );
+      return key;
+    };
+    const [good, lost, damaged] = [await add('goed.zip'), await add('weg.zip'), await add('kapot.zip')];
+    const real = getStorage();
+    const storage: Storage = {
+      put: (...a) => real.put(...a),
+      get: (key) => (key === lost ? Promise.reject(new Error('no such file')) : key === damaged ? Promise.resolve(new Uint8Array([1])) : real.get(key)),
+    };
+    const { path: from, manifest } = await createBackup({ backupUrl: original.backupUrl, storage, dir: path.join(work, 'missing') });
+    expect(manifest.missing?.map((m) => m.filename).sort()).toEqual(['kapot.zip', 'weg.zip']);
+    expect(manifest.documents.map((d) => d.key)).toContain(good);
+    expect(manifest.documents.map((d) => d.key)).not.toContain(damaged);
+    await expect(verifyBackup(from)).resolves.toEqual(manifest);
+    await dropDatabase(original.superuserUrl, RESTORE_DATABASE);
+    await expect(restoreBackup({ from, urls: restoreUrls(), storage: new LocalStorage(path.join(work, 'missing-storage')) })).resolves.toEqual(manifest);
+  });
+
+  it('keeps the newest backup with every document, also when newer ones miss a document', async () => {
+    const dir = path.join(work, 'prune-missing');
+    for (const [day, missing] of [['01', []], ['02', []], ['03', [{}]], ['04', [{}]]] as const) {
+      const folder = path.join(dir, `daelder-2026-01-${day}T00-00-00Z`);
+      await mkdir(folder, { recursive: true });
+      await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ missing }));
+    }
+    expect(await pruneBackups(dir, 1)).toEqual(['daelder-2026-01-01T00-00-00Z', 'daelder-2026-01-03T00-00-00Z']);
   });
 
   it('keeps only the newest backups', async () => {

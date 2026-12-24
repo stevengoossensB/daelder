@@ -176,7 +176,11 @@ houdt de nieuwste `BACKUP_KEEP` backups. Een backup is een map
 
 - `database.dump`: `pg_dump --format=custom` onder de backup-rol;
 - `documents/adm/...`: alle documenten uit de opslag, gecontroleerd op sha256;
-- `manifest.json`: datum en sha256 van de dump en van elk document.
+- `manifest.json`: datum en sha256 van de dump en van elk document, en onder `missing` de documenten die ontbreken.
+
+Een document dat niet te lezen is of niet bij zijn sha256 past, houdt de backup niet tegen: de rest wordt
+bewaard en het logboek noemt het document (`pnpm prod logs backup`). Zet het bestand terug in de opslag,
+bijvoorbeeld uit een oudere backup. De nieuwste backup waarin alle documenten zitten, blijft altijd staan.
 
 Dump en documentenlijst komen uit één snapshot. Een backup die halverwege stopt, krijgt nooit
 zijn definitieve naam. Zet `DAELDER_BACKUP_DIR` op een map die je systeembackup of een
@@ -207,8 +211,18 @@ database echt weg is. Zet eerst een kopie van de backupmap apart.
 pnpm prod stop app backup
 ```
 
-Als het volume `frugalbird-prod_pgdata` nog een kapotte database bevat, moet dat eerst weg
-(`docker volume rm frugalbird-prod_pgdata`, alleen na een gecontroleerde backup). Daarna:
+Als het volume `frugalbird-prod_pgdata` nog een kapotte database bevat, moet dat eerst weg, alleen na een
+gecontroleerde backup. Verwijder eerst de containers die het gebruiken, anders weigert Docker:
+
+```bash
+pnpm prod rm --stop --force db
+```
+
+```bash
+docker volume rm frugalbird-prod_pgdata
+```
+
+Daarna:
 
 ```bash
 pnpm prod up -d db
@@ -223,7 +237,8 @@ pnpm prod up -d
 ```
 
 `restore` maakt de rollen en de database aan, laadt de dump als owner (de rechten van de andere
-rollen komen uit de dump), controleert elk bestand op sha256 en zet de documenten terug.
+rollen komen uit de dump), controleert elk bestand op sha256 en zet de documenten terug. De documenten
+gaan eerst en de database als laatste. Stopt het halverwege, los dan de oorzaak op en voer `restore` opnieuw uit.
 
 ## Een afgesloten periode heropenen
 
