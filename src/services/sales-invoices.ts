@@ -147,6 +147,7 @@ function toDef(c: VatRow): VatCodeDef {
     baseRubric: c.baseRubric as VatCodeDef['baseRubric'],
     vatRubric: c.vatRubric as VatCodeDef['vatRubric'],
     deductionRubric: c.deductionRubric as VatCodeDef['deductionRubric'],
+    deductibleBps: c.deductibleBps,
     periodBasis: c.periodBasis as VatCodeDef['periodBasis'],
     requiresCustomerVatId: c.requiresCustomerVatId,
     invoiceNote: c.invoiceNote,
@@ -330,7 +331,7 @@ async function lockDraft(tx: Tx, ctx: Ctx, id: string, expectedVersion?: string)
     .where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, id)))
     .for('update');
   if (!row) throw notFound('Factuur');
-  if (row.status !== 'draft') throw new ServiceError('validation', 'Een definitieve factuur kan niet meer worden gewijzigd. Maak een creditfactuur.');
+  if (row.status !== 'draft') throw new ServiceError('validation', 'Een definitieve factuur kan niet meer worden gewijzigd. Maak een creditnota.');
   if (expectedVersion !== undefined && row.version !== expectedVersion) {
     throw new ServiceError('conflict', 'Dit concept is intussen ergens anders gewijzigd. Je wijzigingen zijn niet opgeslagen. Laad de nieuwste versie en voer ze opnieuw in.');
   }
@@ -412,7 +413,7 @@ export async function updateSalesInvoiceDraft(ctx: Ctx, input: z.input<typeof up
   return mutate(ctx, { action: 'sales_invoice.update_draft', entityType: 'sales_invoice', input: { id, lines: lineInputs, expectedVersion, ...data }, idempotencyKey: key }, async (tx) => {
     const current = await lockDraft(tx, ctx, id, expectedVersion);
     if (data.contactId && current.kind === 'credit_note' && data.contactId !== current.contactId) {
-      throw new ServiceError('validation', 'De klant van een creditfactuur is die van de oorspronkelijke factuur.');
+      throw new ServiceError('validation', 'De klant van een creditnota is die van de oorspronkelijke factuur.');
     }
     const contact = await loadContact(tx, ctx.administrationId, data.contactId ?? current.contactId);
     const set: Partial<typeof salesInvoices.$inferInsert> = {};
@@ -503,7 +504,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
     const accounts = await tx.select({ id: ledgerAccounts.id, systemRole: ledgerAccounts.systemRole }).from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, ctx.administrationId));
     const debtors = accounts.find((a) => a.systemRole === 'debtors')?.id;
     const vatPayable = accounts.find((a) => a.systemRole === 'vat_payable')?.id;
-    if (!debtors || !vatPayable) throw new ServiceError('validation', 'De rekeningen Debiteuren en Te betalen btw ontbreken.');
+    if (!debtors || !vatPayable) throw new ServiceError('validation', 'De rekeningen Handelsdebiteuren en Verschuldigde btw ontbreken.');
 
     // Lines get the current rate of their code; the totals are recomputed.
     const coreLines: InvoiceLineInput[] = lineRows.map((l) => ({
@@ -546,11 +547,12 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       postalCode: adm.postalCode,
       city: adm.city,
       countryCode: adm.countryCode,
-      kvkNumber: adm.kvkNumber,
+      enterpriseNumber: adm.enterpriseNumber,
       vatId: adm.vatId,
       iban: adm.iban,
       email: adm.email,
       phone: adm.phone,
+      legalForm: adm.legalForm,
       invoiceFooter: adm.invoiceFooter,
       logoDocumentId: adm.logoDocumentId,
     };
@@ -563,7 +565,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       city: contact.city,
       countryCode: contact.countryCode,
       vatId: contact.vatId,
-      kvkNumber: contact.kvkNumber,
+      enterpriseNumber: contact.enterpriseNumber,
     };
     const errors = validateFinalization({
       kind: inv.kind as 'invoice' | 'credit_note',
@@ -609,7 +611,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
 
     const entryLines = buildSalesInvoiceEntry({ kind: inv.kind as 'invoice' | 'credit_note', lines: coreLines, codes: defs, accounts: { debtors, vatPayable }, originalOpenCents });
     const codeIdByCode = new Map(codeRows.map((c) => [c.code, c.id]));
-    const label = inv.kind === 'credit_note' ? 'Creditfactuur' : 'Factuur';
+    const label = inv.kind === 'credit_note' ? 'Creditnota' : 'Factuur';
     const entry = await insertJournalEntry(tx, ctx.administrationId, {
       date: inv.invoiceDate,
       vatDate: invoiceVatDate({ kind: inv.kind as 'invoice' | 'credit_note', invoiceDate: inv.invoiceDate, deliveryDate: inv.deliveryDate, lines: coreLines, codes: defs }),
@@ -741,8 +743,8 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
     const [adm] = await tx.select().from(administrations).where(eq(administrations.id, ctx.administrationId));
     const contact = await loadContact(tx, ctx.administrationId, inv.contactId);
     if (!adm) throw notFound('Administratie');
-    seller = { name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode, kvkNumber: adm.kvkNumber, vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId };
-    buyer = { companyName: contact.companyName, attention: contact.attention, addressLine1: contact.addressLine1, addressLine2: contact.addressLine2, postalCode: contact.postalCode, city: contact.city, countryCode: contact.countryCode, vatId: contact.vatId, kvkNumber: contact.kvkNumber };
+    seller = { name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode, enterpriseNumber: adm.enterpriseNumber, vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, legalForm: adm.legalForm, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId };
+    buyer = { companyName: contact.companyName, attention: contact.attention, addressLine1: contact.addressLine1, addressLine2: contact.addressLine2, postalCode: contact.postalCode, city: contact.city, countryCode: contact.countryCode, vatId: contact.vatId, enterpriseNumber: contact.enterpriseNumber };
     const codes = vatCodeMap(lineRows.map((r) => toDef(r.code)));
     const totals = invoiceTotals(lines, codes);
     let credited: VatSnapshot['credited'] = null;
@@ -779,7 +781,7 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
 }
 
 export function invoicePdfFilename(v: { kind: string; number: string | null }): string {
-  return `${v.kind === 'credit_note' ? 'creditfactuur' : 'factuur'}-${(v.number ?? 'concept').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
+  return `${v.kind === 'credit_note' ? 'creditnota' : 'factuur'}-${(v.number ?? 'concept').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
 }
 
 /**

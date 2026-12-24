@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { detectUploadType, UPLOAD_EXTENSIONS } from '@/core/file-type';
 import { UnbalancedEntryError } from '@/core/journal';
-import { StatedVatError, buildPrivatePaymentEntry, buildPurchaseEntry } from '@/core/postings';
+import { StatedVatError, buildPrivatePaymentEntry, buildSignedPurchaseEntry } from '@/core/postings';
 import {
   type ParsedExtraction,
   type PurchaseLineDraft,
@@ -55,7 +55,7 @@ export const purchaseLineSchema = z.object({
 export const extractedSupplierSchema = z.object({
   name: z.string().nullable(),
   vatId: z.string().nullable(),
-  kvkNumber: z.string().nullable(),
+  enterpriseNumber: z.string().nullable(),
   countryCode: z.string().nullable(),
   iban: z.string().nullable(),
 });
@@ -138,6 +138,7 @@ function toDef(c: VatRow): VatCodeDef {
     baseRubric: c.baseRubric as VatCodeDef['baseRubric'],
     vatRubric: c.vatRubric as VatCodeDef['vatRubric'],
     deductionRubric: c.deductionRubric as VatCodeDef['deductionRubric'],
+    deductibleBps: c.deductibleBps,
     periodBasis: c.periodBasis as VatCodeDef['periodBasis'],
     requiresCustomerVatId: c.requiresCustomerVatId,
     invoiceNote: c.invoiceNote,
@@ -148,8 +149,8 @@ async function loadBooks(tx: Tx, administrationId: string) {
   const codeRows = await tx.select().from(vatCodes).where(eq(vatCodes.administrationId, administrationId));
   const accountRows = await tx.select().from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, administrationId)).orderBy(asc(ledgerAccounts.code));
   const role = (r: string) => accountRows.find((a) => a.systemRole === r)?.id;
-  const fallbackExpense = accountRows.find((a) => a.code === '4900' && a.type === 'expense')?.id ?? accountRows.find((a) => a.type === 'expense' && !a.archivedAt)?.id;
-  const prepayment = accountRows.find((a) => a.code === '1190' && a.type === 'asset')?.id ?? role('suspense');
+  const fallbackExpense = accountRows.find((a) => a.code === '619000' && a.type === 'expense')?.id ?? accountRows.find((a) => a.type === 'expense' && !a.archivedAt)?.id;
+  const prepayment = accountRows.find((a) => a.code === '416000' && a.type === 'asset')?.id ?? role('suspense');
   return {
     codeRows,
     codeById: new Map(codeRows.map((c) => [c.id, c])),
@@ -164,8 +165,8 @@ async function loadBooks(tx: Tx, administrationId: string) {
 }
 type Books = Awaited<ReturnType<typeof loadBooks>>;
 
-/** A line that counts as the supplier's category: an expense account or a fixed asset (class 0). */
-const isCategoryAccount = (a: AccountRow | undefined) => !!a && !a.systemRole && (a.type === 'expense' || (a.type === 'asset' && a.code.startsWith('0')));
+/** A line that counts as the supplier's category: an expense account or a fixed asset (class 2). */
+const isCategoryAccount = (a: AccountRow | undefined) => !!a && !a.systemRole && (a.type === 'expense' || (a.type === 'asset' && a.code.startsWith('2')));
 
 interface LineRow {
   description: string;
@@ -567,7 +568,7 @@ export async function extractPurchaseDocument(ctx: Ctx, input: { id: string }): 
     const books = await loadBooks(tx, ctx.administrationId);
     const e = outcome.parsed;
     const candidates = await tx
-      .select({ id: contacts.id, companyName: contacts.companyName, vatId: contacts.vatId, kvkNumber: contacts.kvkNumber })
+      .select({ id: contacts.id, companyName: contacts.companyName, vatId: contacts.vatId, enterpriseNumber: contacts.enterpriseNumber })
       .from(contacts)
       .where(and(eq(contacts.administrationId, ctx.administrationId), isNull(contacts.archivedAt)));
     const match = matchSupplier(e.supplier, candidates);
@@ -637,8 +638,8 @@ export const updatePurchaseDocumentDraftInput = z
       .object({
         companyName: z.string().trim().min(1).max(200),
         vatId: optionalText(20),
-        kvkNumber: optionalText(8),
-        countryCode: z.string().regex(/^[A-Z]{2}$/).default('NL'),
+        enterpriseNumber: optionalText(8),
+        countryCode: z.string().regex(/^[A-Z]{2}$/).default('BE'),
       })
       .strict()
       .optional(),
@@ -767,7 +768,7 @@ export async function bookPurchaseDocument(ctx: Ctx, input: { id: string; confir
     const d = await lockDraft(tx, ctx, id);
     const books = await loadBooks(tx, ctx.administrationId);
     const { creditors, vatPayable, vatReceivable } = books.roles;
-    if (!creditors || !vatPayable || !vatReceivable) throw new ServiceError('validation', 'De rekeningen Crediteuren, Te betalen btw en Te vorderen btw ontbreken.');
+    if (!creditors || !vatPayable || !vatReceivable) throw new ServiceError('validation', 'De rekeningen Leveranciers, Verschuldigde btw en Terugvorderbare btw ontbreken.');
     if (!d.contactId) throw new ServiceError('validation', 'Kies of maak eerst de leverancier.');
     if (!d.invoiceDate) throw new ServiceError('validation', 'Vul de datum van het stuk in.');
     if (d.currency !== 'EUR' && !d.fxRateE6) throw new ServiceError('validation', `Vul de koers van ${d.currency} in.`);
@@ -782,11 +783,11 @@ export async function bookPurchaseDocument(ctx: Ctx, input: { id: string; confir
     if (rows.length === 0 || rows.some((l) => l.amountCents === null)) throw new ServiceError('validation', 'Vul de bedragen van alle regels in.');
     const lines = coreLines(rows, books);
     let totals: ReturnType<typeof purchaseTotals>;
-    let entryLines: ReturnType<typeof buildPurchaseEntry>;
+    let entryLines: ReturnType<typeof buildSignedPurchaseEntry>;
     let vatDate: string;
     try {
       totals = purchaseTotals(lines, books.defs);
-      entryLines = buildPurchaseEntry({ kind: 'invoice', lines, codes: books.defs, accounts: { creditors, vatPayable, vatReceivable } });
+      entryLines = buildSignedPurchaseEntry({ lines, codes: books.defs, accounts: { creditors, vatPayable, vatReceivable } });
       vatDate = purchaseVatDate({ invoiceDate: d.invoiceDate, deliveryDate: d.deliveryDate, vatCodes: lines.map((l) => l.vatCode), codes: books.defs });
     } catch (e) {
       if (e instanceof Error && /afwijkende leverdatum/.test(e.message)) throw new ServiceError('validation', e.message);
@@ -838,7 +839,7 @@ export async function registerPrivatePayment(ctx: Ctx, input: { id: string; date
     if (d.status !== 'booked') throw new ServiceError('validation', 'Alleen een geboekt inkoopstuk kan privé betaald zijn.');
     const books = await loadBooks(tx, ctx.administrationId);
     const { creditors, privateDeposits } = books.roles;
-    if (!creditors || !privateDeposits) throw new ServiceError('validation', 'De rekeningen Crediteuren en Privéstortingen ontbreken.');
+    if (!creditors || !privateDeposits) throw new ServiceError('validation', 'De rekeningen Leveranciers en Rekening-courant of Privéstortingen ontbreken.');
     const open = (await openAmounts(tx, ctx.administrationId, [d.id])).get(d.id) ?? 0;
     if (open <= 0) throw new ServiceError('validation', 'Er staat niets meer open op dit inkoopstuk.');
     const date = data.date ?? d.invoiceDate!;

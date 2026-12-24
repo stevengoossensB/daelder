@@ -35,8 +35,8 @@ test('from import to a booked journal entry with only the keyboard', async ({ pa
   await page.getByLabel('Adres', { exact: true }).fill('Dorpsstraat 1');
   await page.getByLabel('Postcode', { exact: true }).fill('1234 AB');
   await page.getByLabel('Plaats', { exact: true }).fill('Utrecht');
-  await page.getByLabel('KVK-nummer').fill('12345678');
-  await page.getByLabel('Btw-id').fill('NL123456789B01');
+  await page.getByLabel('ondernemingsnummer').fill('12345678');
+  await page.getByLabel('Btw-nummer').fill('NL123456789B01');
   await page.getByRole('button', { name: 'Bedrijfsgegevens opslaan' }).click();
   await expect(page.getByTestId('form-success').first()).toHaveText('Bedrijfsgegevens opgeslagen.');
 

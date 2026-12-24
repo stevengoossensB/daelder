@@ -58,7 +58,7 @@ export function ReviewEditor({
   const [creating, setCreating] = useState(!doc.contactId && !!extracted?.name);
   const [newName, setNewName] = useState(extracted?.name ?? '');
   const [newVatId, setNewVatId] = useState(extracted?.vatId ?? '');
-  const [newKvk, setNewKvk] = useState(extracted?.kvkNumber ?? '');
+  const [newKvk, setNewKvk] = useState(extracted?.enterpriseNumber ?? '');
   const [newCountry, setNewCountry] = useState(extracted?.countryCode ?? 'NL');
   const [invoiceNumber, setInvoiceNumber] = useState(doc.invoiceNumber ?? '');
   const [invoiceDate, setInvoiceDate] = useState(doc.invoiceDate ?? '');
@@ -123,7 +123,7 @@ export function ReviewEditor({
 
   const values = (): PurchaseDraftValues => ({
     contactId,
-    newSupplier: creating ? { companyName: newName, vatId: newVatId, kvkNumber: newKvk, countryCode: newCountry } : null,
+    newSupplier: creating ? { companyName: newName, vatId: newVatId, enterpriseNumber: newKvk, countryCode: newCountry } : null,
     invoiceNumber,
     invoiceDate,
     deliveryDate,
@@ -292,8 +292,8 @@ export function ReviewEditor({
                 <fieldset className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-4">
                   <legend className="mb-3 text-lg">Nieuwe leverancier</legend>
                   <Field label="Naam leverancier" htmlFor="newName" className="w-full @lg/form:max-w-sm"><Input id="newName" value={newName} onChange={(e) => setNewName(e.target.value)} /></Field>
-                  <Field label="Btw-id leverancier" htmlFor="newVatId" className="flex-[1_1_11rem] @lg/form:max-w-56"><Input id="newVatId" value={newVatId} onChange={(e) => setNewVatId(e.target.value)} /></Field>
-                  <Field label="KVK-nummer leverancier" htmlFor="newKvk" className="flex-[1_1_11rem] @lg/form:max-w-48"><Input id="newKvk" value={newKvk} onChange={(e) => setNewKvk(e.target.value)} /></Field>
+                  <Field label="Btw-nummer leverancier" htmlFor="newVatId" className="flex-[1_1_11rem] @lg/form:max-w-56"><Input id="newVatId" value={newVatId} onChange={(e) => setNewVatId(e.target.value)} /></Field>
+                  <Field label="Ondernemingsnummer leverancier" htmlFor="newKvk" className="flex-[1_1_11rem] @lg/form:max-w-48"><Input id="newKvk" value={newKvk} onChange={(e) => setNewKvk(e.target.value)} /></Field>
                   <Field label="Land leverancier" htmlFor="newCountry" hint="Landcode van twee letters, bijvoorbeeld NL." className="w-full @lg/form:max-w-72"><Input id="newCountry" className="w-20" value={newCountry} maxLength={2} onChange={(e) => setNewCountry(e.target.value.toUpperCase())} /></Field>
                   <div>
                     <Button type="button" variant="link" className="px-0" onClick={() => setCreating(false)}>Bestaande leverancier kiezen</Button>

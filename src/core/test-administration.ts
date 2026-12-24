@@ -1,6 +1,6 @@
 import { type JournalLineDraft } from './journal';
 import { buildPurchaseEntry, buildSalesEntry } from './postings';
-import { STANDARD_CHART, STANDARD_VAT_CODES, type TestDocument, TEST_ADMINISTRATION_DOCUMENTS } from './seed-data';
+import { STANDARD_VAT_CODES, chartForLegalForm, type TestDocument, TEST_ADMINISTRATION_DOCUMENTS } from './seed-data';
 import { vatCodeMap } from './vat';
 
 /**
@@ -12,7 +12,7 @@ export function buildTestAdministrationEntries(
 ): { document: TestDocument; lines: JournalLineDraft[] }[] {
   const codes = vatCodeMap(STANDARD_VAT_CODES);
   const byRole = (role: string) => {
-    const acc = STANDARD_CHART.find((a) => a.systemRole === role);
+    const acc = chartForLegalForm('company').find((a) => a.systemRole === role);
     if (!acc) throw new Error(`No account with system role ${role}`);
     return resolve(acc.code);
   };

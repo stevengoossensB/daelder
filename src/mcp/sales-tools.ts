@@ -42,8 +42,8 @@ const contactFields = {
   country_code: z.string().regex(/^[A-Z]{2}$/).optional().describe('ISO 3166-1 alpha-2, bijvoorbeeld NL of DE.'),
   email: z.string().max(200).nullable().optional(),
   phone: z.string().max(40).nullable().optional(),
-  kvk_number: z.string().max(8).nullable().optional(),
-  vat_id: z.string().max(20).nullable().optional().describe('Btw-id, bijvoorbeeld NL123456789B01 of DE123456789.'),
+  enterprise_number: z.string().max(8).nullable().optional(),
+  vat_id: z.string().max(20).nullable().optional().describe('Btw-nummer, bijvoorbeeld NL123456789B01 of DE123456789.'),
   payment_term_days: z.number().int().min(0).max(365).nullable().optional(),
   default_sales_vat_code_id: uuid.nullable().optional(),
   default_purchase_vat_code_id: uuid.nullable().optional(),
@@ -66,7 +66,7 @@ function contactToService(a: ContactArgs) {
     countryCode: a.country_code,
     email: a.email,
     phone: a.phone,
-    kvkNumber: a.kvk_number,
+    enterpriseNumber: a.enterprise_number,
     vatId: a.vat_id,
     paymentTermDays: a.payment_term_days,
     defaultSalesVatCodeId: a.default_sales_vat_code_id,
@@ -110,7 +110,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     'list_contacts',
     {
       title: 'Contacten',
-      description: 'Klanten en leveranciers. Zoek op naam, plaats, e-mail of btw-id.',
+      description: 'Klanten en leveranciers. Zoek op naam, plaats, e-mail of btw-nummer.',
       inputSchema: z.object({ ...listBase, search: z.string().max(100).optional(), role: z.enum(['customer', 'supplier']).optional(), include_archived: z.boolean().default(false) }).strict(),
       outputSchema: page(contactSchema),
       annotations: readOnly,
@@ -140,7 +140,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     'list_sales_invoices',
     {
       title: 'Verkoopfacturen',
-      description: 'Verkoopfacturen en creditfacturen, nieuwste eerst. Bedragen in centen, altijd positief; een creditfactuur trekt ze af. openCents is het openstaande bedrag van een definitief stuk.',
+      description: 'Verkoopfacturen en creditnota’s, nieuwste eerst. Bedragen in centen, altijd positief; een creditnota trekt ze af. openCents is het openstaande bedrag van een definitief stuk.',
       inputSchema: z.object({ ...listBase, status: z.enum(['draft', 'final']).optional(), kind: z.enum(['invoice', 'credit_note']).optional(), contact_id: uuid.optional() }).strict(),
       outputSchema: page(salesInvoiceSummarySchema),
       annotations: readOnly,
@@ -345,8 +345,8 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
   server.registerTool(
     'create_credit_note_draft',
     {
-      title: 'Creditfactuurconcept maken',
-      description: 'Maakt een concept-creditfactuur met de regels van een definitieve factuur. Pas de regels aan voor een gedeeltelijke creditering.',
+      title: 'Creditnotaconcept maken',
+      description: 'Maakt een concept-creditnota met de regels van een definitieve factuur. Pas de regels aan voor een gedeeltelijke creditering.',
       inputSchema: z.object({ invoice_id: uuid, invoice_date: z.iso.date().optional(), idempotency_key: idempotencyKey }).strict(),
       outputSchema: salesInvoiceSchema,
       annotations: write,

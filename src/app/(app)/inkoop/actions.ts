@@ -33,7 +33,7 @@ export interface PurchaseLineValues {
 
 export interface PurchaseDraftValues {
   contactId: string;
-  newSupplier: { companyName: string; vatId: string; kvkNumber: string; countryCode: string } | null;
+  newSupplier: { companyName: string; vatId: string; enterpriseNumber: string; countryCode: string } | null;
   invoiceNumber: string;
   invoiceDate: string;
   deliveryDate: string;
@@ -106,7 +106,7 @@ function toUpdate(id: string, v: PurchaseDraftValues) {
   return {
     id,
     ...(s
-      ? { newSupplier: { companyName: s.companyName, vatId: s.vatId, kvkNumber: s.kvkNumber, countryCode: s.countryCode.toUpperCase() || 'NL' } }
+      ? { newSupplier: { companyName: s.companyName, vatId: s.vatId, enterpriseNumber: s.enterpriseNumber, countryCode: s.countryCode.toUpperCase() || 'NL' } }
       : { contactId: v.contactId || null }),
     invoiceNumber: v.invoiceNumber,
     invoiceDate: v.invoiceDate === '' ? null : v.invoiceDate,

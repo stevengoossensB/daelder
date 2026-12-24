@@ -38,16 +38,16 @@ export const DEFAULT_EXTRACTION_MODEL = 'claude-sonnet-5-5';
 /** Models that accept the server-side refusal fallback with `fallbacks: "default"`. */
 const SERVER_FALLBACK_MODELS = new Set(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-fable-5-2']);
 
-const SYSTEM_PROMPT = `Je leest inkoopstukken uit voor de boekhouding van een Nederlandse eenmanszaak (de koper).
+const SYSTEM_PROMPT = `Je leest inkoopstukken uit voor de boekhouding van een Belgische onderneming (de koper).
 Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk staat; vul null in als een gegeven ontbreekt of onleesbaar is, en verzin niets.
 
-- Leverancier is de verkoper, nooit de koper. Btw-id en IBAN zonder spaties.
+- Leverancier is de verkoper, nooit de koper. Btw-nummer en IBAN zonder spaties.
 - Bedragen als decimale tekst met een punt en twee decimalen ("1249.95"), zonder valutateken of duizendtallen.
 - total_amount is het totaal inclusief btw vóór verrekening van een vooruitbetaling of tegoed; amount_due alleen als het te betalen bedrag daarvan afwijkt.
 - vat_lines: een regel per btw-tarief, met grondslag en btw-bedrag zoals op het stuk. Staat er alleen een totaal inclusief btw en een percentage, bereken dan de grondslag als totaal min btw.
-- vat_treatment: "charged" bij Nederlandse btw; "reverse_charge" als er btw verlegd, reverse charge of Steuerschuldnerschaft des Leistungsempfängers staat; "intra_community" bij een intracommunautaire levering met 0% en btw-id's van beide partijen; "foreign_vat" als er btw van een ander land is berekend; "none" als er geen btw op het stuk staat.
+- vat_treatment: "charged" bij Belgische btw; "reverse_charge" als er btw verlegd, medecontractant, autoliquidation, reverse charge of Steuerschuldnerschaft des Leistungsempfängers staat; "intra_community" bij een intracommunautaire levering met 0% en btw-nummer's van beide partijen; "foreign_vat" als er btw van een ander land is berekend; "none" als er geen btw op het stuk staat.
 - customer_details_on_document is true als naam en adres van de koper op het stuk staan.
-- Datums als jjjj-mm-dd. Een creditfactuur is document_type "credit_note" met positieve bedragen.`;
+- Datums als jjjj-mm-dd. Een creditnota is document_type "credit_note" met positieve bedragen.`;
 
 function claudeExtractor(model: string): Extractor {
   const client = new Anthropic();
@@ -120,7 +120,7 @@ function openAiExtractor(model: string): Extractor {
 /** A fixed answer for tests and e2e (EXTRACTION_MOCK=1). Invented data. */
 export const MOCK_ANSWER: ExtractionAnswer = {
   document_type: 'invoice',
-  supplier: { name: 'Voorbeeld Hosting B.V.', vat_id: 'NL000099998B57', kvk_number: '12345678', country_code: 'NL', iban: 'NL91ABNA0417164300' },
+  supplier: { name: 'Voorbeeld Hosting BV', vat_id: 'BE0123456749', enterprise_number: '0123456749', country_code: 'BE', iban: 'BE68539007547034' },
   invoice_number: 'VH-2026-0042',
   invoice_date: '2026-03-02',
   delivery_date: null,

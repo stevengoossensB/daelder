@@ -18,8 +18,8 @@ describe('onboarding', () => {
   it('is shown to the owner until it is completed, and only once', async () => {
     const O = await createTenant('Onboarding');
     expect(await needsOnboarding(O.ctx)).toBe(true);
-    const done = await completeOnboarding(O.ctx, { legalForm: 'sole_proprietorship', name: 'Atelier', kvkNumber: '12345678', bookkeepingStartDate: '2026-01-01' });
-    expect(done).toMatchObject({ legalForm: 'sole_proprietorship', name: 'Atelier', kvkNumber: '12345678', bookkeepingStartDate: '2026-01-01' });
+    const done = await completeOnboarding(O.ctx, { legalForm: 'sole_proprietorship', name: 'Atelier', enterpriseNumber: '12345678', bookkeepingStartDate: '2026-01-01' });
+    expect(done).toMatchObject({ legalForm: 'sole_proprietorship', name: 'Atelier', enterpriseNumber: '12345678', bookkeepingStartDate: '2026-01-01' });
     expect(await needsOnboarding(O.ctx)).toBe(false);
     await expect(completeOnboarding(O.ctx, { legalForm: 'sole_proprietorship', name: 'Anders' })).rejects.toSatisfy((e) => code(e) === 'conflict');
     expect((await getAdministration(O.ctx)).name).toBe('Atelier');
@@ -44,14 +44,14 @@ describe('onboarding', () => {
 describe('administration', () => {
   it('reads and updates the active administration, with an audit row', async () => {
     expect((await getAdministration(T.ctx)).name).toBe('Services BV');
-    const updated = await updateAdministration(T.ctx, { legalName: 'Services', kvkNumber: '12345678', vatId: 'NL123456789B01', city: 'Utrecht' });
-    expect(updated).toMatchObject({ legalName: 'Services', kvkNumber: '12345678', city: 'Utrecht' });
+    const updated = await updateAdministration(T.ctx, { legalName: 'Services', enterpriseNumber: '12345678', vatId: 'NL123456789B01', city: 'Utrecht' });
+    expect(updated).toMatchObject({ legalName: 'Services', enterpriseNumber: '12345678', city: 'Utrecht' });
     const audit = await asOwner<{ action: string; source: string; actor_user_id: string }>('select action, source, actor_user_id from audit_log where administration_id = $1', [T.administrationId]);
     expect(audit.rows).toContainEqual({ action: 'administration.update', source: 'ui', actor_user_id: T.userId });
   });
 
   it('rejects invalid input and KOR', async () => {
-    await expect(updateAdministration(T.ctx, { kvkNumber: '123' })).rejects.toSatisfy((e) => code(e) === 'validation');
+    await expect(updateAdministration(T.ctx, { enterpriseNumber: '123' })).rejects.toSatisfy((e) => code(e) === 'validation');
     await expect(updateAdministration(T.ctx, { korEnabled: true } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
   });
 

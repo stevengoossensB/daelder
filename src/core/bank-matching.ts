@@ -1,3 +1,4 @@
+import { findStructuredCommunications, structuredCommunication } from './identifiers';
 import { type Cents } from './money';
 import { normalizeCompanyName } from './purchase';
 import { normalizeIban } from './bank-statement';
@@ -61,6 +62,9 @@ export function containsDocumentNumber(text: string, number: string): boolean {
   if (compact(n).length < 4 || !text) return false;
   if (new RegExp(`(?<![A-Za-z0-9])${escape(n)}(?![A-Za-z0-9])`, 'i').test(text)) return true;
   const c = compact(n);
+  // The structured communication we print on our own invoices.
+  const ogm = structuredCommunication(n)?.replace(/\D/g, '');
+  if (ogm && findStructuredCommunications(text).includes(ogm)) return true;
   return text.split(/\s+/).some((token) => compact(token) === c);
 }
 

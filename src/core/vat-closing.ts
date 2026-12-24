@@ -1,10 +1,11 @@
 import { type JournalLineDraft, assertValidJournalLines, mergeLines } from './journal';
+import { type LegalForm } from './legal-forms';
 import { type Cents, assertCents } from './money';
-import { RUBRICS, type Rubric, type VatComponent } from './vat';
-import { type RubricTotals, sumByRubric } from './vat-report';
+import { type Rubric, type VatComponent } from './vat';
+import { type GridTotals, sumGrids } from './vat-report';
 
 /**
- * Closing a VAT quarter and a fiscal year (PLAN.md 5.6, 7; B9, B30, B32). Pure functions: the
+ * Closing a VAT period and a fiscal year (docs/beslissingen.md BE5-BE7). Pure functions: the
  * services gather the journal lines and store the result.
  */
 
@@ -17,74 +18,13 @@ export class VatClosingError extends Error {
   }
 }
 
-// ===== Rounding (B9, B30) =====
-
-export type RoundingDirection = 'down' | 'up';
-
-/**
- * Rounds cents to whole euros. "down" is towards minus infinity and "up" towards plus infinity, also
- * for negative amounts, so that the direction keeps working in our favour when a rubric is negative.
- */
-export function roundEuro(cents: Cents, direction: RoundingDirection): Cents {
-  assertCents(cents);
-  const c = BigInt(cents);
-  let q = c / 100n; // truncates towards zero
-  if (c % 100n !== 0n) {
-    if (direction === 'down' && c < 0n) q -= 1n;
-    if (direction === 'up' && c > 0n) q += 1n;
-  }
-  const n = Number(q * 100n);
-  return n === 0 ? 0 : n;
-}
-
-export interface VatReturnAmounts {
-  baseCents: Cents;
-  vatCents: Cents;
-}
-
-export interface VatReturn {
-  rubrics: Record<Rubric, { exact: VatReturnAmounts; rounded: VatReturnAmounts }>;
-  /** 5a: VAT due. The rounded value is the sum of the rounded rubrics, as on the form. */
-  due5a: { exactCents: Cents; roundedCents: Cents };
-  /** 5b: input VAT. */
-  input5b: { exactCents: Cents; roundedCents: Cents };
-  /** 5a minus 5b: positive is payable, negative is a refund. */
-  total: { exactCents: Cents; roundedCents: Cents };
-}
-
-const DUE_RUBRICS: readonly Rubric[] = ['1a', '1b', '1c', '1d', '2a', '4a', '4b'];
-
-/**
- * B9: every amount on whole euros, in our favour. Revenue (bases) and VAT due round down, input VAT
- * (5b) rounds up. 5a and the total follow from the rounded rubrics.
- */
-export function roundVatReturn(totals: RubricTotals): VatReturn {
-  const rubrics = {} as VatReturn['rubrics'];
-  for (const r of RUBRICS) {
-    const exact = totals.rubrics[r];
-    const vatDirection: RoundingDirection = r === '5b' ? 'up' : 'down';
-    rubrics[r] = { exact: { ...exact }, rounded: { baseCents: roundEuro(exact.baseCents, 'down'), vatCents: roundEuro(exact.vatCents, vatDirection) } };
-  }
-  const sum = (values: Cents[]) => {
-    const n = Number(values.reduce((a, v) => a + BigInt(v), 0n));
-    return n === 0 ? 0 : n;
-  };
-  const due5a = { exactCents: totals.due5aCents, roundedCents: sum(DUE_RUBRICS.map((r) => rubrics[r].rounded.vatCents)) };
-  const input5b = { exactCents: totals.input5bCents, roundedCents: rubrics['5b'].rounded.vatCents };
-  return {
-    rubrics,
-    due5a,
-    input5b,
-    total: { exactCents: sum([due5a.exactCents, -input5b.exactCents]), roundedCents: sum([due5a.roundedCents, -input5b.roundedCents]) },
-  };
-}
-
 // ===== VAT closing entry =====
 
 export interface VatClosingLineInput {
   amountCents: Cents;
   vatRubric?: Rubric | null;
   vatComponent?: VatComponent | null;
+  accountCode?: string | null;
   /** The system role of the line's account, as far as it matters here. */
   account: 'vat_payable' | 'vat_receivable' | 'other';
 }
@@ -93,101 +33,50 @@ export interface VatClosingAccounts {
   vatPayable: string;
   vatReceivable: string;
   vatSettlement: string;
-  vatRounding: string;
 }
 
 export interface VatClosing {
-  vatReturn: VatReturn;
-  /** The rounded amount to pay (negative: to receive); what goes to Btw-afdracht. */
+  /** The return, exact to the cent: the Belgian return is not rounded. */
+  totals: GridTotals;
+  /** What goes to the VAT current account: positive to pay (grid 71), negative to receive (grid 72). */
   payableCents: Cents;
-  /** Rounded minus exact total: the amount booked on Afrondingsverschillen (never positive, B9). */
-  roundingCents: Cents;
   /** The closing entry; empty when there is nothing to close. */
   lines: JournalLineDraft[];
 }
 
 /**
- * The VAT closing of a quarter (PLAN.md 7, last row). `lines` are all journal lines with a VAT date in
- * the quarter that have a rubric or are on a VAT account. The entry clears Te betalen btw and Te
- * vorderen btw for those postings, puts the rounded payable on Btw-afdracht and the rounding
- * difference on Afrondingsverschillen btw-aangifte.
+ * The VAT closing of a period. `lines` are all journal lines with a VAT date in the period that have a
+ * tag or are on a VAT account. The entry clears Verschuldigde btw and Terugvorderbare btw for those
+ * postings and puts the balance on the VAT settlement account.
  *
- * The VAT accounts must hold exactly the VAT of the rubrics; otherwise the return and the ledger
- * disagree and closing is refused.
+ * Each VAT account must hold exactly the VAT that is tagged on it; otherwise the return and the
+ * ledger disagree and closing is refused.
  */
 export function buildVatClosing(input: { lines: readonly VatClosingLineInput[]; accounts: VatClosingAccounts }): VatClosing {
-  const totals = sumByRubric(input.lines);
-  const vatReturn = roundVatReturn(totals);
-  let payableBalance = 0n;
-  let receivableBalance = 0n;
+  const totals = sumGrids(input.lines);
+  const balance = { vat_payable: 0n, vat_receivable: 0n };
+  const tagged = { vat_payable: 0n, vat_receivable: 0n, other: 0n };
   for (const l of input.lines) {
     assertCents(l.amountCents);
-    if (l.account === 'vat_payable') payableBalance += BigInt(l.amountCents);
-    if (l.account === 'vat_receivable') receivableBalance += BigInt(l.amountCents);
+    if (l.account !== 'other') balance[l.account] += BigInt(l.amountCents);
+    if (l.vatRubric && l.vatComponent === 'vat') tagged[l.account] += BigInt(l.amountCents);
   }
-  const due = BigInt(totals.due5aCents);
-  const deductible = BigInt(totals.input5bCents);
-  if (payableBalance !== -due || receivableBalance !== deductible) {
+  const total = -(balance.vat_payable + balance.vat_receivable);
+  if (balance.vat_payable !== tagged.vat_payable || balance.vat_receivable !== tagged.vat_receivable || tagged.other !== 0n || total !== BigInt(totals.totalCents)) {
     throw new VatClosingError(
       'vat_accounts_mismatch',
-      `The VAT accounts do not match the VAT return: payable ${-payableBalance} vs 5a ${due}, receivable ${receivableBalance} vs 5b ${deductible}`,
+      `The VAT accounts do not match the VAT return: payable ${balance.vat_payable} vs ${tagged.vat_payable}, receivable ${balance.vat_receivable} vs ${tagged.vat_receivable}, total ${total} vs ${totals.totalCents}`,
     );
   }
-  const payableCents = vatReturn.total.roundedCents;
-  const roundingCents = Number(BigInt(payableCents) - (due - deductible));
+  const payableCents = totals.totalCents;
   const a = input.accounts;
   const lines = mergeLines([
-    { accountId: a.vatPayable, amountCents: Number(due), description: 'Btw-afsluiting: te betalen btw' },
-    { accountId: a.vatReceivable, amountCents: Number(-deductible), description: 'Btw-afsluiting: te vorderen btw' },
-    { accountId: a.vatSettlement, amountCents: -payableCents, description: 'Btw-afsluiting: af te dragen of terug te vragen' },
-    { accountId: a.vatRounding, amountCents: roundingCents, description: 'Btw-afsluiting: afrondingsverschil' },
-  ]).map((l) => ({ ...l, amountCents: l.amountCents === 0 ? 0 : l.amountCents }));
+    { accountId: a.vatPayable, amountCents: Number(-balance.vat_payable), description: 'Btw-afsluiting: verschuldigde btw' },
+    { accountId: a.vatReceivable, amountCents: Number(-balance.vat_receivable), description: 'Btw-afsluiting: terugvorderbare btw' },
+    { accountId: a.vatSettlement, amountCents: -payableCents, description: 'Btw-afsluiting: te betalen of terug te krijgen' },
+  ]);
   if (lines.length > 0) assertValidJournalLines(lines);
-  return { vatReturn, payableCents, roundingCents: roundingCents === 0 ? 0 : roundingCents, lines };
-}
-
-// ===== Dates and quarters =====
-
-const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-function parseIso(date: string): Date {
-  const m = ISO.exec(date);
-  if (!m) throw new Error(`Not an ISO date: ${date}`);
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  if (d.toISOString().slice(0, 10) !== date) throw new Error(`Not a valid date: ${date}`);
-  return d;
-}
-
-/** The ISO date `days` days after (or before) `date`. */
-export function shiftDate(date: string, days: number): string {
-  const d = parseIso(date);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-export function quarterRange(year: number, quarter: number): { start: string; end: string } {
-  if (!Number.isInteger(year) || year < 1000 || year > 9999 || ![1, 2, 3, 4].includes(quarter)) throw new Error(`No quarter ${year} Q${quarter}`);
-  const startMonth = (quarter - 1) * 3 + 1;
-  const start = `${year}-${String(startMonth).padStart(2, '0')}-01`;
-  const end = shiftDate(quarter === 4 ? `${year + 1}-01-01` : `${year}-${String(startMonth + 3).padStart(2, '0')}-01`, -1);
-  return { start, end };
-}
-
-export function quarterOf(date: string): { year: number; quarter: number; start: string; end: string } {
-  const d = parseIso(date);
-  const year = d.getUTCFullYear();
-  const quarter = Math.floor(d.getUTCMonth() / 3) + 1;
-  return { year, quarter, ...quarterRange(year, quarter) };
-}
-
-/**
- * The quarters of `year` that need a VAT closing before the year can be closed: all four, or from the
- * quarter of the bookkeeping start date when the bookkeeping starts in that year.
- */
-export function quartersToClose(year: number, bookkeepingStartDate: string | null): { year: number; quarter: number; start: string; end: string }[] {
-  const all = [1, 2, 3, 4].map((q) => ({ year, quarter: q, ...quarterRange(year, q) }));
-  if (!bookkeepingStartDate) return all;
-  return all.filter((q) => q.end >= bookkeepingStartDate);
+  return { totals, payableCents, lines };
 }
 
 // ===== Year closing entry =====
@@ -208,30 +97,33 @@ export interface YearClosing {
   lines: JournalLineDraft[];
 }
 
-/** Revenue and expense accounts, and every equity account except Eigen vermogen itself, are closed (B32). */
-export function isYearClosingAccount(a: Pick<AccountBalance, 'type' | 'systemRole'>): boolean {
-  return a.type === 'revenue' || a.type === 'expense' || (a.type === 'equity' && a.systemRole !== 'equity');
+/**
+ * Revenue and expense accounts are closed. For a sole proprietorship the private accounts are closed too:
+ * every equity account except the capital itself. A company keeps its capital and reserves (BE7).
+ */
+export function isYearClosingAccount(a: Pick<AccountBalance, 'type' | 'systemRole'>, legalForm: LegalForm): boolean {
+  return a.type === 'revenue' || a.type === 'expense' || (legalForm === 'sole_proprietorship' && a.type === 'equity' && a.systemRole !== 'equity');
 }
 
 /**
- * The year closing entry per 31-12 (PLAN.md 5.6): every revenue, expense and private account goes to
- * zero against Eigen vermogen.
+ * The year closing entry per 31-12: the result goes to the equity account, which is the capital of a
+ * sole proprietorship (with the private accounts) or the result carried forward of a company.
  */
-export function buildYearClosing(input: { balances: readonly AccountBalance[]; equityAccountId: string }): YearClosing {
+export function buildYearClosing(input: { balances: readonly AccountBalance[]; equityAccountId: string; legalForm: LegalForm }): YearClosing {
   let result = 0n;
   let priv = 0n;
   let total = 0n;
   const lines: JournalLineDraft[] = [];
   for (const b of input.balances) {
     assertCents(b.balanceCents);
-    if (b.accountId === input.equityAccountId || !isYearClosingAccount(b) || b.balanceCents === 0) continue;
+    if (b.accountId === input.equityAccountId || !isYearClosingAccount(b, input.legalForm) || b.balanceCents === 0) continue;
     const bal = BigInt(b.balanceCents);
     if (b.type === 'equity') priv += bal;
     else result -= bal;
     total += bal;
     lines.push({ accountId: b.accountId, amountCents: -b.balanceCents, description: 'Afsluiting boekjaar' });
   }
-  if (total !== 0n) lines.push({ accountId: input.equityAccountId, amountCents: Number(total), description: 'Resultaat en privé naar eigen vermogen' });
+  if (total !== 0n) lines.push({ accountId: input.equityAccountId, amountCents: Number(total), description: input.legalForm === 'company' ? 'Resultaat naar overgedragen winst' : 'Resultaat en privé naar kapitaal' });
   if (lines.length > 0) assertValidJournalLines(lines);
   const norm = (n: bigint) => (n === 0n ? 0 : Number(n));
   return { resultCents: norm(result), privateCents: norm(priv), lines };

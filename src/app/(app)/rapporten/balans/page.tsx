@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { requireSessionCtx } from '@/lib/session';
-import { getBalanceSheet, todayInNetherlands } from '@/services/reports';
+import { getBalanceSheet, todayInBelgium } from '@/services/reports';
 import { DateInput, FilterForm, Money, ReportHeader, formatDateNl, parseDate } from '../shared';
 
 export const metadata: Metadata = { title: 'Balans' };
@@ -55,7 +55,7 @@ function Side({ title, rows, total, testId, extra, closes }: { title: string; ro
 export default async function BalansPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
-  const date = parseDate(sp, 'datum', todayInNetherlands());
+  const date = parseDate(sp, 'datum', todayInBelgium());
   const b = await getBalanceSheet(ctx, { date });
   const resultRows = (
     <>

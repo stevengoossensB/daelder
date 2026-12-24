@@ -153,8 +153,8 @@ export function Setup({ initial }: { initial: SetupValues }) {
             <p className="text-sm">Deze gegevens komen op je facturen. Alles behalve de naam kan ook later, bij Instellingen.</p>
             <div className="flex flex-col gap-4 text-sm">
               <Field label="Naam" htmlFor="name"><Input {...input('name')} required maxLength={200} autoComplete="organization" /></Field>
-              <Field label="KVK-nummer" htmlFor="kvkNumber"><Input {...input('kvkNumber')} inputMode="numeric" /></Field>
-              <Field label="Btw-id" htmlFor="vatId"><Input {...input('vatId')} /></Field>
+              <Field label="Ondernemingsnummer" htmlFor="enterpriseNumber"><Input {...input('enterpriseNumber')} inputMode="numeric" /></Field>
+              <Field label="Btw-nummer" htmlFor="vatId"><Input {...input('vatId')} /></Field>
               <Field label="Adres" htmlFor="addressLine1"><Input {...input('addressLine1')} maxLength={200} autoComplete="street-address" /></Field>
               <Field label="Postcode" htmlFor="postalCode"><Input {...input('postalCode')} maxLength={20} autoComplete="postal-code" /></Field>
               <Field label="Plaats" htmlFor="city"><Input {...input('city')} maxLength={100} autoComplete="address-level2" /></Field>

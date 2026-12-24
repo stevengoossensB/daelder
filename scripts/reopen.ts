@@ -1,14 +1,15 @@
 import { parseArgs } from 'node:util';
 import { sql } from 'drizzle-orm';
+import { parseVatPeriodCode } from '../src/core/periods';
 import { ownerDb } from '../src/db/admin';
 import { requireRecentBackup } from '../src/db/backup';
 import { ServiceError } from '../src/services/context';
 import { type ReopenReport, type ReopenTarget, reopenPeriod } from '../src/services/reopen';
 import { required } from './env';
 
-// Reopens a closed fiscal year or VAT quarter (owner role; docs/deploy.md, docs/voorstel-heropenen.md).
+// Reopens a closed fiscal year or VAT period (owner role; docs/deploy.md, docs/voorstel-heropenen.md).
 // Without --confirm it only shows what would happen. With --confirm it needs a backup of at most an hour old.
-const USAGE = `Gebruik: reopen --administration <id> (--year <jaar> | --quarter <jaar>-Q<1-4> [--not-filed]) --email <eigenaar> --reason "<reden>" [--confirm]`;
+const USAGE = `Gebruik: reopen --administration <id> (--year <jaar> | --period <jaar>-Q<1-4> of <jaar>-<maand> [--not-filed]) --email <eigenaar> --reason "<reden>" [--confirm]`;
 const MAX_BACKUP_AGE_MS = 3_600_000;
 
 function usage(message: string): never {
@@ -22,7 +23,7 @@ function parse() {
       options: {
         administration: { type: 'string' },
         year: { type: 'string' },
-        quarter: { type: 'string' },
+        period: { type: 'string' },
         email: { type: 'string' },
         reason: { type: 'string' },
         'not-filed': { type: 'boolean' },
@@ -34,14 +35,14 @@ function parse() {
   }
 }
 
-function parseTarget(year: string | undefined, quarter: string | undefined): ReopenTarget {
-  if ((year === undefined) === (quarter === undefined)) usage('Geef --year of --quarter op, niet allebei.');
+function parseTarget(year: string | undefined, code: string | undefined): ReopenTarget {
+  if ((year === undefined) === (code === undefined)) usage('Geef --year of --period op, niet allebei.');
   if (year !== undefined) return /^2\d{3}$/.test(year) ? { kind: 'year', year: Number(year) } : usage(`Ongeldig jaar: ${year}`);
-  const m = /^(2\d{3})-Q([1-4])$/i.exec(quarter!);
-  return m ? { kind: 'quarter', year: Number(m[1]), quarter: Number(m[2]) } : usage(`Ongeldig kwartaal: ${quarter}`);
+  const period = parseVatPeriodCode(code!);
+  return period ? { kind: 'vat', period } : usage(`Ongeldige periode: ${code}. Schrijf bijvoorbeeld 2026-Q1 of 2026-05.`);
 }
 
-/** Integer cents as Dutch money, without floating point. */
+/** Integer cents as money, without floating point. */
 function money(cents: number): string {
   const abs = BigInt(Math.abs(cents));
   const euros = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -58,7 +59,7 @@ function print(r: ReopenReport): void {
     for (const a of r.accounts) console.log(`  ${a.code} ${a.name.padEnd(42)} ${money(a.beforeCents).padStart(14)} ${money(a.afterCents).padStart(14)}`);
   }
   if (r.settlementEntries.length > 0) {
-    console.log('\nLet op: na dit kwartaal staan deze boekingen op Btw-afdracht. Is de btw van dit kwartaal erbij, dan is de aangifte al gedaan:');
+    console.log('\nLet op: na deze periode staan deze boekingen op Btw-rekening. Is de btw van deze periode erbij, dan is de aangifte al gedaan:');
     for (const s of r.settlementEntries) console.log(`  ${date(s.date)}  boeking ${s.entryNo}  ${money(s.amountCents)}  ${s.description}`);
   }
   console.log('');
@@ -66,7 +67,7 @@ function print(r: ReopenReport): void {
 }
 
 const values = parse();
-const target = parseTarget(values.year, values.quarter);
+const target = parseTarget(values.year, values.period);
 if (!values.administration && values.email) {
   // The id is not shown in the app, so list the administrations this user owns.
   const { db, close } = ownerDb(required('DATABASE_OWNER_URL'));

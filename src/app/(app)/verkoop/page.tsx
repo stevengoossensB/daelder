@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Money } from '@/components/money';
 import { formatDateNl, signedAmount } from '@/core/sales-invoice';
 import { requireSessionCtx } from '@/lib/session';
-import { todayInNetherlands } from '@/services/reports';
+import { todayInBelgium } from '@/services/reports';
 import { listSalesInvoices } from '@/services/sales-invoices';
 import { ImportedBadge } from '@/components/imported-badge';
 import { isImportedInvoice } from '@/lib/imported';
@@ -18,10 +18,10 @@ export default async function VerkoopPage({ searchParams }: { searchParams: Prom
   const { cursor } = await searchParams;
   const ctx = await requireSessionCtx();
   const { items, nextCursor } = await listSalesInvoices(ctx, { cursor: cursor || undefined });
-  const today = todayInNetherlands();
+  const today = todayInBelgium();
   return (
     <div className="flex max-w-5xl flex-col">
-      <PageHeader title="Verkoop" description="Verkoopfacturen en creditfacturen." actions={<Button nativeButton={false} render={<Link href="/verkoop/nieuw" />}>Nieuwe factuur</Button>} />
+      <PageHeader title="Verkoop" description="Verkoopfacturen en creditnota’s." actions={<Button nativeButton={false} render={<Link href="/verkoop/nieuw" />}>Nieuwe factuur</Button>} />
       <Table data-testid="invoice-list">
         <TableHeader>
           <TableRow className="max-md:flex max-md:justify-between">
@@ -38,7 +38,7 @@ export default async function VerkoopPage({ searchParams }: { searchParams: Prom
             <TableRow key={i.id} className="relative md:h-12 [transform:translate(0)] max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:py-2">
               <TableCell className="max-md:row-start-1 max-md:col-start-1 max-md:p-0">
                 <Link className="font-medium underline-offset-4 after:absolute after:inset-0 hover:underline" href={`/verkoop/${i.id}`}>{i.number ?? 'Concept'}</Link>
-                {i.kind === 'credit_note' && <span className="ml-2 text-xs text-muted-foreground">Creditfactuur</span>}
+                {i.kind === 'credit_note' && <span className="ml-2 text-xs text-muted-foreground">Creditnota</span>}
               </TableCell>
               <TableCell className="max-md:hidden">{formatDateNl(i.invoiceDate)}</TableCell>
               <TableCell className="whitespace-normal max-md:row-start-2 max-md:col-start-1 max-md:p-0">{i.contactName}</TableCell>

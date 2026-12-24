@@ -154,7 +154,7 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
   return (
     <form autoComplete="off" onSubmit={(e) => e.preventDefault()} className="max-w-6xl">
       <fieldset disabled={!ready} className="flex min-w-0 flex-col gap-6">
-      <TitleRow title={`${kind === 'credit_note' ? 'Creditfactuur' : 'Factuur'} voor ${invoice.contactName}`}>
+      <TitleRow title={`${kind === 'credit_note' ? 'Creditnota' : 'Factuur'} voor ${invoice.contactName}`}>
         <StatusBadge status="draft" paid={false} />
       </TitleRow>
       {kind === 'credit_note' && invoice.creditedInvoiceId && (

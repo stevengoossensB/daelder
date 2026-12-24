@@ -10,7 +10,7 @@ import { getJournalEntry } from '@/services/journal';
 import type { SalesInvoice } from '@/services/sales-invoices';
 import { ImportedBadge } from '@/components/imported-badge';
 import { isImportedInvoice } from '@/lib/imported';
-import { todayInNetherlands } from '@/services/reports';
+import { todayInBelgium } from '@/services/reports';
 import { StatusBadge } from '../status-badge';
 import { TitleRow } from '../title-row';
 import { TotalRow, Totals } from '../totals';
@@ -25,11 +25,11 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const kind = invoice.kind;
   const imported = isImportedInvoice(invoice);
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
-  const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
+  const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInBelgium();
 
   return (
     <div className="flex max-w-5xl flex-col gap-6">
-      <TitleRow title={`${kind === 'credit_note' ? 'Creditfactuur' : 'Factuur'} ${invoice.number ?? ''}`} description={`Klant: ${invoice.contactName}`}>
+      <TitleRow title={`${kind === 'credit_note' ? 'Creditnota' : 'Factuur'} ${invoice.number ?? ''}`} description={`Klant: ${invoice.contactName}`}>
         <span className="flex gap-1" data-testid="invoice-status"><StatusBadge status="final" paid={invoice.paid} overdue={overdue} />{imported && <ImportedBadge />}</span>
       </TitleRow>
       <span className="sr-only" data-testid="invoice-number">{invoice.number}</span>

@@ -143,7 +143,7 @@ export function bankBookingWarnings(input: {
   if (input.type === 'match' && input.writtenOff) {
     const { differenceCents, purchase } = input.writtenOff;
     if (!purchase && differenceCents < 0) {
-      return [{ code: 'sales_underpaid', message: 'Het verschil is zonder btw afgeboekt. Moet de btw over het niet betaalde deel omlaag, maak dan een creditfactuur (B27).' }];
+      return [{ code: 'sales_underpaid', message: 'Het verschil is zonder btw afgeboekt. Moet de btw over het niet betaalde deel omlaag, maak dan een creditnota (B27).' }];
     }
     if (purchase && differenceCents > 0) {
       return [{ code: 'purchase_underpaid', message: 'Er is minder betaald dan op het inkoopstuk staat. Wordt het restant nooit betaald, dan moet de voorbelasting daarover mogelijk worden terugbetaald; vraag een creditnota aan de leverancier (B27, O11).' }];

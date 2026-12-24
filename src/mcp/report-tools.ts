@@ -1,19 +1,23 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { RUBRICS } from '@/core/vat';
+import { GRIDS } from '@/core/vat-report';
 import { type Ctx, ServiceError } from '@/services/context';
 import { EXPORT_KINDS, exportResultSchema, requestExport } from '@/services/export';
 import {
   SOURCE_TYPES,
   balanceSheetSchema,
+  clientListingSchema,
   dashboardSchema,
   getBalanceSheet,
+  getClientListing,
   getDashboard,
+  getIntraListing,
   getLedgerAccountStatement,
   getPeriodStatus,
   getProfitAndLoss,
   getTrialBalance,
   getVatReport,
+  intraListingSchema,
   journalEntryViewSchema,
   ledgerStatementSchema,
   listOpenItems,
@@ -28,16 +32,16 @@ import { page, readOnly, run } from './server';
 
 /**
  * Phase 6 read tools (PLAN.md 8): reports, journal, dashboard, period status and export. Amounts are
- * integer euro cents. The VAT report gives exact amounts; rounding to whole euros (B9) and closing a
- * quarter are not available through MCP.
+ * integer euro cents. Closing a VAT period or a year is not available through MCP.
  */
 
 const date = z.iso.date();
 const periodArgs = {
-  from: date.optional().describe('Eerste dag (JJJJ-MM-DD), samen met to. Of gebruik year en quarter.'),
+  from: date.optional().describe('Eerste dag (JJJJ-MM-DD), samen met to. Of gebruik year met quarter of month.'),
   to: date.optional().describe('Laatste dag (JJJJ-MM-DD), inclusief.'),
-  year: z.number().int().min(1900).max(9999).optional().describe('Boekjaar; zonder quarter het hele jaar.'),
+  year: z.number().int().min(1900).max(9999).optional().describe('Boekjaar; zonder quarter of month het hele jaar.'),
   quarter: z.number().int().min(1).max(4).optional().describe('Kwartaal 1-4, samen met year.'),
+  month: z.number().int().min(1).max(12).optional().describe('Maand 1-12, samen met year; niet samen met quarter.'),
 };
 const limit = (max = 100, def = 100) => z.number().int().min(1).max(max).default(def).describe(`Maximaal aantal resultaten (1-${max}).`);
 const cursor = z.string().max(100).optional().describe('nextCursor van de vorige pagina.');
@@ -58,12 +62,11 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Btw-overzicht',
       description:
-        'Btw-overzicht per periode op btw-datum: exacte bedragen per rubriek (1a t/m 5b), 5a, 5b en het totaal (positief is te betalen), plus de lijst per klant voor de ICP-opgave (rubriek 3b). Met drill_down_rubric de onderliggende journaalregels van een rubriek; hun reportedCents tellen op tot het rubriekbedrag.',
+        'Btw-overzicht per periode op btw-datum: bedragen per rooster van de Belgische btw-aangifte, de verschuldigde btw (XX), de aftrekbare btw (YY) en het saldo (positief is te betalen, rooster 71; negatief is terug te krijgen, rooster 72), plus de intracommunautaire handelingen per klant. Met drill_down_grid de onderliggende journaalregels van een rooster; hun reportedCents tellen op tot het bedrag in dat rooster.',
       inputSchema: z
         .object({
           ...periodArgs,
-          drill_down_rubric: z.enum(RUBRICS).optional().describe('Toon de journaalregels van deze rubriek.'),
-          drill_down_component: z.enum(['base', 'vat']).optional().describe('Alleen omzet/grondslag (base) of alleen btw (vat).'),
+          drill_down_grid: z.enum(GRIDS).optional().describe('Toon de journaalregels van dit rooster.'),
           limit: limit(),
           cursor,
         })
@@ -78,9 +81,34 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
           to: a.to,
           year: a.year,
           quarter: a.quarter,
-          drillDown: a.drill_down_rubric ? { rubric: a.drill_down_rubric, component: a.drill_down_component, limit: a.limit, cursor: a.cursor } : undefined,
+          month: a.month,
+          drillDown: a.drill_down_grid ? { grid: a.drill_down_grid, limit: a.limit, cursor: a.cursor } : undefined,
         }),
       ),
+  );
+
+  server.registerTool(
+    'get_intra_listing',
+    {
+      title: 'Intracommunautaire opgave',
+      description: 'Leveringen van goederen (L) en diensten (S) aan btw-plichtige klanten in andere lidstaten over een periode, per btw-nummer. Creditnota\'s zijn afgetrokken. Hoort bij de roosters 44, 46 en 48.',
+      inputSchema: z.object(periodArgs).strict(),
+      outputSchema: intraListingSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getIntraListing(ctx, a)),
+  );
+
+  server.registerTool(
+    'get_client_listing',
+    {
+      title: 'Klantenlisting',
+      description: 'Jaarlijkse listing van Belgische btw-plichtige klanten met meer dan 250 euro omzet exclusief btw in het kalenderjaar: omzet en btw per klant.',
+      inputSchema: z.object({ year: z.number().int().min(2000).max(2999) }).strict(),
+      outputSchema: clientListingSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getClientListing(ctx, a)),
   );
 
   server.registerTool(
@@ -139,7 +167,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
       outputSchema: ledgerStatementSchema,
       annotations: readOnly,
     },
-    (a) => run(() => getLedgerAccountStatement(ctx, { ledgerAccountId: a.ledger_account_id, from: a.from, to: a.to, year: a.year, quarter: a.quarter, limit: a.limit, cursor: a.cursor })),
+    (a) => run(() => getLedgerAccountStatement(ctx, { ledgerAccountId: a.ledger_account_id, from: a.from, to: a.to, year: a.year, quarter: a.quarter, month: a.month, limit: a.limit, cursor: a.cursor })),
   );
 
   server.registerTool(
@@ -168,7 +196,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     'get_dashboard',
     {
       title: 'Dashboard',
-      description: 'Btw van dit en het vorige kwartaal (positief is te betalen), onverwerkte banktransacties, conceptbonnen, geboekte bonnen die nog openstaan en openstaande verkoopfacturen.',
+      description: 'Btw van de lopende en de vorige aangifteperiode (positief is te betalen), onverwerkte banktransacties, conceptbonnen, geboekte bonnen die nog openstaan en openstaande verkoopfacturen.',
       inputSchema: z.object({ date: date.optional().describe('Peildatum; standaard vandaag.') }).strict(),
       outputSchema: dashboardSchema,
       annotations: readOnly,
@@ -180,7 +208,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     'get_period_status',
     {
       title: 'Periodestatus',
-      description: 'Per kwartaal van een jaar: btw-slot, volledig slot, de vastgelegde btw-aangifte en de uiterste aangiftedatum; of het boekjaar is afgesloten; en welke afsluitingen zijn heropend. Afsluiten kan alleen in de app, heropenen alleen met een script.',
+      description: 'Per aangifteperiode (kwartaal of maand) van een jaar: btw-slot, volledig slot, de vastgelegde btw-aangifte en de uiterste aangiftedatum; of het boekjaar is afgesloten; en welke afsluitingen zijn heropend. Afsluiten kan alleen in de app, heropenen alleen met een script.',
       inputSchema: z.object({ year: z.number().int().min(1900).max(9999) }).strict(),
       outputSchema: periodStatusSchema,
       annotations: readOnly,
@@ -205,11 +233,15 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Export aanvragen',
       description:
-        'Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (winst-en-verlies, balans, btw per kwartaal) voor year. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.',
+        'Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (winst-en-verlies, balans, btw per aangifteperiode) voor year. intervat_vat_return en intervat_intra_listing: XML-bestand voor Intervat over een afgesloten periode (year met quarter of month). intervat_client_listing: XML-bestand met de klantenlisting van year. De gebruiker dient de bestanden zelf in. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.',
       inputSchema: z
         .object({
           kind: z.enum(EXPORT_KINDS),
-          year: z.number().int().min(1900).max(9999).optional().describe('Verplicht bij year_overview_pdf.'),
+          year: z.number().int().min(1900).max(9999).optional().describe('Verplicht bij year_overview_pdf en de bestanden voor Intervat.'),
+          quarter: periodArgs.quarter,
+          month: periodArgs.month,
+          ask_refund: z.boolean().optional().describe('Alleen intervat_vat_return: vraag de teruggaaf van het tegoed.'),
+          no_client_listing: z.boolean().optional().describe('Alleen de laatste aangifte van het jaar: er zijn geen klanten voor de klantenlisting.'),
           idempotency_key: z.string().min(1).max(200).describe('Unieke sleutel per bedoelde export; dezelfde sleutel geeft dezelfde export.'),
         })
         .strict(),
@@ -219,7 +251,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     (a) =>
       run(() => {
         requireWrite(ctx);
-        return requestExport(ctx, { kind: a.kind, year: a.year, idempotencyKey: a.idempotency_key });
+        return requestExport(ctx, { kind: a.kind, year: a.year, quarter: a.quarter, month: a.month, askRefund: a.ask_refund, noClientListing: a.no_client_listing, idempotencyKey: a.idempotency_key });
       }),
   );
 }

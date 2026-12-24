@@ -30,7 +30,7 @@ const rows = (lines: JournalLineDraft[]): Row[] => lines.map((l) => [l.accountId
 function apiAnswer(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     document_type: 'invoice',
-    supplier: { name: 'Voorbeeld Hosting B.V.', vat_id: 'NL000099998B57', kvk_number: '12345678', country_code: 'NL', iban: 'NL91ABNA0417164300' },
+    supplier: { name: 'Voorbeeld Hosting B.V.', vat_id: 'NL000099998B57', enterprise_number: '12345678', country_code: 'NL', iban: 'NL91ABNA0417164300' },
     invoice_number: 'F-2026-001',
     invoice_date: '2026-03-02',
     delivery_date: null,
@@ -97,7 +97,7 @@ describe('the Zod schema of the extraction', () => {
   });
 
   it('refuses a missing nested field', () => {
-    const r = parseExtraction(apiAnswer({ supplier: { name: 'X', vat_id: null, kvk_number: null, country_code: 'NL' } }));
+    const r = parseExtraction(apiAnswer({ supplier: { name: 'X', vat_id: null, enterprise_number: null, country_code: 'NL' } }));
     expect(r.ok).toBe(false);
   });
 
@@ -167,7 +167,7 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
 
   it('EU service, reverse charged: 4b base and VAT, 5b deduction', () => {
     const p = propose({
-      supplier: { name: 'Beispiel GmbH', vat_id: 'DE123456789', kvk_number: null, country_code: 'DE', iban: null },
+      supplier: { name: 'Beispiel GmbH', vat_id: 'DE123456789', enterprise_number: null, country_code: 'DE', iban: null },
       total_amount: '100.00',
       vat_lines: [{ rate_percent: '0', base_amount: '100.00', vat_amount: '0.00' }],
       vat_treatment: 'reverse_charge',
@@ -185,7 +185,7 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
 
   it('EU goods (intracommunautaire levering, 0% on the invoice): IEUG', () => {
     const p = propose({
-      supplier: { name: 'Exemple SARL', vat_id: 'FR12345678901', kvk_number: null, country_code: 'FR', iban: null },
+      supplier: { name: 'Exemple SARL', vat_id: 'FR12345678901', enterprise_number: null, country_code: 'FR', iban: null },
       total_amount: '1249.95',
       vat_lines: [{ rate_percent: '0', base_amount: '1249.95', vat_amount: '0.00' }],
       vat_treatment: 'intra_community',
@@ -202,7 +202,7 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
 
   it('service from outside the EU: IBEUD, rubric 4a', () => {
     const p = propose({
-      supplier: { name: 'Example Inc.', vat_id: null, kvk_number: null, country_code: 'US', iban: null },
+      supplier: { name: 'Example Inc.', vat_id: null, enterprise_number: null, country_code: 'US', iban: null },
       total_amount: '50.00',
       vat_lines: [],
       vat_treatment: 'none',
@@ -228,7 +228,7 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
 
   it('foreign VAT is not deductible: gross on costs with IGEEN (B19)', () => {
     const p = propose({
-      supplier: { name: 'Exemple SA', vat_id: 'BE0123456789', kvk_number: null, country_code: 'BE', iban: null },
+      supplier: { name: 'Exemple SA', vat_id: 'BE0123456789', enterprise_number: null, country_code: 'BE', iban: null },
       total_amount: '121.00',
       vat_lines: [{ rate_percent: '21', base_amount: '100.00', vat_amount: '21.00' }],
       vat_treatment: 'foreign_vat',
@@ -307,7 +307,7 @@ describe('the remembered category per supplier', () => {
 
   it('a remembered reverse charge code decides between EU goods and EU services', () => {
     const p = proposePurchase({
-      extraction: parsed({ supplier: { name: 'B', vat_id: 'DE1', kvk_number: null, country_code: 'DE', iban: null }, vat_treatment: 'reverse_charge', supply_type: 'unknown', vat_lines: [], total_amount: '10.00' }),
+      extraction: parsed({ supplier: { name: 'B', vat_id: 'DE1', enterprise_number: null, country_code: 'DE', iban: null }, vat_treatment: 'reverse_charge', supply_type: 'unknown', vat_lines: [], total_amount: '10.00' }),
       remembered: { accountId: 'SOFTWARE', vatCode: 'IEUG' },
       codes,
       accounts: proposalAccounts,
@@ -339,10 +339,10 @@ describe('the remembered category per supplier', () => {
 
 describe('simplified invoice over EUR 100 (B18)', () => {
   it('warns for a receipt above EUR 100 incl. VAT without customer details, and only then', () => {
-    expect(purchaseWarnings({ totalCents: 12535, customerDetailsOnDocument: false }).map((w) => w.code)).toEqual(['simplified_invoice_over_limit']);
+    expect(purchaseWarnings({ totalCents: 12535, customerDetailsOnDocument: false }).map((w) => w.code)).toEqual(['no_customer_details']);
     expect(purchaseWarnings({ totalCents: 10000, customerDetailsOnDocument: false })).toEqual([]);
     expect(purchaseWarnings({ totalCents: 12535, customerDetailsOnDocument: true })).toEqual([]);
-    expect(purchaseWarnings({ totalCents: -12535, customerDetailsOnDocument: false }).map((w) => w.code)).toEqual(['simplified_invoice_over_limit']);
+    expect(purchaseWarnings({ totalCents: -12535, customerDetailsOnDocument: false }).map((w) => w.code)).toEqual(['no_customer_details']);
     expect(purchaseWarnings({ totalCents: 12535, customerDetailsOnDocument: null })).toEqual([]);
   });
 
@@ -353,7 +353,7 @@ describe('simplified invoice over EUR 100 (B18)', () => {
       codes,
       accounts: proposalAccounts,
     });
-    expect(p.warnings.map((w) => w.code)).toEqual(['simplified_invoice_over_limit']);
+    expect(p.warnings.map((w) => w.code)).toEqual(['no_customer_details']);
   });
 });
 
@@ -368,7 +368,7 @@ describe('foreign currency', () => {
 
   it('a USD invoice of a non-EU service: proposal in USD, booked in euro after conversion', () => {
     const p = proposePurchase({
-      extraction: parsed({ supplier: { name: 'Example Inc.', vat_id: null, kvk_number: null, country_code: 'US', iban: null }, currency: 'USD', total_amount: '108.50', vat_lines: [], vat_treatment: 'none' }),
+      extraction: parsed({ supplier: { name: 'Example Inc.', vat_id: null, enterprise_number: null, country_code: 'US', iban: null }, currency: 'USD', total_amount: '108.50', vat_lines: [], vat_treatment: 'none' }),
       remembered: null,
       codes,
       accounts: proposalAccounts,
@@ -397,17 +397,17 @@ describe('VAT date of a purchase document', () => {
 
 describe('matching the supplier to a contact', () => {
   const contacts = [
-    { id: 'c1', companyName: 'Voorbeeld Hosting B.V.', vatId: 'NL000099998B57', kvkNumber: null },
-    { id: 'c2', companyName: 'Boekhandel De Letter', vatId: null, kvkNumber: '87654321' },
-    { id: 'c3', companyName: 'Exemple SARL', vatId: null, kvkNumber: null },
+    { id: 'c1', companyName: 'Voorbeeld Hosting B.V.', vatId: 'NL000099998B57', enterpriseNumber: null },
+    { id: 'c2', companyName: 'Boekhandel De Letter', vatId: null, enterpriseNumber: '87654321' },
+    { id: 'c3', companyName: 'Exemple SARL', vatId: null, enterpriseNumber: null },
   ];
-  const supplier = (s: Partial<ParsedExtraction['supplier']>): ParsedExtraction['supplier'] => ({ name: null, vatId: null, kvkNumber: null, countryCode: null, iban: null, ...s });
+  const supplier = (s: Partial<ParsedExtraction['supplier']>): ParsedExtraction['supplier'] => ({ name: null, vatId: null, enterpriseNumber: null, countryCode: null, iban: null, ...s });
 
   it('on VAT id, ignoring spaces, dots and case', () => {
     expect(matchSupplier(supplier({ vatId: 'nl 0000.99998.b57', name: 'Iets anders' }), contacts)).toEqual({ contactId: 'c1', matchedOn: 'vat_id' });
   });
   it('on KVK number', () => {
-    expect(matchSupplier(supplier({ kvkNumber: '8765 4321' }), contacts)).toEqual({ contactId: 'c2', matchedOn: 'kvk_number' });
+    expect(matchSupplier(supplier({ enterpriseNumber: '8765 4321' }), contacts)).toEqual({ contactId: 'c2', matchedOn: 'enterprise_number' });
   });
   it('on name without legal form and punctuation', () => {
     expect(matchSupplier(supplier({ name: 'EXEMPLE S.A.R.L.' }), contacts)).toEqual({ contactId: 'c3', matchedOn: 'name' });

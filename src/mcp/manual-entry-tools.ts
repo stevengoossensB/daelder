@@ -1,7 +1,7 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { type Ctx, ServiceError } from '@/services/context';
-import { getVatQuarter, vatQuarterSchema } from '@/services/closing';
+import { getVatPeriod, vatPeriodSchema } from '@/services/closing';
 import { createManualEntryDraft, getManualEntry, listManualEntries, manualEntrySchema, updateManualEntryDraft } from '@/services/manual-entries';
 import { readOnly, run } from './server';
 
@@ -25,7 +25,7 @@ const lineInput = z
     ledger_account_id: uuid.describe('Grootboekrekening (list_ledger_accounts). Niet de rekening van een bankrekening.'),
     amount_cents: z.number().int().describe('Bedrag in eurocent: positief is debet, negatief is credit.'),
     description: z.string().max(500).nullable().optional(),
-    vat_code_id: uuid.nullable().optional().describe('Btw-code (list_vat_codes). Verplicht op Te betalen en Te vorderen btw; de rubriek volgt uit code en rekening.'),
+    vat_code_id: uuid.nullable().optional().describe('Btw-code (list_vat_codes). Verplicht op Verschuldigde en Terugvorderbare btw; het rooster volgt uit code en rekening.'),
     sales_invoice_id: uuid.nullable().optional().describe('Verplicht op een Debiteuren-regel: de verkoopfactuur waar het bedrag bij hoort.'),
     purchase_document_id: uuid.nullable().optional().describe('Verplicht op een Crediteuren-regel: het inkoopstuk waar het bedrag bij hoort.'),
   })
@@ -73,16 +73,16 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx): void {
   );
 
   server.registerTool(
-    'get_vat_quarter',
+    'get_vat_period',
     {
-      title: 'Btw-kwartaal',
+      title: 'Btw-periode',
       description:
-        'De btw-aangifte van een kwartaal per rubriek, exact en afgerond op hele euro\'s in het voordeel van de ondernemer (B9), met het te betalen bedrag en het afrondingsverschil. Voor een afgesloten kwartaal de vastgelegde aangifte; voor een open kwartaal wat afsluiten zou vastleggen en wat het tegenhoudt. Afsluiten kan alleen in de app.',
-      inputSchema: z.object({ year: z.number().int().min(2000).max(2999), quarter: z.number().int().min(1).max(4) }).strict(),
-      outputSchema: vatQuarterSchema,
+        'De btw-aangifte van een kwartaal of maand per rooster, met het te betalen bedrag (negatief is terug te krijgen) en de uiterste datum. Voor een afgesloten periode de vastgelegde aangifte; voor een open periode wat afsluiten zou vastleggen en wat het tegenhoudt. Afsluiten kan alleen in de app.',
+      inputSchema: z.object({ year: z.number().int().min(2000).max(2999), quarter: z.number().int().min(1).max(4).optional().describe('Kwartaal 1-4. Geef quarter of month, niet allebei.'), month: z.number().int().min(1).max(12).optional().describe('Maand 1-12, voor wie maandelijks aangeeft.') }).strict(),
+      outputSchema: vatPeriodSchema,
       annotations: readOnly,
     },
-    (a) => run(() => getVatQuarter(ctx, a)),
+    (a) => run(() => getVatPeriod(ctx, a)),
   );
 
   server.registerTool(
@@ -114,7 +114,7 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Memoriaalboeking (concept)',
       description:
-        'Maakt een concept-memoriaalboeking, bijvoorbeeld een correctie van een bankboeking in een afgesloten periode: een andere rekening of btw-code, of een betaling naar een andere factuur of bon verplaatsen (Debiteuren- of Crediteurenregels met verwijzing naar het stuk). Er wordt niets geboekt: de gebruiker controleert het concept en maakt het definitief in de app. Datum in een open periode.',
+        'Maakt een concept-memoriaalboeking, bijvoorbeeld een correctie van een bankboeking in een afgesloten periode: een andere rekening of btw-code, of een betaling naar een andere factuur of bon verplaatsen (regels op Handelsdebiteuren of Leveranciers met verwijzing naar het stuk). Er wordt niets geboekt: de gebruiker controleert het concept en maakt het definitief in de app. Datum in een open periode.',
       inputSchema: z
         .object({
           date: z.iso.date().describe('Boekdatum (jjjj-mm-dd), in een open periode.'),

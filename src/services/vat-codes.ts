@@ -19,6 +19,7 @@ export const vatCodeSchema = z.object({
   baseRubric: rubric.nullable(),
   vatRubric: rubric.nullable(),
   deductionRubric: rubric.nullable(),
+  deductibleBps: z.number().int().describe('Aftrekbaar deel van de btw in basispunten; 5000 is 50%.'),
   periodBasis: z.enum(['invoice_date', 'delivery_date']),
   requiresCustomerVatId: z.boolean(),
   invoiceNote: z.string().nullable(),
@@ -36,6 +37,7 @@ const columns = {
   baseRubric: vatCodes.baseRubric,
   vatRubric: vatCodes.vatRubric,
   deductionRubric: vatCodes.deductionRubric,
+  deductibleBps: vatCodes.deductibleBps,
   periodBasis: vatCodes.periodBasis,
   requiresCustomerVatId: vatCodes.requiresCustomerVatId,
   invoiceNote: vatCodes.invoiceNote,
@@ -74,9 +76,10 @@ export const createVatCodeInput = z
     baseRubric: rubric.nullable().default(null),
     vatRubric: rubric.nullable().default(null),
     deductionRubric: rubric.nullable().default(null),
+    deductibleBps: z.number().int().min(0).max(10000).default(10000),
     periodBasis: z.enum(['invoice_date', 'delivery_date']).default('invoice_date'),
     requiresCustomerVatId: z.boolean().default(false),
-    invoiceNote: z.string().max(200).nullable().default(null),
+    invoiceNote: z.string().max(1000).nullable().default(null),
     idempotencyKey: z.string().min(1).max(200).optional(),
   })
   .strict();
@@ -84,7 +87,7 @@ export const createVatCodeInput = z
 export async function createVatCode(ctx: Ctx, input: z.input<typeof createVatCodeInput>): Promise<VatCode> {
   const { idempotencyKey, ...data } = parseInput(createVatCodeInput, input);
   const errors = validateVatCodeDef(data);
-  if (errors.length > 0) throw new ServiceError('validation', 'De rubrieken passen niet bij richting en mechanisme van de btw-code.', errors);
+  if (errors.length > 0) throw new ServiceError('validation', 'De labels passen niet bij richting en mechanisme van de btw-code.', errors);
   return mutate(ctx, { action: 'vat_code.create', entityType: 'vat_code', input: data, idempotencyKey }, async (tx) => {
     const [row] = await tx.insert(vatCodes).values({ administrationId: ctx.administrationId, ...data }).returning(columns);
     if (!row) throw new Error('insert returned nothing');
@@ -96,7 +99,7 @@ export const updateVatCodeInput = z
   .object({
     id: z.uuid(),
     name: z.string().trim().min(1).max(200).optional(),
-    invoiceNote: z.string().max(200).nullable().optional(),
+    invoiceNote: z.string().max(1000).nullable().optional(),
     rateBps: z.number().int().min(0).max(10000).optional(),
     archived: z.boolean().optional(),
     idempotencyKey: z.string().min(1).max(200).optional(),

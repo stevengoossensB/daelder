@@ -110,7 +110,7 @@ describe('numbering (B13)', () => {
   ])('format %s valid: %s', (format, valid) => expect(validateNumberFormat(format) === null).toBe(valid));
 });
 
-const seller = { name: 'Frugal', addressLine1: 'Straat 1', postalCode: '1234 AB', city: 'Utrecht', countryCode: 'NL', vatId: 'NL123456789B01', kvkNumber: '12345678' };
+const seller = { name: 'Frugal', addressLine1: 'Straat 1', postalCode: '1234 AB', city: 'Utrecht', countryCode: 'NL', vatId: 'NL123456789B01', enterpriseNumber: '12345678' };
 const nlBuyer = { name: 'Klant BV', addressLine1: 'Weg 2', postalCode: '2345 BC', city: 'Gouda', countryCode: 'NL', vatId: null };
 const deBuyer = { ...nlBuyer, name: 'Kunde GmbH', city: 'Berlin', countryCode: 'DE', vatId: 'DE123456789' };
 const base = (over: Partial<FinalizationInput> = {}): FinalizationInput => ({
@@ -132,7 +132,7 @@ describe('finalization checks', () => {
   it.each<[string, Partial<FinalizationInput>, string]>([
     ['seller without VAT id (B11, B16)', { seller: { ...seller, vatId: null } }, 'seller_vat_id'],
     ['seller with a VAT number instead of a VAT id', { seller: { ...seller, vatId: '123456789B01' } }, 'seller_vat_id'],
-    ['seller without KVK number (B12)', { seller: { ...seller, kvkNumber: '' } }, 'seller_kvk'],
+    ['seller without KVK number (B12)', { seller: { ...seller, enterpriseNumber: '' } }, 'seller_enterprise_number'],
     ['seller without address (B11)', { seller: { ...seller, city: null } }, 'seller_address'],
     ['buyer without address (B11)', { buyer: { ...nlBuyer, addressLine1: ' ' } }, 'buyer_address'],
     ['buyer without name', { buyer: { ...nlBuyer, name: null } }, 'buyer_name'],

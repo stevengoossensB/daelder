@@ -1,7 +1,8 @@
 import { type Cents } from './money';
 import { type AccountType } from './seed-data';
+import { type VatPeriod, type VatPeriodKind, vatPeriod, vatReturnDueDate } from './periods';
 import { type Rubric, type VatComponent } from './vat';
-import { type RubricTotals, reportedCents, sumByRubric } from './vat-report';
+import { type Grid, type GridTotals, gridContributions, sumGrids } from './vat-report';
 
 /**
  * Reports (SPEC.md 8, PLAN.md fase 6): pure functions over journal lines. Every report reads only
@@ -33,6 +34,8 @@ export interface ReportLine {
   entryDescription: string;
   lineNo: number;
   accountId: string;
+  /** Code of the account, where the report needs it (81, 82 or 83 on the VAT return). */
+  accountCode?: string | null;
   amountCents: Cents;
   description?: string | null;
   vatCodeId?: string | null;
@@ -74,41 +77,24 @@ export function assertPeriod(p: Period): void {
 }
 
 const inPeriod = (date: string, p: Period) => date >= p.from && date <= p.to;
-const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 const toUtc = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
 
-export function quarterOf(date: string): { year: number; quarter: 1 | 2 | 3 | 4 } {
-  assertDate(date);
-  return { year: Number(date.slice(0, 4)), quarter: (Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1) as 1 | 2 | 3 | 4 };
-}
-
-function lastDayOfMonth(year: number, month: number): string {
-  return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-}
-
-export function quarterPeriod(year: number, quarter: number): Period {
-  if (!Number.isInteger(year) || year < 1000 || year > 9999 || ![1, 2, 3, 4].includes(quarter)) throw new ReportError('invalid quarter');
-  const firstMonth = (quarter - 1) * 3 + 1;
-  return { from: `${pad(year, 4)}-${pad(firstMonth)}-01`, to: lastDayOfMonth(year, firstMonth + 2) };
+/** A quarter or month as a report period. */
+export function vatPeriodRange(kind: VatPeriodKind, year: number, number: number): Period {
+  const p = vatPeriod(kind, year, number);
+  return { from: p.start, to: p.end };
 }
 
 export function yearPeriod(year: number): Period {
   if (!Number.isInteger(year) || year < 1000 || year > 9999) throw new ReportError('invalid year');
-  return { from: `${pad(year, 4)}-01-01`, to: `${pad(year, 4)}-12-31` };
+  return { from: `${year}-01-01`, to: `${year}-12-31` };
 }
 
-/** Deadline of the quarterly VAT return: the last day of the month after the quarter, without weekend shift (O9). */
-export function vatReturnDueDate(year: number, quarter: number): string {
-  const end = quarterPeriod(year, quarter).to;
-  const month = Number(end.slice(5, 7)) + 1;
-  return month > 12 ? lastDayOfMonth(year + 1, 1) : lastDayOfMonth(year, month);
-}
-
-/** A period given as from/to, as a quarter of a year, or as a whole year. Exactly one form. */
-export function resolvePeriod(input: { from?: string; to?: string; year?: number; quarter?: number }): Period {
+/** A period given as from/to, as a quarter or month of a year, or as a whole year. Exactly one form. */
+export function resolvePeriod(input: { from?: string; to?: string; year?: number; quarter?: number; month?: number }): Period {
   const byDates = input.from !== undefined || input.to !== undefined;
-  const byYear = input.year !== undefined || input.quarter !== undefined;
-  if (byDates && byYear) throw new ReportError('give either from and to, or year (and quarter)');
+  const byYear = input.year !== undefined || input.quarter !== undefined || input.month !== undefined;
+  if (byDates && byYear) throw new ReportError('give either from and to, or year (and quarter or month)');
   if (byDates) {
     if (input.from === undefined || input.to === undefined) throw new ReportError('give both from and to');
     const p = { from: input.from, to: input.to };
@@ -116,7 +102,14 @@ export function resolvePeriod(input: { from?: string; to?: string; year?: number
     return p;
   }
   if (input.year === undefined) throw new ReportError('give from and to, or a year');
-  return input.quarter === undefined ? yearPeriod(input.year) : quarterPeriod(input.year, input.quarter);
+  if (input.quarter !== undefined && input.month !== undefined) throw new ReportError('give a quarter or a month, not both');
+  try {
+    if (input.quarter !== undefined) return vatPeriodRange('quarter', input.year, input.quarter);
+    if (input.month !== undefined) return vatPeriodRange('month', input.year, input.month);
+  } catch (e) {
+    throw new ReportError(e instanceof Error ? e.message : String(e));
+  }
+  return yearPeriod(input.year);
 }
 
 /** Whole days after the due date (0 when not yet due or without a due date). */
@@ -291,134 +284,74 @@ export function balanceSheet(accounts: readonly ReportAccount[], lines: readonly
 
 // ===== VAT report =====
 
-/** The questions of the return (Dutch, as on the form). */
-export const RUBRIC_LABELS: Record<Rubric | '5a' | 'total', string> = {
-  '1a': 'Leveringen/diensten belast met hoog tarief',
-  '1b': 'Leveringen/diensten belast met laag tarief',
-  '1c': 'Leveringen/diensten belast met overige tarieven, behalve 0%',
-  '1d': 'Privégebruik',
-  '1e': 'Leveringen/diensten belast met 0% of niet bij u belast',
-  '2a': 'Leveringen/diensten waarbij de omzetbelasting naar u is verlegd',
-  '3a': 'Leveringen naar landen buiten de EU (uitvoer)',
-  '3b': 'Leveringen naar of diensten in landen binnen de EU',
-  '3c': 'Installatie/afstandsverkopen binnen de EU',
-  '4a': 'Leveringen/diensten uit landen buiten de EU',
-  '4b': 'Leveringen/diensten uit landen binnen de EU',
-  '5a': 'Verschuldigde omzetbelasting',
-  '5b': 'Voorbelasting',
-  total: 'Totaal te betalen of terug te vragen',
+/** The grids of the periodic VAT return (docs/beslissingen.md BE2). */
+export const GRID_LABELS: Record<Grid, string> = {
+  '00': 'Handelingen onderworpen aan een bijzondere regeling of 0%',
+  '01': 'Handelingen met 6% btw',
+  '02': 'Handelingen met 12% btw',
+  '03': 'Handelingen met 21% btw',
+  '44': 'Diensten in de EU, btw verschuldigd door de medecontractant',
+  '45': 'Handelingen in België, btw verschuldigd door de medecontractant',
+  '46': 'Vrijgestelde intracommunautaire leveringen',
+  '47': 'Uitvoer, andere vrijgestelde handelingen en handelingen in het buitenland',
+  '48': 'Uitgereikte creditnota’s bij 44 en 46',
+  '49': 'Uitgereikte creditnota’s bij de andere handelingen',
+  '81': 'Aankoop van handelsgoederen, grond- en hulpstoffen',
+  '82': 'Aankoop van diensten en diverse goederen',
+  '83': 'Aankoop van bedrijfsmiddelen',
+  '84': 'Ontvangen creditnota’s bij 86 en 88',
+  '85': 'Ontvangen creditnota’s bij de andere aankopen',
+  '86': 'Intracommunautaire verwervingen van goederen',
+  '87': 'Andere inkomende handelingen met verlegging van btw',
+  '88': 'Ontvangen diensten uit de EU met verlegging van btw',
+  '54': 'Verschuldigde btw op 01, 02 en 03',
+  '55': 'Verschuldigde btw op 86 en 88',
+  '56': 'Verschuldigde btw op 87, behalve invoer',
+  '57': 'Verschuldigde btw op invoer met verlegging',
+  '59': 'Aftrekbare btw',
+  '61': 'Btw-regularisaties in het voordeel van de Staat',
+  '62': 'Btw-regularisaties in het voordeel van de aangever',
+  '63': 'Terug te storten btw op ontvangen creditnota’s',
+  '64': 'Terug te krijgen btw op uitgereikte creditnota’s',
 };
 
-/** Rubrics that exist on the return but are not filled in v1 (B1); the report shows them as not supported. */
-export const UNSUPPORTED_RUBRICS: readonly Rubric[] = ['1c', '1d', '3a', '3c'];
+/** 61 is on the form, but no booking of the app fills it. */
+export const UNSUPPORTED_GRIDS: readonly Grid[] = ['61'];
 
 export interface VatDrillLine extends ReportLine {
   vatRubric: Rubric;
   vatComponent: VatComponent;
-  /** What this line adds to its rubric, with the sign of the return. */
-  reportedCents: Cents;
+  /** What this line adds to each grid, with the sign of the return. */
+  contributions: Partial<Record<Grid, Cents>>;
 }
 
-export interface VatReport extends RubricTotals {
+export interface VatReport extends GridTotals {
   period: Period;
-  /** Every line with a rubric and a VAT date in the period: the drill-down. */
+  /** Every line with a tag and a VAT date in the period: the drill-down. */
   lines: VatDrillLine[];
 }
 
 /**
- * The VAT return of a period by VAT date, with exact amounts (whole-euro rounding, B9, belongs to
- * the VAT closing). The drill-down of each rubric adds up to its amount.
+ * The VAT return of a period by VAT date, exact to the cent. The drill-down of each grid adds up to
+ * its amount.
  */
 export function vatReport(lines: readonly ReportLine[], period: Period): VatReport {
   assertPeriod(period);
   const selected: VatDrillLine[] = [];
   for (const l of lines) {
     if (!l.vatRubric || !l.vatComponent || !inPeriod(l.vatDate, period)) continue;
-    selected.push({ ...l, vatRubric: l.vatRubric, vatComponent: l.vatComponent, reportedCents: reportedCents(l) });
+    selected.push({ ...l, vatRubric: l.vatRubric, vatComponent: l.vatComponent, contributions: gridContributions(l) });
   }
   selected.sort((a, b) => (a.vatDate !== b.vatDate ? (a.vatDate < b.vatDate ? -1 : 1) : a.entryNo !== b.entryNo ? a.entryNo - b.entryNo : a.lineNo - b.lineNo));
-  return { period, ...sumByRubric(selected), lines: selected };
+  return { period, ...sumGrids(selected), lines: selected };
 }
 
-/** The lines behind one rubric (both components, or one). */
-export function drillDown(report: VatReport, rubric: Rubric, component?: VatComponent): VatDrillLine[] {
-  return report.lines.filter((l) => l.vatRubric === rubric && (!component || l.vatComponent === component));
-}
-
-// ===== ICP list =====
-
-export interface IcpCustomer {
-  contactId: string | null;
-  name: string | null;
-  vatId: string | null;
-  countryCode: string | null;
-}
-
-export interface IcpLine {
-  amountCents: Cents;
-  vatDate: string;
-  vatRubric?: Rubric | null;
-  vatComponent?: VatComponent | null;
-  customer: IcpCustomer | null;
-}
-
-export interface IcpRow {
-  /** Normalised VAT id of the customer, or null when unknown. */
-  vatId: string | null;
-  countryCode: string | null;
-  name: string | null;
-  contactId: string | null;
-  /** Services to this customer (v1 only books EU services in 3b: VEUD). */
-  servicesCents: Cents;
-}
-
-export interface IcpList {
-  period: Period;
-  items: IcpRow[];
-  /** Equals rubric 3b (base) of the period. */
-  totalCents: Cents;
-  /** 3b without a customer VAT id: must be resolved before the ICP return. */
-  missingVatIdCents: Cents;
-}
-
-export function normalizeVatId(vatId: string | null | undefined): string | null {
-  const v = (vatId ?? '').replace(/[\s.-]/g, '').toUpperCase();
-  return v === '' ? null : v;
-}
-
-/**
- * Rubric 3b per customer VAT id per period, for the ICP return (B6, B29: it must match 3b; a credit note
- * counts negative in its own period). The ICP return
- * itself is filed outside the app.
- */
-export function icpList(lines: readonly IcpLine[], period: Period): IcpList {
-  assertPeriod(period);
-  const groups = new Map<string, IcpRow>();
-  for (const l of lines) {
-    if (l.vatRubric !== '3b' || l.vatComponent !== 'base' || !inPeriod(l.vatDate, period)) continue;
-    const vatId = normalizeVatId(l.customer?.vatId);
-    const key = vatId ? `vat:${vatId}` : l.customer?.contactId ? `contact:${l.customer.contactId}` : 'unknown';
-    let row = groups.get(key);
-    if (!row) {
-      row = {
-        vatId,
-        countryCode: vatId && /^[A-Z]{2}/.test(vatId) ? vatId.slice(0, 2) : (l.customer?.countryCode ?? null),
-        name: l.customer?.name ?? null,
-        contactId: l.customer?.contactId ?? null,
-        servicesCents: 0,
-      };
-      groups.set(key, row);
-    }
-    row.servicesCents = sum([row.servicesCents, reportedCents(l)]);
-  }
-  const items = [...groups.values()].sort((a, b) => {
-    if (!a.vatId !== !b.vatId) return a.vatId ? -1 : 1;
-    const ka = a.vatId ?? a.contactId ?? '';
-    const kb = b.vatId ?? b.contactId ?? '';
-    return ka < kb ? -1 : ka > kb ? 1 : 0;
+/** The lines behind one grid, with what each adds to it. */
+export function drillDown(report: VatReport, grid: Grid): (VatDrillLine & { reportedCents: Cents })[] {
+  return report.lines.flatMap((l) => {
+    const cents = l.contributions[grid];
+    return cents === undefined ? [] : [{ ...l, reportedCents: cents }];
   });
-  const missing = items.filter((i) => !i.vatId);
-  return { period, items, totalCents: sum(items.map((i) => i.servicesCents)), missingVatIdCents: sum(missing.map((i) => i.servicesCents)) };
 }
 
 // ===== Open items =====
@@ -541,11 +474,8 @@ export interface VatReturnInput {
   filedOn: string | null;
 }
 
-export interface QuarterStatus {
-  quarter: 1 | 2 | 3 | 4;
-  from: string;
-  to: string;
-  /** Entries with VAT lines are refused (quarter closed after the return). */
+export interface VatPeriodStatus extends VatPeriod {
+  /** Entries with VAT lines are refused (period closed after the return). */
   vatLocked: boolean;
   /** Every entry is refused (year closed). */
   fullLocked: boolean;
@@ -556,7 +486,8 @@ export interface QuarterStatus {
 export interface PeriodStatus {
   year: number;
   yearClosed: { closedAt: string } | null;
-  quarters: QuarterStatus[];
+  /** Four quarters, twelve months, or a mix in a year in which the business switched. */
+  periods: VatPeriodStatus[];
 }
 
 function addDay(date: string): string {
@@ -574,25 +505,27 @@ function covered(locks: readonly PeriodLockInput[], p: Period): boolean {
   return next > p.to;
 }
 
-/** Per quarter of the year: VAT lock, full lock and the VAT return, read from period locks, VAT returns and year closings. */
+/** Per VAT period of the year: VAT lock, full lock and the VAT return, read from period locks, VAT returns and year closings. */
 export function periodStatus(
   year: number,
+  periods: readonly VatPeriod[],
   locks: readonly PeriodLockInput[],
   returns: readonly VatReturnInput[],
   closings: readonly { year: number; closedAt: string }[],
 ): PeriodStatus {
   const closing = closings.find((c) => c.year === year);
-  const quarters = ([1, 2, 3, 4] as const).map((quarter) => {
-    const p = quarterPeriod(year, quarter);
-    return {
-      quarter,
-      from: p.from,
-      to: p.to,
-      vatLocked: covered(locks.filter((l) => l.kind === 'vat'), p),
-      fullLocked: covered(locks.filter((l) => l.kind === 'full'), p),
-      vatReturn: returns.find((r) => r.periodStart === p.from) ?? null,
-      returnDueDate: vatReturnDueDate(year, quarter),
-    };
-  });
-  return { year, yearClosed: closing ? { closedAt: closing.closedAt } : null, quarters };
+  return {
+    year,
+    yearClosed: closing ? { closedAt: closing.closedAt } : null,
+    periods: periods.map((v) => {
+      const p = { from: v.start, to: v.end };
+      return {
+        ...v,
+        vatLocked: covered(locks.filter((l) => l.kind === 'vat'), p),
+        fullLocked: covered(locks.filter((l) => l.kind === 'full'), p),
+        vatReturn: returns.find((r) => r.periodStart === v.start && r.periodEnd === v.end) ?? null,
+        returnDueDate: vatReturnDueDate(v),
+      };
+    }),
+  };
 }

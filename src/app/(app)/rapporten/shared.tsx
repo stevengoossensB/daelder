@@ -5,7 +5,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDateNl, isIsoDate } from '@/core/sales-invoice';
-import { todayInNetherlands } from '@/services/reports';
+import { todayInBelgium } from '@/services/reports';
 
 /** Where a journal entry or line comes from, as a link to the page of that record when one exists. */
 export function sourceHref(sourceType: string, sourceId: string | null | undefined): string | null {
@@ -55,7 +55,7 @@ export function param(p: Params, key: string): string | undefined {
 }
 
 export function currentYear(): number {
-  return Number(todayInNetherlands().slice(0, 4));
+  return Number(todayInBelgium().slice(0, 4));
 }
 
 export function parseYear(p: Params, key = 'jaar'): number {

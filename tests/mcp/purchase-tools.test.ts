@@ -47,7 +47,7 @@ beforeAll(async () => {
   server = await startAppServer();
   A = await createTenant('MCP Inkoop A');
   B = await createTenant('MCP Inkoop B');
-  extractorAnswers(answer({ supplier: { name: 'Leverancier van B', vat_id: 'NL000000003B03', kvk_number: null, country_code: 'NL', iban: null } }));
+  extractorAnswers(answer({ supplier: { name: 'Leverancier van B', vat_id: 'NL000000003B03', enterprise_number: null, country_code: 'NL', iban: null } }));
   b.draft = (await uploadPurchaseDocument(B.ctx, { filename: 'b.pdf', bytes: pdfBytes() })).id;
   const booked = await uploadPurchaseDocument(B.ctx, { filename: 'b2.pdf', bytes: pdfBytes() });
   await updatePurchaseDocumentDraft(B.ctx, { id: booked.id, newSupplier: { companyName: 'Leverancier van B' } });

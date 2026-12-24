@@ -66,9 +66,9 @@ const booking = z
         vat_code_id: uuid.nullable().default(null).describe('Btw-code (list_vat_codes); de btw wordt uit het bedrag gehaald. Zonder factuur geeft btw een waarschuwing.'),
       })
       .strict(),
-    z.object({ type: z.literal('private') }).strict().describe('Privé-opname (betaling) of privéstorting (ontvangst).'),
+    z.object({ type: z.literal('private') }).strict().describe('Privé-opname (betaling) of privéstorting (ontvangst); bij een vennootschap de rekening-courant van de bestuurder.'),
     z.object({ type: z.literal('transfer') }).strict().describe('Overboeking tussen eigen rekeningen, via Kruisposten.'),
-    z.object({ type: z.literal('vat_payment') }).strict().describe('Betaling of teruggaaf van btw, op Btw-afdracht.'),
+    z.object({ type: z.literal('vat_payment') }).strict().describe('Betaling of teruggaaf van btw, op de Btw-rekening.'),
   ])
   .describe('Hoe de transactie wordt geboekt.');
 

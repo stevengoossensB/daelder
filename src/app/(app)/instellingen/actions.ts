@@ -17,7 +17,7 @@ export interface CompanyValues {
   postalCode: string;
   city: string;
   countryCode: string;
-  kvkNumber: string;
+  enterpriseNumber: string;
   vatId: string;
   iban: string;
   email: string;

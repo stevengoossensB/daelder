@@ -5,7 +5,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { RUBRICS, type Rubric } from '@/core/vat';
 import { requireSessionCtx } from '@/lib/session';
-import { getVatReport, todayInNetherlands } from '@/services/reports';
+import { getVatReport, todayInBelgium } from '@/services/reports';
 import { FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, param, parseYear, qs } from '../shared';
 
 export const metadata: Metadata = { title: 'Btw-overzicht' };
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: 'Btw-overzicht' };
 const RUBRIC_SET = new Set<string>(RUBRICS);
 
 function currentQuarter(): number {
-  return Math.floor((Number(todayInNetherlands().slice(5, 7)) - 1) / 3) + 1;
+  return Math.floor((Number(todayInBelgium().slice(5, 7)) - 1) / 3) + 1;
 }
 
 export default async function BtwPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -246,7 +246,7 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
           <TableHeader>
             <TableRow>
               <TableHead className="@max-xl/main:hidden">Land</TableHead>
-              <TableHead className="@max-xl/main:pl-0">Btw-id</TableHead>
+              <TableHead className="@max-xl/main:pl-0">Btw-nummer</TableHead>
               <TableHead>Klant</TableHead>
               <TableHead className="text-right">Diensten</TableHead>
             </TableRow>

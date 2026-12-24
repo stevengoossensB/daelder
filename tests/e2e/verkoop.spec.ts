@@ -33,8 +33,8 @@ test('sales invoice from draft to final with journal entry, pdf and credit note'
   await page.getByLabel('Adres', { exact: true }).fill('Dorpsstraat 1');
   await page.getByLabel('Postcode', { exact: true }).fill('1234 AB');
   await page.getByLabel('Plaats', { exact: true }).fill('Utrecht');
-  await page.getByLabel('KVK-nummer').fill('12345678');
-  await page.getByLabel('Btw-id').fill('NL123456789B01');
+  await page.getByLabel('ondernemingsnummer').fill('12345678');
+  await page.getByLabel('Btw-nummer').fill('NL123456789B01');
   await page.getByRole('button', { name: 'Bedrijfsgegevens opslaan' }).click();
   await expect(page.getByTestId('form-success').first()).toHaveText('Bedrijfsgegevens opgeslagen.');
 
@@ -93,7 +93,7 @@ test('sales invoice from draft to final with journal entry, pdf and credit note'
   expect((await pdf.body()).subarray(0, 4).toString('latin1')).toBe('%PDF');
 
   // Credit note
-  await page.getByRole('button', { name: 'Creditfactuur maken' }).click();
+  await page.getByRole('button', { name: 'Creditnota maken' }).click();
   await expect(page).toHaveURL(/\/verkoop\/[0-9a-f-]{36}$/);
   await expect(page).not.toHaveURL(new RegExp(invoiceId));
   const creditId = page.url().split('/').pop()!;

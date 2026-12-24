@@ -1,3 +1,5 @@
+import { isValidEnterpriseNumber, isValidVatId, normalizeEnterpriseNumber } from '@/core/identifiers';
+
 /**
  * Cleaning and checking of the company details as typed into a form. Pure, so that the Settings
  * action, the first setup action and the setup screen in the browser apply the same rules.
@@ -9,14 +11,14 @@ export const blank = (s: string): string | null => {
   return t === '' ? null : t;
 };
 
-/** Like blank, without spaces and dots and in upper case (btw-id, IBAN). */
+/** Like blank, without spaces and dots and in upper case (btw-nummer, IBAN). */
 const compact = (s: string): string | null => {
   const t = s.replace(/[\s.]/g, '').toUpperCase();
   return t === '' ? null : t;
 };
 
 export interface CompanyIdentifiers {
-  kvkNumber: string;
+  enterpriseNumber: string;
   vatId: string;
   iban: string;
   email: string;
@@ -28,13 +30,16 @@ export type CompanyIdentifierResult =
 
 export function parseCompanyIdentifiers(values: CompanyIdentifiers): CompanyIdentifierResult {
   const fail = (field: keyof CompanyIdentifiers, error: string) => ({ ok: false as const, field, error });
-  const kvkNumber = blank(values.kvkNumber);
-  if (kvkNumber !== null && !/^\d{8}$/.test(kvkNumber)) return fail('kvkNumber', 'Een KVK-nummer bestaat uit 8 cijfers.');
+  const typedNumber = blank(values.enterpriseNumber);
+  const enterpriseNumber = typedNumber === null ? null : normalizeEnterpriseNumber(typedNumber);
+  if (typedNumber !== null && (enterpriseNumber === null || !isValidEnterpriseNumber(enterpriseNumber))) {
+    return fail('enterpriseNumber', 'Ongeldig ondernemingsnummer, bijvoorbeeld 0123.456.749.');
+  }
   const vatId = compact(values.vatId);
-  if (vatId !== null && !/^[A-Z]{2}[0-9A-Z+*]{2,13}$/.test(vatId)) return fail('vatId', 'Ongeldig btw-id, bijvoorbeeld NL123456789B01.');
+  if (vatId !== null && !isValidVatId(vatId)) return fail('vatId', 'Ongeldig btw-nummer, bijvoorbeeld BE0123456749.');
   const iban = compact(values.iban);
   if (iban !== null && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) return fail('iban', 'Ongeldig IBAN.');
   const email = blank(values.email);
   if (email !== null && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('email', 'Ongeldig e-mailadres.');
-  return { ok: true, data: { kvkNumber, vatId, iban, email } };
+  return { ok: true, data: { enterpriseNumber, vatId, iban, email } };
 }

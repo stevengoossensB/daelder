@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isEuCountry, vatIdCountry } from './identifiers';
 import { type Cents, assertCents, divRoundHalfAwayFromZero, formatEuro, sumCents } from './money';
 import { type PurchaseLine, statedVatPerCode } from './postings';
 import { isIsoDate } from './sales-invoice';
@@ -33,7 +34,7 @@ export function percentToBps(text: string): number {
 
 // ===== The extraction schema (what the API must answer) =====
 
-export const EXTRACTION_PROMPT_VERSION = 'purchase-2026-11-11';
+export const EXTRACTION_PROMPT_VERSION = 'purchase-be-2026-12-24';
 
 const amount = z.string().regex(DECIMAL).describe('Bedrag als decimale tekst met een punt, bijvoorbeeld "1249.95" of "-5.25".');
 const isoDate = z.iso.date().describe('Datum als jjjj-mm-dd.');
@@ -44,12 +45,12 @@ const isoDate = z.iso.date().describe('Datum als jjjj-mm-dd.');
  */
 export const extractionAnswerSchema = z
   .object({
-    document_type: z.enum(['receipt', 'invoice', 'credit_note', 'other']).describe('receipt: kassabon of pinbon; invoice: factuur; credit_note: creditfactuur.'),
+    document_type: z.enum(['receipt', 'invoice', 'credit_note', 'other']).describe('receipt: kassabon of pinbon; invoice: factuur; credit_note: creditnota.'),
     supplier: z
       .object({
         name: z.string().nullable().describe('Naam van de leverancier (verkoper), niet van de klant.'),
-        vat_id: z.string().nullable().describe('Btw-id van de leverancier, zonder spaties.'),
-        kvk_number: z.string().nullable().describe('KVK-nummer van de leverancier (alleen Nederlandse bedrijven).'),
+        vat_id: z.string().nullable().describe('Btw-nummer van de leverancier, zonder spaties.'),
+        enterprise_number: z.string().nullable().describe('Ondernemingsnummer van de leverancier (alleen Belgische bedrijven), tien cijfers.'),
         country_code: z.string().regex(/^[A-Z]{2}$/).nullable().describe('Land van de leverancier als ISO 3166-1 alpha-2.'),
         iban: z.string().nullable().describe('IBAN van de leverancier, zonder spaties.'),
       })
@@ -65,7 +66,7 @@ export const extractionAnswerSchema = z
       .array(
         z
           .object({
-            rate_percent: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/).describe('Btw-percentage, bijvoorbeeld "21" of "9".'),
+            rate_percent: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/).describe('Btw-percentage, bijvoorbeeld "21" of "6".'),
             base_amount: amount.describe('Bedrag exclusief btw voor dit tarief.'),
             vat_amount: amount.describe('Btw-bedrag voor dit tarief zoals op het stuk.'),
           })
@@ -75,7 +76,7 @@ export const extractionAnswerSchema = z
     vat_treatment: z
       .enum(['charged', 'reverse_charge', 'intra_community', 'none', 'foreign_vat'])
       .describe(
-        'charged: Nederlandse btw berekend; reverse_charge: btw verlegd; intra_community: intracommunautaire levering of dienst met 0%; none: geen btw op het stuk; foreign_vat: btw van een ander land dan Nederland.',
+        'charged: Belgische btw berekend; reverse_charge: btw verlegd; intra_community: intracommunautaire levering of dienst met 0%; none: geen btw op het stuk; foreign_vat: btw van een ander land dan België.',
       ),
     supply_type: z.enum(['goods', 'services', 'mixed', 'unknown']),
     customer_details_on_document: z.boolean().describe('Staan naam en adres van de klant (de koper) op het stuk?'),
@@ -88,7 +89,7 @@ export type VatTreatment = ExtractionAnswer['vat_treatment'];
 
 export interface ParsedExtraction {
   documentType: ExtractionAnswer['document_type'];
-  supplier: { name: string | null; vatId: string | null; kvkNumber: string | null; countryCode: string | null; iban: string | null };
+  supplier: { name: string | null; vatId: string | null; enterpriseNumber: string | null; countryCode: string | null; iban: string | null };
   invoiceNumber: string | null;
   invoiceDate: string | null;
   deliveryDate: string | null;
@@ -121,7 +122,7 @@ export function parseExtraction(raw: unknown): ExtractionParseResult {
       supplier: {
         name: blank(a.supplier.name),
         vatId: blank(a.supplier.vat_id),
-        kvkNumber: blank(a.supplier.kvk_number),
+        enterpriseNumber: blank(a.supplier.enterprise_number),
         countryCode: a.supplier.country_code,
         iban: blank(a.supplier.iban),
       },
@@ -145,7 +146,7 @@ export function parseExtraction(raw: unknown): ExtractionParseResult {
 export function emptyExtraction(): ParsedExtraction {
   return {
     documentType: 'invoice',
-    supplier: { name: null, vatId: null, kvkNumber: null, countryCode: null, iban: null },
+    supplier: { name: null, vatId: null, enterpriseNumber: null, countryCode: null, iban: null },
     invoiceNumber: null,
     invoiceDate: null,
     deliveryDate: null,
@@ -166,25 +167,19 @@ export function emptyExtraction(): ParsedExtraction {
 export type PurchaseLineDraft = PurchaseLine;
 
 export interface PurchaseWarning {
-  code: 'simplified_invoice_over_limit' | 'totals_mismatch' | 'prepayment_settled' | 'foreign_vat' | 'foreign_currency' | 'unknown_rate' | 'vat_not_found' | 'import_of_goods' | 'duplicate_invoice_number' | 'duplicate_date_amount';
+  code: 'no_customer_details' | 'totals_mismatch' | 'prepayment_settled' | 'foreign_vat' | 'foreign_currency' | 'unknown_rate' | 'vat_not_found' | 'import_of_goods' | 'duplicate_invoice_number' | 'duplicate_date_amount';
   message: string;
   /** The other document a duplicate warning is about. */
   purchaseDocumentId?: string;
 }
 
-export const EU_COUNTRIES: ReadonlySet<string> = new Set([
-  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
-]);
-
-/** B18: a simplified invoice (receipt) is valid up to EUR 100 incl. VAT. Warns, never blocks. */
-export const SIMPLIFIED_INVOICE_LIMIT_CENTS = 10000;
-
+/** The VAT on a receipt without the customer's details cannot be deducted (BE13). Warns, never blocks. */
 export function purchaseWarnings(input: { totalCents: Cents; customerDetailsOnDocument: boolean | null }): PurchaseWarning[] {
-  if (input.customerDetailsOnDocument === false && Math.abs(input.totalCents) > SIMPLIFIED_INVOICE_LIMIT_CENTS) {
+  if (input.customerDetailsOnDocument === false && input.totalCents !== 0) {
     return [
       {
-        code: 'simplified_invoice_over_limit',
-        message: `Boven ${formatEuro(SIMPLIFIED_INVOICE_LIMIT_CENTS)} moet een factuur je naam en adres bevatten; een kassabon is dan niet genoeg voor de btw-aftrek. Vraag zo nodig een factuur op naam.`,
+        code: 'no_customer_details',
+        message: 'Je gegevens staan niet op het stuk. Een kasticket volstaat niet om btw af te trekken: vraag een factuur op naam met je btw-nummer.',
       },
     ];
   }
@@ -200,16 +195,16 @@ function findCode(codes: ReadonlyMap<string, VatCodeDef>, preferred: string, mat
 }
 
 function reverseChargeCode(e: ParsedExtraction, codes: ReadonlyMap<string, VatCodeDef>): { code: string | null; warning?: PurchaseWarning } {
-  const country = e.supplier.countryCode;
+  const country = e.supplier.countryCode ?? (e.supplier.vatId ? vatIdCountry(e.supplier.vatId.toUpperCase()) : null);
   const rc = (c: VatCodeDef) => c.mechanism === 'reverse_charge';
-  if (country === 'NL') return { code: findCode(codes, 'IVERL', (c) => rc(c) && c.baseRubric === '2a') };
-  if (country && !EU_COUNTRIES.has(country)) {
+  if (country === 'BE') return { code: findCode(codes, 'IVERL', (c) => rc(c) && c.baseRubric === '87' && c.vatRubric === '56') };
+  if (country && !isEuCountry(country)) {
     if (e.supplyType === 'goods') {
-      return { code: null, warning: { code: 'import_of_goods', message: 'Invoer van goederen van buiten de EU wordt niet ondersteund; controleer de btw-behandeling (de invoerbtw staat op het aangiftebiljet van de vervoerder).' } };
+      return { code: null, warning: { code: 'import_of_goods', message: 'Invoer van goederen van buiten de EU: de btw staat op het invoerdocument van de vervoerder. Heb je een vergunning voor verlegging (ET 14.000), kies dan zelf de code IINV.' } };
     }
-    return { code: findCode(codes, 'IBEUD', (c) => rc(c) && c.baseRubric === '4a') };
+    return { code: findCode(codes, 'IBEUD', (c) => rc(c) && c.baseRubric === '87' && c.vatRubric === '56') };
   }
-  return e.supplyType === 'goods' ? { code: findCode(codes, 'IEUG', (c) => rc(c) && c.baseRubric === '4b') } : { code: findCode(codes, 'IEUD', (c) => rc(c) && c.baseRubric === '4b') };
+  return e.supplyType === 'goods' ? { code: findCode(codes, 'IEUG', (c) => rc(c) && c.baseRubric === '86') } : { code: findCode(codes, 'IEUD', (c) => rc(c) && c.baseRubric === '88') };
 }
 
 /**
@@ -237,6 +232,8 @@ export function proposePurchase(input: {
   if (!noVat) throw new Error('No purchase VAT code without deduction');
   const gross = (base: Cents, vat: Cents): PurchaseLineDraft => ({ description, accountId, vatCode: noVat, amountCents: signed(base + vat) });
 
+  const charged = (c: VatCodeDef) => c.mechanism === 'charged' && c.deductibleBps === 10000;
+
   let lines: PurchaseLineDraft[] = [];
   const vatBase = e.vatLines.length ? sumCents(e.vatLines.map((l) => l.baseCents)) : e.totalCents;
 
@@ -244,7 +241,7 @@ export function proposePurchase(input: {
     case 'charged': {
       if (e.vatLines.length === 0) {
         if (e.totalCents === 0) {
-          lines = [{ description, accountId, vatCode: findCode(codes, 'I21', (c) => c.mechanism === 'charged') ?? noVat, amountCents: 0 }];
+          lines = [{ description, accountId, vatCode: findCode(codes, 'I21', charged) ?? noVat, amountCents: 0 }];
         } else {
           lines = [gross(e.totalCents, 0)];
           warnings.push({ code: 'vat_not_found', message: 'Er is geen btw gevonden op het stuk; het bedrag is zonder aftrek voorgesteld. Vul de btw in als die er wel op staat.' });
@@ -252,9 +249,9 @@ export function proposePurchase(input: {
         break;
       }
       for (const l of e.vatLines) {
-        const code: string | null = l.rateBps === 0 ? noVat : findCode(codes, l.rateBps === 2100 ? 'I21' : 'I9', (c) => c.mechanism === 'charged' && c.rateBps === l.rateBps);
+        const code: string | null = l.rateBps === 0 ? noVat : findCode(codes, `I${l.rateBps / 100}`, (c) => charged(c) && c.rateBps === l.rateBps);
         if (!code) {
-          warnings.push({ code: 'unknown_rate', message: `Het tarief ${l.rateBps / 100}% is geen Nederlands btw-tarief; het bedrag is zonder aftrek voorgesteld.` });
+          warnings.push({ code: 'unknown_rate', message: `Het tarief ${l.rateBps / 100}% is geen Belgisch btw-tarief; het bedrag is zonder aftrek voorgesteld.` });
           lines.push(gross(l.baseCents, l.vatCents));
         } else if (code === noVat) {
           lines.push(gross(l.baseCents, l.vatCents));
@@ -265,13 +262,13 @@ export function proposePurchase(input: {
       break;
     }
     case 'foreign_vat':
-      warnings.push({ code: 'foreign_vat', message: 'Buitenlandse btw is niet aftrekbaar in de Nederlandse aangifte; het bedrag inclusief btw gaat naar de kosten.' });
+      warnings.push({ code: 'foreign_vat', message: 'Buitenlandse btw is niet aftrekbaar in de Belgische aangifte; het bedrag inclusief btw gaat naar de kosten.' });
       lines = [gross(e.totalCents, 0)];
       break;
     case 'none':
     case 'reverse_charge':
     case 'intra_community': {
-      const foreignSupplier = e.supplier.countryCode !== null && e.supplier.countryCode !== 'NL';
+      const foreignSupplier = e.supplier.countryCode !== null && e.supplier.countryCode !== 'BE';
       if (e.vatTreatment === 'none' && !foreignSupplier) {
         lines = [gross(e.totalCents, 0)];
         break;
@@ -283,17 +280,23 @@ export function proposePurchase(input: {
     }
   }
 
-  // An account without deduction (horeca, B20) beats the rate on the document; a remembered reverse
+  // An account without deduction (restaurant) or with a limited one (car) beats the rate on the
+  // document (BE4); a remembered reverse
   // charge code decides between goods and services. A remembered code never removes a deduction
   // the document shows: a supplier once booked without VAT may charge VAT later.
   const remembered = input.remembered?.vatCode ? codes.get(input.remembered.vatCode) : undefined;
   const accountCode = input.remembered?.accountVatCode ? codes.get(input.remembered.accountVatCode) : undefined;
+  const limited = accountCode?.direction === 'purchase' && accountCode.mechanism === 'charged' && accountCode.deductibleBps < 10000 ? accountCode : undefined;
   const noDeduction = accountCode?.direction === 'purchase' && accountCode.mechanism === 'none';
   lines = lines.map((l) => {
     const current = codes.get(l.vatCode);
     if (!current) return l;
     if (noDeduction && current.mechanism === 'charged') {
       return { description: l.description, accountId: l.accountId, vatCode: accountCode.code, amountCents: l.amountCents + (l.vatCents ?? 0) };
+    }
+    if (limited && charged(current)) {
+      const code = findCode(codes, limited.code, (c) => c.mechanism === 'charged' && c.deductibleBps === limited.deductibleBps && c.rateBps === current.rateBps);
+      return code ? { ...l, vatCode: code } : l;
     }
     if (remembered?.direction === 'purchase' && remembered.mechanism === 'reverse_charge' && current.mechanism === 'reverse_charge') return { ...l, vatCode: remembered.code };
     return l;
@@ -378,7 +381,7 @@ export function rememberedDefaults(lines: readonly { accountId: string; vatCode:
 
 // ===== Matching the supplier =====
 
-const LEGAL_FORMS = new Set(['bv', 'nv', 'vof', 'cv', 'gmbh', 'ag', 'kg', 'sarl', 'sa', 'sas', 'srl', 'spa', 'ltd', 'limited', 'inc', 'llc', 'plc', 'bvba', 'ab', 'as', 'oy', 'co', 'corp']);
+const LEGAL_FORMS = new Set(['bv', 'nv', 'vof', 'cv', 'srl', 'sprl', 'commv', 'scs', 'gmbh', 'ag', 'kg', 'sarl', 'sa', 'sas', 'spa', 'ltd', 'limited', 'inc', 'llc', 'plc', 'bvba', 'ab', 'as', 'oy', 'co', 'corp']);
 
 export function normalizeCompanyName(name: string): string {
   const tokens = name
@@ -400,20 +403,20 @@ export function normalizeCompanyName(name: string): string {
 
 const normalizeId = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-/** The contact for an extracted supplier: on VAT id, then KVK number, then normalized name. */
+/** The contact for an extracted supplier: on VAT id, then enterprise number, then normalized name. */
 export function matchSupplier(
   supplier: ParsedExtraction['supplier'],
-  contacts: readonly { id: string; companyName: string; vatId: string | null; kvkNumber: string | null }[],
-): { contactId: string; matchedOn: 'vat_id' | 'kvk_number' | 'name' } | null {
+  contacts: readonly { id: string; companyName: string; vatId: string | null; enterpriseNumber: string | null }[],
+): { contactId: string; matchedOn: 'vat_id' | 'enterprise_number' | 'name' } | null {
   if (supplier.vatId) {
     const v = normalizeId(supplier.vatId);
     const c = contacts.find((x) => x.vatId && normalizeId(x.vatId) === v);
     if (c) return { contactId: c.id, matchedOn: 'vat_id' };
   }
-  if (supplier.kvkNumber) {
-    const k = supplier.kvkNumber.replace(/\D/g, '');
-    const c = k ? contacts.find((x) => x.kvkNumber && x.kvkNumber.replace(/\D/g, '') === k) : undefined;
-    if (c) return { contactId: c.id, matchedOn: 'kvk_number' };
+  if (supplier.enterpriseNumber) {
+    const k = supplier.enterpriseNumber.replace(/\D/g, '');
+    const c = k ? contacts.find((x) => x.enterpriseNumber && x.enterpriseNumber.replace(/\D/g, '') === k) : undefined;
+    if (c) return { contactId: c.id, matchedOn: 'enterprise_number' };
   }
   if (supplier.name) {
     const n = normalizeCompanyName(supplier.name);

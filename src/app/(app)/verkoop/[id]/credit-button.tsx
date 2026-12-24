@@ -23,7 +23,7 @@ export function CreditButton({ invoiceId }: { invoiceId: string }) {
           });
         }}
       >
-        Creditfactuur maken
+        Creditnota maken
       </Button>
       <FormError error={error} />
     </>

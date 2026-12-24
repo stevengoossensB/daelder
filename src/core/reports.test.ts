@@ -329,10 +329,10 @@ describe('ICP list (rubric 3b per customer)', () => {
   });
 
   it('3b without a known customer VAT id is listed apart and counted as missing', () => {
-    const icp = icpList([l3b(-40000, '2026-02-02', null), l3b(-1000, '2026-02-03', customer(null, 'Zonder btw-id', 'c9'))], quarterPeriod(2026, 1));
+    const icp = icpList([l3b(-40000, '2026-02-02', null), l3b(-1000, '2026-02-03', customer(null, 'Zonder btw-nummer', 'c9'))], quarterPeriod(2026, 1));
     expect(icp.items).toEqual([
       { vatId: null, countryCode: null, name: null, contactId: null, servicesCents: 40000 },
-      { vatId: null, countryCode: 'DE', name: 'Zonder btw-id', contactId: 'c9', servicesCents: 1000 },
+      { vatId: null, countryCode: 'DE', name: 'Zonder btw-nummer', contactId: 'c9', servicesCents: 1000 },
     ]);
     expect(icp).toMatchObject({ totalCents: 41000, missingVatIdCents: 41000 });
   });

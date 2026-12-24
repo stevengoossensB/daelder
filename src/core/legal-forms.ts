@@ -1,16 +1,15 @@
 /**
- * The legal forms the onboarding shows. Only the sole proprietorship works: the standard ledger schema,
- * private bookings and the year closing are made for it. The others are listed so that people know
- * before they start; the database refuses them too (administrations_legal_form_check).
+ * The legal forms of the onboarding. The database knows two: they decide the equity accounts and what
+ * the year closing does (docs/beslissingen.md BE7).
  */
-export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship'] as const;
+export const SUPPORTED_LEGAL_FORMS = ['company', 'sole_proprietorship'] as const;
 export type LegalForm = (typeof SUPPORTED_LEGAL_FORMS)[number];
 
 export const LEGAL_FORMS: { id: string; name: string; description: string }[] = [
-  { id: 'sole_proprietorship', name: 'Eenmanszaak', description: 'Eén eigenaar, ook als je zzp’er bent' },
-  { id: 'partnership', name: 'Vof of maatschap', description: 'Samen met een of meer vennoten' },
-  { id: 'private_limited', name: 'Bv', description: 'Ook als holding' },
-  { id: 'foundation_or_association', name: 'Stichting of vereniging', description: 'Zonder eigenaar' },
+  { id: 'company', name: 'Vennootschap', description: 'BV, NV, CV of een andere vennootschap die een balans neerlegt, ook als holding' },
+  { id: 'sole_proprietorship', name: 'Eenmanszaak', description: 'Zelfstandige in hoofd- of bijberoep, ook met een vrij beroep' },
+  { id: 'partnership', name: 'Maatschap', description: 'Samen met een of meer vennoten, zonder rechtspersoon' },
+  { id: 'foundation_or_association', name: 'Vzw of stichting', description: 'Zonder winstuitkering' },
 ];
 
 export function isSupportedLegalForm(id: string): id is LegalForm {

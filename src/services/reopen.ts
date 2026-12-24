@@ -1,12 +1,12 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { quarterOf, quarterRange } from '@/core/vat-closing';
+import { type VatPeriod, vatPeriodCode, vatPeriodFromRange, vatPeriodLabel } from '@/core/periods';
 import { insertJournalEntry } from '@/db/journal-store';
 import { auditLog, fiscalYearClosings, journalEntries, journalLines, periodLocks, vatReturns } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { ServiceError, newRequestId } from './context';
 
 /**
- * Reopening a closed fiscal year or VAT quarter (docs/voorstel-heropenen.md, B65-B68). Runs under the owner
+ * Reopening a closed fiscal year or VAT period (docs/voorstel-heropenen.md, B65-B68). Runs under the owner
  * role from scripts/reopen.ts only: the app role has no right to do this, and neither the UI nor MCP offers
  * it. Never imported by the app runtime.
  *
@@ -15,7 +15,7 @@ import { ServiceError, newRequestId } from './context';
  * same rules again. Must run as one plain transaction, without savepoints.
  */
 
-export type ReopenTarget = { kind: 'year'; year: number } | { kind: 'quarter'; year: number; quarter: number };
+export type ReopenTarget = { kind: 'year'; year: number } | { kind: 'vat'; period: VatPeriod };
 
 export interface ReopenInput {
   administrationId: string;
@@ -23,7 +23,7 @@ export interface ReopenInput {
   email: string;
   reason: string;
   target: ReopenTarget;
-  /** Quarter only: the user states that the return was not filed (an empty filing date does not prove that). */
+  /** VAT period only: the user states that the return was not filed (an empty filing date does not prove that). */
   notFiled?: boolean;
 }
 
@@ -35,7 +35,7 @@ export interface ReopenReport {
   reversal: { entryNo: number; reversesEntryNo: number; date: string } | null;
   /** The accounts of the closing entry, with their balance on the last day of the period. Debit positive. */
   accounts: { code: string; name: string; beforeCents: number; afterCents: number }[];
-  /** Quarter only: bookings on Btw-afdracht after the quarter. A payment of this VAT means the return was filed. */
+  /** VAT period only: bookings on Btw-rekening after the period. A payment of this VAT means the return was filed. */
   settlementEntries: { entryNo: number; date: string; description: string; amountCents: number }[];
   notes: string[];
 }
@@ -62,7 +62,10 @@ async function lastFullLock(tx: Tx, administrationId: string, from: string): Pro
 }
 
 interface Closed {
+  /** Starts a sentence. */
   label: string;
+  /** Within a sentence. */
+  name: string;
   start: string;
   end: string;
   closedAt: Date;
@@ -89,21 +92,21 @@ async function findYear(tx: Tx, administrationId: string, year: number): Promise
     .from(periodLocks)
     .where(and(eq(periodLocks.administrationId, administrationId), eq(periodLocks.kind, 'full'), eq(periodLocks.startDate, start), eq(periodLocks.endDate, end), isNull(periodLocks.releasedAt)));
   if (!lock) throw invalid(`${label} is niet afgesloten via een jaarafsluiting met een slot van 01-01 t/m 31-12 en kan zo niet worden heropend.`);
-  return { label, start, end, closedAt: closing.closedAt, lockId: lock.id, ref: { fiscalYearClosingId: closing.id } };
+  return { label, name: `boekjaar ${year}`, start, end, closedAt: closing.closedAt, lockId: lock.id, ref: { fiscalYearClosingId: closing.id } };
 }
 
-async function findQuarter(tx: Tx, input: ReopenInput, year: number, quarter: number): Promise<Closed> {
-  const { start, end } = quarterRange(year, quarter);
-  const label = `Q${quarter} ${year}`;
+async function findVatPeriod(tx: Tx, input: ReopenInput, period: VatPeriod): Promise<Closed> {
+  const { start, end } = period;
+  const label = `De btw-periode ${vatPeriodLabel(period)}`;
   const [ret] = await tx
     .select()
     .from(vatReturns)
-    .where(and(eq(vatReturns.administrationId, input.administrationId), eq(vatReturns.periodStart, start), isNull(vatReturns.reopenedAt)));
-  if (!ret) throw invalid(`${label} is niet afgesloten met een btw-aangifte in Daelder.`);
+    .where(and(eq(vatReturns.administrationId, input.administrationId), eq(vatReturns.periodStart, start), eq(vatReturns.periodEnd, end), isNull(vatReturns.reopenedAt)));
+  if (!ret) throw invalid(`${label} is niet afgesloten met een btw-aangifte in Dossio.`);
   if (ret.filedOn) {
     throw invalid(
-      `De aangifte over ${label} is ingediend op ${nl(ret.filedOn)}; dit kwartaal blijft dicht. Een btw-verschil tot en met EUR 1.000 gaat mee in de volgende aangifte ` +
-        `(boek de correctie in de eerste open periode). Is het verschil groter, dien dan een suppletie in, uiterlijk acht weken nadat je de fout hebt ontdekt.`,
+      `De aangifte over ${vatPeriodLabel(period)} is ingediend op ${nl(ret.filedOn)}; deze periode blijft dicht. Boek de correctie in de eerste open periode, ` +
+        `dan komt ze in de volgende aangifte.`,
     );
   }
   const fullLock = await lastFullLock(tx, input.administrationId, start);
@@ -115,13 +118,17 @@ async function findQuarter(tx: Tx, input: ReopenInput, year: number, quarter: nu
     .orderBy(asc(periodLocks.startDate));
   const last = locks.at(-1);
   if (last && last.startDate > end) {
-    const q = quarterOf(last.startDate);
-    throw invalid(`Heropen eerst Q${q.quarter} ${q.year}: kwartalen gaan van achter naar voren open.`);
+    const [lastReturn] = await tx
+      .select({ start: vatReturns.periodStart, end: vatReturns.periodEnd })
+      .from(vatReturns)
+      .where(and(eq(vatReturns.administrationId, input.administrationId), eq(vatReturns.periodStart, last.startDate), isNull(vatReturns.reopenedAt)));
+    const later = lastReturn ? vatPeriodFromRange(lastReturn.start, lastReturn.end) : null;
+    throw invalid(`Heropen eerst ${later ? vatPeriodLabel(later) : `de periode vanaf ${nl(last.startDate)}`}: btw-perioden gaan van achter naar voren open.`);
   }
   const lock = locks.find((l) => l.vatReturnId === ret.id);
   if (!lock) throw invalid(`${label} heeft geen btw-slot bij deze aangifte en kan zo niet worden heropend.`);
-  if (!input.notFiled) throw invalid(`Bevestig met --not-filed dat de aangifte over ${label} niet is ingediend. Is ze wel ingediend, dan blijft het kwartaal dicht.`);
-  return { label, start, end, closedAt: ret.createdAt, lockId: lock.id, ref: { vatReturnId: ret.id } };
+  if (!input.notFiled) throw invalid(`Bevestig met --not-filed dat de aangifte over ${vatPeriodLabel(period)} niet is ingediend. Is ze wel ingediend, dan blijft de periode dicht.`);
+  return { label, name: vatPeriodLabel(period), start, end, closedAt: ret.createdAt, lockId: lock.id, ref: { vatReturnId: ret.id } };
 }
 
 async function accountBalances(tx: Tx, administrationId: string, entryId: string, end: string) {
@@ -148,7 +155,7 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
   // First, before any row lock: no booking of this administration runs until commit.
   await tx.execute(sql`select app.lock_periods_for_closing()`);
 
-  const closed = target.kind === 'year' ? await findYear(tx, administrationId, target.year) : await findQuarter(tx, input, target.year, target.quarter);
+  const closed = target.kind === 'year' ? await findYear(tx, administrationId, target.year) : await findVatPeriod(tx, input, target.period);
   const isYear = 'fiscalYearClosingId' in closed.ref;
   const closingId = 'fiscalYearClosingId' in closed.ref ? closed.ref.fiscalYearClosingId : closed.ref.vatReturnId;
   const [original] = await tx
@@ -185,7 +192,7 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
     const entry = await insertJournalEntry(tx, administrationId, {
       date: original.date,
       vatDate: original.vatDate,
-      description: `Heropening ${closed.label}: tegenboeking van boeking ${original.entryNo}`,
+      description: `Heropening ${closed.name}: tegenboeking van boeking ${original.entryNo}`,
       sourceType: isYear ? 'year_close' : 'vat_return',
       reversesEntryId: original.id,
       ...closed.ref,
@@ -200,10 +207,10 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
     administrationId,
     actorUserId: userId,
     source: 'system',
-    action: isYear ? 'fiscal_year.reopen' : 'vat_quarter.reopen',
+    action: isYear ? 'fiscal_year.reopen' : 'vat_period.reopen',
     entityType: isYear ? 'fiscal_year_closing' : 'vat_return',
     entityId: closingId,
-    summary: { year: target.year, ...(target.kind === 'quarter' ? { quarter: target.quarter } : {}), reason, closedAt: closed.closedAt.toISOString(), reversalEntryNo: reversal?.entryNo ?? null },
+    summary: { ...(target.kind === 'year' ? { year: target.year } : { period: vatPeriodCode(target.period) }), reason, closedAt: closed.closedAt.toISOString(), reversalEntryNo: reversal?.entryNo ?? null },
     requestId: newRequestId(),
   });
   // Run the checks at commit now, so a dry run meets them too.
@@ -230,11 +237,11 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
     settlementEntries: settlement.map((s) => ({ entryNo: Number(s.entry_no), date: s.date, description: s.description, amountCents: Number(s.cents) })),
     notes: isYear
       ? [
-          'De btw-kwartalen blijven afgesloten: boekingen met btw in dit jaar worden nog steeds geweigerd.',
-          `Verandert de winst en is de aangifte inkomstenbelasting over ${target.year} al gedaan, wijzig dan ook die aangifte (kan tot vijf jaar na het belastingjaar).`,
+          'De btw-perioden blijven afgesloten: boekingen met btw in dit jaar worden nog steeds geweigerd.',
+          'Verandert de winst en is de belastingaangifte over dit jaar al ingediend of is de jaarrekening al neergelegd, pas die dan ook aan.',
           'Sluit het jaar na de correctie opnieuw af in de app.',
         ]
-      : ['De opgeslagen aangifte vervalt en blijft bewaard. Sluit het kwartaal na de correctie opnieuw af in de app; dan volgt een nieuwe aangifte.'],
+      : ['De opgeslagen aangifte vervalt en blijft bewaard. Sluit de periode na de correctie opnieuw af in de app; dan volgt een nieuwe aangifte.'],
   };
 }
 
@@ -256,6 +263,6 @@ export async function reopenPeriod(db: Tx, input: ReopenInput, opts: { confirm: 
     if (!(e instanceof DryRun)) throw e;
   }
   const notes = report!.notes;
-  if (input.target.kind === 'quarter' && !input.notFiled) notes.unshift('Heropenen kan alleen als deze aangifte niet is ingediend. Bevestig dat met --not-filed.');
+  if (input.target.kind === 'vat' && !input.notFiled) notes.unshift('Heropenen kan alleen als deze aangifte niet is ingediend. Bevestig dat met --not-filed.');
   return { confirmed: false, ...report!, notes };
 }

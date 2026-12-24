@@ -224,7 +224,7 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     const doc = await uploadAndBook(
       T,
       answer({
-        supplier: { name: 'Beispiel GmbH', vat_id: 'DE999999999', kvk_number: null, country_code: 'DE', iban: null },
+        supplier: { name: 'Beispiel GmbH', vat_id: 'DE999999999', enterprise_number: null, country_code: 'DE', iban: null },
         delivery_date: '2026-02-27',
         total_amount: '100.00',
         vat_lines: [],
@@ -247,7 +247,7 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     const doc = await uploadAndBook(
       T,
       answer({
-        supplier: { name: 'Exemple SARL', vat_id: 'FR99999999999', kvk_number: null, country_code: 'FR', iban: null },
+        supplier: { name: 'Exemple SARL', vat_id: 'FR99999999999', enterprise_number: null, country_code: 'FR', iban: null },
         total_amount: '1249.95',
         vat_lines: [{ rate_percent: '0', base_amount: '1249.95', vat_amount: '0.00' }],
         vat_treatment: 'intra_community',
@@ -267,7 +267,7 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     const doc = await uploadAndBook(
       T,
       answer({
-        supplier: { name: 'Example Inc.', vat_id: null, kvk_number: null, country_code: 'US', iban: null },
+        supplier: { name: 'Example Inc.', vat_id: null, enterprise_number: null, country_code: 'US', iban: null },
         currency: 'USD',
         total_amount: '108.50',
         vat_lines: [],
@@ -286,7 +286,7 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
   });
 
   it('a foreign currency document is not booked without a rate', async () => {
-    extractorAnswers(answer({ supplier: { name: 'Example Ltd', vat_id: null, kvk_number: null, country_code: 'GB', iban: null }, currency: 'GBP', total_amount: '50.00', vat_lines: [], vat_treatment: 'none' }));
+    extractorAnswers(answer({ supplier: { name: 'Example Ltd', vat_id: null, enterprise_number: null, country_code: 'GB', iban: null }, currency: 'GBP', total_amount: '50.00', vat_lines: [], vat_treatment: 'none' }));
     const doc = await uploadPurchaseDocument(T.ctx, { filename: 'gbp.pdf', bytes: pdfBytes() });
     await updatePurchaseDocumentDraft(T.ctx, { id: doc.id, newSupplier: { companyName: 'Example Ltd', countryCode: 'GB' } });
     expect(doc.warnings.map((w) => w.code)).toContain('foreign_currency');
@@ -361,7 +361,7 @@ describe('the remembered category per supplier', () => {
 
   it('a horeca supplier remembered as "no deduction" keeps that over the rate on the receipt (B20)', async () => {
     const T = await createTenant('Inkoop horeca');
-    const lunch = answer({ supplier: { name: 'Café De Hoek', vat_id: 'NL000000001B01', kvk_number: null, country_code: 'NL', iban: null }, document_type: 'receipt', total_amount: '21.80', vat_lines: [{ rate_percent: '9', base_amount: '20.00', vat_amount: '1.80' }] });
+    const lunch = answer({ supplier: { name: 'Café De Hoek', vat_id: 'NL000000001B01', enterprise_number: null, country_code: 'NL', iban: null }, document_type: 'receipt', total_amount: '21.80', vat_lines: [{ rate_percent: '9', base_amount: '20.00', vat_amount: '1.80' }] });
     extractorAnswers(lunch);
     const first = await uploadPurchaseDocument(T.ctx, { filename: 'lunch.pdf', bytes: pdfBytes() });
     await updatePurchaseDocumentDraft(T.ctx, {
@@ -378,7 +378,7 @@ describe('the remembered category per supplier', () => {
   it('choosing a known supplier on a draft brings its remembered category', async () => {
     const T = await createTenant('Inkoop kiezen');
     const first = await uploadAndBook(T, answer(), { account: '4230' });
-    extractorAnswers(answer({ supplier: { name: 'Andere naam op de bon', vat_id: null, kvk_number: null, country_code: 'NL', iban: null } }));
+    extractorAnswers(answer({ supplier: { name: 'Andere naam op de bon', vat_id: null, enterprise_number: null, country_code: 'NL', iban: null } }));
     const second = await uploadPurchaseDocument(T.ctx, { filename: 'x.pdf', bytes: pdfBytes() });
     expect(second.contactId).toBeNull();
     const linked = await updatePurchaseDocumentDraft(T.ctx, { id: second.id, contactId: first.contactId });
@@ -395,10 +395,10 @@ describe('warnings', () => {
       { supplier: 'Boekhandel', account: '4600' },
     );
     expect(doc.status).toBe('booked');
-    expect(doc.warnings.map((w) => w.code)).toContain('simplified_invoice_over_limit');
+    expect(doc.warnings.map((w) => w.code)).toContain('no_customer_details');
     extractorAnswers(answer({ document_type: 'receipt', customer_details_on_document: false, total_amount: '99.00', vat_lines: [{ rate_percent: '9', base_amount: '90.83', vat_amount: '8.17' }] }));
     const small = await uploadPurchaseDocument(T.ctx, { filename: 'klein.pdf', bytes: pdfBytes() });
-    expect(small.warnings.map((w) => w.code)).not.toContain('simplified_invoice_over_limit');
+    expect(small.warnings.map((w) => w.code)).not.toContain('no_customer_details');
   });
 });
 
@@ -468,7 +468,7 @@ describe('the same purchase invoice twice (B71)', () => {
     await uploadAndBook(T);
     expect(duplicateWarnings(await uploadAgain(answer({ invoice_number: 'VH-2026-0043', invoice_date: '2026-04-02' })))).toEqual([]);
     expect(duplicateWarnings(await uploadAgain(answer({ document_type: 'credit_note' })))).toEqual([]);
-    const other = await uploadAndBook(T, answer({ supplier: { name: 'Andere Leverancier', vat_id: null, kvk_number: null, country_code: 'NL', iban: null } }));
+    const other = await uploadAndBook(T, answer({ supplier: { name: 'Andere Leverancier', vat_id: null, enterprise_number: null, country_code: 'NL', iban: null } }));
     expect(duplicateWarnings(other)).toEqual([]);
   });
 

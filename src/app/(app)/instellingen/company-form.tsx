@@ -19,7 +19,7 @@ export function CompanyForm({ administration: a }: { administration: Administrat
     postalCode: a.postalCode ?? '',
     city: a.city ?? '',
     countryCode: a.countryCode,
-    kvkNumber: a.kvkNumber ?? '',
+    enterpriseNumber: a.enterpriseNumber ?? '',
     vatId: a.vatId ?? '',
     iban: a.iban ?? '',
     email: a.email ?? '',
@@ -58,8 +58,8 @@ export function CompanyForm({ administration: a }: { administration: Administrat
           <Field label="Postcode" htmlFor="postalCode"><Input id="postalCode" value={v.postalCode} onChange={set('postalCode')} /></Field>
           <Field label="Plaats" htmlFor="city"><Input id="city" value={v.city} onChange={set('city')} /></Field>
           <Field label="Land" htmlFor="countryCode" hint="Code van 2 letters, bijvoorbeeld NL."><Input id="countryCode" value={v.countryCode} onChange={set('countryCode')} maxLength={2} /></Field>
-          <Field label="KVK-nummer" htmlFor="kvkNumber"><Input id="kvkNumber" value={v.kvkNumber} onChange={set('kvkNumber')} inputMode="numeric" /></Field>
-          <Field label="Btw-id" htmlFor="vatId"><Input id="vatId" value={v.vatId} onChange={set('vatId')} /></Field>
+          <Field label="Ondernemingsnummer" htmlFor="enterpriseNumber"><Input id="enterpriseNumber" value={v.enterpriseNumber} onChange={set('enterpriseNumber')} inputMode="numeric" /></Field>
+          <Field label="Btw-nummer" htmlFor="vatId"><Input id="vatId" value={v.vatId} onChange={set('vatId')} /></Field>
           <Field label="IBAN" htmlFor="iban"><Input id="iban" value={v.iban} onChange={set('iban')} /></Field>
           <Field label="E-mailadres" htmlFor="email"><Input id="email" type="email" value={v.email} onChange={set('email')} /></Field>
           <Field label="Telefoon" htmlFor="phone"><Input id="phone" value={v.phone} onChange={set('phone')} /></Field>

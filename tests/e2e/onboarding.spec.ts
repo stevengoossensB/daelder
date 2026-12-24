@@ -26,14 +26,14 @@ test('a new owner goes through the first setup once', async ({ page }) => {
   await expect(page.getByText('Stap 2 van 3')).toBeVisible();
   await expect(heading).toBeFocused();
   await expect(page.getByLabel('Naam', { exact: true })).toHaveValue(administration);
-  await page.getByLabel('KVK-nummer').fill('1234');
+  await page.getByLabel('ondernemingsnummer').fill('1234');
   await page.getByRole('button', { name: 'Verder' }).click();
-  await expect(page.getByTestId('form-error')).toContainText('Een KVK-nummer bestaat uit 8 cijfers.');
+  await expect(page.getByTestId('form-error')).toContainText('Een ondernemingsnummer bestaat uit 8 cijfers.');
   await expect(page.getByText('Stap 2 van 3')).toBeVisible();
 
   const values = {
-    'KVK-nummer': '12345678',
-    'Btw-id': 'NL123456789B01',
+    'ondernemingsnummer': '12345678',
+    'Btw-nummer': 'NL123456789B01',
     Adres: 'Teststraat 1',
     Postcode: '1234 AB',
     Plaats: 'Utrecht',

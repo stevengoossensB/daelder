@@ -150,7 +150,7 @@ describe('immutability in the database (as the app role)', () => {
     await expect(deleteSalesInvoiceDraft(T.ctx, { id: invoiceId })).rejects.toSatisfy((e) => code(e) === 'validation');
     await expect(finalizeSalesInvoice(T.ctx, { id: invoiceId })).rejects.toSatisfy((e) => code(e) === 'validation');
     const inv = await getSalesInvoice(T.ctx, invoiceId);
-    await expect(reverseJournalEntry(T.ctx, { entryId: inv.journalEntryId!, date: '2026-07-01' })).rejects.toThrow('creditfactuur');
+    await expect(reverseJournalEntry(T.ctx, { entryId: inv.journalEntryId!, date: '2026-07-01' })).rejects.toThrow('creditnota');
   });
 
   it('a save or finalize based on an older version of the draft is refused and changes nothing', async () => {
@@ -273,14 +273,14 @@ describe('finalization refusals', () => {
     const d = await draft(T.ctx, (await dutchCustomer(T.ctx)).id);
     const err = (await finalizeSalesInvoice(T.ctx, { id: d.id }).catch((e: unknown) => e)) as ServiceError;
     expect(err.code).toBe('validation');
-    expect((err.details as { code: string }[]).map((e) => e.code)).toEqual(expect.arrayContaining(['seller_address', 'seller_vat_id', 'seller_kvk']));
-    expect(err.message).toContain('KVK-nummer');
+    expect((err.details as { code: string }[]).map((e) => e.code)).toEqual(expect.arrayContaining(['seller_address', 'seller_vat_id', 'seller_enterprise_number']));
+    expect(err.message).toContain('ondernemingsnummer');
     expect((await getSalesInvoice(T.ctx, d.id)).number).toBeNull();
   });
 
   it('refuses a reverse charge code without the customer VAT id (B14)', async () => {
     await completeSeller(T.ctx);
-    const d = await draft(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Geen btw-id BV' })).id, { code: 'VVERL' });
+    const d = await draft(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Geen btw-nummer BV' })).id, { code: 'VVERL' });
     const err = (await finalizeSalesInvoice(T.ctx, { id: d.id }).catch((e: unknown) => e)) as ServiceError;
     expect(err.code).toBe('validation');
     expect((err.details as { code: string }[]).map((e) => e.code)).toEqual(['buyer_vat_id']);
@@ -311,7 +311,7 @@ describe('PDF', () => {
       'Afnemer BV', // buyer name and address
       'Marktplein 2',
       'Gouda',
-      'Btw-id: NL123456789B01', // B16
+      'Btw-nummer: NL123456789B01', // B16
       'KVK: 12345678', // B12
       'Factuurdatum 15-06-2026',
       `Factuurnummer ${inv.number}`,
@@ -345,10 +345,10 @@ describe('PDF', () => {
     const cn = await finalizeSalesInvoice(T.ctx, { id: (await createCreditNoteDraft(T.ctx, { invoiceId: inv.id, invoiceDate: '2026-06-20' })).id });
     const pdf = await getSalesInvoicePdf(T.ctx, cn.id);
     const t = await text(pdf.bytes);
-    expect(t).toContain('Creditfactuur');
+    expect(t).toContain('Creditnota');
     expect(t).toContain(`Creditering van factuur ${inv.number} van 15-06-2026`);
     expect(t).toContain('EUR -121,00');
-    expect(pdf.filename).toBe(`creditfactuur-${cn.number}.pdf`);
+    expect(pdf.filename).toBe(`creditnota-${cn.number}.pdf`);
   });
 
   it('a draft renders as a preview and is not stored', async () => {

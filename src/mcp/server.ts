@@ -70,7 +70,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
     'list_vat_codes',
     {
       title: 'Btw-codes',
-      description: 'Btw-codes met tarief (basispunten), mechanisme en aangifterubrieken.',
+      description: 'Btw-codes met tarief (basispunten), mechanisme en labels voor de roosters van de aangifte.',
       inputSchema: pageInput,
       outputSchema: page(vatCodeSchema),
       annotations: readOnly,

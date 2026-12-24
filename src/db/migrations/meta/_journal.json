@@ -99,6 +99,13 @@
       "when": 1794430487000,
       "tag": "0013_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1794430488000,
+      "tag": "0014_belgium",
+      "breakpoints": true
     }
   ]
 }

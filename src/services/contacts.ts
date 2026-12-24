@@ -1,5 +1,6 @@
 import { and, asc, eq, gt, ilike, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
+import { isValidEnterpriseNumber, isValidVatId, normalizeEnterpriseNumber } from '@/core/identifiers';
 import { contacts } from '@/db/schema/public';
 import { type Ctx, notFound } from './context';
 import { type Page } from './pagination';
@@ -18,7 +19,7 @@ export const contactSchema = z.object({
   countryCode: z.string(),
   email: z.string().nullable(),
   phone: z.string().nullable(),
-  kvkNumber: z.string().nullable(),
+  enterpriseNumber: z.string().nullable(),
   vatId: z.string().nullable(),
   paymentTermDays: z.number().int().nullable(),
   defaultExpenseAccountId: z.uuid().nullable(),
@@ -42,7 +43,7 @@ const columns = {
   countryCode: contacts.countryCode,
   email: contacts.email,
   phone: contacts.phone,
-  kvkNumber: contacts.kvkNumber,
+  enterpriseNumber: contacts.enterpriseNumber,
   vatId: contacts.vatId,
   paymentTermDays: contacts.paymentTermDays,
   defaultExpenseAccountId: contacts.defaultExpenseAccountId,
@@ -71,12 +72,17 @@ const contactFields = {
   countryCode: z.string().regex(/^[A-Z]{2}$/),
   email: z.union([z.email(), z.literal('')]).transform((s) => (s === '' ? null : s)).nullable(),
   phone: text(40),
-  kvkNumber: z.union([z.string().regex(/^\d{8}$/), z.literal('')]).transform((s) => (s === '' ? null : s)).nullable(),
+  enterpriseNumber: z
+    .string()
+    .trim()
+    .transform((s) => (s === '' ? null : (normalizeEnterpriseNumber(s) ?? s)))
+    .refine((s) => s === null || isValidEnterpriseNumber(s), 'Ongeldig ondernemingsnummer')
+    .nullable(),
   vatId: z
     .string()
     .trim()
     .transform((s) => s.replace(/[\s.]/g, '').toUpperCase())
-    .pipe(z.union([z.string().regex(/^[A-Z]{2}[0-9A-Z+*]{2,13}$/, 'Ongeldig btw-id'), z.literal('')]))
+    .pipe(z.string().refine((s) => s === '' || isValidVatId(s), 'Ongeldig btw-nummer'))
     .transform((s) => (s === '' ? null : s))
     .nullable(),
   paymentTermDays: z.number().int().min(0).max(365).nullable(),
@@ -91,7 +97,7 @@ export const createContactInput = z
     ...contactFields,
     isCustomer: contactFields.isCustomer.default(true),
     isSupplier: contactFields.isSupplier.default(false),
-    countryCode: contactFields.countryCode.default('NL'),
+    countryCode: contactFields.countryCode.default('BE'),
     attention: contactFields.attention.optional(),
     addressLine1: contactFields.addressLine1.optional(),
     addressLine2: contactFields.addressLine2.optional(),
@@ -99,7 +105,7 @@ export const createContactInput = z
     city: contactFields.city.optional(),
     email: contactFields.email.optional(),
     phone: contactFields.phone.optional(),
-    kvkNumber: contactFields.kvkNumber.optional(),
+    enterpriseNumber: contactFields.enterpriseNumber.optional(),
     vatId: contactFields.vatId.optional(),
     paymentTermDays: contactFields.paymentTermDays.optional(),
     defaultExpenseAccountId: contactFields.defaultExpenseAccountId.optional(),

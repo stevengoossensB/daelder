@@ -1,3 +1,4 @@
+import { isEuCountry, isValidEnterpriseNumber, isValidVatId } from './identifiers';
 import { type JournalLineDraft, assertValidJournalLines } from './journal';
 import { type Cents, assertCents, divRoundHalfAwayFromZero } from './money';
 import { type DocumentKind, buildSalesEntry } from './postings';
@@ -114,8 +115,6 @@ export function formatInvoiceNumber(format: string, invoiceDate: string, value: 
 
 // ===== Finalization =====
 
-export const EU_COUNTRIES = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'] as const;
-
 export interface PartyForInvoice {
   name: string | null;
   addressLine1: string | null;
@@ -129,7 +128,7 @@ export interface FinalizationInput {
   kind: DocumentKind;
   invoiceDate: string;
   deliveryDate: string | null;
-  seller: PartyForInvoice & { kvkNumber: string | null };
+  seller: PartyForInvoice & { enterpriseNumber: string | null };
   buyer: PartyForInvoice;
   lines: readonly Pick<InvoiceLineInput, 'description' | 'quantityMilli' | 'unitPriceCents' | 'vatCode'>[];
   codes: ReadonlyMap<string, VatCodeDef>;
@@ -165,9 +164,10 @@ export function validateFinalization(input: FinalizationInput): FinalizationErro
 
   if (blank(seller.name)) add('seller_name', 'Vul bij Instellingen de bedrijfsnaam in.');
   if (blank(seller.addressLine1) || blank(seller.postalCode) || blank(seller.city)) add('seller_address', 'Vul bij Instellingen het volledige adres in (straat, postcode, plaats).');
-  if (blank(seller.vatId)) add('seller_vat_id', 'Vul bij Instellingen het btw-id in.');
-  else if (!/^NL\d{9}B\d{2}$/.test(seller.vatId!)) add('seller_vat_id', 'Het btw-id heeft de vorm NL123456789B01.');
-  if (blank(seller.kvkNumber)) add('seller_kvk', 'Vul bij Instellingen het KVK-nummer in.');
+  if (blank(seller.vatId)) add('seller_vat_id', 'Vul bij Instellingen het btw-nummer in.');
+  else if (!seller.vatId!.startsWith('BE') || !isValidVatId(seller.vatId!)) add('seller_vat_id', 'Het btw-nummer bij Instellingen is geen geldig Belgisch btw-nummer (BE0123456749).');
+  if (blank(seller.enterpriseNumber)) add('seller_enterprise_number', 'Vul bij Instellingen het ondernemingsnummer in.');
+  else if (!isValidEnterpriseNumber(seller.enterpriseNumber!)) add('seller_enterprise_number', 'Het ondernemingsnummer bij Instellingen klopt niet.');
 
   if (blank(buyer.name)) add('buyer_name', 'De klant heeft geen naam.');
   if (blank(buyer.addressLine1) || blank(buyer.postalCode) || blank(buyer.city) || blank(buyer.countryCode)) add('buyer_address', 'Vul het volledige adres van de klant in.');
@@ -183,11 +183,16 @@ export function validateFinalization(input: FinalizationInput): FinalizationErro
   const defs = usedCodes.filter((c): c is VatCodeDef => !!c);
   if (defs.some((d) => d.direction !== 'sales')) add('vat_code', 'Gebruik op een verkoopfactuur alleen verkoopcodes.');
   if (defs.some((d) => d.requiresCustomerVatId) && blank(buyer.vatId)) {
-    add('buyer_vat_id', 'Bij btw verlegd moet het btw-id van de klant op de factuur. Vul het in bij het contact.');
+    add('buyer_vat_id', 'Bij deze btw-code moet het btw-nummer van de klant op de factuur. Vul het in bij het contact.');
   }
-  if (defs.some((d) => d.baseRubric === '3b')) {
-    const cc = buyer.countryCode ?? '';
-    if (cc === 'NL' || !(EU_COUNTRIES as readonly string[]).includes(cc)) add('buyer_country', 'Diensten met btw verlegd naar de EU vereisen een klant in een ander EU-land.');
+  const buyerVatId = (buyer.vatId ?? '').replace(/[\s.]/g, '').toUpperCase();
+  if (buyerVatId !== '' && !isValidVatId(buyerVatId)) add('buyer_vat_id', 'Het btw-nummer van de klant klopt niet. Verbeter het bij het contact.');
+  if (defs.some((d) => d.baseRubric === '45') && buyerVatId !== '' && !buyerVatId.startsWith('BE')) {
+    add('buyer_vat_id', 'De verlegging naar de medecontractant vereist een klant met een Belgisch btw-nummer.');
+  }
+  if (defs.some((d) => d.baseRubric === '44' || d.baseRubric === '46')) {
+    if (buyer.countryCode === 'BE' || !isEuCountry(buyer.countryCode)) add('buyer_country', 'Diensten en leveringen binnen de EU vereisen een klant in een ander EU-land.');
+    if (buyerVatId.startsWith('BE')) add('buyer_vat_id', 'Voor een verkoop binnen de EU is een btw-nummer van een ander EU-land nodig.');
   }
 
   if (errors.some((e) => e.code === 'vat_code' || e.code === 'line_quantity')) return errors;
@@ -197,15 +202,15 @@ export function validateFinalization(input: FinalizationInput): FinalizationErro
     if (totals.totalCents <= 0) add('total', 'Het totaal moet groter zijn dan 0.');
     if (input.kind === 'credit_note') {
       const c = input.credited;
-      if (!c) add('credited', 'Een creditfactuur verwijst naar de oorspronkelijke factuur.');
+      if (!c) add('credited', 'Een creditnota verwijst naar de oorspronkelijke factuur.');
       else {
         if (c.kind !== 'invoice' || c.status !== 'final') add('credited', 'Alleen een definitieve factuur kan worden gecrediteerd.');
-        if (!c.sameContact) add('credited', 'De creditfactuur moet aan dezelfde klant zijn als de oorspronkelijke factuur.');
+        if (!c.sameContact) add('credited', 'De creditnota moet aan dezelfde klant zijn als de oorspronkelijke factuur.');
         if (totals.totalCents + c.alreadyCreditedCents > c.totalCents) add('credited', 'Er wordt meer gecrediteerd dan de oorspronkelijke factuur.');
       }
     }
   }
-  if (input.kind === 'invoice' && input.credited) add('credited', 'Alleen een creditfactuur verwijst naar een andere factuur.');
+  if (input.kind === 'invoice' && input.credited) add('credited', 'Alleen een creditnota verwijst naar een andere factuur.');
   if (errors.length === 0) {
     try {
       invoiceVatDate(input);

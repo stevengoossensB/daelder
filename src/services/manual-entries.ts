@@ -2,7 +2,6 @@ import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { ManualEntryError, type ManualEntryErrorCode, buildManualEntryLines } from '@/core/manual-entry';
 import { type VatCodeDef } from '@/core/vat';
-import { quarterOf } from '@/core/vat-closing';
 import { insertJournalEntry } from '@/db/journal-store';
 import { bankAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
@@ -28,7 +27,7 @@ export const manualEntryLineInput = z
     /** Positive is debit, negative is credit. 0 is allowed in a draft, not when posting. */
     amountCents: cents,
     description: z.string().trim().max(500).nullable().optional(),
-    /** VAT code: required on Te betalen/Te vorderen btw; the rubric follows from code and account. */
+    /** VAT code: required on Verschuldigde/Terugvorderbare btw; the tag follows from code and account. */
     vatCodeId: uuid.nullable().optional(),
     /** Required on a Debiteuren line: the sales invoice the amount belongs to. */
     salesInvoiceId: uuid.nullable().optional(),
@@ -187,18 +186,16 @@ function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
     baseRubric: c.baseRubric as VatCodeDef['baseRubric'],
     vatRubric: c.vatRubric as VatCodeDef['vatRubric'],
     deductionRubric: c.deductionRubric as VatCodeDef['deductionRubric'],
+    deductibleBps: c.deductibleBps,
     periodBasis: c.periodBasis as VatCodeDef['periodBasis'],
     requiresCustomerVatId: c.requiresCustomerVatId,
     invoiceNote: c.invoiceNote,
   };
 }
 
-/** B21: up to EUR 1.000 VAT difference a correction goes into the next return; above it, a suppletion. */
-const SUPPLETION_THRESHOLD_CENTS = 100000n;
-
 const ERROR_MESSAGES: Record<ManualEntryErrorCode, string> = {
   invalid_entry: 'De memoriaalboeking moet minstens twee regels hebben, geen regel van 0 en in balans zijn (debet is credit).',
-  vat_account_needs_vat_code: 'Een regel op Te betalen of Te vorderen btw heeft een btw-code nodig; daaruit volgt de rubriek van de aangifte.',
+  vat_account_needs_vat_code: 'Een regel op Verschuldigde of Terugvorderbare btw heeft een btw-code nodig; daaruit volgt het rooster van de aangifte.',
   vat_code_not_for_account: 'Deze btw-code past niet bij de rekening van de regel.',
   sales_code_needs_revenue_account: 'Een verkoopcode hoort bij een omzetrekening.',
   purchase_code_needs_cost_account: 'Een inkoopcode hoort bij een kosten- of activarekening.',
@@ -349,28 +346,8 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
       .where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, row.id)))
       .returning();
     const warnings = await overpaidWarnings(tx, ctx, refs);
-    // B21: corrections of earlier periods with a VAT difference above EUR 1.000 in total need a
-    // suppletion. The total is that of all posted memoriaal entries in the quarter of this one (B41).
-    const vatEffect = built.some((l) => l.vatComponent === 'vat') ? await quarterMemoriaalVatEffect(tx, ctx, row.date) : 0n;
-    if (vatEffect > SUPPLETION_THRESHOLD_CENTS || vatEffect < -SUPPLETION_THRESHOLD_CENTS) {
-      warnings.push({
-        code: 'suppletion',
-        message: 'De memoriaalboekingen van dit kwartaal veranderen de btw samen met meer dan EUR 1.000. Corrigeren ze een eerder tijdvak, dan moet dat met een suppletie bij de Belastingdienst (B21).',
-      });
-    }
     return { result: await view(tx, ctx, posted!, warnings), entityId: row.id, summary: { entryNo: entry.entryNo, lines: built.length } };
   });
-}
-
-/** The net VAT effect (due minus deductible) of all memoriaal entries with a VAT date in the quarter of `date`. */
-async function quarterMemoriaalVatEffect(tx: Tx, ctx: Ctx, date: string): Promise<bigint> {
-  const { start, end } = quarterOf(date);
-  const r = await tx.execute<{ s: string }>(sql`
-    select coalesce(-sum(l.amount_cents), 0)::text as s
-      from journal_entries e join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
-     where e.administration_id = ${ctx.administrationId} and e.manual_entry_id is not null and l.vat_component = 'vat'
-       and e.vat_date between ${start}::date and ${end}::date`);
-  return BigInt(r.rows[0]?.s ?? '0');
 }
 
 // ===== Reverse =====

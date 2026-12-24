@@ -401,7 +401,7 @@ describe('payment and currency differences (B24, B27) and reversal date (B28)', 
   }
 
   it('a purchase in USD paid for more euros: the difference goes to 4920 Koersverschillen, without warning', async () => {
-    const doc = await bookedPurchase(answer({ supplier: { name: 'Example Inc.', vat_id: null, kvk_number: null, country_code: 'US', iban: null }, currency: 'USD', total_amount: '108.50', vat_lines: [], vat_treatment: 'none' }), 1_085_000);
+    const doc = await bookedPurchase(answer({ supplier: { name: 'Example Inc.', vat_id: null, enterprise_number: null, country_code: 'US', iban: null }, currency: 'USD', total_amount: '108.50', vat_lines: [], vat_treatment: 'none' }), 1_085_000);
     expect(doc.totalCents).toBe(10000);
     const { items } = await importTxs(T, [{ date: '2026-03-25', amountCents: -10250, name: 'Example Inc.' }]);
     const booked = await bookBankTransaction(T.ctx, { id: items[0]!.id, booking: { type: 'match', items: [{ kind: 'purchase_document', id: doc.id }], difference: 'fx_difference', differenceCents: -250 } });

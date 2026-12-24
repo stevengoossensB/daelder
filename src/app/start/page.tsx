@@ -12,14 +12,14 @@ export default async function StartPage() {
   const ctx = await requireSessionCtx();
   if (!(await needsOnboarding(ctx))) redirect('/');
   const a = await getAdministration(ctx);
-  const year = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric' }).format(new Date());
+  const year = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels', year: 'numeric' }).format(new Date());
   return (
     <AuthShell>
       <Setup
         initial={{
           legalForm: a.legalForm,
           name: a.name === UNNAMED_ADMINISTRATION ? '' : a.name,
-          kvkNumber: a.kvkNumber ?? '',
+          enterpriseNumber: a.enterpriseNumber ?? '',
           vatId: a.vatId ?? '',
           addressLine1: a.addressLine1 ?? '',
           postalCode: a.postalCode ?? '',

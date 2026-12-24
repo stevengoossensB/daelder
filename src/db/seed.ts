@@ -1,5 +1,7 @@
-import { eq } from 'drizzle-orm';
-import { STANDARD_CHART, STANDARD_VAT_CODES } from '@/core/seed-data';
+import { and, eq, inArray } from 'drizzle-orm';
+import { type LegalForm, isSupportedLegalForm } from '@/core/legal-forms';
+import { type VatPeriodKind } from '@/core/periods';
+import { STANDARD_CHART, STANDARD_VAT_CODES, chartForLegalForm } from '@/core/seed-data';
 import { buildTestAdministrationEntries } from '@/core/test-administration';
 import { insertJournalEntry } from './journal-store';
 import { administrations, ledgerAccounts, memberships, vatCodes } from './schema/public';
@@ -7,6 +9,8 @@ import { type Tx } from './types';
 
 /** Loads the standard chart of accounts and VAT codes into an administration (owner role). Idempotent. */
 export async function seedStandardSchema(tx: Tx, administrationId: string): Promise<void> {
+  const [adm] = await tx.select({ legalForm: administrations.legalForm }).from(administrations).where(eq(administrations.id, administrationId));
+  if (!adm || !isSupportedLegalForm(adm.legalForm)) throw new Error(`No administration ${administrationId} with a supported legal form`);
   await tx
     .insert(vatCodes)
     .values(
@@ -20,6 +24,7 @@ export async function seedStandardSchema(tx: Tx, administrationId: string): Prom
         baseRubric: c.baseRubric,
         vatRubric: c.vatRubric,
         deductionRubric: c.deductionRubric,
+        deductibleBps: c.deductibleBps,
         periodBasis: c.periodBasis,
         requiresCustomerVatId: c.requiresCustomerVatId,
         invoiceNote: c.invoiceNote,
@@ -31,26 +36,48 @@ export async function seedStandardSchema(tx: Tx, administrationId: string): Prom
   await tx
     .insert(ledgerAccounts)
     .values(
-      STANDARD_CHART.map((a) => ({
+      chartForLegalForm(adm.legalForm).map((a) => ({
         administrationId,
         code: a.code,
         name: a.name,
         type: a.type,
         systemRole: a.systemRole,
         defaultVatCodeId: a.defaultVatCode ? (codeId.get(a.defaultVatCode) ?? null) : null,
+        archivedAt: a.archived ? new Date() : null,
       })),
     )
     .onConflictDoNothing();
 }
 
+/**
+ * Gives the equity and private accounts the roles of the chosen legal form and archives those of the
+ * other one (BE7). Only before the first booking: the database refuses it afterwards.
+ */
+export async function applyLegalForm(tx: Tx, administrationId: string, form: LegalForm): Promise<void> {
+  const own = eq(ledgerAccounts.administrationId, administrationId);
+  await tx
+    .update(ledgerAccounts)
+    .set({ systemRole: null })
+    .where(and(own, inArray(ledgerAccounts.systemRole, ['equity', 'private_deposits', 'private_withdrawals'])));
+  const formSpecific = new Set(STANDARD_CHART.filter((a) => a.legalForm !== null).map((a) => a.code));
+  for (const a of chartForLegalForm(form)) {
+    const role = a.systemRole === 'equity' || a.systemRole === 'private_deposits' || a.systemRole === 'private_withdrawals' ? a.systemRole : null;
+    if (!formSpecific.has(a.code) && role === null) continue;
+    await tx
+      .update(ledgerAccounts)
+      .set({ ...(role ? { systemRole: role } : {}), ...(formSpecific.has(a.code) ? { archivedAt: a.archived ? new Date() : null } : {}) })
+      .where(and(own, eq(ledgerAccounts.code, a.code)));
+  }
+}
+
 /** Creates an administration with the standard schema, optionally with an owner. */
 export async function createAdministration(
   tx: Tx,
-  input: { id?: string; name: string; ownerUserId?: string; bookkeepingStartDate?: string },
+  input: { id?: string; name: string; ownerUserId?: string; bookkeepingStartDate?: string; legalForm?: LegalForm; vatPeriod?: VatPeriodKind },
 ): Promise<string> {
   const [row] = await tx
     .insert(administrations)
-    .values({ ...(input.id ? { id: input.id } : {}), name: input.name, bookkeepingStartDate: input.bookkeepingStartDate ?? null })
+    .values({ ...(input.id ? { id: input.id } : {}), name: input.name, bookkeepingStartDate: input.bookkeepingStartDate ?? null, legalForm: input.legalForm ?? 'company', vatPeriod: input.vatPeriod ?? 'quarter' })
     .returning({ id: administrations.id });
   if (!row) throw new Error('administration insert returned nothing');
   await seedStandardSchema(tx, row.id);

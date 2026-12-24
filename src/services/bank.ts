@@ -20,7 +20,7 @@ import {
 import { type BookingRuleDef, findBookingRule, sortRules, validateBookingRule } from '@/core/booking-rules';
 import { UnbalancedEntryError } from '@/core/journal';
 import { formatEuro } from '@/core/money';
-import { shiftDate } from '@/core/vat-closing';
+import { shiftDate } from '@/core/periods';
 import { type VatCodeDef, vatCodeMap } from '@/core/vat';
 import { insertJournalEntry } from '@/db/journal-store';
 import {
@@ -192,6 +192,7 @@ function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
     baseRubric: c.baseRubric as VatCodeDef['baseRubric'],
     vatRubric: c.vatRubric as VatCodeDef['vatRubric'],
     deductionRubric: c.deductionRubric as VatCodeDef['deductionRubric'],
+    deductibleBps: c.deductibleBps,
     periodBasis: c.periodBasis as VatCodeDef['periodBasis'],
     requiresCustomerVatId: c.requiresCustomerVatId,
     invoiceNote: c.invoiceNote,
@@ -624,7 +625,7 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
     if ((vatClosed.rows[0]?.n ?? 0) > 0) {
       periodWarnings.push({
         code: 'vat_period_closed',
-        message: `${vatClosed.rows[0]!.n} transactie(s) vallen in een kwartaal waarvan de btw al is afgesloten: die kunnen alleen zonder btw worden geboekt.`,
+        message: `${vatClosed.rows[0]!.n} transactie(s) vallen in een periode waarvan de btw al is afgesloten: die kunnen alleen zonder btw worden geboekt.`,
       });
     }
     const [earliest] = await tx
@@ -796,12 +797,13 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
   const [bank] = await tx.select().from(bankAccounts).where(and(eq(bankAccounts.administrationId, ctx.administrationId), eq(bankAccounts.id, t.bankAccountId)));
   const books = await loadBooks(tx, ctx.administrationId);
   const accounts = {
-    vatPayable: requireRole(books, 'vat_payable', 'Te betalen btw'),
-    vatReceivable: requireRole(books, 'vat_receivable', 'Te vorderen btw'),
-    vatSettlement: requireRole(books, 'vat_settlement', 'Btw-afdracht'),
-    privateDeposits: requireRole(books, 'private_deposits', 'Privéstortingen'),
-    privateWithdrawals: requireRole(books, 'private_withdrawals', 'Privé-opnamen'),
-    transfers: requireRole(books, 'transfers', 'Kruisposten'),
+    vatPayable: requireRole(books, 'vat_payable', 'Verschuldigde btw'),
+    vatReceivable: requireRole(books, 'vat_receivable', 'Terugvorderbare btw'),
+    vatSettlement: requireRole(books, 'vat_settlement', 'Btw-rekening'),
+    // A company has one current account with its director instead of private accounts (BE7).
+    privateDeposits: requireRole(books, 'private_deposits', 'Privéstortingen of rekening-courant'),
+    privateWithdrawals: books.role('private_withdrawals') ?? requireRole(books, 'private_deposits', 'Rekening-courant'),
+    transfers: requireRole(books, 'transfers', 'Interne overboekingen'),
   };
   let spec: BankBookingSpec;
   let vatCode: string | null = null;

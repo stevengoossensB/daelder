@@ -12,7 +12,7 @@ export async function completeSeller(ctx: Ctx, name = 'Frugal Test') {
     addressLine1: 'Kanaalweg 1',
     postalCode: '3526 KL',
     city: 'Utrecht',
-    kvkNumber: '12345678',
+    enterpriseNumber: '12345678',
     vatId: 'NL123456789B01',
     iban: 'NL91ABNA0417164300',
     email: 'factuur@example.test',

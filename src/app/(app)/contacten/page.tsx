@@ -21,7 +21,7 @@ export default async function ContactenPage({ searchParams }: { searchParams: Pr
       <form className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3" action="/contacten">
         <div className="flex w-72 max-w-full flex-col gap-1.5">
           <Label htmlFor="q">Zoeken</Label>
-          <Input id="q" name="q" defaultValue={q ?? ''} placeholder="Naam, plaats, e-mail of btw-id" />
+          <Input id="q" name="q" defaultValue={q ?? ''} placeholder="Naam, plaats, e-mail of btw-nummer" />
         </div>
         <label className="flex min-h-10 items-center gap-2 text-sm" htmlFor="archief">
           <input id="archief" name="archief" value="1" type="checkbox" className="size-4" defaultChecked={archief === '1'} /> Toon gearchiveerd

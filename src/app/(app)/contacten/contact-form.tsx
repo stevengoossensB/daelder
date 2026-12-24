@@ -33,7 +33,7 @@ export function ContactForm({ contact, vatCodes }: { contact?: Contact; vatCodes
     countryCode: contact?.countryCode ?? 'NL',
     email: contact?.email ?? '',
     phone: contact?.phone ?? '',
-    kvkNumber: contact?.kvkNumber ?? '',
+    enterpriseNumber: contact?.enterpriseNumber ?? '',
     vatId: contact?.vatId ?? '',
     paymentTermDays: contact?.paymentTermDays === null || contact?.paymentTermDays === undefined ? '' : String(contact.paymentTermDays),
     defaultSalesVatCodeId: contact?.defaultSalesVatCodeId ?? '',
@@ -96,8 +96,8 @@ export function ContactForm({ contact, vatCodes }: { contact?: Contact; vatCodes
         </div>
       </Section>
       <Section title="Registratie en facturen">
-        <Field label="KVK-nummer" htmlFor="kvkNumber" className="w-44"><Input id="kvkNumber" value={v.kvkNumber} onChange={set('kvkNumber')} inputMode="numeric" /></Field>
-        <Field label="Btw-id" htmlFor="vatId" className="w-56 max-w-full"><Input id="vatId" value={v.vatId} onChange={set('vatId')} /></Field>
+        <Field label="Ondernemingsnummer" htmlFor="enterpriseNumber" className="w-44"><Input id="enterpriseNumber" value={v.enterpriseNumber} onChange={set('enterpriseNumber')} inputMode="numeric" /></Field>
+        <Field label="Btw-nummer" htmlFor="vatId" className="w-56 max-w-full"><Input id="vatId" value={v.vatId} onChange={set('vatId')} /></Field>
         <Field label="Eigen referentie" htmlFor="externalRef" className="w-48 max-w-full"><Input id="externalRef" value={v.externalRef} onChange={set('externalRef')} /></Field>
         <Field label="Betaaltermijn (dagen)" htmlFor="paymentTermDays" className="w-64 max-w-full" hint="Leeg: de betaaltermijn uit de instellingen."><Input id="paymentTermDays" value={v.paymentTermDays} onChange={set('paymentTermDays')} className="w-24" inputMode="numeric" /></Field>
         <Field label="Standaard btw-code verkoop" htmlFor="defaultSalesVatCodeId" className="w-64 max-w-full">

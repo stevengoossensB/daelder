@@ -133,7 +133,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
             .object({
               company_name: z.string().min(1).max(200),
               vat_id: z.string().max(20).nullable().optional(),
-              kvk_number: z.string().max(8).nullable().optional(),
+              enterprise_number: z.string().max(8).nullable().optional(),
               country_code: z.string().regex(/^[A-Z]{2}$/).optional(),
             })
             .strict()
@@ -159,7 +159,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
           id: a.id,
           contactId: a.contact_id,
           newSupplier: a.new_supplier
-            ? { companyName: a.new_supplier.company_name, vatId: a.new_supplier.vat_id, kvkNumber: a.new_supplier.kvk_number, countryCode: a.new_supplier.country_code }
+            ? { companyName: a.new_supplier.company_name, vatId: a.new_supplier.vat_id, enterpriseNumber: a.new_supplier.enterprise_number, countryCode: a.new_supplier.country_code }
             : undefined,
           invoiceNumber: a.invoice_number,
           invoiceDate: a.invoice_date,
@@ -214,7 +214,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
     'register_private_payment',
     {
       title: 'Privé betaald',
-      description: 'Legt vast dat een geboekt inkoopstuk met privégeld is betaald: het openstaande bedrag gaat van crediteuren naar privéstortingen.',
+      description: 'Legt vast dat een geboekt inkoopstuk met privégeld is betaald: het openstaande bedrag gaat van leveranciers naar privéstortingen, of bij een vennootschap naar de rekening-courant van de bestuurder.',
       inputSchema: z.object({ id: uuid, date: z.iso.date().optional().describe('Betaaldatum, standaard de datum van het stuk.'), idempotency_key: idempotencyKey }).strict(),
       outputSchema: purchaseDocumentSchema,
       annotations: write,

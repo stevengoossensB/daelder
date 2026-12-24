@@ -48,7 +48,7 @@ test('purchase invoice from upload to booked journal entry, with a remembered su
   const id1 = await upload(page, file1, 'hosting-maart.pdf');
   await expect(page.getByTestId('extraction-succeeded')).toBeVisible();
   await expect(page.getByLabel('Naam leverancier')).toHaveValue('Voorbeeld Hosting B.V.');
-  await expect(page.getByLabel('Btw-id leverancier')).toHaveValue('NL000099998B57');
+  await expect(page.getByLabel('Btw-nummer leverancier')).toHaveValue('NL000099998B57');
   await expect(page.getByLabel('Factuurnummer')).toHaveValue('VH-2026-0042');
   await expect(page.getByLabel('Factuurdatum')).toHaveValue('2026-03-02');
   await expect(page.getByLabel('Omschrijving', { exact: true })).toHaveValue('Hosting maart 2026');

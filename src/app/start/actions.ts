@@ -9,7 +9,7 @@ import { completeOnboarding } from '@/services/administration';
 export interface SetupValues {
   legalForm: string;
   name: string;
-  kvkNumber: string;
+  enterpriseNumber: string;
   vatId: string;
   addressLine1: string;
   postalCode: string;

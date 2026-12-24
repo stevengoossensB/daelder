@@ -1,16 +1,16 @@
 import { formatEuro } from '@/core/money';
-import { type AccountAmount, type BalanceSheet, type PeriodStatus, type ProfitAndLoss, RUBRIC_LABELS } from '@/core/reports';
+import { type AccountAmount, type BalanceSheet, type PeriodStatus, type ProfitAndLoss, GRID_LABELS } from '@/core/reports';
 import { formatDateNl } from '@/core/sales-invoice';
-import { type Rubric } from '@/core/vat';
+import { type Grid, GRIDS } from '@/core/vat-report';
 
-/** Everything printed on the year overview (SPEC.md 9): profit and loss, balance sheet, VAT per quarter. */
+/** Everything printed on the year overview (SPEC.md 9): profit and loss, balance sheet, VAT per period. */
 export interface YearOverviewView {
   year: number;
   administrationName: string;
   generatedOn: string;
   profitAndLoss: ProfitAndLoss;
   balanceSheet: BalanceSheet;
-  vatQuarters: { quarter: number; rubrics: Record<Rubric, { baseCents: number; vatCents: number }>; due5aCents: number; input5bCents: number; totalCents: number }[];
+  vatPeriods: { label: string; period: { from: string }; grids: Record<Grid, number>; dueCents: number; deductibleCents: number; totalCents: number }[];
   periodStatus: PeriodStatus;
 }
 
@@ -23,32 +23,43 @@ function accountRows(rows: readonly AccountAmount[]): string {
   return rows.map((r) => `<tr><td>${esc(r.code)} ${esc(r.name)}</td><td class="num">${eur(r.amountCents)}</td></tr>`).join('');
 }
 
-/** VAT rows of the return: [label, picker] in the order of the form. */
-const VAT_ROWS: [string, (q: YearOverviewView['vatQuarters'][number]) => number][] = [
-  ...(['1a', '1b', '1e', '2a', '3b', '4a', '4b'] as const).flatMap((r): [string, (q: YearOverviewView['vatQuarters'][number]) => number][] => {
-    const base: [string, (q: YearOverviewView['vatQuarters'][number]) => number] = [`${r} ${RUBRIC_LABELS[r]}: omzet`, (q) => q.rubrics[r].baseCents];
-    const vat: [string, (q: YearOverviewView['vatQuarters'][number]) => number] = [`${r} btw`, (q) => q.rubrics[r].vatCents];
-    return r === '1e' || r === '3b' ? [base] : [base, vat];
-  }),
-  [`5a ${RUBRIC_LABELS['5a']}`, (q) => q.due5aCents],
-  [`5b ${RUBRIC_LABELS['5b']}`, (q) => q.input5bCents],
-  [RUBRIC_LABELS.total, (q) => q.totalCents],
-];
+type VatColumn = YearOverviewView['vatPeriods'][number];
+
+/** The grids with an amount in this year, in the order of the form, then the totals. */
+function vatRowsOf(columns: readonly VatColumn[]): [string, (c: VatColumn) => number][] {
+  return [
+    ...GRIDS.filter((g) => columns.some((c) => c.grids[g] !== 0)).map((g): [string, (c: VatColumn) => number] => [`${g} ${GRID_LABELS[g]}`, (c) => c.grids[g]]),
+    ['XX Verschuldigde btw', (c) => c.dueCents],
+    ['YY Aftrekbare btw', (c) => c.deductibleCents],
+    ['Te betalen (71), negatief is terug te krijgen (72)', (c) => c.totalCents],
+  ];
+}
+
+/** At most this many periods in one table, so that twelve months fit on the page. */
+const VAT_COLUMNS = 4;
 
 /** A self-contained HTML page (no external resources) that Chromium prints to A4. */
 export function renderYearOverviewHtml(v: YearOverviewView): string {
   const pl = v.profitAndLoss;
   const b = v.balanceSheet;
-  const status = (q: number) => {
-    const s = v.periodStatus.quarters[q - 1];
-    return s?.fullLocked ? 'afgesloten (jaar)' : s?.vatLocked ? 'aangifte afgesloten' : 'open';
+  const status = (c: VatColumn) => {
+    const p = v.periodStatus.periods.find((x) => x.start === c.period.from);
+    return p?.fullLocked ? 'afgesloten (jaar)' : p?.vatLocked ? 'aangifte afgesloten' : 'open';
   };
-  const vatHead = v.vatQuarters.map((q) => `<th class="num">K${q.quarter}</th>`).join('');
-  const vatRows = VAT_ROWS.map(([label, pick]) => {
-    const cells = v.vatQuarters.map((q) => `<td class="num">${eur(pick(q))}</td>`).join('');
-    const year = v.vatQuarters.reduce((a, q) => a + pick(q), 0);
-    return `<tr><td>${esc(label)}</td>${cells}<td class="num">${eur(year)}</td></tr>`;
-  }).join('');
+  const rows = vatRowsOf(v.vatPeriods);
+  const vatTable = (columns: readonly VatColumn[], last: boolean) => `
+<table>
+  <tr><th>Rooster</th>${columns.map((c) => `<th class="num">${esc(c.label)}</th>`).join('')}${last ? '<th class="num">Jaar</th>' : ''}</tr>
+  ${rows
+    .map(
+      ([label, pick]) =>
+        `<tr><td>${esc(label)}</td>${columns.map((c) => `<td class="num">${eur(pick(c))}</td>`).join('')}${last ? `<td class="num">${eur(v.vatPeriods.reduce((a, c) => a + pick(c), 0))}</td>` : ''}</tr>`,
+    )
+    .join('')}
+  <tr><td class="muted">Status</td>${columns.map((c) => `<td class="num muted">${esc(status(c))}</td>`).join('')}${last ? '<td></td>' : ''}</tr>
+</table>`;
+  const vatTables: string[] = [];
+  for (let i = 0; i < v.vatPeriods.length; i += VAT_COLUMNS) vatTables.push(vatTable(v.vatPeriods.slice(i, i + VAT_COLUMNS), i + VAT_COLUMNS >= v.vatPeriods.length));
   return `<!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><title>Jaaroverzicht ${v.year}</title>
 <style>
@@ -68,6 +79,7 @@ export function renderYearOverviewHtml(v: YearOverviewView): string {
   .cols { display: flex; gap: 8mm; }
   .cols > div { flex: 1; }
   .vat { page-break-before: always; }
+  .vat table { margin-bottom: 6mm; }
   .note { margin-top: 4mm; color: #555; font-size: 8.5pt; }
 </style></head>
 <body>
@@ -107,13 +119,9 @@ export function renderYearOverviewHtml(v: YearOverviewView): string {
 ${b.balanced ? '' : '<p class="note">Let op: de balans is niet in evenwicht.</p>'}
 
 <div class="vat">
-<h2>Btw per kwartaal (exacte bedragen, op btw-datum)</h2>
-<table>
-  <tr><th>Rubriek</th>${vatHead}<th class="num">Jaar</th></tr>
-  ${vatRows}
-  <tr><td class="muted">Status</td>${v.vatQuarters.map((q) => `<td class="num muted">${esc(status(q.quarter))}</td>`).join('')}<td></td></tr>
-</table>
-<p class="note">De aangifte zelf rondt af op hele euro's (B9); dit overzicht toont de exacte bedragen uit de administratie. Rubrieken 1c, 1d, 3a en 3c worden niet ondersteund.</p>
+<h2>Btw per aangifteperiode (op btw-datum)</h2>
+${vatTables.join('\n')}
+<p class="note">Alleen roosters met een bedrag staan in de tabel.</p>
 </div>
 </body></html>`;
 }

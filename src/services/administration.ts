@@ -1,7 +1,10 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { isValidEnterpriseNumber, isValidVatId } from '@/core/identifiers';
 import { SUPPORTED_LEGAL_FORMS } from '@/core/legal-forms';
-import { administrations } from '@/db/schema/public';
+import { canSwitchVatPeriod } from '@/core/periods';
+import { administrations, vatReturns } from '@/db/schema/public';
+import { applyLegalForm } from '@/db/seed';
 import { withUser } from '@/db/tenant';
 import { type Ctx, notFound, ServiceError } from './context';
 import { mutate, parseInput, read } from './run';
@@ -16,7 +19,7 @@ export const administrationSchema = z.object({
   postalCode: z.string().nullable(),
   city: z.string().nullable(),
   countryCode: z.string(),
-  kvkNumber: z.string().nullable(),
+  enterpriseNumber: z.string().nullable(),
   vatId: z.string().nullable(),
   iban: z.string().nullable(),
   email: z.string().nullable(),
@@ -24,8 +27,8 @@ export const administrationSchema = z.object({
   invoiceNumberFormat: z.string(),
   defaultPaymentTermDays: z.number().int(),
   invoiceFooter: z.string().nullable(),
-  vatPeriod: z.string(),
-  korEnabled: z.boolean(),
+  vatPeriod: z.enum(['month', 'quarter']),
+  smallBusinessScheme: z.boolean(),
   bookkeepingStartDate: z.string().nullable(),
 });
 export type Administration = z.infer<typeof administrationSchema>;
@@ -40,7 +43,7 @@ const columns = {
   postalCode: administrations.postalCode,
   city: administrations.city,
   countryCode: administrations.countryCode,
-  kvkNumber: administrations.kvkNumber,
+  enterpriseNumber: administrations.enterpriseNumber,
   vatId: administrations.vatId,
   iban: administrations.iban,
   email: administrations.email,
@@ -49,7 +52,7 @@ const columns = {
   defaultPaymentTermDays: administrations.defaultPaymentTermDays,
   invoiceFooter: administrations.invoiceFooter,
   vatPeriod: administrations.vatPeriod,
-  korEnabled: administrations.korEnabled,
+  smallBusinessScheme: administrations.smallBusinessScheme,
   bookkeepingStartDate: administrations.bookkeepingStartDate,
 };
 
@@ -72,14 +75,16 @@ export const updateAdministrationInput = z
     postalCode: optionalText(20),
     city: optionalText(100),
     countryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
-    kvkNumber: z.string().regex(/^\d{8}$/).nullable().optional(),
-    vatId: z.string().regex(/^[A-Z]{2}[0-9A-Z+*.]{2,13}$/).nullable().optional(),
+    enterpriseNumber: z.string().refine(isValidEnterpriseNumber, 'Ongeldig ondernemingsnummer').nullable().optional(),
+    vatId: z.string().refine(isValidVatId, 'Ongeldig btw-nummer').nullable().optional(),
     iban: z.string().regex(/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/).nullable().optional(),
     email: z.email().nullable().optional(),
     phone: optionalText(40),
     invoiceNumberFormat: z.string().includes('{nnnn}').max(40).optional(),
     defaultPaymentTermDays: z.number().int().min(0).max(365).optional(),
     invoiceFooter: optionalText(1000),
+    /** How often the business files its VAT return (BE5). */
+    vatPeriod: z.enum(['month', 'quarter']).optional(),
     bookkeepingStartDate: z.iso.date().nullable().optional(),
   })
   .strict();
@@ -87,6 +92,17 @@ export const updateAdministrationInput = z
 export async function updateAdministration(ctx: Ctx, input: z.input<typeof updateAdministrationInput>): Promise<Administration> {
   const data = parseInput(updateAdministrationInput, input);
   return mutate(ctx, { action: 'administration.update', entityType: 'administration', input: data }, async (tx) => {
+    if (data.vatPeriod) {
+      const [last] = await tx
+        .select({ end: vatReturns.periodEnd })
+        .from(vatReturns)
+        .where(and(eq(vatReturns.administrationId, ctx.administrationId), isNull(vatReturns.reopenedAt)))
+        .orderBy(desc(vatReturns.periodEnd))
+        .limit(1);
+      if (!canSwitchVatPeriod(data.vatPeriod, last?.end ?? null)) {
+        throw new ServiceError('validation', 'Overstappen naar een kwartaalaangifte kan pas als de laatste maand van het lopende kwartaal is afgesloten.');
+      }
+    }
     const [row] = await tx.update(administrations).set(data).where(eq(administrations.id, ctx.administrationId)).returning(columns);
     if (!row) throw notFound('Administratie');
     return { result: row, entityId: row.id, summary: { fields: Object.keys(data) } };
@@ -114,6 +130,7 @@ export async function completeOnboarding(ctx: Ctx, input: z.input<typeof complet
       .where(and(eq(administrations.id, ctx.administrationId), isNull(administrations.onboardedAt)))
       .returning(columns);
     if (!row) throw new ServiceError('conflict', 'Deze administratie is al ingericht. Wijzig de gegevens bij Instellingen.');
+    await applyLegalForm(tx, ctx.administrationId, data.legalForm);
     return { result: row, entityId: row.id, summary: { fields: Object.keys(data) } };
   });
 }

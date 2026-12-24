@@ -2,8 +2,8 @@ import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateJournalLines } from '@/core/journal';
 import { isVatTransfer } from '@/core/manual-entry';
-import { RUBRICS } from '@/core/vat';
-import { isRubricAllowed } from '@/core/vat-validation';
+import { RUBRICS, type VatCodeDef } from '@/core/vat';
+import { isRubricAllowed, isVatAccountForRubric } from '@/core/vat-validation';
 import { type JournalSourceType, insertJournalEntry } from '@/db/journal-store';
 import { journalEntries, journalLines, ledgerAccounts, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
@@ -67,12 +67,12 @@ export async function postJournalEntry(ctx: Ctx, input: z.input<typeof postJourn
     for (const l of data.lines) {
       if (!l.vatRubric || !l.vatComponent) continue;
       const def = codes.find((c) => c.id === l.vatCodeId);
-      if (!def || !isRubricAllowed({ baseRubric: def.baseRubric as never, vatRubric: def.vatRubric as never, deductionRubric: def.deductionRubric as never }, l.vatRubric, l.vatComponent)) {
-        throw new ServiceError('validation', 'De rubriek hoort niet bij de btw-code van de regel.', { line: l });
+      if (!def || !isRubricAllowed(def as unknown as VatCodeDef, l.vatRubric, l.vatComponent)) {
+        throw new ServiceError('validation', 'Het btw-label hoort niet bij de btw-code van de regel.', { line: l });
       }
     }
     // The reverse holds too (B38): a line on a VAT account carries its VAT rubric, unless the whole entry
-    // is a VAT transfer between the VAT accounts and Btw-afdracht. Otherwise the VAT accounts would no
+    // is a VAT transfer between the VAT accounts and Btw-rekening. Otherwise the VAT accounts would no
     // longer match the returns.
     const roleRows = await tx
       .select({ id: ledgerAccounts.id, systemRole: ledgerAccounts.systemRole })
@@ -84,11 +84,11 @@ export async function postJournalEntry(ctx: Ctx, input: z.input<typeof postJourn
       for (const l of data.lines) {
         const role = roleOf(l.ledgerAccountId);
         if ((role === 'vat_payable' || role === 'vat_receivable') && l.vatComponent !== 'vat') {
-          throw new ServiceError('validation', 'Een regel op Te betalen of Te vorderen btw heeft een btw-rubriek nodig, behalve bij een overboeking tussen de btw-rekeningen.', { line: l });
+          throw new ServiceError('validation', 'Een regel op Verschuldigde of Terugvorderbare btw heeft een btw-label nodig, behalve bij een overboeking tussen de btw-rekeningen.', { line: l });
         }
       }
     }
-    // VAT amounts belong on the VAT accounts: 5b on VAT receivable, VAT due on VAT payable.
+    // VAT amounts belong on the VAT accounts: deductible VAT on VAT receivable, VAT due on VAT payable.
     const vatLines = data.lines.filter((l) => l.vatComponent === 'vat');
     if (vatLines.length) {
       const roles = await tx
@@ -97,8 +97,9 @@ export async function postJournalEntry(ctx: Ctx, input: z.input<typeof postJourn
         .where(and(eq(ledgerAccounts.administrationId, ctx.administrationId), inArray(ledgerAccounts.id, vatLines.map((l) => l.ledgerAccountId))));
       for (const l of vatLines) {
         const role = roles.find((r) => r.id === l.ledgerAccountId)?.systemRole;
-        const expected = l.vatRubric === '5b' ? 'vat_receivable' : 'vat_payable';
-        if (role !== expected) throw new ServiceError('validation', `Een btw-bedrag in rubriek ${l.vatRubric} hoort op de rekening ${expected === 'vat_receivable' ? 'Te vorderen btw' : 'Te betalen btw'}.`, { line: l });
+        if (!isVatAccountForRubric(role ?? null, l.vatRubric!)) {
+          throw new ServiceError('validation', `Een btw-bedrag met label ${l.vatRubric} hoort op de rekening ${l.vatRubric === '59' || l.vatRubric === '63' ? 'Terugvorderbare btw' : 'Verschuldigde btw'}.`, { line: l });
+        }
       }
     }
     const entry = await insertJournalEntry(tx, ctx.administrationId, {
@@ -121,7 +122,7 @@ type EntryRow = typeof journalEntries.$inferSelect;
 export async function bookReversal(tx: Tx, ctx: Ctx, original: EntryRow, date: string, description?: string): Promise<{ id: string; entryNo: number }> {
   if (date < original.date) throw new ServiceError('validation', 'Een tegenboeking kan niet eerder gedateerd zijn dan de oorspronkelijke boeking.');
   if (original.reversesEntryId) throw new ServiceError('validation', 'Een tegenboeking kan niet zelf worden tegengeboekt.');
-  if (original.sourceType === 'sales_invoice') throw new ServiceError('validation', 'Corrigeer een verkoopfactuur met een creditfactuur.');
+  if (original.sourceType === 'sales_invoice') throw new ServiceError('validation', 'Corrigeer een verkoopfactuur met een creditnota.');
   if (original.sourceType === 'purchase_document') throw new ServiceError('validation', 'Boek een inkoopstuk tegen via het inkoopstuk zelf; dan volgt een nieuw concept.');
   if (original.sourceType === 'bank_transaction') throw new ServiceError('validation', 'Boek een banktransactie tegen via de transactie zelf; dan is ze weer onverwerkt.');
   if (original.sourceType === 'vat_return' || original.sourceType === 'year_close') throw new ServiceError('validation', 'Een afsluitboeking kan niet worden tegengeboekt; de periode is afgesloten.');
