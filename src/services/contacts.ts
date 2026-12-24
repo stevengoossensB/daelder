@@ -60,7 +60,8 @@ function toDto(r: { archivedAt: Date | null } & Omit<Contact, 'archived'>): Cont
 
 const text = (max: number) => z.string().trim().max(max).transform((s) => (s === '' ? null : s)).nullable();
 
-const contactFields = {
+/** Shared with the supplier that a purchase document can create. */
+export const contactFields = {
   isCustomer: z.boolean(),
   isSupplier: z.boolean(),
   companyName: z.string().trim().min(1).max(200),

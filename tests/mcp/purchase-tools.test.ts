@@ -103,7 +103,7 @@ describe('from upload to booked journal entry through MCP', () => {
     const hosting = await accountId(A.administrationId, '612400');
     const updated = await call<{ contactId: string; totalCents: number }>(client, 'update_purchase_document_draft', {
       id: draft.id,
-      new_supplier: { company_name: 'Voorbeeld Hosting BV', vat_id: 'BE0123456749', country_code: 'BE' },
+      new_supplier: { company_name: 'Voorbeeld Hosting BV', vat_id: 'BE 0123.456.749', enterprise_number: '0123.456.749', country_code: 'BE' },
       lines: [{ description: 'Hosting', ledger_account_id: hosting, vat_code_id: draft.lines[0]!.vatCodeId, amount_cents: 10000, vat_cents: 2100 }],
       idempotency_key: 'mcp-update-1',
     });

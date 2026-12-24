@@ -41,8 +41,8 @@ test('a new owner goes through the first setup once', async ({ page }) => {
   await page.getByLabel('E-mailadres').press('Enter');
 
   // Step 3, and back twice: everything typed is still there.
-  await expect(heading).toHaveText('Vanaf wanneer houd je je boekhouding bij?');
-  const date = page.getByLabel('Startdatum');
+  await expect(heading).toHaveText('Je btw-aangifte en startdatum');
+  const date = page.getByLabel('Startdatum van je boekhouding');
   await expect(date).toHaveValue(/^\d{4}-01-01$/);
   await date.fill('2025-07-01');
   await page.getByLabel('Btw-aangifte').selectOption({ label: 'Per maand' });
@@ -57,6 +57,7 @@ test('a new owner goes through the first setup once', async ({ page }) => {
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
 
   await page.goto('/instellingen');
+  await page.waitForLoadState('networkidle'); // typing before the form is interactive gets lost
   await expect(page.getByLabel('Btw-aangifte').locator('option:checked')).toHaveText('Per maand');
   for (const [label, value] of Object.entries(values)) await expect(page.getByLabel(label, { exact: true })).toHaveValue(value);
   // The start date can still be corrected there.

@@ -206,7 +206,7 @@ test('direct booking with the keyboard: d, type to filter, Enter, Enter', async 
   await page.getByRole('tab', { name: 'Verwerkt', exact: true }).click();
   await expect(page.getByTestId('tx-row')).toHaveCount(1);
   expect(await journalLine(page, 'Bankkosten')).toEqual({ debit: 'EUR 10,00', credit: '' });
-  expect(await journalLine(page, '1000 Bank')).toEqual({ debit: '', credit: 'EUR 10,00' });
+  expect(await journalLine(page, '550000 Bank')).toEqual({ debit: '', credit: 'EUR 10,00' });
 });
 
 test('a rule proposes, "Bevestig alle voorstellen" books with the VAT warning, and an account can be archived', async ({ page }) => {
@@ -215,7 +215,7 @@ test('a rule proposes, "Bevestig alle voorstellen" books with the VAT warning, a
   await page.getByLabel('Naam', { exact: true }).fill('Hosting');
   await page.getByLabel('Waarde', { exact: true }).fill('Cloudhost');
   await page.getByRole('combobox', { name: 'Grootboekrekening' }).selectOption({ label: '612400 - Hosting en domeinen' });
-  await page.getByRole('combobox', { name: 'Btw-code' }).selectOption({ label: 'I21 - Inkoop 21%' });
+  await page.getByRole('combobox', { name: 'Btw-code' }).selectOption({ label: 'I21 - Aankoop 21%' });
   await page.getByRole('button', { name: 'Regel toevoegen' }).click();
   await expect(page.getByTestId('rule-row').filter({ hasText: 'Hosting' })).toHaveCount(1);
 

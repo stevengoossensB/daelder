@@ -26,6 +26,7 @@ import { getExtractor } from '@/lib/extraction';
 import { heicToJpeg, prepareForExtraction } from '@/lib/images';
 import { signUploadUrl } from '@/lib/upload-url';
 import { type Ctx, ServiceError, notFound } from './context';
+import { contactFields } from './contacts';
 import { readDocument, storeDocument } from './documents';
 import { mutate, parseInput, read } from './run';
 
@@ -637,8 +638,8 @@ export const updatePurchaseDocumentDraftInput = z
     newSupplier: z
       .object({
         companyName: z.string().trim().min(1).max(200),
-        vatId: optionalText(20),
-        enterpriseNumber: optionalText(8),
+        vatId: contactFields.vatId.optional(),
+        enterpriseNumber: contactFields.enterpriseNumber.optional(),
         countryCode: z.string().regex(/^[A-Z]{2}$/).default('BE'),
       })
       .strict()

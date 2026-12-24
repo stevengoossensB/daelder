@@ -111,6 +111,7 @@ describe('sales flow via MCP', () => {
       postal_code: '2000',
       city: 'Antwerpen',
       vat_id: 'BE0876543270',
+      enterprise_number: '0876.543.270',
       idempotency_key: 'contact-1',
     });
     expect(contact.vatId).toBe('BE0876543270');

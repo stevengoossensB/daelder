@@ -133,7 +133,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
             .object({
               company_name: z.string().min(1).max(200),
               vat_id: z.string().max(20).nullable().optional(),
-              enterprise_number: z.string().max(8).nullable().optional(),
+              enterprise_number: z.string().max(20).nullable().optional().describe('Belgisch ondernemingsnummer, tien cijfers.'),
               country_code: z.string().regex(/^[A-Z]{2}$/).optional(),
             })
             .strict()
