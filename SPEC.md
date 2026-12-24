@@ -55,6 +55,8 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
    factuur of bon (suggesties op bedrag, naam, factuurnummer in omschrijving),
    direct boeken op een grootboekrekening, of markeren als prive. Boekingsregels:
    "tegenpartij bevat X > boek op rekening Y met btw-code Z".
+   Voor Belgische banken ook CODA, de csv van KBC/CBC en Belfius, de Excel-export van Argenta en
+   de pdf-uitgavenstaat van een Belfius-kredietkaart, rechtstreeks naar de database.
 8. Rapporten per periode: btw-overzicht per rubriek met drill-down naar de
    onderliggende boekingen, winst-en-verliesrekening, balans, openstaande posten,
    grootboekkaart per rekening.

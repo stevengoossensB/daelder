@@ -8,8 +8,10 @@ import { formatDateNl } from '@/core/sales-invoice';
 import { type ImportOutcome, importFile } from './actions';
 
 const MAX_BYTES = 10 * 1024 * 1024;
+const HINT = 'Sleep een bankbestand hierheen (CAMT.053 xml of ING-csv, maximaal 10 MB).';
+const BELGIAN_HINT = 'Sleep je bankbestanden hierheen: CODA, CAMT.053, csv van KBC/CBC, Belfius of ING, Excel van Argenta, of de pdf-uitgavenstaat van je Belfius-kredietkaart (maximaal 10 MB per bestand).';
 
-export function ImportArea() {
+export function ImportArea({ belgian = false }: { belgian?: boolean }) {
   const router = useRouter();
   const [dragging, setDragging] = useState(false);
   const [outcomes, setOutcomes] = useState<ImportOutcome[]>([]);
@@ -52,7 +54,7 @@ export function ImportArea() {
         }}
         className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border border-dashed p-4 transition-colors ${dragging ? 'border-rule bg-muted' : 'border-input'}`}
       >
-        <p className="text-sm text-muted-foreground">{pending ? 'Bezig met importeren...' : 'Sleep een bankbestand hierheen (CAMT.053 xml of ING-csv, maximaal 10 MB).'}</p>
+        <p className="text-sm text-muted-foreground">{pending ? 'Bezig met importeren...' : belgian ? BELGIAN_HINT : HINT}</p>
         <Button type="button" variant="outline" disabled={pending} onClick={() => input.current?.click()}>Bestand kiezen</Button>
         <input
           ref={input}
@@ -61,7 +63,8 @@ export function ImportArea() {
           className="sr-only"
           type="file"
           multiple
-          accept=".csv,.xml,text/csv,text/xml,application/xml"
+          // CODA files have many extensions (.cod, .cd2, a number), so a Belgian administration can pick any file.
+          accept={belgian ? undefined : '.csv,.xml,text/csv,text/xml,application/xml'}
           disabled={pending}
           tabIndex={-1}
           onChange={(e) => {
@@ -76,20 +79,21 @@ export function ImportArea() {
             <AlertDescription>
               <p className="font-medium">{o.filename}</p>
               {o.error && <p>{o.error}</p>}
-              {o.result && (
-                <>
+              {o.result && [o.result, ...(o.result.otherAccounts ?? [])].map((r) => (
+                <div key={r.importId} data-testid="import-account">
+                  {'accountIban' in r && <p className="mt-2 font-medium">{r.accountIban}</p>}
                   <p>
-                    Periode {formatDateNl(o.result.periodStart)} t/m {formatDateNl(o.result.periodEnd)}
-                    {o.result.bankAccountCreated ? ' (nieuwe bankrekening aangemaakt)' : ''}
+                    Periode {formatDateNl(r.periodStart)} t/m {formatDateNl(r.periodEnd)}
+                    {r.bankAccountCreated ? ' (nieuwe bankrekening aangemaakt)' : ''}
                   </p>
                   <ul className="mt-1 flex flex-wrap gap-x-4" data-testid="import-counts">
-                    <li><span data-testid="count-new">{o.result.insertedCount}</span> nieuw</li>
-                    <li><span data-testid="count-duplicate">{o.result.duplicateCount}</span> dubbel</li>
-                    <li><span data-testid="count-skipped">{o.result.skippedCount}</span> overgeslagen</li>
+                    <li><span data-testid="count-new">{r.insertedCount}</span> nieuw</li>
+                    <li><span data-testid="count-duplicate">{r.duplicateCount}</span> dubbel</li>
+                    <li><span data-testid="count-skipped">{r.skippedCount}</span> overgeslagen</li>
                   </ul>
-                  {o.result.warnings.length > 0 && (
+                  {r.warnings.length > 0 && (
                     <ul className="mt-1 list-disc pl-5" data-testid="import-warnings">
-                      {o.result.warnings.map((w, j) => (
+                      {r.warnings.map((w, j) => (
                         <li key={`${w.code}-${j}`} data-code={w.code} className={w.code === 'locked_period' || w.code === 'vat_period_closed' ? 'text-warning' : undefined}>
                           {w.code === 'locked_period' && <strong>Afgesloten periode: </strong>}
                           {w.code === 'vat_period_closed' && <strong>Btw afgesloten: </strong>}
@@ -98,8 +102,8 @@ export function ImportArea() {
                       ))}
                     </ul>
                   )}
-                </>
-              )}
+                </div>
+              ))}
             </AlertDescription>
           </Alert>
         ))}

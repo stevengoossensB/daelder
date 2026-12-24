@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { BankBookingError, type BankBookingSpec, type DifferenceHandling, allocatePayment, bankBookingWarnings, buildBankBookingEntry } from '@/core/bank-booking';
-import { parseBankFile } from '@/core/bank-file';
+import { isPdf, isZip, parseBankStatements } from '@/core/bank-file';
 import { type OpenItem, suggestMatches } from '@/core/bank-matching';
 import {
+  BANK_FORMATS,
   BankFileError,
+  type BankFormat,
   type ParsedStatement,
   type ParsedTransaction,
   type StatementWarning,
@@ -17,6 +19,7 @@ import {
   storedPeriodWarning,
   withoutTransactionsBefore,
 } from '@/core/bank-statement';
+import { isWorkbookPart } from '@/core/belgium/xlsx';
 import { type BookingRuleDef, findBookingRule, sortRules, validateBookingRule } from '@/core/booking-rules';
 import { UnbalancedEntryError } from '@/core/journal';
 import { formatEuro } from '@/core/money';
@@ -39,6 +42,8 @@ import {
   vatCodes,
 } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
+import { pdfTexts } from '@/lib/pdf-text';
+import { unzipText } from '@/lib/unzip';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { storeDocument } from './documents';
@@ -73,12 +78,12 @@ export type BankAccount = z.infer<typeof bankAccountSchema>;
 
 const warningSchema = z.object({ code: z.string(), message: z.string() });
 
-export const bankImportResultSchema = z.object({
+const accountImportResultSchema = z.object({
   importId: z.uuid(),
   bankAccountId: z.uuid(),
   bankAccountCreated: z.boolean(),
   documentId: z.uuid(),
-  format: z.enum(['camt053', 'ing_csv']),
+  format: z.enum(BANK_FORMATS),
   periodStart: z.string(),
   periodEnd: z.string(),
   parsedCount: z.number().int(),
@@ -86,6 +91,12 @@ export const bankImportResultSchema = z.object({
   duplicateCount: z.number().int(),
   skippedCount: z.number().int(),
   warnings: z.array(warningSchema),
+});
+type AccountImportResult = z.infer<typeof accountImportResultSchema>;
+
+/** The result of the first account in the file. Only Belgian files may hold more: those are in `otherAccounts`. */
+export const bankImportResultSchema = accountImportResultSchema.extend({
+  otherAccounts: z.array(accountImportResultSchema.extend({ accountIban: z.string() })).optional(),
 });
 export type BankImportResult = z.infer<typeof bankImportResultSchema>;
 
@@ -541,6 +552,16 @@ export async function updateBankAccount(ctx: Ctx, input: z.input<typeof updateBa
 
 // ===== Import =====
 
+const MIME_TYPES: Record<BankFormat, string> = {
+  camt053: 'application/xml',
+  ing_csv: 'text/csv',
+  coda: 'text/plain',
+  kbc_csv: 'text/csv',
+  belfius_csv: 'text/csv',
+  argenta_xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  belfius_card_pdf: 'application/pdf',
+};
+
 export const importBankFileInput = z
   .object({
     filename: z.string().trim().min(1).max(255),
@@ -551,25 +572,27 @@ export const importBankFileInput = z
   .strict();
 
 /**
- * Imports a CAMT.053 or ING CSV file. A broken file imports nothing. Transactions are inserted with
+ * Imports a CAMT.053 or ING CSV file, or a file of a Belgian bank (BE19). A broken file imports
+ * nothing. Transactions are inserted with
  * ON CONFLICT DO NOTHING on (account, dedupe key, sequence): the same file, an overlapping file or
  * the same period in the other format adds no duplicates. In the UI an unknown IBAN creates the bank
- * account; via MCP it is refused (adding an account is a setting).
+ * account; via MCP it is refused (adding an account is a setting). A file with several accounts is one
+ * change: every account is imported, or none.
  */
 export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankFileInput>): Promise<BankImportResult> {
   const { idempotencyKey: key, ...data } = parseInput(importBankFileInput, input);
-  let statement: ParsedStatement;
+  let statements: ParsedStatement[];
   try {
-    statement = parseBankFile(data.bytes);
+    statements = parseBankStatements(data.bytes, {
+      pdfTexts: isPdf(data.bytes) ? await pdfTexts(data.bytes) : [],
+      workbook: isZip(data.bytes) ? unzipText(data.bytes, isWorkbookPart) : undefined,
+    });
   } catch (e) {
     if (e instanceof BankFileError) throw new ServiceError('validation', e.message);
     throw e;
   }
   const sha256 = createHash('sha256').update(data.bytes).digest('hex');
-  return mutate(ctx, { action: 'bank_file.import', entityType: 'bank_import', input: { filename: data.filename, sha256, bankAccountId: data.bankAccountId }, idempotencyKey: key }, async (tx) => {
-    // The shared period guard first, as for every booking: no transaction lands in a period while it is
-    // being closed (B40).
-    await takePeriodGuard(tx, ctx);
+  const importStatement = async (tx: Tx, statement: ParsedStatement): Promise<AccountImportResult> => {
     // ----- The account -----
     let account: typeof bankAccounts.$inferSelect | undefined;
     let created = false;
@@ -585,7 +608,7 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
       }
       if (!account) {
         const [adm] = await tx.select({ start: administrations.bookkeepingStartDate }).from(administrations).where(eq(administrations.id, ctx.administrationId));
-        account = await insertBankAccount(tx, ctx, { iban: statement.accountIban, name: `Rekening ${statement.accountIban.slice(-4)}`, importStartDate: adm?.start ?? null });
+        account = await insertBankAccount(tx, ctx, { iban: statement.accountIban, name: statement.accountName ?? `Rekening ${statement.accountIban.slice(-4)}`, importStartDate: adm?.start ?? null });
         created = true;
       }
     }
@@ -659,7 +682,7 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
     // ----- Checks: the file itself, and how it connects to earlier imports -----
     const warnings: StatementWarning[] = statementWarnings(s);
     // Period warnings (B40) come after the balance checks, which only run on a clean file.
-    const periodWarnings: { code: string; message: string }[] = [];
+    const periodWarnings: { code: string; message: string }[] = [...(statement.notices ?? [])];
     if (inLocked > 0) {
       periodWarnings.push({
         code: 'locked_period',
@@ -729,10 +752,10 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
     const document = await storeDocument(tx, ctx, {
       kind: 'bank_file',
       filename: data.filename,
-      mimeType: s.format === 'camt053' ? 'application/xml' : 'text/csv',
+      mimeType: MIME_TYPES[s.format],
       bytes: data.bytes,
     });
-    const result: BankImportResult = {
+    const result: AccountImportResult = {
       importId,
       bankAccountId: account.id,
       bankAccountCreated: created,
@@ -764,7 +787,19 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
       createdByUserId: ctx.userId,
       createdVia: ctx.source,
     });
-    return { result, entityId: importId, summary: { format: s.format, inserted, duplicates: result.duplicateCount, skipped: result.skippedCount, warnings: warnings.length } };
+    return result;
+  };
+  return mutate(ctx, { action: 'bank_file.import', entityType: 'bank_import', input: { filename: data.filename, sha256, bankAccountId: data.bankAccountId }, idempotencyKey: key }, async (tx) => {
+    // The shared period guard first, as for every booking: no transaction lands in a period while it is
+    // being closed (B40).
+    await takePeriodGuard(tx, ctx);
+    const results: AccountImportResult[] = [];
+    for (const statement of statements) results.push(await importStatement(tx, statement));
+    const [first, ...others] = results as [AccountImportResult, ...AccountImportResult[]];
+    const result: BankImportResult = others.length === 0 ? first : { ...first, otherAccounts: others.map((o, i) => ({ ...o, accountIban: statements[i + 1]!.accountIban })) };
+    const total = (field: 'insertedCount' | 'duplicateCount' | 'skippedCount') => results.reduce((a, r) => a + r[field], 0);
+    const warnings = results.reduce((a, r) => a + r.warnings.length, 0);
+    return { result, entityId: first.importId, summary: { format: first.format, inserted: total('insertedCount'), duplicates: total('duplicateCount'), skipped: total('skippedCount'), warnings, ...(others.length ? { accounts: results.length } : {}) } };
   });
 }
 

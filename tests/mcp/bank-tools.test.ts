@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { bookBankTransaction, createBankAccount, createBookingRule, importBankFile, listBankTransactions } from '../../src/services/bank';
 import { CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, ingCsv } from '../helpers/bank';
+import { KBC_IBAN, codaFile } from '../helpers/belgian-bank';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
@@ -102,6 +103,17 @@ describe('bank tools with the real MCP client', () => {
     const reversed = await call<{ status: string; reversedBookings: number }>(client, 'reverse_bank_booking', { id, idempotency_key: 'rev-a-1' });
     expect(reversed).toMatchObject({ status: 'unprocessed', reversedBookings: 1 });
     expect((await call<{ paid: boolean }>(client, 'get_sales_invoice', { id: inv.id })).paid).toBe(false);
+    await client.close();
+  });
+
+  it('imports a CODA file (BE19)', async () => {
+    const D = await createTenant('MCP Bank CODA');
+    await createBankAccount(D.ctx, { iban: KBC_IBAN, name: 'Zichtrekening' });
+    const client = await connect(D);
+    const file = codaFile({ number: 1, date: '2026-01-05', previousDate: '2026-01-02', openingCents: 0, transactions: [{ date: '2026-01-05', amountCents: 12_100, name: 'KLANT ALFA' }] });
+    expect(await call(client, 'import_bank_file', { filename: 'a.cod', content_base64: b64(file), idempotency_key: 'coda-1' })).toMatchObject({ format: 'coda', insertedCount: 1, warnings: [] });
+    const list = await call<{ items: Tx[] }>(client, 'list_bank_transactions', {});
+    expect(list.items).toEqual([expect.objectContaining({ amountCents: 12_100, counterpartyName: 'KLANT ALFA' })]);
     await client.close();
   });
 
