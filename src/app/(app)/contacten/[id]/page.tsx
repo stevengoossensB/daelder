@@ -5,6 +5,7 @@ import { allVatCodes } from '@/lib/lookups';
 import { requireSessionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import { getContact } from '@/services/contacts';
+import { getBookkeepingCountry } from '@/services/country';
 import { ContactForm } from '../contact-form';
 
 export const metadata: Metadata = { title: 'Contact' };
@@ -12,17 +13,18 @@ export const metadata: Metadata = { title: 'Contact' };
 export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await requireSessionCtx();
-  const [contact, codes] = await Promise.all([
+  const [contact, codes, country] = await Promise.all([
     getContact(ctx, id).catch((e: unknown) => {
       if (e instanceof ServiceError && (e.code === 'not_found' || e.code === 'validation')) notFound();
       throw e;
     }),
     allVatCodes(ctx),
+    getBookkeepingCountry(ctx),
   ]);
   return (
     <div>
       <PageHeader title={contact.companyName} />
-      <ContactForm key={contact.id} contact={contact} vatCodes={codes} />
+      <ContactForm key={contact.id} contact={contact} vatCodes={codes} country={country} />
     </div>
   );
 }

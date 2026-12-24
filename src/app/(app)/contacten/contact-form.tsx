@@ -6,6 +6,7 @@ import { Field, FormError, FormSuccess } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { type BookkeepingCountry } from '@/core/countries';
 import type { ErrorDetail } from '@/lib/action';
 import type { Contact } from '@/services/contacts';
 import type { VatCode } from '@/services/vat-codes';
@@ -20,7 +21,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function ContactForm({ contact, vatCodes }: { contact?: Contact; vatCodes: VatCode[] }) {
+export function ContactForm({ contact, vatCodes, country }: { contact?: Contact; vatCodes: VatCode[]; country: BookkeepingCountry }) {
   const [v, setV] = useState<ContactValues>({
     companyName: contact?.companyName ?? '',
     isCustomer: contact?.isCustomer ?? true,
@@ -30,10 +31,11 @@ export function ContactForm({ contact, vatCodes }: { contact?: Contact; vatCodes
     addressLine2: contact?.addressLine2 ?? '',
     postalCode: contact?.postalCode ?? '',
     city: contact?.city ?? '',
-    countryCode: contact?.countryCode ?? 'NL',
+    countryCode: contact?.countryCode ?? country,
     email: contact?.email ?? '',
     phone: contact?.phone ?? '',
     kvkNumber: contact?.kvkNumber ?? '',
+    enterpriseNumber: contact?.enterpriseNumber ?? '',
     vatId: contact?.vatId ?? '',
     paymentTermDays: contact?.paymentTermDays === null || contact?.paymentTermDays === undefined ? '' : String(contact.paymentTermDays),
     defaultSalesVatCodeId: contact?.defaultSalesVatCodeId ?? '',
@@ -92,12 +94,16 @@ export function ContactForm({ contact, vatCodes }: { contact?: Contact; vatCodes
         <div className="flex w-full flex-wrap items-start gap-x-5 gap-y-4">
           <Field label="Postcode" htmlFor="postalCode" className="w-32"><Input id="postalCode" value={v.postalCode} onChange={set('postalCode')} /></Field>
           <Field label="Plaats" htmlFor="city" className="flex-[1_1_12rem] max-w-xs"><Input id="city" value={v.city} onChange={set('city')} /></Field>
-          <Field label="Land" htmlFor="countryCode" className="w-64 max-w-full" hint="Code van 2 letters, bijvoorbeeld NL."><Input id="countryCode" value={v.countryCode} onChange={set('countryCode')} className="w-20" maxLength={2} /></Field>
+          <Field label="Land" htmlFor="countryCode" className="w-64 max-w-full" hint={`Code van 2 letters, bijvoorbeeld ${country}.`}><Input id="countryCode" value={v.countryCode} onChange={set('countryCode')} className="w-20" maxLength={2} /></Field>
         </div>
       </Section>
       <Section title="Registratie en facturen">
-        <Field label="KVK-nummer" htmlFor="kvkNumber" className="w-44"><Input id="kvkNumber" value={v.kvkNumber} onChange={set('kvkNumber')} inputMode="numeric" /></Field>
-        <Field label="Btw-id" htmlFor="vatId" className="w-56 max-w-full"><Input id="vatId" value={v.vatId} onChange={set('vatId')} /></Field>
+        {country === 'BE' ? (
+          <Field label="Ondernemingsnummer" htmlFor="enterpriseNumber" className="w-44"><Input id="enterpriseNumber" value={v.enterpriseNumber} onChange={set('enterpriseNumber')} inputMode="numeric" /></Field>
+        ) : (
+          <Field label="KVK-nummer" htmlFor="kvkNumber" className="w-44"><Input id="kvkNumber" value={v.kvkNumber} onChange={set('kvkNumber')} inputMode="numeric" /></Field>
+        )}
+        <Field label={country === 'BE' ? 'Btw-nummer' : 'Btw-id'} htmlFor="vatId" className="w-56 max-w-full"><Input id="vatId" value={v.vatId} onChange={set('vatId')} /></Field>
         <Field label="Eigen referentie" htmlFor="externalRef" className="w-48 max-w-full"><Input id="externalRef" value={v.externalRef} onChange={set('externalRef')} /></Field>
         <Field label="Betaaltermijn (dagen)" htmlFor="paymentTermDays" className="w-64 max-w-full" hint="Leeg: de betaaltermijn uit de instellingen."><Input id="paymentTermDays" value={v.paymentTermDays} onChange={set('paymentTermDays')} className="w-24" inputMode="numeric" /></Field>
         <Field label="Standaard btw-code verkoop" htmlFor="defaultSalesVatCodeId" className="w-64 max-w-full">

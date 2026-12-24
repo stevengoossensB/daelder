@@ -19,6 +19,7 @@ export interface ContactValues {
   email: string;
   phone: string;
   kvkNumber: string;
+  enterpriseNumber: string;
   vatId: string;
   paymentTermDays: string;
   defaultSalesVatCodeId: string;
@@ -40,6 +41,7 @@ function toInput(v: ContactValues) {
     email: v.email.trim(),
     phone: v.phone,
     kvkNumber: v.kvkNumber.trim(),
+    enterpriseNumber: v.enterpriseNumber.trim(),
     vatId: v.vatId,
     paymentTermDays: days === '' ? null : Number(days),
     defaultSalesVatCodeId: v.defaultSalesVatCodeId === '' ? null : v.defaultSalesVatCodeId,

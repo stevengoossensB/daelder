@@ -6,6 +6,7 @@ import { blank, parseCompanyIdentifiers } from '@/lib/company-input';
 import { requireSessionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import { updateAdministration } from '@/services/administration';
+import { getBookkeepingCountry } from '@/services/country';
 import { removeLogo, uploadLogo } from '@/services/settings';
 import { setInvoiceNumbering } from '@/services/sales-invoices';
 
@@ -18,6 +19,9 @@ export interface CompanyValues {
   city: string;
   countryCode: string;
   kvkNumber: string;
+  /** Belgian administration only, like vatPeriod. */
+  enterpriseNumber: string;
+  vatPeriod: string;
   vatId: string;
   iban: string;
   email: string;
@@ -30,7 +34,8 @@ export interface CompanyValues {
 export async function saveCompany(values: CompanyValues): Promise<ActionResult> {
   const ctx = await requireSessionCtx();
   const result = await runAction(async () => {
-    const parsed = parseCompanyIdentifiers(values);
+    const bookkeepingCountry = await getBookkeepingCountry(ctx);
+    const parsed = parseCompanyIdentifiers(values, bookkeepingCountry);
     if (!parsed.ok) throw new ServiceError('validation', parsed.error);
     const term = Number(values.defaultPaymentTermDays);
     if (!Number.isInteger(term) || term < 0 || term > 365) throw new ServiceError('validation', 'De betaaltermijn is een aantal dagen tussen 0 en 365.');
@@ -45,6 +50,7 @@ export async function saveCompany(values: CompanyValues): Promise<ActionResult> 
       city: blank(values.city),
       countryCode: country,
       ...parsed.data,
+      ...(bookkeepingCountry === 'BE' ? { vatPeriod: values.vatPeriod === 'month' ? ('month' as const) : ('quarter' as const) } : {}),
       phone: blank(values.phone),
       defaultPaymentTermDays: term,
       invoiceFooter: blank(values.invoiceFooter),
