@@ -38,6 +38,7 @@ const periodArgs = {
   to: date.optional().describe('Laatste dag (JJJJ-MM-DD), inclusief.'),
   year: z.number().int().min(1900).max(9999).optional().describe('Boekjaar; zonder quarter het hele jaar.'),
   quarter: z.number().int().min(1).max(4).optional().describe('Kwartaal 1-4, samen met year.'),
+  month: z.number().int().min(1).max(12).optional().describe('Maand 1-12, samen met year; niet samen met quarter.'),
 };
 const limit = (max = 100, def = 100) => z.number().int().min(1).max(max).default(def).describe(`Maximaal aantal resultaten (1-${max}).`);
 const cursor = z.string().max(100).optional().describe('nextCursor van de vorige pagina.');
@@ -58,7 +59,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Btw-overzicht',
       description:
-        'Btw-overzicht per periode op btw-datum: exacte bedragen per rubriek (1a t/m 5b), 5a, 5b en het totaal (positief is te betalen), plus de lijst per klant voor de ICP-opgave (rubriek 3b). Met drill_down_rubric de onderliggende journaalregels van een rubriek; hun reportedCents tellen op tot het rubriekbedrag.',
+        'Voor een Belgische administratie: get_belgian_vat_report. Btw-overzicht per periode op btw-datum: exacte bedragen per rubriek (1a t/m 5b), 5a, 5b en het totaal (positief is te betalen), plus de lijst per klant voor de ICP-opgave (rubriek 3b). Met drill_down_rubric de onderliggende journaalregels van een rubriek; hun reportedCents tellen op tot het rubriekbedrag.',
       inputSchema: z
         .object({
           ...periodArgs,
@@ -78,6 +79,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
           to: a.to,
           year: a.year,
           quarter: a.quarter,
+          month: a.month,
           drillDown: a.drill_down_rubric ? { rubric: a.drill_down_rubric, component: a.drill_down_component, limit: a.limit, cursor: a.cursor } : undefined,
         }),
       ),
@@ -139,7 +141,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
       outputSchema: ledgerStatementSchema,
       annotations: readOnly,
     },
-    (a) => run(() => getLedgerAccountStatement(ctx, { ledgerAccountId: a.ledger_account_id, from: a.from, to: a.to, year: a.year, quarter: a.quarter, limit: a.limit, cursor: a.cursor })),
+    (a) => run(() => getLedgerAccountStatement(ctx, { ledgerAccountId: a.ledger_account_id, from: a.from, to: a.to, year: a.year, quarter: a.quarter, month: a.month, limit: a.limit, cursor: a.cursor })),
   );
 
   server.registerTool(
@@ -180,7 +182,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     'get_period_status',
     {
       title: 'Periodestatus',
-      description: 'Per kwartaal van een jaar: btw-slot, volledig slot, de vastgelegde btw-aangifte en de uiterste aangiftedatum; of het boekjaar is afgesloten; en welke afsluitingen zijn heropend. Afsluiten kan alleen in de app, heropenen alleen met een script.',
+      description: 'Per kwartaal van een jaar: btw-slot, volledig slot, de vastgelegde btw-aangifte en de uiterste aangiftedatum; bij een Belgische administratie per aangifteperiode (kwartaal of maand) in vatPeriods; of het boekjaar is afgesloten; en welke afsluitingen zijn heropend. Afsluiten kan alleen in de app, heropenen alleen met een script.',
       inputSchema: z.object({ year: z.number().int().min(1900).max(9999) }).strict(),
       outputSchema: periodStatusSchema,
       annotations: readOnly,
@@ -205,11 +207,15 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Export aanvragen',
       description:
-        'Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (winst-en-verlies, balans, btw per kwartaal) voor year. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.',
+        'Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (winst-en-verlies, balans, btw per kwartaal) voor year. Alleen voor een Belgische administratie: intervat_vat_return en intervat_intra_listing, een XML-bestand voor Intervat over een afgesloten periode (year met quarter of month), en intervat_client_listing, de klantenlisting van year; de gebruiker dient ze zelf in. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.',
       inputSchema: z
         .object({
           kind: z.enum(EXPORT_KINDS),
-          year: z.number().int().min(1900).max(9999).optional().describe('Verplicht bij year_overview_pdf.'),
+          year: z.number().int().min(1900).max(9999).optional().describe('Verplicht bij year_overview_pdf en de bestanden voor Intervat.'),
+          quarter: periodArgs.quarter,
+          month: periodArgs.month,
+          ask_refund: z.boolean().optional().describe('Alleen intervat_vat_return: vraag de teruggaaf van het tegoed.'),
+          no_client_listing: z.boolean().optional().describe('Alleen intervat_vat_return over de laatste periode van het jaar: er zijn geen klanten voor de klantenlisting.'),
           idempotency_key: z.string().min(1).max(200).describe('Unieke sleutel per bedoelde export; dezelfde sleutel geeft dezelfde export.'),
         })
         .strict(),
@@ -219,7 +225,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx): void {
     (a) =>
       run(() => {
         requireWrite(ctx);
-        return requestExport(ctx, { kind: a.kind, year: a.year, idempotencyKey: a.idempotency_key });
+        return requestExport(ctx, { kind: a.kind, year: a.year, quarter: a.quarter, month: a.month, askRefund: a.ask_refund, noClientListing: a.no_client_listing, idempotencyKey: a.idempotency_key });
       }),
   );
 }

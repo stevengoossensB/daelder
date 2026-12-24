@@ -4,6 +4,7 @@ import { administrationSchema, getAdministration } from '@/services/administrati
 import { type Ctx, ServiceError } from '@/services/context';
 import { ledgerAccountSchema, listLedgerAccounts } from '@/services/ledger-accounts';
 import { listVatCodes, vatCodeSchema } from '@/services/vat-codes';
+import { registerBelgiumTools } from './belgium-tools';
 import { registerBankTools } from './bank-tools';
 import { registerPurchaseTools } from './purchase-tools';
 import { registerManualEntryTools } from './manual-entry-tools';
@@ -70,7 +71,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
     'list_vat_codes',
     {
       title: 'Btw-codes',
-      description: 'Btw-codes met tarief (basispunten), mechanisme en aangifterubrieken.',
+      description: 'Btw-codes met tarief (basispunten), mechanisme en aangifterubrieken (bij een Belgische administratie: labels voor de roosters).',
       inputSchema: pageInput,
       outputSchema: page(vatCodeSchema),
       annotations: readOnly,
@@ -83,6 +84,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
   registerBankTools(server, ctx);
   registerReportTools(server, ctx);
   registerManualEntryTools(server, ctx);
+  registerBelgiumTools(server, ctx);
 
   return server;
 }

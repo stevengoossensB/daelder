@@ -27,6 +27,8 @@ de actuele documentatie. Fiscale keuzes met bron staan in docs/beslissingen.md
   weigert transacties in een afgesloten periode (heropenscript is nu een harde eis voor fase 7).
 - [x] Fase 7: deploy (23-12-2026). Lokaal draaien in Docker is af (18-11-2026); Coolify vervalt op verzoek van de eigenaar.
   Het script voor heropenen (harde eis, B40) is af (23-12-2026, B65-B68). Afwijkingen staan onder "Fase 7: deploy" in paragraaf 9.
+- [x] Fase 8: België als tweede land (24-12-2026). Nederland blijft de standaard en verandert niet. Wat afwijkt en wat open
+  staat, staat onder "Fase 8: België als tweede land" in paragraaf 9.
 
 Per fase: afvinken met een korte notitie over wat afwijkt van dit plan.
 
@@ -529,6 +531,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 5 | `list_bank_accounts`, `list_bank_transactions`, `get_bank_transaction` (met match-suggesties), `list_booking_rules` | `import_bank_file`, `book_bank_transaction`, `reverse_bank_booking`, `create_booking_rule`, `update_booking_rule`, `confirm_booking_proposals` |
 | 6 | `get_vat_report`, `get_profit_and_loss`, `get_balance_sheet`, `list_open_items`, `get_ledger_account_statement`, `list_journal_entries`, `get_dashboard`, `get_period_status`, `get_trial_balance`, `list_manual_entries`, `get_manual_entry`, `get_vat_quarter` | `create_manual_entry_draft`, `update_manual_entry_draft`, `request_export` |
 | 7 | | |
+| 8 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing` | |
 
 Niet via MCP: factuur definitief maken, memoriaal definitief maken, periode of jaar
 afsluiten, XAF-import, alles wat verwijdert, instellingen, grootboekschema en
@@ -1109,6 +1112,25 @@ Geen fase uit het oorspronkelijke plan. De repository is klaargemaakt om openbaa
 - Naam gewijzigd van Frugalbird naar Daelder (24-12-2026, B72): app, commando, image, installatiescript en documentatie. Wat in
   bestaande databases, volumes en backups zit, houdt de oude naam. Het image verschijnt onder beide namen en het commando
   `frugalbird` blijft werken, zodat een installatie van v0.1.0 gewoon bijwerkt.
+
+### Fase 8: België als tweede land (24-12-2026)
+
+Een administratie heeft een land: `bookkeeping_country`, `NL` (standaard) of `BE`. `country_code` blijft het land van het adres.
+- **Core**: de Belgische regels staan naast de Nederlandse in `src/core/belgium`: roosters, nummercontrole, periodes, btw-controle
+  en -afsluitpost, btw-overzicht, opgave, klantenlisting en Intervat. `src/core/countries.ts` bevat de landen.
+- **Database** (migratie 0015): land en ondernemingsnummer op de administratie, ondernemingsnummer op contacten, aftrekpercentage op
+  de btw-code, maandaangifte en de rechtsvorm vennootschap, die laatste twee alleen voor België. De labels op journaalregels zijn
+  per land verschillend, zodat een Belgisch rooster nooit in een Nederlandse rubriek kan belanden. Geen nieuwe tabellen.
+- **Services**: `src/services/belgium` voor periodes, rapporten en bestanden. Wat alleen voor één land bestaat, weigert het andere.
+- **MCP**: vier leestools erbij. De bestaande tools houden hun invoer en uitvoer; er zijn alleen optionele velden bij gekomen.
+- **Schermen**: landkeuze bij `/start`, Belgisch btw-overzicht, periodes per maand of kwartaal en de klantenlisting.
+- **Heropenen**: `scripts/reopen.ts` kent `--month` voor een Belgische maandaangifte.
+- **Tests**: de bestaande tests zijn niet aangepast. De Belgische staan in `tests/integration/belgium`,
+  `tests/mcp/belgium-tools.test.ts`, `tests/e2e/belgie.spec.ts` en `src/core/belgium`, met een eigen vaste testadministratie
+  in `tests/fixtures/belgie`.
+
+Nog niet: Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
+gecontroleerd met het schema van Intervat (0.7), niet op Intervat zelf (OE9).
 
 ## 10. Risico's
 
