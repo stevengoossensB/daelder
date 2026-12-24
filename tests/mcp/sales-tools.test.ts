@@ -22,7 +22,7 @@ const b = { contact: '', invoice: '', pdf: '', product: '' };
 
 async function connect(administration: { userId: string; administrationId: string }, scope = 'read write'): Promise<Client> {
   const token = await signAccessToken({ userId: administration.userId, administrationId: administration.administrationId, scope });
-  const client = new Client({ name: 'daelder-test', version: '1.0.0' });
+  const client = new Client({ name: 'dossio-test', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   return client;
 }
@@ -115,7 +115,7 @@ describe('sales flow via MCP', () => {
       idempotency_key: 'contact-1',
     });
     expect(contact.vatId).toBe('BE0876543270');
-    expect((await call<{ id: string }>(client, 'create_contact', { company_name: 'MCP Klant BV', address_line1: 'Dorpsstraat 1', postal_code: '2000', city: 'Antwerpen', vat_id: 'BE0876543270', idempotency_key: 'contact-1' })).id).toBe(contact.id);
+    expect((await call<{ id: string }>(client, 'create_contact', { company_name: 'MCP Klant BV', address_line1: 'Dorpsstraat 1', postal_code: '2000', city: 'Antwerpen', vat_id: 'BE0876543270', enterprise_number: '0876.543.270', idempotency_key: 'contact-1' })).id).toBe(contact.id);
     expect(await callError(client, 'create_contact', { company_name: 'Ander', idempotency_key: 'contact-1' })).toMatch(/conflict/);
     await call(client, 'update_contact', { id: contact.id, city: 'Leiden', idempotency_key: 'contact-1-city' });
     expect((await call<{ city: string }>(client, 'get_contact', { id: contact.id })).city).toBe('Leiden');

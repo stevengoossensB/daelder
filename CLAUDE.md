@@ -1,6 +1,7 @@
-# Daelder
+# Dossio
 
-Lees SPEC.md en PLAN.md voor je iets bouwt. Werk per fase uit PLAN.md.
+Belgische versie van Daelder (AGPL-3.0). Lees SPEC.md en PLAN.md voor je iets bouwt. De opbouw van de code en de
+B-nummers staan in docs/historie/daelder-plan.md en docs/historie/daelder-beslissingen.md.
 
 ## Harde regels
 - Geld is integer centen. Nooit floats, nooit Number-rekenwerk op euro's.
@@ -21,8 +22,8 @@ Lees SPEC.md en PLAN.md voor je iets bouwt. Werk per fase uit PLAN.md.
   nooit boekhoudgegevens.
 - Boekhoudlogica en parsers staan in src/core als pure functies, zonder imports uit
   Next.js of de database. Schrijf de test voor de implementatie.
-- Bij twijfel over een Nederlandse btw- of boekhoudregel: niet gokken. Zoek het op bij
-  belastingdienst.nl, leg de keuze met bron vast in docs/beslissingen.md, en markeer
+- Bij twijfel over een Belgische btw- of boekhoudregel: niet gokken. Zoek het op bij
+  financien.belgium.be of een andere Belgische bron, leg de keuze met bron vast in docs/beslissingen.md, en markeer
   het als open vraag als het niet eenduidig is.
 - fixtures/ bevat echte bankgegevens en bonnen. Nooit committen, nooit in testnamen
   of logs zetten. Maak geanonimiseerde afgeleiden in tests/fixtures.
@@ -34,11 +35,10 @@ Lees SPEC.md en PLAN.md voor je iets bouwt. Werk per fase uit PLAN.md.
 ## Subagents
 - ui-builder (Sonnet): alle schermen, formulieren, CRUD en e2e-tests buiten src/core.
 - verkenner (Haiku): zoekwerk in de codebase.
-- boekhoud-reviewer (Fable): review van src/core aan het eind van fase 2, 5 en 6.
+- boekhoud-reviewer (Fable): review van wijzigingen in src/core.
 
 ## Commando's
 pnpm dev | pnpm test | pnpm test:e2e | pnpm lint | pnpm typecheck | pnpm db:migrate
 
 ## Klaar betekent
-pnpm typecheck, pnpm lint en pnpm test zijn groen, en de fase is afgevinkt in PLAN.md
-met een korte notitie over wat er afwijkt van het plan.
+pnpm typecheck, pnpm lint en pnpm test zijn groen, en PLAN.md en docs/beslissingen.md zijn bijgewerkt.

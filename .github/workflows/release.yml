@@ -1,8 +1,7 @@
 name: Release
 
 # A version tag (v1.2.3) builds the image for amd64 and arm64 and publishes it as
-# ghcr.io/<owner>/<repository>:1.2.3, :1.2 and :latest. The same image also goes to the old name,
-# ghcr.io/<owner>/frugalbird, so that installations from before the rename keep getting updates.
+# ghcr.io/<owner>/<repository>:1.2.3, :1.2 and :latest.
 on:
   push:
     tags: ["v*.*.*"]
@@ -68,9 +67,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - id: image
-        run: |
-          echo "name=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-          echo "old=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/frugalbird" >> "$GITHUB_OUTPUT"
+        run: echo "name=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/digests
@@ -85,9 +82,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: |
-            ${{ steps.image.outputs.name }}
-            ${{ steps.image.outputs.old }}
+          images: ${{ steps.image.outputs.name }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

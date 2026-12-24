@@ -13,7 +13,7 @@ let A: Awaited<ReturnType<typeof createTenant>>;
 let B: Awaited<ReturnType<typeof createTenant>>;
 
 async function connect(token: string): Promise<Client> {
-  const client = new Client({ name: 'daelder-test', version: '1.0.0' });
+  const client = new Client({ name: 'dossio-test', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   return client;
 }

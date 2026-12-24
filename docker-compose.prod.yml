@@ -2,8 +2,8 @@
 # its own project, database volume and document volume. See docs/deploy.md.
 #   scripts/init-prod-env.sh      (once: writes .env.prod with secrets)
 #   pnpm prod up -d --build       (= docker compose -f docker-compose.prod.yml --env-file .env.prod ...)
-# The old name of the app: the volumes with your books carry it. Do not change it.
-name: frugalbird-prod
+# The volumes with your books carry this name. Do not change it.
+name: dossio-prod
 
 services:
   db:
@@ -23,30 +23,30 @@ services:
 
   app:
     build: .
-    image: daelder:latest
+    image: dossio:latest
     restart: unless-stopped
-    env_file: ${DAELDER_ENV_FILE:-${FRUGALBIRD_ENV_FILE:-.env.prod}}
+    env_file: ${DOSSIO_ENV_FILE:-.env.prod}
     ports:
       # Only on this computer, not on the network.
-      - "127.0.0.1:${DAELDER_PORT:-${FRUGALBIRD_PORT:-3100}}:3000"
+      - "127.0.0.1:${DOSSIO_PORT:-3100}:3000"
     volumes:
       - storage:/data/storage
-      - ${DAELDER_BACKUP_DIR:-${FRUGALBIRD_BACKUP_DIR:-./backups}}:/backups
+      - ${DOSSIO_BACKUP_DIR:-./backups}:/backups
     depends_on:
       db:
         condition: service_healthy
 
   # A backup at start and then every BACKUP_EVERY_HOURS hours; keeps the newest BACKUP_KEEP.
   backup:
-    image: daelder:latest
+    image: dossio:latest
     restart: unless-stopped
-    env_file: ${DAELDER_ENV_FILE:-${FRUGALBIRD_ENV_FILE:-.env.prod}}
+    env_file: ${DOSSIO_ENV_FILE:-.env.prod}
     command: ["backup", "--every", "${BACKUP_EVERY_HOURS:-24}"]
     healthcheck:
       disable: true
     volumes:
       - storage:/data/storage
-      - ${DAELDER_BACKUP_DIR:-${FRUGALBIRD_BACKUP_DIR:-./backups}}:/backups
+      - ${DOSSIO_BACKUP_DIR:-./backups}:/backups
     depends_on:
       app:
         condition: service_healthy

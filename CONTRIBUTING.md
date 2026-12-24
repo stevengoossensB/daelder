@@ -5,14 +5,14 @@ agree on the approach.
 
 ## Never share real financial data
 
-Do not put real bank files, audit files, receipts, invoices or screenshots of your own books in an issue, a pull request
+Do not put real bank files, receipts, invoices or screenshots of your own books in an issue, a pull request
 or a test. Replace names, account numbers, amounts and dates. If a parser fails on your file, share the structure with
 invented values.
 
 `fixtures/` is for your own real files and is ignored by git; you do not need it to run the tests. `tests/fixtures/`
-holds files with the structure of real exports and invented contents (see B59 and B69 in
-[docs/beslissingen.md](docs/beslissingen.md)). `pnpm anonymize:fixtures` and `pnpm anonymize:xaf` make those from
-`fixtures/`; they are tailored to the maintainer's files.
+holds files with the structure of real exports and invented contents (see B69 in
+[docs/historie/daelder-beslissingen.md](docs/historie/daelder-beslissingen.md)). `pnpm anonymize:fixtures` makes those from
+`fixtures/`; it is tailored to the files of the author of Daelder.
 
 ## Setup
 
@@ -40,7 +40,7 @@ The backup test needs `pg_dump` 18 and otherwise runs it from the `postgres:18` 
 - **Bookkeeping logic lives in `src/core`** as pure functions, with the test written first.
 - **Every use case is a service** in `src/services` with both an interface and an MCP tool, unless SPEC.md excludes it.
   Register tools in `src/mcp/tool-manifest.ts`.
-- **Do not guess Dutch tax rules.** Look them up at belastingdienst.nl or wetten.overheid.nl and record the choice with
+- **Do not guess Belgian tax rules.** Look them up at financien.belgium.be or another Belgian source and record the choice with
   its source in `docs/beslissingen.md`.
 - Migrations that have been merged are not edited; add a new one.
 - Interface text is Dutch, code and commit messages are English.

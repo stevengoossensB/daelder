@@ -1,5 +1,5 @@
 #!/bin/sh
-# Entrypoint and command line of the image: `daelder <command> [args]`.
+# Entrypoint and command line of the image: `dossio <command> [args]`.
 set -eu
 cmd="${1:-serve}"
 [ $# -gt 0 ] && shift

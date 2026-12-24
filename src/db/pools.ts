@@ -11,22 +11,22 @@ pg.types.setTypeParser(20, (v) => {
 // Keep dates as 'YYYY-MM-DD' strings.
 pg.types.setTypeParser(1082, (v) => v);
 
-const globalPools = globalThis as unknown as { __daelderAppPool?: Pool; __daelderAuthPool?: Pool };
+const globalPools = globalThis as unknown as { __dossioAppPool?: Pool; __dossioAuthPool?: Pool };
 
 /** The application pool (role frugalbird_app). Only src/db/tenant.ts may use it. */
 export function appPool(): Pool {
-  globalPools.__daelderAppPool ??= new Pool({ connectionString: env().DATABASE_APP_URL, max: 10 });
-  return globalPools.__daelderAppPool;
+  globalPools.__dossioAppPool ??= new Pool({ connectionString: env().DATABASE_APP_URL, max: 10 });
+  return globalPools.__dossioAppPool;
 }
 
 /** The Better Auth pool (role frugalbird_auth): schema auth only. */
 export function authPool(): Pool {
-  globalPools.__daelderAuthPool ??= new Pool({ connectionString: env().DATABASE_AUTH_URL, max: 5 });
-  return globalPools.__daelderAuthPool;
+  globalPools.__dossioAuthPool ??= new Pool({ connectionString: env().DATABASE_AUTH_URL, max: 5 });
+  return globalPools.__dossioAuthPool;
 }
 
 export async function closePools(): Promise<void> {
-  await Promise.all([globalPools.__daelderAppPool?.end(), globalPools.__daelderAuthPool?.end()]);
-  globalPools.__daelderAppPool = undefined;
-  globalPools.__daelderAuthPool = undefined;
+  await Promise.all([globalPools.__dossioAppPool?.end(), globalPools.__dossioAuthPool?.end()]);
+  globalPools.__dossioAppPool = undefined;
+  globalPools.__dossioAuthPool = undefined;
 }

@@ -26,7 +26,7 @@ afterAll(async () => {
 it('verifies a token when the public address is not reachable from the server itself', async () => {
   const tenant = await createTenant('MCP Poort BV');
   const token = await signAccessToken({ userId: tenant.userId, administrationId: tenant.administrationId });
-  const client = new Client({ name: 'daelder-test', version: '1.0.0' });
+  const client = new Client({ name: 'dossio-test', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   const { tools } = await client.listTools();
   expect(tools.length).toBeGreaterThan(0);

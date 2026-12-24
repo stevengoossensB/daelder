@@ -1,5 +1,8 @@
 # Voorstel: een afgesloten periode heropenen
 
+> Dit document komt uit Daelder, de Nederlandse app waarop Dossio is gebouwd. Het beschrijft de opbouw en de geschiedenis
+> van de code. Voor alles wat Belgisch is, gelden [SPEC.md](../../SPEC.md) en [beslissingen.md](../beslissingen.md).
+
 Status: **akkoord en gebouwd** (23-12-2026). Hoort bij fase 7, B32 en B40. De keuzes staan als B65-B68 in
 [beslissingen.md](beslissingen.md); het gebruik staat in [deploy.md](deploy.md).
 

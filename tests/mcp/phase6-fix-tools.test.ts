@@ -19,7 +19,7 @@ const b = { draft: '' };
 
 async function connect(t: { userId: string; administrationId: string }, scope = 'read write'): Promise<Client> {
   const token = await signAccessToken({ userId: t.userId, administrationId: t.administrationId, scope });
-  const client = new Client({ name: 'daelder-test', version: '1.0.0' });
+  const client = new Client({ name: 'dossio-test', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   return client;
 }

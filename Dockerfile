@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Daelder as one image: the Next.js standalone server, Chromium for the pdfs, the Postgres 18
+# Dossio as one image: the Next.js standalone server, Chromium for the pdfs, the Postgres 18
 # client for backups, and the bundled scripts (migrations, create-user, backup, restore).
 
 FROM node:24-bookworm-slim AS base
@@ -51,13 +51,11 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/dist/ops ./ops
 COPY --from=build /app/src/db/migrations ./ops/migrations
 COPY docker/init-env.sh ./ops/init-env.sh
-COPY docker/daelder.sh /usr/local/bin/daelder
-# The command's name before the app was renamed: installations from then still use it.
-RUN ln -s daelder /usr/local/bin/frugalbird
+COPY docker/dossio.sh /usr/local/bin/dossio
 RUN mkdir -p /data/storage /backups && chown node:node /data/storage /backups
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
-ENTRYPOINT ["daelder"]
+ENTRYPOINT ["dossio"]
 CMD ["serve"]

@@ -13,4 +13,4 @@ body:
     id: rule
     attributes:
       label: Tax or bookkeeping rule involved
-      description: If there is one, with a link to belastingdienst.nl or wetten.overheid.nl.
+      description: If there is one, with a link to financien.belgium.be or ejustice.just.fgov.be.

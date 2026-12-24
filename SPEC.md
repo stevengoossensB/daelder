@@ -1,11 +1,12 @@
-# Daelder: boekhoudapp voor een Nederlandse eenmanszaak
+# Dossio: boekhoudapp voor Belgische ondernemingen
 
 ## Doel
-Een zelf-gehoste webapp, voorlopig met een gebruiker maar met een multi-tenant
-datamodel, die Moneybird vervangt voor een zzp'er
-(eenmanszaak, btw-plichtig, kwartaalaangifte) met weinig omzet en vooral kosten.
-De gebruiker is ontwikkelaar, geen boekhouder: de app moet boekhoudkundig correct
-zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
+Een zelf-gehoste webapp voor de boekhouding van een Belgische vennootschap of eenmanszaak die btw-plichtig is, met
+aangifte per kwartaal of per maand. Een installatie kan meerdere administraties (dossiers) bevatten. De gebruiker hoeft
+geen journaalposten te begrijpen: de app moet boekhoudkundig correct zijn zonder dat.
+
+Dossio is gebouwd op [Daelder](https://github.com/JelmerIJff/daelder) van Jelmer IJff (AGPL-3.0). De oorspronkelijke
+beschrijving staat in [docs/historie/daelder-spec.md](docs/historie/daelder-spec.md).
 
 ## Uitgangspunten
 - Dubbel boekhouden onder de motorkap. Elke factuur, bon en banktransactie leidt
@@ -26,24 +27,21 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
   onder een prefix per administratie. Publieke aanmelding en billing bouwen we niet.
 - Alles wat AI voorstelt (bon-extractie, match-suggesties) is een voorstel dat de
   gebruiker bevestigt. Niets wordt automatisch geboekt.
-- Nederlandse UI, Nederlandse boekhoudtermen, bedragen als EUR 1.234,56,
+- Nederlandstalige UI, Belgische boekhoudtermen, bedragen als EUR 1.234,56,
   datums als dd-mm-jjjj.
 
 ## Functionaliteit v1
-0. Eerste keer inloggen: rechtsvorm (nu alleen eenmanszaak, de andere staan er als
-   "komt later"), bedrijfsgegevens en de start van de boekhouding. Eenmalig, niet via MCP.
-1. Instellingen: bedrijfsgegevens (naam, adres, KVK, btw-id, IBAN), logo,
-   factuurnummerformaat, btw-tijdvak (kwartaal), KOR aan/uit.
-2. Grootboekschema: standaard schema voor een eenmanszaak als seed (omzet, kosten
-   per categorie, bank, debiteuren, crediteuren, btw te betalen/te vorderen,
-   prive-opnamen en -stortingen, eigen vermogen). Rekeningen zijn aanpasbaar.
-3. Btw-codes als data: 21%, 9%, 0%, vrijgesteld, verlegd, EU-inkoop diensten,
-   geen btw. Elke code heeft een mapping naar de aangifterubrieken
-   (1a, 1b, 1e, 2a, 3b, 4a, 4b, 5b).
+0. Eerste keer inloggen: rechtsvorm (vennootschap of eenmanszaak; maatschap en vzw staan er als "komt later"),
+   bedrijfsgegevens, btw per kwartaal of maand en de start van de boekhouding. Eenmalig, niet via MCP.
+1. Instellingen: bedrijfsgegevens (naam, adres, ondernemingsnummer, btw-nummer, IBAN), logo,
+   factuurnummerformaat, btw-periode (kwartaal of maand).
+2. Rekeningschema volgens het MAR als seed, per rechtsvorm (BE7, BE8). Rekeningen zijn aanpasbaar.
+3. Btw-codes als data: 21%, 12%, 6%, 0%, vrijgesteld, medecontractant, EU-goederen en -diensten, uitvoer, invoer met
+   verlegging, deels en niet aftrekbaar. Elke code heeft een mapping naar de roosters van de aangifte (BE1-BE4).
 4. Contacten (klanten en leveranciers) en producten/diensten.
 5. Verkoopfacturen: concept > definitief > betaald. Nummer pas bij definitief maken,
-   doorlopend zonder gaten. Voldoet aan de Nederlandse factuureisen. Pdf-generatie.
-   Creditfacturen.
+   doorlopend zonder gaten. Voldoet aan de Belgische factuurvermeldingen (BE9), met
+   gestructureerde mededeling. Pdf-generatie. Creditnota's.
 6. Inkoop: upload van pdf of foto (ook via telefooncamera). Extractie van
    leverancier, datum, totaal, btw-bedrag en -tarief, omschrijving via de Claude API
    met een strikt schema. Gebruiker bevestigt en kiest de kostencategorie; de app
@@ -55,13 +53,14 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
    factuur of bon (suggesties op bedrag, naam, factuurnummer in omschrijving),
    direct boeken op een grootboekrekening, of markeren als prive. Boekingsregels:
    "tegenpartij bevat X > boek op rekening Y met btw-code Z".
-8. Rapporten per periode: btw-overzicht per rubriek met drill-down naar de
-   onderliggende boekingen, winst-en-verliesrekening, balans, openstaande posten,
+8. Rapporten per periode: btw-overzicht per rooster met drill-down naar de
+   onderliggende boekingen, intracommunautaire opgave, klantenlisting, winst-en-verliesrekening, balans, openstaande posten,
    grootboekkaart per rekening.
-9. Export: alle tabellen als CSV, alle documenten als zip, jaaroverzicht als pdf.
-10. Dashboard: te betalen/te ontvangen btw dit kwartaal, onverwerkte transacties,
+9. Export: alle tabellen als CSV, alle documenten als zip, jaaroverzicht als pdf,
+   en de XML-bestanden voor Intervat (BE12).
+10. Dashboard: te betalen/te ontvangen btw deze periode, onverwerkte transacties,
     bonnen zonder transactie, openstaande facturen.
-11. Periode afsluiten (kwartaal na aangifte, jaar na jaarafsluiting).
+11. Periode afsluiten (btw-periode voor de aangifte, jaar na jaarafsluiting).
 12. MCP-server op /mcp (Streamable HTTP, stateless, OAuth 2.1 via Better Auth, scopes
     read en write). UI en MCP-tools roepen dezelfde functies in src/services aan;
     geen logica in de tools zelf. Lezen: transacties, documenten, facturen,
@@ -72,9 +71,12 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     write-tools accepteren een idempotency key.
 
 ## Buiten scope v1
-PSD2-bankkoppeling, btw-aangifte indienen via Digipoort, Peppol/UBL, offertes,
-periodieke facturen, herinneringen, urenregistratie, activa/afschrijvingen,
-ICP-opgave, publieke aanmelding, abonnementen en billing, boekhouder-login, online betalen.
+Peppol/UBL, facturen ontvangen per e-mail, CODA, PSD2-bankkoppeling, aangiften zelf indienen via Intervat,
+jaarrekening voor de NBB, vennootschapsbelasting, personenbelasting, import uit Expert/M of een ander pakket, offertes,
+periodieke facturen, herinneringen, urenregistratie, afschrijvingstabellen, vrijstellingsregeling voor kleine
+ondernemingen, gebroken boekjaar, publieke aanmelding, abonnementen en billing, online betalen.
+Sinds 1-1-2026 moeten Belgische ondernemingen elkaar facturen via Peppol sturen. Zolang dat niet is gebouwd, verstuur je
+de factuur zelf met een Peppol-dienst.
 Ontwerp wel zo dat bankkoppeling (zelfde interface als bestandsimport) en
 afschrijvingen later passen.
 
@@ -83,7 +85,7 @@ Next.js (App Router, server actions), TypeScript strict, Postgres + Drizzle,
 shadcn/ui met Base UI-primitives, Tailwind, Zod, Better Auth (passkey, MCP-plugin),
 Vitest, Playwright (e2e en pdf-rendering), Anthropic SDK voor bon-extractie, MCP TypeScript SDK,
 S3-compatibele opslag voor documenten met een lokale-map-adapter voor development.
-Docker Compose voor lokaal, Dockerfile voor deploy op Coolify.
+Docker Compose voor lokaal en voor eigen gebruik.
 
 ## UI
 Modern, rustig, snel. Zijbalk-navigatie, tabellen met toetsenbordbediening,
@@ -92,9 +94,9 @@ met het toetsenbord in een paar toetsen te doen zijn; dat is het scherm waar de
 gebruiker de meeste tijd doorbrengt.
 
 ## Kwaliteitseisen
-- De boekhoudkern (journaalposten, btw-berekening, rubriek-mapping, rapporten) en de
+- De boekhoudkern (journaalposten, btw-berekening, mapping naar roosters, rapporten) en de
   bankparsers zijn pure functies zonder framework-afhankelijkheden, met
-  tabelgedreven tests. Minimaal: elke btw-code, afronding, creditfactuur,
+  tabelgedreven tests. Minimaal: elke btw-code, afronding, creditnota,
   dubbele import, periode-afsluiting.
 - Database-constraints dwingen af: debet = credit per journaalpost, unieke
   factuurnummers, geen mutaties in afgesloten perioden.

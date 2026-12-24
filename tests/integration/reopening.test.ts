@@ -508,7 +508,7 @@ describe('the reopen script', () => {
 
   /** A minimal valid backup folder made at `at`. */
   async function fakeBackup(at: Date): Promise<void> {
-    const dir = path.join(work, `daelder-${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z`);
+    const dir = path.join(work, `dossio-${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z`);
     await mkdir(dir, { recursive: true });
     const dump = Buffer.from('dump');
     await writeFile(path.join(dir, 'database.dump'), dump);
@@ -516,7 +516,7 @@ describe('the reopen script', () => {
   }
 
   beforeAll(async () => {
-    work = await mkdtemp(path.join(os.tmpdir(), 'daelder-reopen-'));
+    work = await mkdtemp(path.join(os.tmpdir(), 'dossio-reopen-'));
     T = await bookedYear('Script BV');
     await closeQuarters(T, 2024);
     await closeFiscalYear(T.ctx, { year: 2024 });

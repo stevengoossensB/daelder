@@ -15,8 +15,7 @@ import { bootstrapDatabase, type RoleUrls } from './admin';
  */
 
 export const MANIFEST_VERSION = 1;
-// Backups made before the app was renamed start with frugalbird-. They stay valid.
-const NAME = /^(?:daelder|frugalbird)-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z)$/;
+const NAME = /^dossio-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z)$/;
 
 export interface BackupManifest {
   version: number;
@@ -78,7 +77,7 @@ function sortedBackups(names: string[]): string[] {
 }
 
 function backupName(now: Date): string {
-  return `daelder-${now.toISOString().slice(0, 19).replace(/:/g, '-')}Z`;
+  return `dossio-${now.toISOString().slice(0, 19).replace(/:/g, '-')}Z`;
 }
 
 /** Writes a new backup folder into `dir` and returns its path. A half-written backup never has its final name. */

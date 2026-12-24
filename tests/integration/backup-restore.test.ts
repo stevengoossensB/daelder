@@ -68,7 +68,7 @@ describe('backup and restore', () => {
 
   beforeAll(async () => {
     ensurePgTools();
-    work = await mkdtemp(path.join(os.tmpdir(), 'daelder-backup-'));
+    work = await mkdtemp(path.join(os.tmpdir(), 'dossio-backup-'));
     await dropDatabase(original.superuserUrl, RESTORE_DATABASE);
   });
 
@@ -122,7 +122,7 @@ describe('backup and restore', () => {
 
   it('refuses to restore into a database that is not empty', async () => {
     const backups = path.join(work, 'backups');
-    const [name] = (await readdir(backups)).filter((n) => n.startsWith('daelder-'));
+    const [name] = (await readdir(backups)).filter((n) => n.startsWith('dossio-'));
     await expect(
       restoreBackup({ from: path.join(backups, name!), urls: restoreUrls(), storage: new LocalStorage(path.join(work, 'again')) }),
     ).rejects.toThrow(/not empty/);
@@ -130,7 +130,7 @@ describe('backup and restore', () => {
 
   it('refuses a backup whose dump was changed', async () => {
     const backups = path.join(work, 'backups');
-    const [name] = (await readdir(backups)).filter((n) => n.startsWith('daelder-'));
+    const [name] = (await readdir(backups)).filter((n) => n.startsWith('dossio-'));
     const copy = path.join(work, 'tampered');
     await mkdir(copy);
     execFileSync('cp', ['-R', path.join(backups, name!) + '/.', copy]);
@@ -143,12 +143,11 @@ describe('backup and restore', () => {
 
   it('keeps only the newest backups', async () => {
     const dir = path.join(work, 'prune');
-    // The app was called Frugalbird first: the date decides, not the prefix.
-    for (const n of ['frugalbird-2026-01-01T00-00-00Z', 'frugalbird-2026-01-02T00-00-00Z', 'daelder-2026-01-03T00-00-00Z', 'unrelated']) {
+    for (const n of ['dossio-2026-01-01T00-00-00Z', 'dossio-2026-01-02T00-00-00Z', 'dossio-2026-01-03T00-00-00Z', 'unrelated']) {
       await mkdir(path.join(dir, n), { recursive: true });
     }
-    expect(await pruneBackups(dir, 2)).toEqual(['frugalbird-2026-01-01T00-00-00Z']);
-    expect((await readdir(dir)).sort()).toEqual(['daelder-2026-01-03T00-00-00Z', 'frugalbird-2026-01-02T00-00-00Z', 'unrelated']);
+    expect(await pruneBackups(dir, 2)).toEqual(['dossio-2026-01-01T00-00-00Z']);
+    expect((await readdir(dir)).sort()).toEqual(['dossio-2026-01-02T00-00-00Z', 'dossio-2026-01-03T00-00-00Z', 'unrelated']);
   });
 });
 
@@ -157,7 +156,7 @@ describe('a reopened period survives a restore', () => {
   let work: string;
   beforeAll(async () => {
     ensurePgTools();
-    work = await mkdtemp(path.join(os.tmpdir(), 'daelder-backup-reopened-'));
+    work = await mkdtemp(path.join(os.tmpdir(), 'dossio-backup-reopened-'));
     await dropDatabase(original.superuserUrl, RESTORE_DATABASE);
   });
   afterAll(async () => {

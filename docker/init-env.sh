@@ -13,10 +13,10 @@ esac
 secret() { openssl rand -hex 24; }
 pg=$(secret); owner=$(secret); app=$(secret); auth=$(secret); backup=$(secret); session=$(openssl rand -hex 32)
 cat <<ENV
-# Generated for Daelder. Never commit or share this file.
+# Generated for Dossio. Never commit or share this file.
 # The address you open in the browser. Passkeys belong to it: change it and you register them again.
 APP_URL=$url
-DAELDER_PORT=$port
+DOSSIO_PORT=$port
 # The database is created with these passwords: do not change them afterwards.
 POSTGRES_PASSWORD=$pg
 DATABASE_SUPERUSER_URL=postgres://postgres:$pg@db:5432/postgres

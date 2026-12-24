@@ -1,30 +1,21 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
-  <img alt="Daelder: bookkeeping for Dutch businesses. Self-hosted, with an MCP server." src="docs/images/banner-light.png">
-</picture>
+# Dossio
 
-# Daelder
-
-[![CI](https://github.com/JelmerIJff/daelder/actions/workflows/ci.yml/badge.svg)](https://github.com/JelmerIJff/daelder/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1b2833)](LICENSE)
 
-Self-hosted double-entry bookkeeping for Dutch businesses, with an MCP server so an AI assistant can work in the
-same books. It works for the *eenmanszaak* today; the vof, bv and other legal forms will follow soon.
+Self-hosted double-entry bookkeeping for Belgian companies (*vennootschap*) and sole traders (*eenmanszaak*), with an MCP
+server so an AI assistant can work in the same books.
 
-Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your installation keeps working](#installed-as-frugalbird).
+Dossio is the Belgian version of [Daelder](https://github.com/JelmerIJff/daelder) by Jelmer IJff, changed since
+24 December 2026: Belgian VAT, chart of accounts, listings, invoices and identifiers. Both are free software under the
+AGPL-3.0. The author of Daelder is not involved in this version.
 
 [Install](#install) · [What it does](#what-it-does) · [Your data](#your-data) · [Develop](#develop)
 
-> **Nederlands:** Daelder is een boekhoudapp voor Nederlandse bedrijven met btw-aangifte per kwartaal, nu voor de
-> eenmanszaak; de vof, bv en andere rechtsvormen volgen snel. Je draait hem zelf, op je eigen computer. De app en de
-> boekhoudkundige documentatie zijn in het Nederlands; deze README en de regels voor bijdragen zijn in het Engels.
-> Beginnen: [docs/deploy.md](docs/deploy.md). Waarom iets zo geboekt wordt, met bron:
+> **Nederlands:** Dossio is een boekhoudapp voor Belgische ondernemingen, met btw-aangifte per kwartaal of per maand. Je
+> draait hem zelf. Beginnen: [docs/deploy.md](docs/deploy.md). Waarom iets zo geboekt wordt, met bron en open vragen:
 > [docs/beslissingen.md](docs/beslissingen.md).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-  <img alt="The dashboard: the VAT to pay this quarter, bank transactions to process, open invoices and the VAT return in short" src="docs/images/dashboard-light.png">
-</picture>
+![The dashboard: the VAT to pay this period, bank transactions to process, open invoices and the VAT return in short](docs/images/dashboard.png)
 
 ## What it does
 
@@ -32,109 +23,55 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Purchases**: upload a PDF or photo; a language model proposes supplier, date, amounts and VAT. You confirm.
 - **Bank**: import CAMT.053 and ING CSV files. Importing the same file twice adds nothing. Matching suggestions and
   booking rules, always confirmed by you.
-- **Reports**: VAT return per box (*rubriek*) with drill-down, profit and loss, balance sheet, trial balance, open items.
-- **Closing**: VAT quarters and financial years are locked in the database, not only in the interface.
-- **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV and all documents
-  as a zip.
-- **MCP server**: the same use cases as the interface, over OAuth, for Claude or another MCP client. Closing periods,
-  making manual entries final and importing an audit file are deliberately left out.
-
-**Bank transactions, processed with a few keys.** Pick a suggestion with a number, press Enter, on to the next one.
-
-![Processing bank transactions: the selected row is marked and opens with two suggested purchase invoices](docs/images/bank.png)
+- **Reports**: VAT return per grid (*rooster*) with drill-down, intra-Community listing, annual customer listing, profit
+  and loss, balance sheet, trial balance, open items.
+- **Intervat**: XML files for the VAT return and both listings. You upload them yourself.
+- **Closing**: VAT periods (quarter or month) and financial years are locked in the database, not only in the interface.
+- **Moving out**: export every table as CSV and all documents as a zip.
+- **MCP server**: the same use cases as the interface, over OAuth, for Claude or another MCP client. Closing periods and
+  making invoices and manual entries final are deliberately left out.
 
 | Invoices | VAT return |
 |---|---|
-| ![A draft sales invoice with one line and the total](docs/images/invoice.png) | ![The VAT return of a quarter, per box](docs/images/vat.png) |
-
-<details>
-<summary><b>On a phone</b></summary>
-<br>
-<p>
-  <img alt="The dashboard on a phone" src="docs/images/phone-dashboard.png" width="250">
-  <img alt="The list of bank transactions on a phone" src="docs/images/phone-bank.png" width="250">
-  <img alt="Booking one transaction on a phone" src="docs/images/phone-booking.png" width="250">
-</p>
-</details>
+| ![A final sales invoice with its journal entry](docs/images/invoice.png) | ![The VAT return of a quarter, per grid](docs/images/vat.png) |
 
 The names and amounts in the pictures are invented.
 
-Not supported: filing the VAT return, bank connections (PSD2), the small businesses scheme (KOR), quotes, recurring
-invoices and payroll. [SPEC.md](SPEC.md) has the full scope (Dutch).
+Not supported yet: Peppol/UBL (mandatory between Belgian businesses since 1 January 2026), receiving invoices by e-mail,
+CODA, filing through Intervat by itself, annual accounts for the NBB, the exemption scheme for small businesses, a
+financial year other than the calendar year, quotes, recurring invoices and payroll. [SPEC.md](SPEC.md) has the full
+scope and [PLAN.md](PLAN.md) the next steps (Dutch).
 
 ## Status and disclaimer
 
-Built for the author's own administration and used on one computer. It is not certified accounting software and gives no tax
-advice. You remain responsible for your own books and VAT returns: compare the figures with your current software or
-your accountant before you rely on them. The software comes without any warranty, see [LICENSE](LICENSE).
+It is not certified accounting software and gives no tax advice. You remain responsible for your own books and VAT
+returns: compare the figures with your current software or your accountant before you rely on them. The files for Intervat
+have been checked against the published schemas, not on Intervat itself. The software comes without any warranty, see
+[LICENSE](LICENSE).
 
-Daelder is not affiliated with or endorsed by Moneybird, ING or the Belastingdienst.
+Dossio is not affiliated with or endorsed by the FOD Financiën, ING or any other organisation named here.
 
 ## Install
 
-You need Docker with Compose, on Linux, macOS or Windows (WSL 2). There are images for amd64 and arm64.
+You need Git, Docker with Compose, and Node 24 with pnpm 10. As long as this repository is private and has no release,
+build the image yourself:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JelmerIJff/daelder/main/install.sh | sh
+git clone https://github.com/stevengoossensB/dossio.git && cd dossio
+scripts/init-prod-env.sh
+pnpm prod up -d --build
+pnpm prod exec app dossio create-user --email you@example.com --name "Your Name"
 ```
 
-This makes a folder `daelder`, asks for your e-mail address and name, generates the passwords and starts the app. The
-app never sends mail: the address only identifies your account. You can [read the script](install.sh) first; it also lists
-the settings, such as another port. Running it again overwrites nothing.
+Open the link that this prints and register a passkey. The app runs on http://localhost:3100 and asks for your legal form,
+company details and VAT period the first time. It never sends mail: the address only identifies your account.
 
-Open the link that it prints and register a passkey. The app runs on http://localhost:3100 and asks for your company
-details and the start date of your books the first time.
+A backup is written to `backups/` at every start and once a day. Copy that folder **and `.env.prod`** to another disk.
+Never run `pnpm prod down -v`: `-v` deletes your books.
 
-<details>
-<summary><b>Install by hand</b></summary>
-<br>
-
-**1. Make a folder and get the Compose file.**
-
-```bash
-mkdir -p daelder/backups && cd daelder
-curl -fsSLO https://raw.githubusercontent.com/JelmerIJff/daelder/main/deploy/docker-compose.yml
-```
-
-**2. Generate the passwords and start.** The first command never overwrites an existing `.env`.
-
-```bash
-[ -s .env ] || docker run --rm ghcr.io/jelmerijff/daelder init > .env
-docker compose up -d
-```
-
-**3. Create your user** and open the link that this prints.
-
-```bash
-docker compose exec app daelder create-user --email you@example.com --name "Your Name"
-```
-
-</details>
-
-Run these in the folder `daelder`:
-
-| To | Run |
-|---|---|
-| Update | `docker compose pull && docker compose up -d` |
-| Stay on one version | Set `DAELDER_VERSION=0.2.0` in `.env` |
-| Make a backup now | `docker compose exec backup daelder backup` |
-| Read receipts automatically | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
-| Connect Claude Code | `claude mcp add --transport http daelder http://localhost:3100/mcp` |
-
-A backup is written to `backups/` at every start and once a day. Copy that folder **and `.env`** to another disk. Never run
-`docker compose down -v`: `-v` deletes your books.
-
-<a id="installed-as-frugalbird"></a>
-**Installed as Frugalbird?** Keep your folder, `docker-compose.yml` and `.env` as they are. Update with
-`docker compose pull && docker compose up -d`, as before; the command `frugalbird` still works too. Do not replace your
-Compose file by the new one: that one belongs to a new, empty database.
-
-**Other devices.** The app listens on `127.0.0.1` only, and passkeys work on `localhost` or over HTTPS, not on
-`http://192.168.x.x`. To reach it from other devices, put a reverse proxy with HTTPS in front and install with
-`curl ... | DAELDER_URL=https://books.example.com sh`. Preferably keep it inside your own network or VPN: the app has not been hardened or
-audited for the open internet.
-
-[docs/deploy.md](docs/deploy.md) (Dutch) covers restoring, reopening a period, building the image yourself and all settings.
+After a release (a tag such as `v0.2.0`) of a public repository, `install.sh` installs the published image without the
+source code. The app listens on `127.0.0.1` only, and passkeys work on `localhost` or over HTTPS.
+[docs/deploy.md](docs/deploy.md) (Dutch) covers that, other devices, restoring, reopening a period and all settings.
 
 ## Develop
 
@@ -167,13 +104,14 @@ Next.js, TypeScript, PostgreSQL 18 with Drizzle, Better Auth and the MCP TypeScr
 Three rules carry the design: money is integer cents, every booking is a balanced journal entry that reports are derived
 from, and the database itself refuses changes to final documents, closed periods and other administrations.
 
-[PLAN.md](PLAN.md) holds the data model and build log (Dutch). The project was built with Claude Code; `CLAUDE.md` and
+[docs/historie/daelder-plan.md](docs/historie/daelder-plan.md) holds the data model and build log of Daelder (Dutch).
+The project was built with Claude Code; `CLAUDE.md` and
 `.claude/agents` hold the instructions it works with.
 
 ## Your data
 
 - Everything is stored in your own database and a local folder (or S3-compatible storage). There is no telemetry in
-  Daelder itself; `NEXT_TELEMETRY_DISABLED=1` is set in the Docker image.
+  Dossio itself; `NEXT_TELEMETRY_DISABLED=1` is set in the Docker image.
 - **Receipts leave your computer when you set an API key.** With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, each uploaded
   purchase document is sent to that provider for extraction. Without a key you fill in the fields yourself.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
