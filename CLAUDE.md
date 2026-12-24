@@ -24,6 +24,8 @@ Lees SPEC.md en PLAN.md voor je iets bouwt. Werk per fase uit PLAN.md.
 - Bij twijfel over een Nederlandse btw- of boekhoudregel: niet gokken. Zoek het op bij
   belastingdienst.nl, leg de keuze met bron vast in docs/beslissingen.md, en markeer
   het als open vraag als het niet eenduidig is.
+- Een administratie is Nederlands (standaard) of Belgisch. Belgische regels staan in `belgium`-mappen naast de Nederlandse
+  en veranderen die niet. Zoek een Belgische regel op bij financien.belgium.be en leg hem vast als BE-nummer.
 - fixtures/ bevat echte bankgegevens en bonnen. Nooit committen, nooit in testnamen
   of logs zetten. Maak geanonimiseerde afgeleiden in tests/fixtures.
 - UI-teksten in het Nederlands, code en commits in het Engels.

@@ -78,6 +78,22 @@ ICP-opgave, publieke aanmelding, abonnementen en billing, boekhouder-login, onli
 Ontwerp wel zo dat bankkoppeling (zelfde interface als bestandsimport) en
 afschrijvingen later passen.
 
+## België als tweede land
+Een administratie is Nederlands (de standaard) of Belgisch. Alles hierboven blijft gelden; voor een Belgische
+administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in docs/beslissingen.md (BE1-BE18).
+- Het land kies je bij de eerste keer inloggen. Het staat vast na de eerste boeking.
+- Rechtsvormen: vennootschap en eenmanszaak. Een ondernemingsnummer in plaats van een KVK-nummer.
+- Rekeningschema volgens het minimum algemeen rekeningstelsel (MAR).
+- Btw-codes voor 21%, 12%, 6% en 0%, medecontractant, EU en invoer, met een mapping naar de roosters van de aangifte.
+- Btw-aangifte per kwartaal of per maand, tot op de cent.
+- Intracommunautaire opgave en jaarlijkse klantenlisting.
+- XML-bestanden voor Intervat (aangifte, opgave en klantenlisting). De gebruiker laadt ze zelf op.
+- Verkoopfacturen met de Belgische vermeldingen en een gestructureerde mededeling, die de bankimport herkent.
+- Lezen via MCP: Belgisch btw-overzicht, btw-periode, intracommunautaire opgave en klantenlisting.
+
+Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
+Peppol/UBL, CODA, de jaarrekening voor de NBB, een gebroken boekjaar en de import van een oude boekhouding.
+
 ## Stack
 Next.js (App Router, server actions), TypeScript strict, Postgres + Drizzle,
 shadcn/ui met Base UI-primitives, Tailwind, Zod, Better Auth (passkey, MCP-plugin),
