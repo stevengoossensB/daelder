@@ -4,7 +4,7 @@ export const RUBRICS = ['1a', '1b', '1c', '1d', '1e', '2a', '3a', '3b', '3c', '4
 export type Rubric = (typeof RUBRICS)[number];
 
 /**
- * The VAT tag a journal line carries in a Belgian administration (docs/beslissingen.md BE1). Most tags
+ * The VAT tag a journal line carries in a Belgian administration (docs/beslissingen-belgie.md BE1). Most tags
  * are the grid of the Belgian periodic VAT return. Three things have no grid of their own on the line:
  * - `IN`: the base of a purchase. The return splits it over 81, 82 and 83 by the ledger account.
  * - `INC`, `86C`, `87C`, `88C`: the base of a purchase credit note. It lowers 81-83 (and 86-88) and is

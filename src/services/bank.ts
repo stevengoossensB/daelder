@@ -1043,10 +1043,19 @@ export async function reverseBankBooking(ctx: Ctx, input: { id: string; date?: s
   });
 }
 
+/** Why the bulk action leaves a transaction that fits these open items to the user. */
+function openItemMessage(t: TxRow, items: readonly OpenItem[]): string {
+  const nl = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
+  const names = items.map((i) => `${i.kind === 'sales_invoice' ? 'verkoopfactuur' : 'inkoopstuk'} ${[i.number, i.contactName].filter(Boolean).join(' van ') || nl(i.date)}`);
+  return `De transactie van ${nl(t.bookingDate)} van ${formatEuro(t.amountCents)} past bij ${names.join(' en ')} (nog open). De regel zou dit dubbel boeken. Verwerk deze transactie apart en koppel die aan het openstaande stuk.`;
+}
+
 /**
  * The bulk action of PLAN.md 1.7: books every unprocessed transaction (optionally only `ids`) that a
  * booking rule proposes, each as its own booking. A transaction that cannot be booked (closed period,
- * archived account) is reported and left unprocessed.
+ * archived account) is reported and left unprocessed. So is a transaction that fits an open invoice or
+ * purchase document: the rule would book its costs or revenue and the VAT a second time. That is a choice for
+ * the user, as when processing a single transaction.
  */
 export async function confirmRuleProposals(
   ctx: Ctx,
@@ -1076,9 +1085,17 @@ export async function confirmRuleProposals(
         ),
       )
       .orderBy(asc(bankTransactions.bookingDate), asc(bankTransactions.id));
-    return rows.flatMap((t) => {
+    const proposed = rows.flatMap((t) => {
       const p = proposalFor(t, rules);
-      return p ? [{ id: t.id, proposal: p }] : [];
+      return p ? [{ t, proposal: p }] : [];
+    });
+    if (proposed.length === 0) return [];
+    const items = await openItems(tx, ctx.administrationId);
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const ibans = await contactIbanMap(tx, ctx.administrationId);
+    return proposed.map(({ t, proposal }) => {
+      const [best] = suggestMatches(t, items, ibans, 1);
+      return { id: t.id, proposal, openItem: best ? openItemMessage(t, best.items.map((i) => byId.get(i.id)!)) : null };
     });
   });
   // Keys of the single bookings share a prefix per bulk key: a run that was cut off and is repeated
@@ -1099,6 +1116,10 @@ export async function confirmRuleProposals(
   }
   const failed: { id: string; message: string }[] = [];
   for (const c of candidates) {
+    if (c.openItem) {
+      failed.push({ id: c.id, message: c.openItem });
+      continue;
+    }
     const booking: BankBookingInput = c.proposal.action === 'private' ? { type: 'private' } : { type: 'direct', ledgerAccountId: c.proposal.ledgerAccountId!, vatCodeId: c.proposal.vatCodeId };
     try {
       const key = prefix ? `${prefix}${c.id}` : undefined;

@@ -17,6 +17,7 @@ import {
   buildOpeningEntry,
   buildTransactionEntries,
   deriveOpenItems,
+  hasYearEndClosing,
   parseXaf,
   suggestAccountMapping,
   suggestVatCodeMapping,
@@ -275,6 +276,14 @@ function unallocatedWarning(u: { side: 'debtors' | 'creditors'; amountCents: num
   return `Een bedrag van ${formatEuro(Math.abs(u.amountCents))} op ${account} (${u.amountCents > 0 ? 'debet' : 'credit'}) hoort bij geen openstaand stuk; het blijft zonder stuk op ${account} staan.`;
 }
 
+/** Said in the preview and after the import: the imported year will show no result (B79). */
+function closingWarnings(file: XafFile): string[] {
+  if (!hasYearEndClosing(file)) return [];
+  return [
+    `In deze auditfile is boekjaar ${file.header.fiscalYear} al afgesloten: alle omzet- en kostenrekeningen eindigen op nul. De winst-en-verliesrekening van ${file.header.fiscalYear} toont daarom EUR 0 resultaat; de balans klopt wel. Wil je de winst van dat jaar in Daelder zien, importeer dan een auditfile van vóór de jaarafsluiting.`,
+  ];
+}
+
 /** Why the file cannot be imported into this administration at all. */
 async function blockersFor(tx: Tx, ctx: Ctx, file: XafFile): Promise<{ code: 'conflict' | 'validation'; message: string }[]> {
   const out: { code: 'conflict' | 'validation'; message: string }[] = [];
@@ -328,7 +337,7 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
   const balances = accountBalances(file);
   const used = usedAccountIds(file);
   const usedVat = usedVatCodes(file);
-  const warnings: string[] = [];
+  const warnings: string[] = closingWarnings(file);
 
   // Open items and relation use with the suggested mapping.
   const targetRoles = new Map<string, SystemRole | null>(activeAccounts.map((a) => [a.code, a.systemRole as SystemRole | null]));
@@ -800,6 +809,7 @@ export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confir
     if (bookkeepingStartDate !== adm?.start) await tx.update(administrations).set({ bookkeepingStartDate }).where(eq(administrations.id, ctx.administrationId));
 
     const warnings = [
+      ...closingWarnings(file),
       ...vatNotes(file, mapping),
       ...open.unallocated.map(unallocatedWarning),
       ...skippedBanks,

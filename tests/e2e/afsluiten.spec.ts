@@ -145,3 +145,27 @@ test('a quarter reopened with the script is open again on the screen, with who, 
   await close();
   await expect(page.getByTestId('quarter-1').getByTestId('reopenings')).toContainText('Bon vergeten');
 });
+
+test('a new memoriaal with a VAT correction above EUR 1.000 keeps its warning on its own page', async ({ page }) => {
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  await page.goto('/memoriaal/nieuw');
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Omzet vergeten');
+  await page.getByLabel('Rekening regel 1').selectOption({ label: '0510 - Privéstortingen' });
+  await page.getByLabel('Debet regel 1').fill('1050,00');
+  await page.getByLabel('Rekening regel 2').selectOption({ label: '1500 - Te betalen btw' });
+  await page.getByLabel('Btw-code regel 2').selectOption({ label: 'V21 - Verkoop 21%' });
+  await page.getByLabel('Credit regel 2').fill('1050,00');
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page).toHaveURL(/\/memoriaal\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await expect(page.getByTestId('entry-posted')).toBeVisible();
+  await expect(page.getByTestId('entry-warnings')).toContainText('Btw-afdracht');
+  await page.reload();
+  await expect(page.getByTestId('entry-warnings')).toContainText('Btw-afdracht');
+  // Reversed on the same day: no effect left, so no warning either
+  await page.getByRole('button', { name: 'Tegenboeken' }).click();
+  await page.getByRole('button', { name: 'Ja, tegenboeken' }).click();
+  await expect(page.getByTestId('entry-reversed')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('entry-warnings')).toHaveCount(0);
+});

@@ -213,7 +213,10 @@ const ERROR_MESSAGES: Record<ManualEntryErrorCode, string> = {
 
 export async function getManualEntry(ctx: Ctx, id: string): Promise<ManualEntry> {
   const mid = parseInput(uuid, id);
-  return read(ctx, async (tx) => view(tx, ctx, await load(tx, ctx, mid)));
+  return read(ctx, async (tx) => {
+    const row = await load(tx, ctx, mid);
+    return view(tx, ctx, row, await suppletionWarnings(tx, ctx, row));
+  });
 }
 
 export const listManualEntriesInput = z
@@ -351,18 +354,45 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
       .where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, row.id)))
       .returning();
     const warnings = await overpaidWarnings(tx, ctx, refs);
-    // B21: corrections of earlier periods with a VAT difference above EUR 1.000 in total need a
-    // suppletion. The total is that of all posted memoriaal entries in the quarter of this one (B41).
-    // Belgium has no suppletion: a correction always goes into the next return (BE5).
-    const vatEffect = built.some((l) => l.vatComponent === 'vat') && (await countryOf(tx, ctx.administrationId)) === 'NL' ? await quarterMemoriaalVatEffect(tx, ctx, row.date) : 0n;
-    if (vatEffect > SUPPLETION_THRESHOLD_CENTS || vatEffect < -SUPPLETION_THRESHOLD_CENTS) {
-      warnings.push({
-        code: 'suppletion',
-        message: 'De memoriaalboekingen van dit kwartaal veranderen de btw samen met meer dan EUR 1.000. Corrigeren ze een eerder tijdvak, dan moet dat met een suppletie bij de Belastingdienst (B21).',
-      });
-    }
+    warnings.push(...(await suppletionWarnings(tx, ctx, posted!)));
     return { result: await view(tx, ctx, posted!, warnings), entityId: row.id, summary: { entryNo: entry.entryNo, lines: built.length } };
   });
+}
+
+/**
+ * B21, B41, B78: the VAT of a memoriaal goes into the return of its own quarter. When it corrects an
+ * earlier period and the memoriaal entries of the quarter change the VAT by more than EUR 1.000, that
+ * takes a suppletion, and the same VAT may not be in the next return as well. The warning says how to
+ * take it out, so it only shows while the quarter is open. A reversal in the same quarter has no effect.
+ * Belgium has no suppletion: a correction always goes into the next return (BE16).
+ */
+async function suppletionWarnings(tx: Tx, ctx: Ctx, row: Row): Promise<{ code: string; message: string }[]> {
+  if (row.status !== 'posted' || (await countryOf(tx, ctx.administrationId)) !== 'NL') return [];
+  const r = await tx.execute<{ vat_date: string; reversal: boolean; vat: boolean; locked: boolean }>(sql`
+    select e.vat_date::text as vat_date, e.reverses_entry_id is not null as reversal,
+           exists (select 1 from journal_lines l where l.administration_id = e.administration_id and l.entry_id = e.id and l.vat_component = 'vat') as vat,
+           exists (select 1 from period_locks p where p.administration_id = e.administration_id and p.released_at is null and e.vat_date between p.start_date and p.end_date) as locked
+      from journal_entries e
+     where e.administration_id = ${ctx.administrationId} and e.manual_entry_id = ${row.id}`);
+  const original = r.rows.find((e) => !e.reversal);
+  const reversal = r.rows.find((e) => e.reversal);
+  const entry = reversal ?? original;
+  if (!original || !entry || !entry.vat || entry.locked) return [];
+  if (reversal && quarterOf(reversal.vat_date).start === quarterOf(original.vat_date).start) return [];
+  const effect = await quarterMemoriaalVatEffect(tx, ctx, entry.vat_date);
+  if (effect <= SUPPLETION_THRESHOLD_CENTS && effect >= -SUPPLETION_THRESHOLD_CENTS) return [];
+  const undo = reversal
+    ? 'Maak dan eerst een memoriaalboeking met dezelfde regels en btw-codes als de oorspronkelijke, op de datum van de tegenboeking.'
+    : 'Boek deze boeking dan eerst tegen op haar eigen datum.';
+  return [
+    {
+      code: 'suppletion',
+      message:
+        'De memoriaalboekingen van dit kwartaal veranderen de btw samen met meer dan EUR 1.000. Dat bedrag komt in de aangifte van dit kwartaal. ' +
+        'Corrigeren ze een tijdvak dat al is aangegeven, dan moet dat met een suppletie bij de Belastingdienst (B21) en mag het niet ook in deze aangifte. ' +
+        `${undo} Boek de correctie daarna zonder btw-codes, met het btw-bedrag op Btw-afdracht.`,
+    },
+  ];
 }
 
 /** The net VAT effect (due minus deductible) of all memoriaal entries with a VAT date in the quarter of `date`. */
@@ -397,7 +427,7 @@ export async function reverseManualEntry(ctx: Ctx, input: z.input<typeof reverse
       .where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.manualEntryId, row.id), sql`${journalEntries.reversesEntryId} is null`));
     if (!original) throw new Error(`posted manual entry ${row.id} has no journal entry`);
     const entry = await bookReversal(tx, ctx, original, data.date, `Tegenboeking memoriaal: ${row.description}`.slice(0, 500));
-    return { result: await view(tx, ctx, row), entityId: row.id, summary: { reverses: original.entryNo, entryNo: entry.entryNo } };
+    return { result: await view(tx, ctx, row, await suppletionWarnings(tx, ctx, row)), entityId: row.id, summary: { reverses: original.entryNo, entryNo: entry.entryNo } };
   });
 }
 

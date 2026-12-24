@@ -2,8 +2,10 @@ import '../../helpers/storage';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { POST as uploadViaUrl } from '../../../src/app/api/uploads/route';
 import { setExtractor } from '../../../src/lib/extraction';
+import { closeVatPeriod } from '../../../src/services/belgium/closing';
 import { ServiceError } from '../../../src/services/context';
 import { reverseJournalEntry } from '../../../src/services/journal';
+import { createManualEntryDraft, getManualEntry, postManualEntry } from '../../../src/services/manual-entries';
 import {
   DuplicatePurchaseError,
   bookPurchaseDocument,
@@ -511,6 +513,27 @@ describe('private payment and reversal', () => {
     await reverseJournalEntry(T.ctx, { entryId: paid.privatePaymentEntryIds[0]!, date: '2026-03-04' });
     const reopened = await getPurchaseDocument(T.ctx, doc.id);
     expect(reopened).toMatchObject({ openCents: 12100, paid: false, privatePaymentEntryIds: [] });
+  });
+
+  it('a correction of a closed period goes into the next return, without a suppletion (BE16)', async () => {
+    const B = await createBelgianTenant('Correctie volgende periode BV');
+    const doc = await uploadAndBook(B, belgianAnswer({ invoice_number: 'COR-1', invoice_date: '2026-02-05' }), { supplier: 'Correctie BV' });
+    await closeVatPeriod(B.ctx, { year: 2026, quarter: 1 });
+    const draft = await reversePurchaseDocument(B.ctx, { id: doc.id, date: '2026-05-01' });
+    const message = draft.warnings.find((w) => w.code === 'replaces_filed_document')?.message;
+    expect(message).toMatch(/btw-periode die al is afgesloten.*open periode/);
+    expect(message).not.toMatch(/suppletie|Belastingdienst|kwartaal/);
+
+    // A memoriaal with more than EUR 1.000 VAT gives no Dutch suppletion warning, on posting nor on opening it.
+    const v21 = await vatCodeId(B.administrationId, 'V21');
+    const lines = [
+      { ledgerAccountId: await accountId(B.administrationId, '100000'), amountCents: 1210000 },
+      { ledgerAccountId: await accountId(B.administrationId, '700000'), amountCents: -1000000, vatCodeId: v21 },
+      { ledgerAccountId: await accountId(B.administrationId, '451000'), amountCents: -210000, vatCodeId: v21 },
+    ];
+    const entry = await createManualEntryDraft(B.ctx, { date: '2026-05-02', description: 'Vergeten omzet', lines });
+    expect((await postManualEntry(B.ctx, { id: entry.id })).warnings).toEqual([]);
+    expect((await getManualEntry(B.ctx, entry.id)).warnings).toEqual([]);
   });
 
   it('reversing makes a reversal entry and a new draft with the same file and lines', async () => {

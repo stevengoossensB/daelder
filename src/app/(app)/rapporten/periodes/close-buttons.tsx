@@ -61,7 +61,7 @@ export function CloseQuarterButton({ year, quarter, canClose, payableLabel }: { 
   );
 }
 
-/** `company`: a Belgian company, which has no private accounts and keeps its capital (docs/beslissingen.md BE7). */
+/** `company`: a Belgian company, which has no private accounts and keeps its capital (docs/beslissingen-belgie.md BE7). */
 export function CloseYearButton({ year, disabled, company = false }: { year: number; disabled: boolean; company?: boolean }) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);

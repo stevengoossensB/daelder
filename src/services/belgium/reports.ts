@@ -15,7 +15,7 @@ import { parseInput, read } from '../run';
 export { GRID_LABELS, UNSUPPORTED_GRIDS };
 
 /**
- * The Belgian VAT report and listings (docs/beslissingen.md BE2, BE10, BE11): what ../reports.ts does
+ * The Belgian VAT report and listings (docs/beslissingen-belgie.md BE2, BE10, BE11): what ../reports.ts does
  * with rubrics and the ICP list for the Netherlands. The other reports are the same for both countries.
  */
 

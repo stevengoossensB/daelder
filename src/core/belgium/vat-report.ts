@@ -6,7 +6,7 @@ import { type VatPeriod, belgianVatReturnDueDate } from './periods';
 
 /** The Belgian VAT return as a report over journal lines, next to vatReport in ../reports for the Dutch one. */
 
-/** The grids of the periodic VAT return (docs/beslissingen.md BE2). */
+/** The grids of the periodic VAT return (docs/beslissingen-belgie.md BE2). */
 export const GRID_LABELS: Record<Grid, string> = {
   '00': 'Handelingen onderworpen aan een bijzondere regeling of 0%',
   '01': 'Handelingen met 6% btw',

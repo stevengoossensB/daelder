@@ -62,7 +62,8 @@ keuze heb gemaakt die je anders kunt willen.
    SPEC.md: XAF-import en memoriaal definitief maken. Wil je "bon boeken" alleen in
    de UI, schrap dan `book_purchase_document`.
 7. **Boekingsregels vullen een voorstel in,** ze boeken niet zelf. Er is wel een
-   bulkactie "bevestig alle voorstellen".
+   bulkactie "bevestig alle voorstellen". Die slaat een transactie over die past bij een
+   openstaande factuur of bon, want de regel zou kosten of omzet en btw dubbel boeken.
 8. **Geen e-mailverzending van facturen.** Je downloadt de pdf.
 9. **Geanonimiseerde testbestanden zijn volledig verzonnen op de structuur na:** namen, IBAN's,
    kenmerken en omschrijvingen, en sinds het open source maken ook bedragen en datums (B69).

@@ -328,6 +328,17 @@ export class DuplicatePurchaseError extends ServiceError {
   }
 }
 
+/** Whether the reversed document had VAT in a VAT period that is closed (B78). */
+async function reversedFromClosedVatPeriod(tx: Tx, ctx: Ctx, id: string): Promise<boolean> {
+  const r = await tx.execute<{ closed: boolean }>(sql`
+    select exists (
+      select 1 from journal_entries e
+        join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id and l.vat_component = 'vat'
+        join period_locks p on p.administration_id = e.administration_id and p.released_at is null and e.vat_date between p.start_date and p.end_date
+       where e.administration_id = ${ctx.administrationId} and e.purchase_document_id = ${id} and e.source_type = 'purchase_document' and e.reverses_entry_id is null) as closed`);
+  return r.rows[0]?.closed === true;
+}
+
 async function loadView(tx: Tx, ctx: Ctx, id: string): Promise<PurchaseDocument> {
   const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, id)));
   if (!d) throw notFound('Inkoopstuk');
@@ -385,6 +396,19 @@ async function loadView(tx: Tx, ctx: Ctx, id: string): Promise<PurchaseDocument>
   }
   warnings.push(...purchaseWarnings({ totalCents: d.totalCents ?? 0, customerDetailsOnDocument: d.customerDetailsOnDocument }, books.country));
   warnings.push(...(await duplicatesOf(tx, ctx, d)).map(duplicateWarning));
+  if (d.status === 'draft' && d.replacesId && (await reversedFromClosedVatPeriod(tx, ctx, d.replacesId))) {
+    const belgian = (await countryOf(tx, ctx.administrationId)) === 'BE';
+    warnings.push({
+      code: 'replaces_filed_document',
+      message: belgian
+        ? // BE16: a correction goes into the next open period, whatever its size.
+          'Dit concept vervangt een stuk uit een btw-periode die al is afgesloten. De tegenboeking haalt de btw van dat stuk uit de aangifte van de periode van de tegenboeking. ' +
+          'Boek ook dit concept in een open periode, anders klopt de aftrek niet.'
+        : 'Dit concept vervangt een stuk uit een btw-kwartaal dat al is afgesloten. De tegenboeking haalt de btw van dat stuk uit de aangifte over het kwartaal van de tegenboeking. ' +
+        'Boek ook dit concept in een open kwartaal, anders klopt de aftrek niet. Verschilt de btw meer dan EUR 1.000 van het oude stuk, dan moet dat verschil met een suppletie bij de Belastingdienst (B21) en mag het niet ook in de aangifte. ' +
+        'Boek dit concept dan met de oude bedragen en de oude btw. Corrigeer daarna het hele verschil met een memoriaalboeking zonder btw-codes: het bedrag zonder btw op de kosten, het btw-bedrag op Btw-afdracht en het totaal op Crediteuren bij dit stuk.',
+    });
+  }
 
   const booking = entries.find((e) => e.sourceType === 'purchase_document' && !e.reversesEntryId);
   const reversedPayments = new Set(entries.filter((e) => e.reversesEntryId).map((e) => e.reversesEntryId));

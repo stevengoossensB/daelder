@@ -21,7 +21,7 @@ import { mutate, parseInput, read } from './run';
  * overview as PDF. The file is stored as a document of kind 'export' and returned with a download URL
  * that is valid for five minutes (PLAN.md 8). Everything is read as the app role inside the tenant
  * transaction, so RLS limits it to the active administration. A Belgian administration can also get the
- * files for Intervat (docs/beslissingen.md BE12), which the user uploads there.
+ * files for Intervat (docs/beslissingen-belgie.md BE12), which the user uploads there.
  */
 
 export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing'] as const;

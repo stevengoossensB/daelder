@@ -84,7 +84,10 @@ export type VatQuarter = z.infer<typeof vatQuarterSchema>;
 export const fiscalYearClosingSchema = z.object({
   id: z.uuid(),
   year: z.number().int(),
+  /** Profit (positive) or loss of the year, as in its profit and loss. */
   resultCents: z.number().int(),
+  /** Result of earlier years in the opening balance of an imported year, closed along with it (B79). */
+  priorYearsResultCents: z.number().int(),
   privateCents: z.number().int(),
   journalEntryId: z.uuid().nullable(),
   closedAt: z.string(),
@@ -363,7 +366,20 @@ async function yearView(tx: Tx, ctx: Ctx, c: typeof fiscalYearClosings.$inferSel
     const n = Number(s ?? 0);
     return n === 0 ? 0 : n;
   };
-  return { id: c.id, year: c.year, resultCents: norm(r.rows[0]?.result), privateCents: norm(r.rows[0]?.priv), journalEntryId: entryId, closedAt: c.closedAt.toISOString() };
+  const priorYearsResultCents = await openingResult(tx, ctx, c.year);
+  return { id: c.id, year: c.year, resultCents: norm(r.rows[0]?.result) - priorYearsResultCents, priorYearsResultCents, privateCents: norm(r.rows[0]?.priv), journalEntryId: entryId, closedAt: c.closedAt.toISOString() };
+}
+
+/** Result of earlier years in an opening balance on 1 January of the year (B79), as in the reports. */
+async function openingResult(tx: Tx, ctx: Ctx, y: number): Promise<number> {
+  const r = await tx.execute<{ result: string }>(sql`
+    select coalesce(-sum(l.amount_cents), 0)::text as result
+      from journal_entries e
+      join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
+      join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
+     where e.administration_id = ${ctx.administrationId} and e.source_type = 'opening_balance' and e.date = ${`${y}-01-01`}::date
+       and a.type in ('revenue', 'expense')`);
+  return Number(r.rows[0]?.result ?? 0);
 }
 
 // ===== Close a VAT quarter =====
@@ -495,6 +511,8 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
     const [adm] = await tx.select({ legalForm: administrations.legalForm }).from(administrations).where(eq(administrations.id, ctx.administrationId));
     const equity = await systemAccount(tx, ctx, 'equity', 'Eigen vermogen');
     const closing = buildYearClosing({ balances: await balancesOn(last), equityAccountId: equity, legalForm: adm!.legalForm });
+    const priorYearsResultCents = await openingResult(tx, ctx, data.year);
+    const resultCents = closing.resultCents - priorYearsResultCents;
 
     const [row] = await tx.insert(fiscalYearClosings).values({ administrationId: ctx.administrationId, year: data.year, closedByUserId: ctx.userId, createdVia: ctx.source }).returning();
     if (!row) throw new Error('fiscal year closing insert returned nothing');
@@ -513,9 +531,9 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
     }
     await tx.insert(periodLocks).values({ administrationId: ctx.administrationId, kind: 'full', startDate: first, endDate: last, closedByUserId: ctx.userId });
     return {
-      result: { id: row.id, year: row.year, resultCents: closing.resultCents, privateCents: closing.privateCents, journalEntryId: entry?.id ?? null, closedAt: row.closedAt.toISOString() },
+      result: { id: row.id, year: row.year, resultCents, priorYearsResultCents, privateCents: closing.privateCents, journalEntryId: entry?.id ?? null, closedAt: row.closedAt.toISOString() },
       entityId: row.id,
-      summary: { year: data.year, resultCents: closing.resultCents, privateCents: closing.privateCents, entryNo: entry?.entryNo ?? null },
+      summary: { year: data.year, resultCents, priorYearsResultCents, privateCents: closing.privateCents, entryNo: entry?.entryNo ?? null },
     };
   });
 }

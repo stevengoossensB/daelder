@@ -4,7 +4,7 @@ import { type Period, ReportError, assertPeriod } from '../reports';
 import { type VatComponent, type VatTag } from '../vat';
 
 /**
- * The two listings next to the VAT return (docs/beslissingen.md BE10, BE11): the intra-Community
+ * The two listings next to the VAT return (docs/beslissingen-belgie.md BE10, BE11): the intra-Community
  * listing per VAT period and the annual listing of Belgian VAT-registered customers.
  */
 

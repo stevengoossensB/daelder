@@ -290,7 +290,7 @@ export function registerBankTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Voorstellen van boekingsregels bevestigen',
       description:
-        'Boekt alle onverwerkte transacties waarvoor een boekingsregel een voorstel heeft (optioneel alleen ids of één rekening), elk als eigen boeking, met per boeking de waarschuwingen (bijvoorbeeld btw zonder factuur). Wat niet kan (bijvoorbeeld een afgesloten periode) komt terug in failed en blijft onverwerkt.',
+        'Boekt alle onverwerkte transacties waarvoor een boekingsregel een voorstel heeft (optioneel alleen ids of één rekening), elk als eigen boeking, met per boeking de waarschuwingen (bijvoorbeeld btw zonder factuur). Wat niet kan (bijvoorbeeld een afgesloten periode) komt terug in failed en blijft onverwerkt. Dat geldt ook voor een transactie die past bij een openstaande factuur of bon: koppel die met book_bank_transaction.',
       inputSchema: z
         .object({
           bank_account_id: uuid.optional(),

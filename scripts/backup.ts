@@ -6,6 +6,7 @@ import { required } from './env';
 
 // Writes a backup (database dump under the backup role plus every document) into BACKUP_DIR.
 // Usage: pnpm backup [--dir <folder>] [--keep <n>] [--every <hours>]
+// A document that cannot be read is reported and left out; a single run then ends with exit code 1.
 // --keep removes the oldest backups beyond n; --every keeps running and makes a backup every n hours.
 const { values } = parseArgs({ options: { dir: { type: 'string' }, keep: { type: 'string' }, every: { type: 'string' } } });
 const dir = values.dir ?? required('BACKUP_DIR');
@@ -24,17 +25,24 @@ if (existsSync(dir)) {
   }
 }
 
-async function once(): Promise<void> {
+/** Returns false when documents are missing from the backup. */
+async function once(): Promise<boolean> {
   const { path, manifest } = await createBackup({ backupUrl: required('DATABASE_BACKUP_URL'), storage: getStorage(), dir });
   console.log(`Backup written: ${path} (${manifest.documents.length} documents)`);
+  const missing = manifest.missing ?? [];
+  if (missing.length) {
+    console.error(`WARNING: ${missing.length} document(s) are NOT in this backup. Put the files back in the document storage, for example from an older backup:`);
+    for (const m of missing) console.error(`  ${m.filename} (${m.key}): ${m.reason}`);
+  }
   if (keep) {
     const removed = await pruneBackups(dir, Number(keep));
     if (removed.length) console.log(`Removed old backups: ${removed.join(', ')}`);
   }
+  return missing.length === 0;
 }
 
 if (everyHours === undefined) {
-  await once();
+  if (!(await once())) process.exitCode = 1;
 } else {
   for (;;) {
     try {

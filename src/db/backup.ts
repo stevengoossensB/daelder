@@ -23,6 +23,14 @@ export interface BackupManifest {
   createdAt: string;
   database: { file: string; sha256: string; bytes: number };
   documents: { key: string; sha256: string; bytes: number; mimeType: string }[];
+  /** Documents that could not be read from storage, or differ from the database. Left out when there are none. */
+  missing?: MissingDocument[];
+}
+
+export interface MissingDocument {
+  key: string;
+  filename: string;
+  reason: string;
 }
 
 /**
@@ -81,7 +89,11 @@ function backupName(now: Date): string {
   return `daelder-${now.toISOString().slice(0, 19).replace(/:/g, '-')}Z`;
 }
 
-/** Writes a new backup folder into `dir` and returns its path. A half-written backup never has its final name. */
+/**
+ * Writes a new backup folder into `dir` and returns its path. A half-written backup never has its final name.
+ * A document that is missing or damaged does not stop the backup, or one lost file would leave the books without
+ * any backup: it is listed under `missing` in the manifest, and the caller reports it.
+ */
 export async function createBackup(opts: { backupUrl: string; storage: Storage; dir: string; now?: Date }): Promise<{ path: string; manifest: BackupManifest }> {
   const name = backupName(opts.now ?? new Date());
   const final = path.join(opts.dir, name);
@@ -97,16 +109,23 @@ export async function createBackup(opts: { backupUrl: string; storage: Storage; 
     const snapshot = (await client.query<{ id: string }>('select pg_export_snapshot() as id')).rows[0]!.id;
     const dumpFile = path.join(partial, 'database.dump');
     await runTool('pg_dump', ['--format=custom', `--snapshot=${snapshot}`, `--dbname=${opts.backupUrl}`], { stdout: dumpFile });
-    const docs = await client.query<{ storage_key: string; sha256: string; mime_type: string }>(
-      'select storage_key, sha256, mime_type from documents order by storage_key',
+    const docs = await client.query<{ storage_key: string; sha256: string; mime_type: string; original_filename: string }>(
+      'select storage_key, sha256, mime_type, original_filename from documents order by storage_key',
     );
     await client.query('commit');
 
     const documents: BackupManifest['documents'] = [];
+    const missing: MissingDocument[] = [];
     for (const d of docs.rows) {
       assertStorageKey(d.storage_key);
-      const bytes = await opts.storage.get(d.storage_key);
-      if (sha256(bytes) !== d.sha256) throw new Error(`Document ${d.storage_key} does not match its sha256 in the database`);
+      let bytes: Uint8Array;
+      try {
+        bytes = await opts.storage.get(d.storage_key);
+        if (sha256(bytes) !== d.sha256) throw new Error('does not match its sha256 in the database');
+      } catch (e) {
+        missing.push({ key: d.storage_key, filename: d.original_filename, reason: e instanceof Error ? e.message : String(e) });
+        continue;
+      }
       const file = path.join(partial, 'documents', d.storage_key);
       await mkdir(path.dirname(file), { recursive: true });
       await writeFile(file, bytes);
@@ -118,6 +137,7 @@ export async function createBackup(opts: { backupUrl: string; storage: Storage; 
       createdAt: (opts.now ?? new Date()).toISOString(),
       database: { file: 'database.dump', ...(await fileSha256(dumpFile)) },
       documents,
+      ...(missing.length ? { missing } : {}),
     };
     await writeFile(path.join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     await rename(partial, final);
@@ -131,11 +151,32 @@ export async function createBackup(opts: { backupUrl: string; storage: Storage; 
   }
 }
 
-/** Removes the oldest complete backups in `dir` beyond `keep`. Returns the removed names. */
+/** Whether every document is in the backup. A manifest that cannot be read counts as no. */
+async function hasAllDocuments(from: string): Promise<boolean> {
+  try {
+    return !(JSON.parse(await readFile(path.join(from, 'manifest.json'), 'utf8')) as BackupManifest).missing?.length;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes the oldest backups in `dir` beyond `keep`. Returns the removed names. The newest backup with every
+ * document always stays, also when it is older: it may hold the only copy of a document that is now missing.
+ */
 export async function pruneBackups(dir: string, keep: number): Promise<string[]> {
   if (!Number.isInteger(keep) || keep < 1) throw new Error('keep must be a positive integer');
   const names = sortedBackups(await readdir(dir));
-  const remove = names.slice(0, Math.max(0, names.length - keep));
+  const cut = Math.max(0, names.length - keep);
+  let remove = names.slice(0, cut);
+  const kept = await Promise.all(names.slice(cut).map((n) => hasAllDocuments(path.join(dir, n))));
+  if (!kept.includes(true)) {
+    for (const n of [...remove].reverse()) {
+      if (!(await hasAllDocuments(path.join(dir, n)))) continue;
+      remove = remove.filter((r) => r !== n);
+      break;
+    }
+  }
   for (const n of remove) await rm(path.join(dir, n), { recursive: true, force: true });
   return remove;
 }
@@ -172,6 +213,9 @@ export async function requireRecentBackup(dir: string, maxAgeMs: number, now = n
 /**
  * Restores a backup into an empty database (created with the four roles when missing) and puts the
  * documents back into `storage`. Refuses a database that already has the schema.
+ *
+ * The documents go first and the database last, in one transaction. When it stops halfway, the database is
+ * still empty and the restore can simply be run again.
  */
 export async function restoreBackup(opts: { from: string; urls: RoleUrls; storage: Storage }): Promise<BackupManifest> {
   const manifest = await verifyBackup(opts.from);
@@ -188,14 +232,14 @@ export async function restoreBackup(opts: { from: string; urls: RoleUrls; storag
     await owner.end();
   }
 
-  // As the owner role: objects become the owner's, the grants to the other roles come from the dump.
-  await runTool('pg_restore', ['--no-owner', '--exit-on-error', '--single-transaction', `--dbname=${opts.urls.ownerUrl}`], {
-    stdin: path.join(opts.from, manifest.database.file),
-  });
-
   for (const d of manifest.documents) {
     const bytes = new Uint8Array(await readFile(path.join(opts.from, 'documents', d.key)));
     await opts.storage.put(d.key, bytes, d.mimeType);
   }
+
+  // As the owner role: objects become the owner's, the grants to the other roles come from the dump.
+  await runTool('pg_restore', ['--no-owner', '--exit-on-error', '--single-transaction', `--dbname=${opts.urls.ownerUrl}`], {
+    stdin: path.join(opts.from, manifest.database.file),
+  });
   return manifest;
 }

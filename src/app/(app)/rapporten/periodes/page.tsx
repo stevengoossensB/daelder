@@ -174,7 +174,8 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
         </div>
         {yearClosing && (
           <p className="text-sm text-muted-foreground">
-            Afgesloten op {formatDateNl(yearClosing.closedAt.slice(0, 10))}. Resultaat: <Money cents={yearClosing.resultCents} />; privé: <Money cents={yearClosing.privateCents} />.
+            Afgesloten op {formatDateNl(yearClosing.closedAt.slice(0, 10))}. Resultaat: <Money cents={yearClosing.resultCents} />
+            {yearClosing.priorYearsResultCents !== 0 && <>; resultaat eerdere jaren: <Money cents={yearClosing.priorYearsResultCents} /></>}; privé: <Money cents={yearClosing.privateCents} />.
           </p>
         )}
         {!status.yearClosed && (

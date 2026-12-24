@@ -1,6 +1,7 @@
 import '../helpers/storage';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bookBankTransaction, getBankTransaction, importBankFile, listBankAccounts, listBankTransactions } from '../../src/services/bank';
+import { closeFiscalYear, listFiscalYearClosings } from '../../src/services/closing';
 import { vatOnBase } from '../../src/core/vat';
 import { ServiceError } from '../../src/services/context';
 import { postJournalEntry } from '../../src/services/journal';
@@ -386,6 +387,33 @@ describe('XAF import of the anonymised Moneybird auditfile (4.0)', () => {
       [T.administrationId, camera!.id],
     );
     expect(Number(open.rows[0]!.open)).toBe(0);
+  });
+});
+
+describe('result of an earlier year and a year that was already closed (B79)', () => {
+  const sale = { date: '2025-03-01', lines: [['1300', 50000, 'A'], ['8000', -50000]] as [string, number, string?][] };
+
+  it('result in the opening balance is result of earlier years, not of the imported year', async () => {
+    const T = await createTenant('XAF oude winst');
+    const { result } = await importAuditfile(T.ctx, miniXaf({ opening: [['1300', 80000], ['8000', -100000], ['4000', 20000]], txs: [sale] }));
+    expect(result.warnings.join(' ')).not.toMatch(/al afgesloten/);
+    expect((await getProfitAndLoss(T.ctx, { year: 2025 })).resultCents).toBe(50000);
+    expect(await getBalanceSheet(T.ctx, { date: '2025-12-31' })).toMatchObject({ currentYearResultCents: 50000, priorYearsResultCents: 80000, balanced: true });
+
+    // Closing the imported year in Daelder brings both to equity, and names them apart.
+    const closing = await closeFiscalYear(T.ctx, { year: 2025 });
+    expect(closing).toMatchObject({ resultCents: 50000, priorYearsResultCents: 80000, privateCents: 0 });
+    expect((await listFiscalYearClosings(T.ctx)).items).toEqual([closing]);
+    expect((await getProfitAndLoss(T.ctx, { year: 2025 })).resultCents).toBe(50000);
+    expect(await getBalanceSheet(T.ctx, { date: '2025-12-31' })).toMatchObject({ equityCents: 130000, currentYearResultCents: 0, priorYearsResultCents: 0, balanced: true });
+  });
+
+  it('warns before and after the import when the previous package already closed the year', async () => {
+    const T = await createTenant('XAF al afgesloten');
+    const closing = { date: '2025-12-31', lines: [['8000', 50000], ['0500', -50000]] as [string, number][] };
+    const { preview, result } = await importAuditfile(T.ctx, miniXaf({ txs: [sale, closing] }));
+    for (const w of [preview.warnings, result.warnings]) expect(w.join(' ')).toMatch(/boekjaar 2025 al afgesloten/);
+    expect((await getProfitAndLoss(T.ctx, { year: 2025 })).resultCents).toBe(0);
   });
 });
 

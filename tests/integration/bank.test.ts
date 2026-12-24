@@ -634,6 +634,34 @@ describe('booking rules and the bulk confirmation', () => {
     expect(r.failed).toEqual([{ id: items[0]!.id, message: expect.stringMatching(/afgesloten/) }]);
   });
 
+  it('the bulk action leaves a payment of an open invoice or purchase document to the user', async () => {
+    const T = await createTenant('Bank regels open stuk');
+    await completeSeller(T.ctx, T.ctx.requestId);
+    extractorAnswers(answer());
+    const up = await uploadPurchaseDocument(T.ctx, { filename: 'f.pdf', bytes: pdfBytes() });
+    await updatePurchaseDocumentDraft(T.ctx, { id: up.id, newSupplier: { companyName: 'Cloudhost Noord B.V.' } });
+    const doc = await bookPurchaseDocument(T.ctx, { id: up.id });
+    const inv = await finalInvoice(T.ctx, (await dutchCustomer(T.ctx)).id, { amountCents: 20000 });
+    const code = async (c: string) => vatCodeId(T.administrationId, c);
+    await createBookingRule(T.ctx, { name: 'Hosting', matchField: 'counterparty_name', matchValue: 'cloudhost', direction: 'out', ledgerAccountId: await accountId(T.administrationId, '4220'), vatCodeId: await code('I21') });
+    await createBookingRule(T.ctx, { name: 'Omzet', matchField: 'counterparty_name', matchValue: 'klant', direction: 'in', ledgerAccountId: await accountId(T.administrationId, '8000'), vatCodeId: await code('V21') });
+    const { items } = await importTxs(T, [
+      { date: '2026-06-20', amountCents: -doc.totalCents!, name: 'Cloudhost Noord B.V.', description: `Factuur ${doc.invoiceNumber}` },
+      { date: '2026-06-21', amountCents: 24200, name: 'Klant BV', description: `Factuur ${inv.number}` },
+    ]);
+    const entries = await count('journal_entries', T.administrationId);
+    const r = await confirmRuleProposals(T.ctx, { idempotencyKey: 'bulk-open' });
+    expect(r.booked).toEqual([]);
+    expect(r.failed.map((f) => f.id)).toEqual(items.map((t) => t.id));
+    expect(r.failed[0]!.message).toContain(doc.invoiceNumber!);
+    expect(r.failed[1]!.message).toContain(inv.number!);
+    expect(await count('journal_entries', T.administrationId)).toBe(entries);
+    // Once the document is paid, the rule books the next payment to the same supplier.
+    await bookBankTransaction(T.ctx, { id: items[0]!.id, booking: { type: 'match', items: [{ kind: 'purchase_document', id: doc.id }] } });
+    const next = await importTxs(T, [{ date: '2026-07-20', amountCents: -doc.totalCents!, name: 'Cloudhost Noord B.V.' }]);
+    expect((await confirmRuleProposals(T.ctx)).booked.map((b) => b.id)).toEqual([next.items[0]!.id]);
+  });
+
   it('rules: validation, update, order and delete', async () => {
     const T = await createTenant('Bank regels beheer');
     const e = await createBookingRule(T.ctx, { name: 'Zonder rekening', matchField: 'description', matchValue: 'x' }).catch((x: unknown) => x);

@@ -80,7 +80,7 @@ afschrijvingen later passen.
 
 ## België als tweede land
 Een administratie is Nederlands (de standaard) of Belgisch. Alles hierboven blijft gelden; voor een Belgische
-administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in docs/beslissingen.md (BE1-BE18).
+administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in docs/beslissingen-belgie.md (BE1-BE18).
 - Het land kies je bij de eerste keer inloggen. Het staat vast na de eerste boeking.
 - Rechtsvormen: vennootschap en eenmanszaak. Een ondernemingsnummer in plaats van een KVK-nummer.
 - Rekeningschema volgens het minimum algemeen rekeningstelsel (MAR).

@@ -9,7 +9,7 @@ export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship'] as const;
 
 /**
  * In Belgium a company works too: it has its own equity accounts in the Belgian chart and keeps its
- * capital and reserves at the year closing (docs/beslissingen.md BE7).
+ * capital and reserves at the year closing (docs/beslissingen-belgie.md BE7).
  */
 export const BELGIAN_SUPPORTED_LEGAL_FORMS = ['company', 'sole_proprietorship'] as const;
 export type LegalForm = (typeof SUPPORTED_LEGAL_FORMS | typeof BELGIAN_SUPPORTED_LEGAL_FORMS)[number];
