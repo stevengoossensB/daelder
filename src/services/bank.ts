@@ -7,8 +7,8 @@ import { type OpenItem, suggestMatches } from '@/core/bank-matching';
 import {
   BankFileError,
   type ParsedStatement,
+  type ParsedTransaction,
   type StatementWarning,
-  assignDedupeSequence,
   continuityWarning,
   dedupeKeyMaterial,
   normalizeIban,
@@ -225,6 +225,55 @@ function requireRole(books: Books, role: string, name: string): string {
 }
 
 const dedupeHash = (material: string) => createHash('sha256').update(material).digest('hex');
+
+/**
+ * The transactions of a file with their dedupe key and sequence number, and whether each is already
+ * stored. The keys of the stored transactions are worked out again from their own fields, because
+ * earlier versions made the key in another way.
+ *
+ * Within one key, transactions with the same counter account are paired first. `otherAccount` is the
+ * stored counter account when both have one that is not an IBAN and they differ: the key does not see
+ * that, so it may be another payment.
+ */
+async function withDedupeKeys(tx: Tx, ctx: Ctx, bankAccountId: string, accountIban: string, transactions: readonly ParsedTransaction[]) {
+  if (transactions.length === 0) return [];
+  const dates = transactions.map((t) => t.bookingDate).sort();
+  const stored = await tx
+    .select({ bookingDate: bankTransactions.bookingDate, amountCents: bankTransactions.amountCents, counterpartyIban: bankTransactions.counterpartyIban })
+    .from(bankTransactions)
+    .where(and(eq(bankTransactions.administrationId, ctx.administrationId), eq(bankTransactions.bankAccountId, bankAccountId), gte(bankTransactions.bookingDate, dates[0]!), lte(bankTransactions.bookingDate, dates.at(-1)!)))
+    .orderBy(asc(bankTransactions.id));
+  const storedAccounts = new Map<string, (string | null)[]>();
+  for (const r of stored) {
+    const k = dedupeKeyMaterial(accountIban, r);
+    storedAccounts.set(k, [...(storedAccounts.get(k) ?? []), r.counterpartyIban]);
+  }
+  const keys = transactions.map((t) => dedupeKeyMaterial(accountIban, t));
+  const counts = new Map([...storedAccounts].map(([k, list]) => [k, list.length]));
+  // The same counter account first, then one that is missing on either side (CAMT), then any other.
+  const pairs = new Map<number, string | null>();
+  const fits = [
+    (a: string | null, b: string | null) => a === b,
+    (a: string | null, b: string | null) => !a || !b,
+    () => true,
+  ];
+  for (const fit of fits) {
+    transactions.forEach((t, i) => {
+      const left = storedAccounts.get(keys[i]!);
+      const at = pairs.has(i) || !left ? -1 : left.findIndex((a) => fit(a, t.counterpartyIban));
+      if (at >= 0) pairs.set(i, left!.splice(at, 1)[0]!);
+    });
+  }
+  const next = new Map<string, number>();
+  return transactions.map((t, i) => {
+    const k = keys[i]!;
+    const isStored = pairs.has(i);
+    const seq = isStored ? 0 : (next.get(k) ?? counts.get(k) ?? 0);
+    if (!isStored) next.set(k, seq + 1);
+    const other = pairs.get(i);
+    return { t, key: dedupeHash(k), seq, isStored, otherAccount: other && t.counterpartyIban && other !== t.counterpartyIban ? other : null };
+  });
+}
 
 function ruleDef(r: typeof bookingRules.$inferSelect): BookingRuleDef {
   return { ...r, matchField: r.matchField as BookingRuleDef['matchField'], matchOperator: r.matchOperator as BookingRuleDef['matchOperator'], direction: r.direction as BookingRuleDef['direction'], action: r.action as BookingRuleDef['action'] };
@@ -547,22 +596,15 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
     // Transactions in a fully closed year or in imported history can never be booked any more: they are
     // skipped like those before the import start date, with a warning (B40).
     const lockedThrough = await lockedThroughDate(tx, ctx);
+    const doubtful: Awaited<ReturnType<typeof withDedupeKeys>> = [];
     if (lockedThrough) {
       // A transaction in a closed or imported period that is not stored yet could never be booked: refuse
       // the whole file instead of dropping it silently (B40). Already stored ones are skipped below.
       const locked = afterStart.transactions.filter((t) => t.bookingDate <= lockedThrough && t.amountCents !== 0);
       if (locked.length > 0) {
-        const lockedKeys = locked.map((t) => dedupeKeyMaterial(afterStart.accountIban, t));
-        const lockedSeqs = assignDedupeSequence(lockedKeys);
-        const wanted = locked.map((t, i) => ({ t, key: dedupeHash(lockedKeys[i]!), seq: lockedSeqs[i]! }));
-        const stored = created
-          ? []
-          : await tx
-              .select({ key: bankTransactions.dedupeKey, seq: bankTransactions.dedupeSeq })
-              .from(bankTransactions)
-              .where(and(eq(bankTransactions.administrationId, ctx.administrationId), eq(bankTransactions.bankAccountId, account.id), inArray(bankTransactions.dedupeKey, wanted.map((w) => w.key))));
-        const have = new Set(stored.map((r) => `${r.key}|${r.seq}`));
-        const missing = wanted.filter((w) => !have.has(`${w.key}|${w.seq}`)).map((w) => w.t.bookingDate).sort();
+        const wanted = await withDedupeKeys(tx, ctx, account.id, afterStart.accountIban, locked);
+        doubtful.push(...wanted.filter((w) => w.otherAccount));
+        const missing = wanted.filter((w) => !w.isStored).map((w) => w.t.bookingDate).sort();
         if (missing.length > 0) {
           const nl = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
           const range = missing[0] === missing.at(-1) ? `van ${nl(missing[0]!)}` : `van ${nl(missing[0]!)} t/m ${nl(missing.at(-1)!)}`;
@@ -577,14 +619,14 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
     }
     const { statement: s, skipped: inLocked } = withoutTransactionsBefore(afterStart, lockedThrough ? shiftDate(lockedThrough, 1) : null);
     const skipped = beforeStart + inLocked;
-    const keyed = s.transactions.map((t) => dedupeKeyMaterial(s.accountIban, t));
-    const seqs = assignDedupeSequence(keyed);
-    const rows = s.transactions.map((t, i) => ({ t, key: dedupeHash(keyed[i]!), seq: seqs[i]! })).filter((r) => r.t.amountCents !== 0);
+    const rows = (await withDedupeKeys(tx, ctx, account.id, s.accountIban, s.transactions)).filter((r) => r.t.amountCents !== 0);
+    const fresh = rows.filter((r) => !r.isStored);
+    doubtful.push(...rows.filter((r) => r.otherAccount));
     const zero = s.transactions.length - rows.length;
     const importId = ((await tx.execute<{ id: string }>(sql`select uuidv7() as id`)).rows[0]!).id;
     let inserted = 0;
-    for (let i = 0; i < rows.length; i += 500) {
-      const chunk = rows.slice(i, i + 500);
+    for (let i = 0; i < fresh.length; i += 500) {
+      const chunk = fresh.slice(i, i + 500);
       const res = await tx
         .insert(bankTransactions)
         .values(
@@ -622,6 +664,14 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
       periodWarnings.push({
         code: 'locked_period',
         message: `${inLocked} transactie(s) tot en met ${lockedThrough} stonden al in de administratie en zijn overgeslagen: die periode is afgesloten of geïmporteerd.`,
+      });
+    }
+    for (const { t, otherAccount } of doubtful) {
+      periodWarnings.push({
+        code: 'duplicate_other_account',
+        message:
+          `De transactie van ${t.bookingDate} van ${formatEuro(t.amountCents)} met tegenrekening ${t.counterpartyIban} is overgeslagen als dubbel, maar de opgeslagen transactie heeft tegenrekening ${otherAccount}. ` +
+          'Is dit een andere betaling? Importeer dan een bestand waar alle transacties van die dag in staan.',
       });
     }
     const vatClosed = await tx.execute<{ n: number }>(sql`

@@ -212,6 +212,22 @@ describe('journal entries (paragraph 7) and credit notes', () => {
     ]);
   });
 
+  it('two credit notes of half an invoice settle it to the cent, with their VAT in grid 64 (B73, BE3)', async () => {
+    const c = await belgianCustomer(T.ctx, { companyName: 'Helften BV' });
+    const inv = await finalInvoice(T.ctx, c.id, { quantityMilli: 2000, amountCents: 1250 });
+    const vat: { cents: number; rubric: string | null }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const cn = await createCreditNoteDraft(T.ctx, { invoiceId: inv.id });
+      await updateSalesInvoiceDraft(T.ctx, { id: cn.id, lines: [{ description: 'Helft', quantityMilli: 1000, unitPriceCents: 1250, vatCodeId: await vatCodeId(T.administrationId, 'V21') }] });
+      const done = await finalizeSalesInvoice(T.ctx, { id: cn.id });
+      const r = await asOwner<{ amount: string; rubric: string | null }>(`select amount_cents::text as amount, vat_rubric as rubric from journal_lines where entry_id = $1 and vat_component = 'vat'`, [done.journalEntryId]);
+      vat.push(...r.rows.map((l) => ({ cents: Number(l.amount), rubric: l.rubric })));
+    }
+    // 21% of 12,50 is 2,625: rounded on its own, both would be 2,63 and the second note would be refused.
+    expect(vat).toEqual([{ cents: 263, rubric: '64' }, { cents: 262, rubric: '64' }]);
+    expect((await getSalesInvoice(T.ctx, inv.id)).openCents).toBe(0);
+  });
+
   it('a credit note mirrors the amounts, uses grids 49 and 64 (BE3) and settles the open item of the original', async () => {
     const c = await belgianCustomer(T.ctx, { companyName: 'Credit BV' });
     const inv = await finalInvoice(T.ctx, c.id, { amountCents: 12345 });

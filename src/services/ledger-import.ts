@@ -32,6 +32,7 @@ import { getStorage } from '@/lib/storage';
 import { type Ctx, ServiceError, notFound } from './context';
 import { requireCountry } from './country';
 import { storeDocument } from './documents';
+import { todayInNetherlands } from './reports';
 import { mutate, parseInput, read } from './run';
 
 /**
@@ -277,6 +278,7 @@ function unallocatedWarning(u: { side: 'debtors' | 'creditors'; amountCents: num
 /** Why the file cannot be imported into this administration at all. */
 async function blockersFor(tx: Tx, ctx: Ctx, file: XafFile): Promise<{ code: 'conflict' | 'validation'; message: string }[]> {
   const out: { code: 'conflict' | 'validation'; message: string }[] = [];
+  const nl = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
   const imports = await tx.select({ fiscalYear: ledgerImports.fiscalYear }).from(ledgerImports).where(eq(ledgerImports.administrationId, ctx.administrationId));
   if (imports.some((i) => i.fiscalYear === file.header.fiscalYear)) {
     out.push({ code: 'conflict', message: `Boekjaar ${file.header.fiscalYear} is al geïmporteerd.` });
@@ -289,12 +291,20 @@ async function blockersFor(tx: Tx, ctx: Ctx, file: XafFile): Promise<{ code: 'co
     .where(and(eq(journalEntries.administrationId, ctx.administrationId), or(lte(journalEntries.date, file.header.endDate), lte(journalEntries.vatDate, file.header.endDate))))
     .limit(1);
   if (entry) out.push({ code: 'validation', message: `Er staan al boekingen op of voor ${file.header.endDate}. Een auditfile kan alleen worden geïmporteerd vóór de eerste eigen boeking in of na dat jaar.` });
+  // The imported period is read-only for good, so it may not hold days that still need bookings (B76).
+  if (file.header.endDate >= todayInNetherlands()) {
+    out.push({
+      code: 'validation',
+      message:
+        `De auditfile loopt t/m ${nl(file.header.endDate)} en die periode is nog niet voorbij. Na de import kun je t/m die dag niets meer boeken. ` +
+        `Kies een auditfile t/m een dag die al voorbij is, of importeer het vorige boekjaar en boek dit jaar in Daelder.`,
+    });
+  }
   // A period lock inside the imported year would refuse the import's own entries at confirm (B61).
   const locks = await tx.execute<{ start_date: string; end_date: string }>(sql`
     select start_date::text, end_date::text from period_locks
      where administration_id = ${ctx.administrationId} and released_at is null and start_date <= ${file.header.endDate}::date and end_date >= ${file.header.startDate}::date
      order by start_date`);
-  const nl = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
   for (const l of locks.rows) {
     out.push({ code: 'validation', message: `Er is al een afgesloten periode ${nl(l.start_date)} t/m ${nl(l.end_date)} in het boekjaar van de auditfile. Geïmporteerde boekingen kunnen daar niet meer bij.` });
   }

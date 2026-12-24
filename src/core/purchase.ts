@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { vatIdCountry } from './belgium/identifiers';
 import { type BookkeepingCountry } from './countries';
 import { type Cents, assertCents, divRoundHalfAwayFromZero, formatEuro, sumCents } from './money';
-import { type PurchaseLine, statedVatPerCode } from './postings';
+import { type PurchaseLine, StatedVatError, statedVatPerCode } from './postings';
 import { isIsoDate } from './sales-invoice';
 import { type VatCodeDef, documentVatTotals } from './vat';
 
@@ -368,8 +368,15 @@ export function proposePurchase(input: {
 
   if (e.totalCents !== 0 && lines.every((l) => codes.has(l.vatCode))) {
     const expected = signed(e.amountDueCents ?? e.totalCents);
-    const actual = purchaseTotals(lines, codes).totalCents;
-    if (actual !== expected) {
+    // A proposal never fails on the VAT it read: the user corrects it, and booking still checks it (B8a).
+    let actual: Cents | null = null;
+    try {
+      actual = purchaseTotals(lines, codes).totalCents;
+    } catch (err) {
+      if (!(err instanceof StatedVatError)) throw err;
+      warnings.push({ code: 'totals_mismatch', message: 'Het btw-bedrag op een regel wijkt meer af dan een afrondingsverschil van de berekende btw. Controleer de btw.' });
+    }
+    if (actual !== null && actual !== expected) {
       warnings.push({ code: 'totals_mismatch', message: `De regels tellen op tot ${formatEuro(actual)}, het stuk noemt ${formatEuro(expected)}: een verschil van ${formatEuro(Math.abs(expected - actual))}. Controleer de bedragen.` });
     }
   }

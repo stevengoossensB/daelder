@@ -368,13 +368,19 @@ later `psd2`), `period_start`, `period_end`, `opening_balance_cents`,
 `ledger_account_id`, `vat_code_id`, `is_active`.
 
 **Ontdubbeling.** `dedupe_key` is de hash van rekening, boekdatum, bedrag met teken
-en tegenrekening. `dedupe_seq` is het volgnummer binnen dezelfde sleutel in een
-bestand. Importeren is `INSERT ... ON CONFLICT DO NOTHING`. Hetzelfde bestand, een
+en tegenrekening. Een tegenrekening die geen IBAN is, telt niet mee: de CSV geeft
+die wel, CAMT niet. `dedupe_seq` is het volgnummer binnen dezelfde sleutel. De
+sleutels van opgeslagen transacties worden bij elke import opnieuw berekend uit hun
+velden, want eerdere versies telden zo'n tegenrekening wel mee. Importeren is
+`INSERT ... ON CONFLICT DO NOTHING`. Hetzelfde bestand, een
 overlappend bestand of dezelfde periode in het andere formaat levert zo geen dubbele
 transacties op. Na elke import controleert de service of beginsaldo plus som gelijk
 is aan het eindsaldo en of dat aansluit op wat er al staat; een verschil is een
 waarschuwing in het importresultaat. Bekende beperking: twee identieke transacties
 op een dag, verdeeld over twee bestanden die elk maar een deel van die dag bevatten.
+Verschilt alleen een tegenrekening die geen IBAN is, dan geeft de import een
+waarschuwing (`duplicate_other_account`). Een bestand met de hele dag voegt de
+ontbrekende transactie alsnog toe.
 
 **Een bron, later meer.** Parsers leveren `ParsedStatement` (rekening, saldi,
 transacties). De importservice kent alleen dat type; een PSD2-koppeling wordt later
@@ -860,7 +866,8 @@ Notitie bij afronding (12-11-2026), afwijkingen van dit plan:
   ongeldig bedrag of datum, een rij met te weinig velden, twee rekeningen) geeft een fout en importeert niets, ook geen
   rekening of document. Een ontbrekende transactie zonder kopregel geeft een waarschuwing. Alleen boekingen met status BOOK.
   Transacties van 0 worden overgeslagen. Meerdere afschriften in één CAMT-bestand worden samengevoegd als ze op elkaar aansluiten.
-- **Ontdubbeling:** `dedupe_key` is de sha256 van rekening, boekdatum, bedrag met teken en tegenrekening. Getest: hetzelfde
+- **Ontdubbeling:** `dedupe_key` is de sha256 van rekening, boekdatum, bedrag met teken en tegenrekening (alleen een IBAN). Een
+  overgeslagen transactie met een andere tegenrekening die geen IBAN is, geeft een waarschuwing. Getest: hetzelfde
   bestand twee keer, CSV na CAMT en omgekeerd, een overlappend bestand.
 - **Saldocontroles:** drie waarschuwingen in het importresultaat:
   - het bestand zelf (begin plus transacties is eind; lopend saldo in de CSV);
