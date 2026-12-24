@@ -1,9 +1,9 @@
 import { type Cents } from './money';
-import { type Rubric, type VatComponent, RUBRICS } from './vat';
+import { type Rubric, type VatComponent, type VatTag, RUBRICS } from './vat';
 
 export interface RubricLine {
   amountCents: Cents;
-  vatRubric?: Rubric | null;
+  vatRubric?: VatTag | null;
   vatComponent?: VatComponent | null;
 }
 
@@ -18,9 +18,9 @@ export interface RubricTotals {
 }
 
 /** Rubrics where revenue and VAT due are credits in the journal; reported positive. */
-const SALES_RUBRICS = new Set<Rubric>(['1a', '1b', '1c', '1d', '1e', '3a', '3b', '3c']);
+const SALES_RUBRICS = new Set<VatTag>(['1a', '1b', '1c', '1d', '1e', '3a', '3b', '3c']);
 /** Reverse-charge rubrics: the base is a debit (expense), the VAT due a credit. */
-const REVERSE_RUBRICS = new Set<Rubric>(['2a', '4a', '4b']);
+const REVERSE_RUBRICS = new Set<VatTag>(['2a', '4a', '4b']);
 const DUE_RUBRICS: Rubric[] = ['1a', '1b', '1c', '1d', '2a', '4a', '4b'];
 
 /** Sums journal lines per rubric and component into exact (unrounded) VAT return amounts. */

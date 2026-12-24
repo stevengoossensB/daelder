@@ -1,3 +1,5 @@
+import { BELGIAN_CHART, BELGIAN_TEST_DOCUMENTS, BELGIAN_VAT_CODES } from './belgium/seed-data';
+import { type BookkeepingCountry } from './countries';
 import { type JournalLineDraft } from './journal';
 import { buildPurchaseEntry, buildSalesEntry } from './postings';
 import { STANDARD_CHART, STANDARD_VAT_CODES, type TestDocument, TEST_ADMINISTRATION_DOCUMENTS } from './seed-data';
@@ -9,14 +11,17 @@ import { vatCodeMap } from './vat';
  */
 export function buildTestAdministrationEntries(
   resolve: (accountCode: string) => string,
+  country: BookkeepingCountry = 'NL',
 ): { document: TestDocument; lines: JournalLineDraft[] }[] {
-  const codes = vatCodeMap(STANDARD_VAT_CODES);
+  const belgian = country === 'BE';
+  const chart = belgian ? BELGIAN_CHART : STANDARD_CHART;
+  const codes = vatCodeMap(belgian ? BELGIAN_VAT_CODES : STANDARD_VAT_CODES);
   const byRole = (role: string) => {
-    const acc = STANDARD_CHART.find((a) => a.systemRole === role);
+    const acc = chart.find((a) => a.systemRole === role);
     if (!acc) throw new Error(`No account with system role ${role}`);
     return resolve(acc.code);
   };
-  return TEST_ADMINISTRATION_DOCUMENTS.map((document) => {
+  return (belgian ? BELGIAN_TEST_DOCUMENTS : TEST_ADMINISTRATION_DOCUMENTS).map((document) => {
     const lines = document.lines.map((l) => ({ accountId: resolve(l.accountCode), amountCents: l.amountCents, vatCode: l.vatCode }));
     const entry =
       document.kind === 'sales'

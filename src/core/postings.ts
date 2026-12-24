@@ -1,6 +1,6 @@
 import { type JournalLineDraft, assertValidJournalLines, mergeLines } from './journal';
 import { type Cents, assertCents } from './money';
-import { type VatCodeDef, documentVatTotals, vatFromGross, vatOnBase } from './vat';
+import { type VatCodeDef, type VatComponent, type VatTag, creditNoteRubric, documentVatTotals, splitDeductible, vatFromGross, vatOnBase } from './vat';
 
 /** Journal entries per mechanism (PLAN.md paragraph 7). Accounts are passed in as ids. */
 
@@ -15,8 +15,31 @@ export interface DocumentLine {
 
 export type DocumentKind = 'invoice' | 'credit_note';
 
-function flip(lines: JournalLineDraft[], kind: DocumentKind): JournalLineDraft[] {
-  return kind === 'credit_note' ? lines.map((l) => ({ ...l, amountCents: -l.amountCents })) : lines;
+/**
+ * A credit note is the mirror image of the invoice. In Belgium its lines get the tags the VAT return
+ * wants for credit notes (48, 49, 62, 63, 64, 84 and 85; BE3); Dutch rubrics stay the same.
+ */
+function flip(lines: JournalLineDraft[], kind: DocumentKind, codes: ReadonlyMap<string, VatCodeDef>): JournalLineDraft[] {
+  if (kind !== 'credit_note') return lines;
+  return lines.map((l) => ({ ...l, amountCents: -l.amountCents, ...(l.vatCode && l.vatRubric ? { vatRubric: creditNoteRubric(codes.get(l.vatCode)!, l.vatRubric) } : {}) }));
+}
+
+const tag = (rubric: VatTag | null, component: VatComponent): Pick<JournalLineDraft, 'vatRubric' | 'vatComponent'> => ({ vatRubric: rubric, vatComponent: rubric ? component : null });
+
+/**
+ * The non-deductible part of the VAT per line (Belgium, BE4), as a cost on the account of that line. The remainder of
+ * the division goes to the last line, so the parts add up to the total.
+ */
+function nonDeductibleLines(lines: readonly DocumentLine[], def: VatCodeDef, nonDeductibleCents: Cents): JournalLineDraft[] {
+  if (nonDeductibleCents === 0) return [];
+  const own = lines.filter((l) => l.vatCode === def.code);
+  const base = own.reduce((a, l) => a + BigInt(l.amountCents), 0n);
+  let left = nonDeductibleCents;
+  return own.map((l, i) => {
+    const part = i === own.length - 1 || base === 0n ? left : Number((BigInt(nonDeductibleCents) * BigInt(l.amountCents)) / base);
+    left -= part;
+    return { accountId: l.accountId, amountCents: part, vatCode: def.code, ...tag('IN', 'base') };
+  });
 }
 
 function checkDirection(lines: readonly DocumentLine[], codes: ReadonlyMap<string, VatCodeDef>, direction: 'sales' | 'purchase') {
@@ -67,7 +90,7 @@ export function buildSalesEntry(input: {
     }
   }
   out.unshift({ accountId: accounts.debtors, amountCents: gross });
-  const entry = flip(mergeLines(out), input.kind);
+  const entry = mergeLines(flip(out, input.kind, codes));
   assertValidJournalLines(entry);
   return entry;
 }
@@ -119,6 +142,7 @@ export function statedVatPerCode(lines: readonly PurchaseLine[], codes: Readonly
  * charged: D Expense; D VAT receivable (5b); C Creditors.
  * reverse charge: D Expense (base rubric); D VAT receivable (5b); C VAT payable (VAT rubric); C Creditors.
  * none: D Expense; C Creditors.
+ * VAT that is only partly deductible (Belgium): the rest is a cost on the expense account.
  */
 export function buildPurchaseEntry(input: {
   kind: DocumentKind;
@@ -146,37 +170,31 @@ export function buildPurchaseEntry(input: {
     const def = codes.get(t.vatCode)!;
     if (def.mechanism === 'charged') {
       const vat = stated.get(def.code) ?? t.vatCents;
-      if (vat !== 0) {
-        out.push({
-          accountId: accounts.vatReceivable,
-          amountCents: vat,
-          vatCode: def.code,
-          vatRubric: def.deductionRubric,
-          vatComponent: def.deductionRubric ? 'vat' : null,
-        });
-        payable += vat;
-      }
-    } else if (def.mechanism === 'reverse_charge' && t.vatCents !== 0) {
-      out.push({
-        accountId: accounts.vatReceivable,
-        amountCents: t.vatCents,
-        vatCode: def.code,
-        vatRubric: def.deductionRubric,
-        vatComponent: def.deductionRubric ? 'vat' : null,
-      });
-      out.push({
-        accountId: accounts.vatPayable,
-        amountCents: -t.vatCents,
-        vatCode: def.code,
-        vatRubric: def.vatRubric,
-        vatComponent: def.vatRubric ? 'vat' : null,
-      });
+      const { deductibleCents, nonDeductibleCents } = splitDeductible(vat, def.deductibleBps);
+      out.push({ accountId: accounts.vatReceivable, amountCents: deductibleCents, vatCode: def.code, ...tag(def.deductionRubric, 'vat') });
+      out.push(...nonDeductibleLines(lines, def, nonDeductibleCents));
+      payable += vat;
+    } else if (def.mechanism === 'reverse_charge') {
+      const { deductibleCents, nonDeductibleCents } = splitDeductible(t.vatCents, def.deductibleBps);
+      out.push({ accountId: accounts.vatReceivable, amountCents: deductibleCents, vatCode: def.code, ...tag(def.deductionRubric, 'vat') });
+      out.push(...nonDeductibleLines(lines, def, nonDeductibleCents));
+      out.push({ accountId: accounts.vatPayable, amountCents: -t.vatCents, vatCode: def.code, ...tag(def.vatRubric, 'vat') });
     }
   }
   out.push({ accountId: accounts.creditors, amountCents: -payable });
-  const entry = flip(mergeLines(out), input.kind);
+  const entry = mergeLines(flip(out, input.kind, codes));
   assertValidJournalLines(entry);
   return entry;
+}
+
+/**
+ * The entry of a stored purchase document, whose lines carry the sign: a document with a negative total
+ * is a credit note, and gets its tags (in the Netherlands those are the same). A negative line on an invoice (a discount) stays part of it.
+ */
+export function buildSignedPurchaseEntry(input: Omit<Parameters<typeof buildPurchaseEntry>[0], 'kind'>): JournalLineDraft[] {
+  if (input.lines.reduce((a, l) => a + l.amountCents, 0) >= 0) return buildPurchaseEntry({ kind: 'invoice', ...input });
+  const lines = input.lines.map((l) => ({ ...l, amountCents: -l.amountCents, ...(l.vatCents === undefined ? {} : { vatCents: -l.vatCents }) }));
+  return buildPurchaseEntry({ ...input, kind: 'credit_note', lines });
 }
 
 /**
@@ -200,18 +218,14 @@ export function buildBankDirectEntry(input: {
   const out: JournalLineDraft[] = [{ accountId: input.bankAccountId, amountCents: grossCents }];
   if (def.direction === 'purchase') {
     const spent = -grossCents;
-    if (def.mechanism === 'charged') {
-      const { baseCents, vatCents } = vatFromGross(spent, def.rateBps);
-      out.push({ accountId: input.accountId, amountCents: baseCents, vatCode: def.code, vatRubric: def.baseRubric, vatComponent: def.baseRubric ? 'base' : null });
-      out.push({ accountId: accounts.vatReceivable, amountCents: vatCents, vatCode: def.code, vatRubric: def.deductionRubric, vatComponent: def.deductionRubric ? 'vat' : null });
-    } else {
-      out.push({ accountId: input.accountId, amountCents: spent, vatCode: def.code, vatRubric: def.baseRubric, vatComponent: def.baseRubric ? 'base' : null });
-      if (def.mechanism === 'reverse_charge') {
-        const vat = vatOnBase(spent, def.rateBps);
-        out.push({ accountId: accounts.vatReceivable, amountCents: vat, vatCode: def.code, vatRubric: def.deductionRubric, vatComponent: 'vat' });
-        out.push({ accountId: accounts.vatPayable, amountCents: -vat, vatCode: def.code, vatRubric: def.vatRubric, vatComponent: 'vat' });
-      }
+    const { baseCents, vatCents } = def.mechanism === 'charged' ? vatFromGross(spent, def.rateBps) : { baseCents: spent, vatCents: def.mechanism === 'reverse_charge' ? vatOnBase(spent, def.rateBps) : 0 };
+    const { deductibleCents, nonDeductibleCents } = splitDeductible(vatCents, def.deductibleBps);
+    out.push({ accountId: input.accountId, amountCents: baseCents, vatCode: def.code, ...tag(def.baseRubric, 'base') });
+    if (def.mechanism !== 'none') {
+      out.push({ accountId: input.accountId, amountCents: nonDeductibleCents, vatCode: def.code, ...tag('IN', 'base') });
+      out.push({ accountId: accounts.vatReceivable, amountCents: deductibleCents, vatCode: def.code, ...tag(def.deductionRubric, 'vat') });
     }
+    if (def.mechanism === 'reverse_charge') out.push({ accountId: accounts.vatPayable, amountCents: -vatCents, vatCode: def.code, ...tag(def.vatRubric, 'vat') });
   } else {
     if (def.mechanism === 'reverse_charge') throw new Error('Reverse charge is a purchase mechanism');
     const received = grossCents;

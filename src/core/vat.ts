@@ -2,6 +2,27 @@ import { type Cents, assertCents, divRoundHalfAwayFromZero } from './money';
 
 export const RUBRICS = ['1a', '1b', '1c', '1d', '1e', '2a', '3a', '3b', '3c', '4a', '4b', '5b'] as const;
 export type Rubric = (typeof RUBRICS)[number];
+
+/**
+ * The VAT tag a journal line carries in a Belgian administration (docs/beslissingen.md BE1). Most tags
+ * are the grid of the Belgian periodic VAT return. Three things have no grid of their own on the line:
+ * - `IN`: the base of a purchase. The return splits it over 81, 82 and 83 by the ledger account.
+ * - `INC`, `86C`, `87C`, `88C`: the base of a purchase credit note. It lowers 81-83 (and 86-88) and is
+ *   also reported in 84 or 85.
+ */
+export const BELGIAN_BASE_TAGS = ['00', '01', '02', '03', '44', '45', '46', '47', '48', '49', 'IN', '86', '87', '88', 'INC', '86C', '87C', '88C'] as const;
+export const BELGIAN_VAT_TAGS = ['54', '55', '56', '57', '59', '61', '62', '63', '64'] as const;
+export const BELGIAN_TAGS = [...BELGIAN_BASE_TAGS, ...BELGIAN_VAT_TAGS] as const;
+export type BelgianTag = (typeof BELGIAN_TAGS)[number];
+
+/** A rubric of the Dutch return or a tag of the Belgian one. No value occurs in both. */
+export const VAT_TAGS = [...RUBRICS, ...BELGIAN_TAGS] as const;
+export type VatTag = Rubric | BelgianTag;
+
+const DUTCH = new Set<string>(RUBRICS);
+export function isDutchRubric(tag: VatTag): tag is Rubric {
+  return DUTCH.has(tag);
+}
 export type VatMechanism = 'charged' | 'reverse_charge' | 'none';
 export type VatDirection = 'sales' | 'purchase';
 export type VatComponent = 'base' | 'vat';
@@ -12,9 +33,11 @@ export interface VatCodeDef {
   direction: VatDirection;
   rateBps: number;
   mechanism: VatMechanism;
-  baseRubric: Rubric | null;
-  vatRubric: Rubric | null;
-  deductionRubric: Rubric | null;
+  baseRubric: VatTag | null;
+  vatRubric: VatTag | null;
+  deductionRubric: VatTag | null;
+  /** The deductible part of the VAT on a purchase, in basis points; everything when absent. 5000 for a car in Belgium (BE4). */
+  deductibleBps?: number;
   periodBasis: 'invoice_date' | 'delivery_date';
   requiresCustomerVatId: boolean;
   invoiceNote: string | null;
@@ -35,6 +58,41 @@ export function vatFromGross(grossCents: Cents, rateBps: number): { baseCents: C
   const vat = Number(divRoundHalfAwayFromZero(BigInt(grossCents) * BigInt(rateBps), 10000n + BigInt(rateBps)));
   const vatCents = vat === 0 ? 0 : vat;
   return { baseCents: grossCents - vatCents, vatCents };
+}
+
+/**
+ * The tag of a base or VAT amount on a credit note, given the tag it has on an invoice. The Dutch return
+ * nets a credit note in the same rubric; the Belgian return has its own grids (BE3).
+ */
+export function creditNoteRubric(def: Pick<VatCodeDef, 'direction' | 'mechanism'>, rubric: VatTag | null): VatTag | null {
+  if (rubric === null || isDutchRubric(rubric)) return rubric;
+  if (def.direction === 'sales') {
+    if (rubric === '54') return '64';
+    return rubric === '44' || rubric === '46' ? '48' : '49';
+  }
+  switch (rubric) {
+    case 'IN':
+      return 'INC';
+    case '86':
+      return '86C';
+    case '87':
+      return '87C';
+    case '88':
+      return '88C';
+    case '59':
+      return def.mechanism === 'reverse_charge' ? '62' : '63';
+    default:
+      return '62';
+  }
+}
+
+/** Splits VAT on a purchase into the part that may be deducted and the part that is a cost. */
+export function splitDeductible(vatCents: Cents, deductibleBps: number = 10000): { deductibleCents: Cents; nonDeductibleCents: Cents } {
+  assertCents(vatCents, 'vat');
+  if (!Number.isSafeInteger(deductibleBps) || deductibleBps < 0 || deductibleBps > 10000) throw new Error('deductibleBps must be between 0 and 10000');
+  const deductible = Number(divRoundHalfAwayFromZero(BigInt(vatCents) * BigInt(deductibleBps), 10000n));
+  const deductibleCents = deductible === 0 ? 0 : deductible;
+  return { deductibleCents, nonDeductibleCents: vatCents - deductibleCents };
 }
 
 export interface VatTotal {

@@ -1,0 +1,7 @@
+{
+  "_toelichting": "Met de hand, saldi per 31-03-2026 (debet positief). Handelsdebiteuren = 121000 + 21200 + 5000 + 30000 + 40000 + 6000 + 7000 - 12100 + 1513 + (750 + 158 + 1150 + 69 = 2127) = 221740. Leveranciers = 6050 + 2120 + 1500 + 10000 + 8000 + 4000 + 2500 - 1000 = 33170. Terugvorderbare btw = 59 min de btw van creditnota I-08 = 6315 - 210 = 6105. Verschuldigde btw = 54 + 55 + 56 min 64 min de btw van I-08 = 22690 + 2520 + 2625 - 2100 - 210 = 25525. Activa 227845 = passiva 58695 + resultaat 169150.",
+  "balances": { "400000": 221740, "411000": 6105, "451000": -25525, "440000": -33170 },
+  "assetsCents": 227845,
+  "liabilitiesCents": 58695,
+  "resultCents": 169150
+}

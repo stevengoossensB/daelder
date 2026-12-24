@@ -1,5 +1,5 @@
 import { type Cents } from './money';
-import { type Rubric, type VatComponent } from './vat';
+import { type VatComponent, type VatTag } from './vat';
 
 /** One journal line. Positive is debit, negative is credit. */
 export interface JournalLineDraft {
@@ -7,7 +7,7 @@ export interface JournalLineDraft {
   amountCents: Cents;
   description?: string | null;
   vatCode?: string | null;
-  vatRubric?: Rubric | null;
+  vatRubric?: VatTag | null;
   vatComponent?: VatComponent | null;
 }
 
