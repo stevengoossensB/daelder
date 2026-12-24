@@ -21,7 +21,7 @@ export type BelgianVatCodeError =
 
 /**
  * The mapping of a VAT code in a Belgian administration must be consistent with its direction and mechanism, otherwise the generated
- * entries land in the wrong grid. The database enforces the same rules (0014_belgium.sql).
+ * entries land in the wrong grid. The database enforces the same rules (0015_belgium.sql).
  */
 export function validateBelgianVatCodeDef(
   def: Pick<VatCodeDef, 'direction' | 'rateBps' | 'mechanism' | 'baseRubric' | 'vatRubric' | 'deductionRubric' | 'deductibleBps'>,

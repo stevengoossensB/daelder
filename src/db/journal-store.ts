@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { assertEntryDate } from '@/core/journal';
-import { type Rubric, type VatComponent } from '@/core/vat';
+import { type VatComponent, type VatTag } from '@/core/vat';
 import { journalEntries, journalLines } from './schema/public';
 import { type Tx } from './types';
 
@@ -20,7 +20,7 @@ export interface StoredLineInput {
   amountCents: number;
   description?: string | null;
   vatCodeId?: string | null;
-  vatRubric?: Rubric | null;
+  vatRubric?: VatTag | null;
   vatComponent?: VatComponent | null;
   contactId?: string | null;
   salesInvoiceId?: string | null;
