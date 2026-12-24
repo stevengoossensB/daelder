@@ -66,7 +66,7 @@ describe('invoice totals: VAT per code over the summed base (B8)', () => {
   it.each([
     { name: '21% on 100', lines: [line(10000, 'V21')], subtotal: 10000, vat: 2100 },
     { name: 'two lines rounded once: 2x 0,03 at 21%', lines: [line(3, 'V21'), line(3, 'V21')], subtotal: 6, vat: 1 },
-    { name: '21% and 9%', lines: [line(10000, 'V21'), line(5050, 'V6')], subtotal: 15050, vat: 2100 + 455 },
+    { name: '21% and 6%', lines: [line(10000, 'V21'), line(5050, 'V6')], subtotal: 15050, vat: 2100 + 303 },
     { name: 'reverse charge EU: no VAT', lines: [line(10000, 'VEUD')], subtotal: 10000, vat: 0 },
     { name: 'exempt', lines: [line(10000, 'VVRIJ')], subtotal: 10000, vat: 0 },
     { name: 'discount line', lines: [line(10000, 'V21'), line(-1000, 'V21')], subtotal: 9000, vat: 1890 },
@@ -110,15 +110,15 @@ describe('numbering (B13)', () => {
   ])('format %s valid: %s', (format, valid) => expect(validateNumberFormat(format) === null).toBe(valid));
 });
 
-const seller = { name: 'Frugal', addressLine1: 'Straat 1', postalCode: '1234 AB', city: 'Utrecht', countryCode: 'NL', vatId: 'NL123456789B01', enterpriseNumber: '12345678' };
-const nlBuyer = { name: 'Klant BV', addressLine1: 'Weg 2', postalCode: '2345 BC', city: 'Gouda', countryCode: 'NL', vatId: null };
-const deBuyer = { ...nlBuyer, name: 'Kunde GmbH', city: 'Berlin', countryCode: 'DE', vatId: 'DE123456789' };
+const seller = { name: 'Testzaak', addressLine1: 'Straat 1', postalCode: '3000', city: 'Leuven', countryCode: 'BE', vatId: 'BE0999999922', enterpriseNumber: '0999999922' };
+const beBuyer = { name: 'Klant BV', addressLine1: 'Weg 2', postalCode: '9000', city: 'Gent', countryCode: 'BE', vatId: null };
+const deBuyer = { ...beBuyer, name: 'Kunde GmbH', city: 'Berlin', countryCode: 'DE', vatId: 'DE123456789' };
 const base = (over: Partial<FinalizationInput> = {}): FinalizationInput => ({
   kind: 'invoice',
   invoiceDate: '2026-03-10',
   deliveryDate: null,
   seller,
-  buyer: nlBuyer,
+  buyer: beBuyer,
   lines: [line(10000, 'V21')],
   codes,
   credited: null,
@@ -131,16 +131,21 @@ describe('finalization checks', () => {
 
   it.each<[string, Partial<FinalizationInput>, string]>([
     ['seller without VAT id (B11, B16)', { seller: { ...seller, vatId: null } }, 'seller_vat_id'],
-    ['seller with a VAT number instead of a VAT id', { seller: { ...seller, vatId: '123456789B01' } }, 'seller_vat_id'],
-    ['seller without KVK number (B12)', { seller: { ...seller, enterpriseNumber: '' } }, 'seller_enterprise_number'],
+    ['seller with a VAT number that fails the check digits', { seller: { ...seller, vatId: 'BE0999999923' } }, 'seller_vat_id'],
+    ['seller with a foreign VAT number', { seller: { ...seller, vatId: 'NL123456789B01' } }, 'seller_vat_id'],
+    ['seller without enterprise number (BE9)', { seller: { ...seller, enterpriseNumber: '' } }, 'seller_enterprise_number'],
+    ['seller with an invalid enterprise number', { seller: { ...seller, enterpriseNumber: '0999999923' } }, 'seller_enterprise_number'],
     ['seller without address (B11)', { seller: { ...seller, city: null } }, 'seller_address'],
-    ['buyer without address (B11)', { buyer: { ...nlBuyer, addressLine1: ' ' } }, 'buyer_address'],
-    ['buyer without name', { buyer: { ...nlBuyer, name: null } }, 'buyer_name'],
+    ['buyer without address (B11)', { buyer: { ...beBuyer, addressLine1: ' ' } }, 'buyer_address'],
+    ['buyer without name', { buyer: { ...beBuyer, name: null } }, 'buyer_name'],
     ['no lines', { lines: [] }, 'no_lines'],
     ['line without description', { lines: [{ ...line(100, 'V21'), description: '' }] }, 'line_description'],
     ['purchase code on a sales invoice', { lines: [line(100, 'I21')] }, 'vat_code'],
     ['reverse charge without customer VAT id (B14)', { lines: [line(100, 'VVERL')] }, 'buyer_vat_id'],
-    ['EU services to a Dutch customer', { lines: [line(100, 'VEUD')], buyer: { ...nlBuyer, vatId: 'NL999999999B01' } }, 'buyer_country'],
+    ['EU services to a Belgian customer', { lines: [line(100, 'VEUD')], buyer: { ...beBuyer, vatId: 'BE0123456749' } }, 'buyer_country'],
+    ['EU goods to a Belgian VAT number abroad', { lines: [line(100, 'VEUG')], buyer: { ...deBuyer, vatId: 'BE0123456749' } }, 'buyer_vat_id'],
+    ['co-contractor with a foreign VAT number', { lines: [line(100, 'VVERL')], buyer: deBuyer }, 'buyer_vat_id'],
+    ['customer VAT number with wrong check digits', { buyer: { ...beBuyer, vatId: 'BE0123456789' } }, 'buyer_vat_id'],
     ['EU services outside the EU', { lines: [line(100, 'VEUD')], buyer: { ...deBuyer, countryCode: 'US' } }, 'buyer_country'],
     ['zero total', { lines: [line(100, 'V21'), line(-100, 'V21')] }, 'total'],
     ['negative base for a code', { lines: [line(1000, 'V21'), line(-100, 'V6')] }, 'negative_base'],
@@ -183,11 +188,11 @@ describe('journal entry of an invoice (paragraph 7)', () => {
     lines.map((l) => [l.accountId, l.amountCents, l.vatRubric ?? null, l.vatComponent ?? null, l.openItem ?? null]);
 
   it.each([
-    { code: 'V21', expected: [['D', 12100, null, null, 'self'], ['R', -10000, '1a', 'base', null], ['VP', -2100, '1a', 'vat', null]] },
-    { code: 'V6', expected: [['D', 10900, null, null, 'self'], ['R', -10000, '1b', 'base', null], ['VP', -900, '1b', 'vat', null]] },
-    { code: 'V0', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '1e', 'base', null]] },
-    { code: 'VVERL', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '1e', 'base', null]] },
-    { code: 'VEUD', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '3b', 'base', null]] },
+    { code: 'V21', expected: [['D', 12100, null, null, 'self'], ['R', -10000, '03', 'base', null], ['VP', -2100, '54', 'vat', null]] },
+    { code: 'V6', expected: [['D', 10600, null, null, 'self'], ['R', -10000, '01', 'base', null], ['VP', -600, '54', 'vat', null]] },
+    { code: 'V0', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '00', 'base', null]] },
+    { code: 'VVERL', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '45', 'base', null]] },
+    { code: 'VEUD', expected: [['D', 10000, null, null, 'self'], ['R', -10000, '44', 'base', null]] },
     { code: 'VVRIJ', expected: [['D', 10000, null, null, 'self'], ['R', -10000, null, null, null]] },
     { code: 'VGEEN', expected: [['D', 10000, null, null, 'self'], ['R', -10000, null, null, null]] },
   ])('$code, 100 excl.', ({ code, expected }) => {
@@ -199,9 +204,9 @@ describe('journal entry of an invoice (paragraph 7)', () => {
   it('a credit note is the mirror image and reduces the open item of the original', () => {
     const lines = [line(10000, 'V21'), line(5000, 'V6', 1000, 'R2')];
     const invoice = buildSalesInvoiceEntry({ kind: 'invoice', lines, codes, accounts });
-    const credit = buildSalesInvoiceEntry({ kind: 'credit_note', lines, codes, accounts, originalOpenCents: 17550 });
+    const credit = buildSalesInvoiceEntry({ kind: 'credit_note', lines, codes, accounts, originalOpenCents: 17400 });
     expect(credit.map((l) => -l.amountCents)).toEqual(invoice.map((l) => l.amountCents));
-    expect(credit.find((l) => l.accountId === 'D')).toMatchObject({ amountCents: -17550, openItem: 'original' });
+    expect(credit.find((l) => l.accountId === 'D')).toMatchObject({ amountCents: -17400, openItem: 'original' });
   });
 
   it('a credit note on a paid invoice is its own (negative) open item', () => {

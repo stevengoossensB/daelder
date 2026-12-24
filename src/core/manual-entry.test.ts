@@ -37,12 +37,13 @@ describe('buildManualEntryLines (memoriaal, B31)', () => {
 
   it.each([
     // Correction of a bank booking booked with I21 that had no deductible VAT: 5b goes down in the open period (B21).
-    ['5b on Te vorderen btw', A.receivable, 'I21', '5b', 'vat'],
-    ['1a VAT on Te betalen btw', A.payable, 'V21', '1a', 'vat'],
-    ['reverse charge VAT due on Te betalen btw', A.payable, 'IEUD', '4b', 'vat'],
-    ['reverse charge deduction on Te vorderen btw', A.receivable, 'IEUD', '5b', 'vat'],
-    ['sales base on a revenue account', A.revenue, 'V21', '1a', 'base'],
-    ['reverse charge base on an expense account', A.office, 'IEUD', '4b', 'base'],
+    ['5b on Te vorderen btw', A.receivable, 'I21', '59', 'vat'],
+    ['1a VAT on Te betalen btw', A.payable, 'V21', '54', 'vat'],
+    ['reverse charge VAT due on Te betalen btw', A.payable, 'IEUD', '55', 'vat'],
+    ['reverse charge deduction on Te vorderen btw', A.receivable, 'IEUD', '59', 'vat'],
+    ['sales base on a revenue account', A.revenue, 'V21', '03', 'base'],
+    ['purchase base on an expense account', A.office, 'I21', 'IN', 'base'],
+    ['reverse charge base on an expense account', A.office, 'IEUD', '88', 'base'],
   ] as const)('the rubric follows from code and account: %s', (_n, account, c, rubric, component) => {
     const [line] = buildManualEntryLines([
       { account, amountCents: 100, vatCode: code(c) },
@@ -51,9 +52,9 @@ describe('buildManualEntryLines (memoriaal, B31)', () => {
     expect(line).toMatchObject({ vatCode: c, vatRubric: rubric, vatComponent: component });
   });
 
-  it('a purchase code on an expense account without base rubric keeps the code but gets no rubric', () => {
-    const [line] = buildManualEntryLines([{ account: A.office, amountCents: 100, vatCode: code('I21') }, { account: A.equity, amountCents: -100 }]);
-    expect(line).toMatchObject({ vatCode: 'I21', vatRubric: null, vatComponent: null });
+  it('a purchase code without a base tag keeps the code but gets no tag', () => {
+    const [line] = buildManualEntryLines([{ account: A.office, amountCents: 100, vatCode: code('IGEEN') }, { account: A.equity, amountCents: -100 }]);
+    expect(line).toMatchObject({ vatCode: 'IGEEN', vatRubric: null, vatComponent: null });
   });
 
   it('moving a payment to another invoice: debtors lines refer to the invoices', () => {

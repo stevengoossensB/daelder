@@ -81,9 +81,9 @@ describe('buildBankBookingEntry: a journal entry for every booking type (PLAN.md
     expect(rows(e)).toEqual([['BANK', 10000, null, null, null], ['DEB', -12100, null, null, 'a'], ['DEB', 2100, null, null, 'c']]);
   });
 
-  it('direct with I21: 121 gross paid. D Expense 100; D VAT receivable 21 (5b); C Bank 121', () => {
+  it('direct with I21: 121 gross paid. D Expense 100; D VAT receivable 21 (59); C Bank 121', () => {
     const e = buildBankBookingEntry({ amountCents: -12100, bankAccountId: 'BANK', codes, accounts, booking: { type: 'direct', accountId: 'KOST', vatCode: 'I21' } });
-    expect(rows(e)).toEqual([['BANK', -12100, null, null, null], ['KOST', 10000, null, null, null], ['BTW_TV', 2100, '5b', 'vat', null]]);
+    expect(rows(e)).toEqual([['BANK', -12100, null, null, null], ['KOST', 10000, 'IN', 'base', null], ['BTW_TV', 2100, '59', 'vat', null]]);
   });
 
   it('direct with IGEEN: the gross amount on the expense account', () => {
@@ -91,34 +91,34 @@ describe('buildBankBookingEntry: a journal entry for every booking type (PLAN.md
     expect(rows(e)).toEqual([['BANK', -1195, null, null, null], ['BANKKOSTEN', 1195, null, null, null]]);
   });
 
-  it('direct with IBEUD (service from outside the EU): base 100, VAT 21 self-assessed in 4a and 5b', () => {
+  it('direct with IBEUD (service from outside the EU): base 100, VAT 21 self-assessed in 56 and 59', () => {
     const e = buildBankBookingEntry({ amountCents: -10000, bankAccountId: 'BANK', codes, accounts, booking: { type: 'direct', accountId: 'SOFTWARE', vatCode: 'IBEUD' } });
     expect(rows(e)).toEqual([
       ['BANK', -10000, null, null, null],
-      ['SOFTWARE', 10000, '4a', 'base', null],
-      ['BTW_TV', 2100, '5b', 'vat', null],
-      ['BTW_TB', -2100, '4a', 'vat', null],
+      ['SOFTWARE', 10000, '87', 'base', null],
+      ['BTW_TV', 2100, '59', 'vat', null],
+      ['BTW_TB', -2100, '56', 'vat', null],
     ]);
   });
 
   it.each([
-    ['IVERL (domestic reverse charge)', 'IVERL', -10000, [['K', 10000, '2a', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '2a', 'vat']]],
-    ['IEUD (EU service)', 'IEUD', -10000, [['K', 10000, '4b', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '4b', 'vat']]],
-    ['IEUG (EU goods)', 'IEUG', -10000, [['K', 10000, '4b', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '4b', 'vat']]],
-    ['I6', 'I6', -10900, [['K', 10000, null, null], ['BTW_TV', 900, '5b', 'vat']]],
-    ['V6', 'V6', 10900, [['K', -10000, '1b', 'base'], ['BTW_TB', -900, '1b', 'vat']]],
-    ['V0', 'V0', 10000, [['K', -10000, '1e', 'base']]],
-    ['VVERL', 'VVERL', 10000, [['K', -10000, '1e', 'base']]],
-    ['VEUD (EU service, 3b)', 'VEUD', 10000, [['K', -10000, '3b', 'base']]],
+    ['IVERL (domestic reverse charge)', 'IVERL', -10000, [['K', 10000, '87', 'base'], ['BTW_TV', 2100, '59', 'vat'], ['BTW_TB', -2100, '56', 'vat']]],
+    ['IEUD (EU service)', 'IEUD', -10000, [['K', 10000, '88', 'base'], ['BTW_TV', 2100, '59', 'vat'], ['BTW_TB', -2100, '55', 'vat']]],
+    ['IEUG (EU goods)', 'IEUG', -10000, [['K', 10000, '86', 'base'], ['BTW_TV', 2100, '59', 'vat'], ['BTW_TB', -2100, '55', 'vat']]],
+    ['I6', 'I6', -10600, [['K', 10000, 'IN', 'base'], ['BTW_TV', 600, '59', 'vat']]],
+    ['V6', 'V6', 10600, [['K', -10000, '01', 'base'], ['BTW_TB', -600, '54', 'vat']]],
+    ['V0', 'V0', 10000, [['K', -10000, '00', 'base']]],
+    ['VVERL', 'VVERL', 10000, [['K', -10000, '45', 'base']]],
+    ['VEUD (EU service, 44)', 'VEUD', 10000, [['K', -10000, '44', 'base']]],
     ['VVRIJ (exempt: no rubric)', 'VVRIJ', 10000, [['K', -10000, null, null]]],
   ] as const)('direct with %s: lines and rubrics', (_n, vatCode, amount, expected) => {
     const e = buildBankBookingEntry({ amountCents: amount, bankAccountId: 'BANK', codes, accounts, booking: { type: 'direct', accountId: 'K', vatCode } });
     expect(rows(e)).toEqual([['BANK', amount, null, null, null], ...expected.map(([a, v, r, c]) => [a, v, r, c, null])]);
   });
 
-  it('direct with V21: 121 received. D Bank; C Revenue 100 (1a); C VAT payable 21 (1a)', () => {
+  it('direct with V21: 121 received. D Bank; C Revenue 100 (03); C VAT payable 21 (03)', () => {
     const e = buildBankBookingEntry({ amountCents: 12100, bankAccountId: 'BANK', codes, accounts, booking: { type: 'direct', accountId: 'OMZET', vatCode: 'V21' } });
-    expect(rows(e)).toEqual([['BANK', 12100, null, null, null], ['OMZET', -10000, '1a', 'base', null], ['BTW_TB', -2100, '1a', 'vat', null]]);
+    expect(rows(e)).toEqual([['BANK', 12100, null, null, null], ['OMZET', -10000, '03', 'base', null], ['BTW_TB', -2100, '54', 'vat', null]]);
   });
 
   it('direct without VAT code on a balance sheet account', () => {

@@ -8,22 +8,19 @@ import {
   balanceSheet,
   daysOverdue,
   drillDown,
-  icpList,
   ledgerStatement,
   openItems,
   periodStatus,
   profitAndLoss,
-  quarterOf,
-  quarterPeriod,
   resolvePeriod,
+  vatPeriodRange,
   vatReport,
-  vatReturnDueDate,
   yearPeriod,
 } from './reports';
 import { STANDARD_CHART } from './seed-data';
 import { buildTestAdministrationEntries } from './test-administration';
-import { RUBRICS } from './vat';
-import { reportedCents } from './vat-report';
+import { vatPeriodsOfYear } from './periods';
+import { GRIDS } from './vat-report';
 
 // Accounts by code: the account id is its code, so expectations stay readable.
 const ACCOUNTS: ReportAccount[] = STANDARD_CHART.map((a) => ({ id: a.code, code: a.code, name: a.name, type: a.type, systemRole: a.systemRole }));
@@ -42,6 +39,7 @@ function line(accountId: string, amountCents: number, over: Partial<ReportLine> 
     entryDescription: over.entryDescription ?? 'Boeking',
     lineNo: over.lineNo ?? 1,
     accountId,
+    accountCode: accountId,
     amountCents,
     description: over.description ?? null,
     vatCodeId: over.vatCodeId ?? null,
@@ -81,24 +79,9 @@ const TEST_LINES: ReportLine[] = buildTestAdministrationEntries((code) => code).
 const toRecord = (rows: { code: string; amountCents: number }[]) => Object.fromEntries(rows.map((r) => [r.code, r.amountCents]));
 
 describe('periods', () => {
-  it.each([
-    ['2026-01-01', 2026, 1],
-    ['2026-03-31', 2026, 1],
-    ['2026-04-01', 2026, 2],
-    ['2026-09-30', 2026, 3],
-    ['2026-12-31', 2026, 4],
-  ] as const)('%s is in %i Q%i', (date, year, quarter) => {
-    expect(quarterOf(date)).toEqual({ year, quarter });
-  });
-
-  it.each([
-    [2026, 1, '2026-01-01', '2026-03-31', '2026-04-30'],
-    [2026, 2, '2026-04-01', '2026-06-30', '2026-07-31'],
-    [2026, 3, '2026-07-01', '2026-09-30', '2026-10-31'],
-    [2026, 4, '2026-10-01', '2026-12-31', '2027-01-31'],
-  ] as const)('%i Q%i runs %s to %s and the return is due %s (O9)', (year, quarter, from, to, due) => {
-    expect(quarterPeriod(year, quarter)).toEqual({ from, to });
-    expect(vatReturnDueDate(year, quarter)).toBe(due);
+  it('a VAT period is a quarter or a month', () => {
+    expect(vatPeriodRange('quarter', 2026, 2)).toEqual({ from: '2026-04-01', to: '2026-06-30' });
+    expect(vatPeriodRange('month', 2028, 2)).toEqual({ from: '2028-02-01', to: '2028-02-29' });
   });
 
   it('a year is 1 January to 31 December', () => {
@@ -108,6 +91,7 @@ describe('periods', () => {
   it.each([
     ['from and to', { from: '2026-02-01', to: '2026-02-28' }, { from: '2026-02-01', to: '2026-02-28' }],
     ['a quarter', { year: 2026, quarter: 2 }, { from: '2026-04-01', to: '2026-06-30' }],
+    ['a month', { year: 2026, month: 2 }, { from: '2026-02-01', to: '2026-02-28' }],
     ['a whole year', { year: 2025 }, { from: '2025-01-01', to: '2025-12-31' }],
   ] as const)('resolvePeriod: %s', (_n, input, expected) => {
     expect(resolvePeriod(input)).toEqual(expected);
@@ -118,6 +102,7 @@ describe('periods', () => {
     ['an impossible date', { from: '2026-02-30', to: '2026-03-01' }],
     ['only from', { from: '2026-02-01' }],
     ['a quarter without a year', { quarter: 1 }],
+    ['a quarter and a month', { year: 2026, quarter: 1, month: 2 }],
     ['both forms', { from: '2026-01-01', to: '2026-03-31', year: 2026 }],
     ['nothing', {}],
   ] as const)('resolvePeriod refuses %s', (_n, input) => {
@@ -153,13 +138,13 @@ describe('profit and loss', () => {
     ['a line on the last day', '2026-03-31', 700],
     ['a line after the period', '2026-04-01', 0],
   ] as const)('%s', (_n, date, revenue) => {
-    const pl = profitAndLoss(ACCOUNTS, entry(date, [['400000', 700], ['743000', -700]]), quarterPeriod(2026, 1));
+    const pl = profitAndLoss(ACCOUNTS, entry(date, [['400000', 700], ['743000', -700]]), vatPeriodRange('quarter', 2026, 1));
     expect(pl.revenueTotalCents).toBe(revenue);
   });
 
   it('a credit note on an expense account lowers the expense; an account netting to zero is left out', () => {
     const lines = [...entry('2026-02-01', [['612300', 8000], ['440000', -8000]]), ...entry('2026-02-02', [['440000', 1000], ['612300', -1000]]), ...entry('2026-02-03', [['657000', 300], ['550000', -300]]), ...entry('2026-02-04', [['550000', 300], ['657000', -300]])];
-    const pl = profitAndLoss(ACCOUNTS, lines, quarterPeriod(2026, 1));
+    const pl = profitAndLoss(ACCOUNTS, lines, vatPeriodRange('quarter', 2026, 1));
     expect(toRecord(pl.expenses)).toEqual({ '612300': 7000 });
   });
 
@@ -184,7 +169,7 @@ describe('profit and loss', () => {
   });
 
   it('the fixed test administration equals winst-en-verlies.json', () => {
-    const pl = profitAndLoss(ACCOUNTS, TEST_LINES, quarterPeriod(2026, 1));
+    const pl = profitAndLoss(ACCOUNTS, TEST_LINES, vatPeriodRange('quarter', 2026, 1));
     expect({ revenue: toRecord(pl.revenue), expenses: toRecord(pl.expenses), revenueTotalCents: pl.revenueTotalCents, expenseTotalCents: pl.expenseTotalCents, resultCents: pl.resultCents }).toEqual({
       revenue: winstEnVerlies.revenue,
       expenses: winstEnVerlies.expenses,
@@ -257,88 +242,41 @@ describe('balance sheet', () => {
 });
 
 describe('VAT report', () => {
+  const q = (n: number) => vatPeriodRange('quarter', 2026, n);
+
   it('selects lines by VAT date, not by entry date', () => {
     const lines = [
-      ...entry('2026-03-30', [['400000', 40000], ['700100', -40000, { vatRubric: '3b', vatComponent: 'base', vatCodeId: 'VEUD' }]], { vatDate: '2026-04-02' }),
-      ...entry('2026-04-01', [['400000', 12100], ['700000', -10000, { vatRubric: '1a', vatComponent: 'base', vatCodeId: 'V21' }], ['451000', -2100, { vatRubric: '1a', vatComponent: 'vat', vatCodeId: 'V21' }]], { vatDate: '2026-03-31' }),
+      ...entry('2026-03-30', [['400000', 40000], ['700100', -40000, { vatRubric: '44', vatComponent: 'base', vatCodeId: 'VEUD' }]], { vatDate: '2026-04-02' }),
+      ...entry('2026-04-01', [['400000', 12100], ['700000', -10000, { vatRubric: '03', vatComponent: 'base', vatCodeId: 'V21' }], ['451000', -2100, { vatRubric: '54', vatComponent: 'vat', vatCodeId: 'V21' }]], { vatDate: '2026-03-31' }),
     ];
-    const q1 = vatReport(lines, quarterPeriod(2026, 1));
-    expect(q1.rubrics['1a']).toEqual({ baseCents: 10000, vatCents: 2100 });
-    expect(q1.rubrics['3b']).toEqual({ baseCents: 0, vatCents: 0 });
-    expect(vatReport(lines, quarterPeriod(2026, 2)).rubrics['3b']).toEqual({ baseCents: 40000, vatCents: 0 });
+    expect(vatReport(lines, q(1)).grids).toMatchObject({ '03': 10000, '54': 2100, '44': 0 });
+    expect(vatReport(lines, q(2)).grids).toMatchObject({ '03': 0, '54': 0, '44': 40000 });
+    expect(vatReport(lines, vatPeriodRange('month', 2026, 3)).grids['03']).toBe(10000);
+    expect(vatReport(lines, vatPeriodRange('month', 2026, 2)).totalCents).toBe(0);
   });
 
   it('the fixed test administration equals btw-overzicht.json', () => {
     const { _toelichting, ...expected } = btwOverzicht;
     void _toelichting;
-    const r = vatReport(TEST_LINES, quarterPeriod(2026, 1));
-    expect({ rubrics: r.rubrics, due5aCents: r.due5aCents, input5bCents: r.input5bCents, totalCents: r.totalCents }).toEqual(expected);
+    const r = vatReport(TEST_LINES, q(1));
+    expect({ grids: r.grids, dueCents: r.dueCents, deductibleCents: r.deductibleCents, totalCents: r.totalCents }).toEqual(expected);
   });
 
-  it('the drill-down of every rubric and component adds up to the rubric amount (property)', () => {
-    const r = vatReport(TEST_LINES, quarterPeriod(2026, 1));
-    for (const rubric of RUBRICS) {
-      const base = drillDown(r, rubric, 'base').reduce((a, l) => a + l.reportedCents, 0);
-      const vat = drillDown(r, rubric, 'vat').reduce((a, l) => a + l.reportedCents, 0);
-      expect([rubric, base, vat]).toEqual([rubric, r.rubrics[rubric].baseCents, r.rubrics[rubric].vatCents]);
-      expect(drillDown(r, rubric).length).toBe(drillDown(r, rubric, 'base').length + drillDown(r, rubric, 'vat').length);
-    }
-    // Lines without a rubric are not in any drill-down.
+  it('the three months of a quarter add up to the quarter, for every grid', () => {
+    const quarter = vatReport(TEST_LINES, q(1));
+    const months = [1, 2, 3].map((m) => vatReport(TEST_LINES, vatPeriodRange('month', 2026, m)));
+    for (const g of GRIDS) expect([g, months.reduce((a, m) => a + m.grids[g], 0)]).toEqual([g, quarter.grids[g]]);
+  });
+
+  it('the drill-down of every grid adds up to the grid (property)', () => {
+    const r = vatReport(TEST_LINES, q(1));
+    for (const grid of GRIDS) expect([grid, drillDown(r, grid).reduce((a, l) => a + l.reportedCents, 0)]).toEqual([grid, r.grids[grid]]);
     expect(r.lines.every((l) => l.vatRubric)).toBe(true);
   });
 
-  it.each([
-    ['sales base', { vatRubric: '1a', vatComponent: 'base', amountCents: -10000 }, 10000],
-    ['sales VAT', { vatRubric: '1a', vatComponent: 'vat', amountCents: -2100 }, 2100],
-    ['credit note base', { vatRubric: '1a', vatComponent: 'base', amountCents: 10000 }, -10000],
-    ['reverse charge base (debit)', { vatRubric: '4b', vatComponent: 'base', amountCents: 8000 }, 8000],
-    ['reverse charge VAT (credit)', { vatRubric: '4b', vatComponent: 'vat', amountCents: -1680 }, 1680],
-    ['input VAT', { vatRubric: '5b', vatComponent: 'vat', amountCents: 1680 }, 1680],
-    ['no rubric', { vatRubric: null, vatComponent: null, amountCents: 5 }, 0],
-  ] as const)('reportedCents: %s', (_n, l, expected) => {
-    expect(reportedCents(l)).toBe(expected);
-  });
-
-  it('a credit note in the next quarter is negative in that quarter (O4)', () => {
-    const lines = entry('2026-04-10', [['700000', 10000, { vatRubric: '1a', vatComponent: 'base', vatCodeId: 'V21' }], ['451000', 2100, { vatRubric: '1a', vatComponent: 'vat', vatCodeId: 'V21' }], ['400000', -12100]]);
-    expect(vatReport(lines, quarterPeriod(2026, 2))).toMatchObject({ rubrics: { '1a': { baseCents: -10000, vatCents: -2100 } }, totalCents: -2100 });
-  });
-});
-
-describe('ICP list (rubric 3b per customer)', () => {
-  const customer = (vatId: string | null, name: string, contactId: string, countryCode = 'DE') => ({ vatId, name, contactId, countryCode });
-  const l3b = (amountCents: number, vatDate: string, c: ReturnType<typeof customer> | null) => ({ amountCents, vatDate, vatRubric: '3b' as const, vatComponent: 'base' as const, customer: c });
-
-  it('groups 3b per customer VAT id within the period, normalising the VAT id; totals equal rubric 3b', () => {
-    const kunde = customer('DE123456789', 'Kunde GmbH', 'c1');
-    const klant = customer('BE0123456789', 'Klant BVBA', 'c2', 'BE');
-    const lines = [
-      l3b(-40000, '2026-02-02', kunde),
-      l3b(-10000, '2026-03-01', { ...kunde, vatId: 'de 123.456.789' }),
-      l3b(5000, '2026-03-15', kunde), // credit note
-      l3b(-20000, '2026-01-20', klant),
-      l3b(-99999, '2026-04-01', klant), // next quarter
-      { amountCents: -500, vatDate: '2026-02-01', vatRubric: '1a' as const, vatComponent: 'base' as const, customer: klant },
-    ];
-    const icp = icpList(lines, quarterPeriod(2026, 1));
-    expect(icp.items).toEqual([
-      { vatId: 'BE0123456789', countryCode: 'BE', name: 'Klant BVBA', contactId: 'c2', servicesCents: 20000 },
-      { vatId: 'DE123456789', countryCode: 'DE', name: 'Kunde GmbH', contactId: 'c1', servicesCents: 45000 },
-    ]);
-    expect(icp).toMatchObject({ totalCents: 65000, missingVatIdCents: 0 });
-  });
-
-  it('3b without a known customer VAT id is listed apart and counted as missing', () => {
-    const icp = icpList([l3b(-40000, '2026-02-02', null), l3b(-1000, '2026-02-03', customer(null, 'Zonder btw-nummer', 'c9'))], quarterPeriod(2026, 1));
-    expect(icp.items).toEqual([
-      { vatId: null, countryCode: null, name: null, contactId: null, servicesCents: 40000 },
-      { vatId: null, countryCode: 'DE', name: 'Zonder btw-nummer', contactId: 'c9', servicesCents: 1000 },
-    ]);
-    expect(icp).toMatchObject({ totalCents: 41000, missingVatIdCents: 41000 });
-  });
-
-  it('Greece uses EL as VAT prefix', () => {
-    expect(icpList([l3b(-100, '2026-02-02', customer('EL123456789', 'Pelatis', 'c3', 'GR'))], quarterPeriod(2026, 1)).items[0]?.countryCode).toBe('EL');
+  it('a credit note in the next quarter is reported in 49 and 64 of that quarter (BE3)', () => {
+    const lines = entry('2026-04-10', [['700000', 10000, { vatRubric: '49', vatComponent: 'base', vatCodeId: 'V21' }], ['451000', 2100, { vatRubric: '64', vatComponent: 'vat', vatCodeId: 'V21' }], ['400000', -12100]]);
+    expect(vatReport(lines, q(2))).toMatchObject({ grids: { '49': 10000, '64': 2100, '03': 0 }, totalCents: -2100 });
   });
 });
 
@@ -396,7 +334,7 @@ describe('ledger account statement', () => {
   });
 
   it('the closing balances of all ledger accounts add up to 0 (property)', () => {
-    for (const period of [quarterPeriod(2026, 1), { from: '2026-01-01', to: '2026-02-15' }, yearPeriod(2025)]) {
+    for (const period of [vatPeriodRange('quarter', 2026, 1), { from: '2026-01-01', to: '2026-02-15' }, yearPeriod(2025)]) {
       const all = [...lines, ...TEST_LINES];
       const sum = ACCOUNTS.reduce((a, acc) => a + ledgerStatement(acc.id, all, period).closingBalanceCents, 0);
       expect(sum).toBe(0);
@@ -408,6 +346,7 @@ describe('period status', () => {
   it('per quarter: VAT lock, full lock and VAT return; locks may span several quarters', () => {
     const s = periodStatus(
       2026,
+      vatPeriodsOfYear(2026, 'quarter'),
       [
         { kind: 'vat', startDate: '2026-01-01', endDate: '2026-03-31' },
         { kind: 'vat', startDate: '2026-04-01', endDate: '2026-06-30' },
@@ -417,20 +356,21 @@ describe('period status', () => {
       [{ year: 2025, closedAt: '2026-02-01T10:00:00.000Z' }],
     );
     expect(s.yearClosed).toBeNull();
-    expect(s.quarters.map((q) => [q.quarter, q.vatLocked, q.fullLocked, q.vatReturn?.id ?? null, q.returnDueDate])).toEqual([
-      [1, true, false, 'r1', '2026-04-30'],
-      [2, true, false, null, '2026-07-31'],
-      [3, false, false, null, '2026-10-31'],
-      [4, false, false, null, '2027-01-31'],
+    expect(s.periods.map((q) => [q.number, q.vatLocked, q.fullLocked, q.vatReturn?.id ?? null, q.returnDueDate])).toEqual([
+      [1, true, false, 'r1', '2026-04-27'],
+      [2, true, false, null, '2026-07-25'],
+      [3, false, false, null, '2026-10-25'],
+      [4, false, false, null, '2027-01-25'],
     ]);
-    const y2025 = periodStatus(2025, [{ kind: 'vat', startDate: '2025-01-01', endDate: '2025-12-31' }, { kind: 'full', startDate: '2025-01-01', endDate: '2025-12-31' }], [], [{ year: 2025, closedAt: '2026-02-01T10:00:00.000Z' }]);
+    const y2025 = periodStatus(2025, vatPeriodsOfYear(2025, 'quarter'), [{ kind: 'vat', startDate: '2025-01-01', endDate: '2025-12-31' }, { kind: 'full', startDate: '2025-01-01', endDate: '2025-12-31' }], [], [{ year: 2025, closedAt: '2026-02-01T10:00:00.000Z' }]);
     expect(y2025.yearClosed).toEqual({ closedAt: '2026-02-01T10:00:00.000Z' });
-    expect(y2025.quarters.every((q) => q.vatLocked && q.fullLocked)).toBe(true);
+    expect(y2025.periods.every((q) => q.vatLocked && q.fullLocked)).toBe(true);
   });
 
   it('a lock that covers only part of a quarter does not lock the quarter; two adjacent locks do', () => {
     const s = periodStatus(
       2026,
+      vatPeriodsOfYear(2026, 'quarter'),
       [
         { kind: 'vat', startDate: '2026-01-01', endDate: '2026-02-28' },
         { kind: 'vat', startDate: '2026-04-01', endDate: '2026-05-15' },
@@ -439,6 +379,14 @@ describe('period status', () => {
       [],
       [],
     );
-    expect(s.quarters.map((q) => q.vatLocked)).toEqual([false, true, false, false]);
+    expect(s.periods.map((q) => q.vatLocked)).toEqual([false, true, false, false]);
+  });
+
+  it('per month: twelve periods with their own deadline', () => {
+    const s = periodStatus(2026, vatPeriodsOfYear(2026, 'month'), [{ kind: 'vat', startDate: '2026-05-01', endDate: '2026-05-31' }], [], []);
+    expect(s.periods).toHaveLength(12);
+    expect(s.periods.filter((p) => p.vatLocked).map((p) => p.number)).toEqual([5]);
+    // 20 June 2026 is a Saturday: the deadline moves to Monday (BE5).
+    expect(s.periods[4]?.returnDueDate).toBe('2026-06-22');
   });
 });

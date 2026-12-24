@@ -22,11 +22,11 @@ const rows = (lines: JournalLineDraft[]): Row[] =>
 
 describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () => {
   it.each<[string, Row[]]>([
-    ['V21', [['DEB', 12100, null, null], ['OMZET', -10000, '1a', 'base'], ['BTW_TB', -2100, '1a', 'vat']]],
-    ['V6', [['DEB', 10900, null, null], ['OMZET', -10000, '1b', 'base'], ['BTW_TB', -900, '1b', 'vat']]],
-    ['V0', [['DEB', 10000, null, null], ['OMZET', -10000, '1e', 'base']]],
-    ['VVERL', [['DEB', 10000, null, null], ['OMZET', -10000, '1e', 'base']]],
-    ['VEUD', [['DEB', 10000, null, null], ['OMZET', -10000, '3b', 'base']]],
+    ['V21', [['DEB', 12100, null, null], ['OMZET', -10000, '03', 'base'], ['BTW_TB', -2100, '54', 'vat']]],
+    ['V6', [['DEB', 10600, null, null], ['OMZET', -10000, '01', 'base'], ['BTW_TB', -600, '54', 'vat']]],
+    ['V0', [['DEB', 10000, null, null], ['OMZET', -10000, '00', 'base']]],
+    ['VVERL', [['DEB', 10000, null, null], ['OMZET', -10000, '45', 'base']]],
+    ['VEUD', [['DEB', 10000, null, null], ['OMZET', -10000, '44', 'base']]],
     ['VVRIJ', [['DEB', 10000, null, null], ['OMZET', -10000, null, null]]],
     ['VGEEN', [['DEB', 10000, null, null], ['OMZET', -10000, null, null]]],
   ])('%s', (vatCode, expected) => {
@@ -36,7 +36,7 @@ describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () =>
     for (const l of entry) if (l.vatRubric) expect(l.vatCode).toBe(vatCode);
   });
 
-  it('a credit note is the exact mirror image of the invoice', () => {
+  it('a credit note mirrors the amounts and uses the credit note grids (BE3)', () => {
     const lines = [
       { accountId: 'OMZET', amountCents: 1250, vatCode: 'V21' },
       { accountId: 'OMZET', amountCents: 1150, vatCode: 'V6' },
@@ -44,7 +44,9 @@ describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () =>
     ];
     const invoice = buildSalesEntry({ kind: 'invoice', lines, codes, accounts: salesAccounts });
     const credit = buildSalesEntry({ kind: 'credit_note', lines, codes, accounts: salesAccounts });
-    expect(rows(credit)).toEqual(rows(invoice).map(([a, n, r, c]) => [a, -n, r, c]));
+    const grid: Record<string, string> = { '03': '49', '01': '49', '44': '48', '54': '64' };
+    expect(credit.map((l) => l.accountId + l.amountCents).sort()).toEqual(invoice.map((l) => l.accountId + -l.amountCents).sort());
+    expect(new Set(rows(credit).map((r) => r[2]))).toEqual(new Set(rows(invoice).map((r) => (r[2] ? grid[r[2]] : null))));
     expect(isBalanced(credit)).toBe(true);
   });
 
@@ -61,11 +63,11 @@ describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () =>
       accounts: salesAccounts,
     });
     expect(rows(entry)).toEqual([
-      ['DEB', 750 + 158 + 1150 + 104, null, null],
-      ['OMZET', -750, '1a', 'base'],
-      ['OMZET', -1150, '1b', 'base'],
-      ['BTW_TB', -158, '1a', 'vat'],
-      ['BTW_TB', -104, '1b', 'vat'],
+      ['DEB', 750 + 158 + 1150 + 69, null, null],
+      ['OMZET', -750, '03', 'base'],
+      ['OMZET', -1150, '01', 'base'],
+      ['BTW_TB', -158, '54', 'vat'],
+      ['BTW_TB', -69, '54', 'vat'],
     ]);
   });
 
@@ -76,13 +78,13 @@ describe('sales entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () =>
 
 describe('purchase entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', () => {
   it.each<[string, Row[]]>([
-    ['I21', [['KOST', 10000, null, null], ['BTW_TV', 2100, '5b', 'vat'], ['CRED', -12100, null, null]]],
-    ['I6', [['KOST', 10000, null, null], ['BTW_TV', 900, '5b', 'vat'], ['CRED', -10900, null, null]]],
+    ['I21', [['KOST', 10000, 'IN', 'base'], ['BTW_TV', 2100, '59', 'vat'], ['CRED', -12100, null, null]]],
+    ['I6', [['KOST', 10000, 'IN', 'base'], ['BTW_TV', 600, '59', 'vat'], ['CRED', -10600, null, null]]],
     ['IGEEN', [['KOST', 10000, null, null], ['CRED', -10000, null, null]]],
-    ['IVERL', [['KOST', 10000, '2a', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '2a', 'vat'], ['CRED', -10000, null, null]]],
-    ['IEUD', [['KOST', 10000, '4b', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '4b', 'vat'], ['CRED', -10000, null, null]]],
-    ['IEUG', [['KOST', 10000, '4b', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '4b', 'vat'], ['CRED', -10000, null, null]]],
-    ['IBEUD', [['KOST', 10000, '4a', 'base'], ['BTW_TV', 2100, '5b', 'vat'], ['BTW_TB', -2100, '4a', 'vat'], ['CRED', -10000, null, null]]],
+    ['IVERL', [['KOST', 10000, '87', 'base'], ['BTW_TV', 2100, '59', 'vat'], ['BTW_TB', -2100, '56', 'vat'], ['CRED', -10000, null, null]]],
+    ['IEUD', [['KOST', 10000, '88', 'base'], ['BTW_TV', 2100, '59', 'vat'], ['BTW_TB', -2100, '55', 'vat'], ['CRED', -10000, null, null]]],
+    ['IEUG', [['KOST', 10000, '86', 'base'], ['BTW_TV', 2100, '59', 'vat'], ['BTW_TB', -2100, '55', 'vat'], ['CRED', -10000, null, null]]],
+    ['IBEUD', [['KOST', 10000, '87', 'base'], ['BTW_TV', 2100, '59', 'vat'], ['BTW_TB', -2100, '56', 'vat'], ['CRED', -10000, null, null]]],
   ])('%s', (vatCode, expected) => {
     const entry = buildPurchaseEntry({ kind: 'invoice', lines: [{ accountId: 'KOST', amountCents: 10000, vatCode }], codes, accounts: purchaseAccounts });
     expect(rows(entry)).toEqual(expected);
@@ -96,7 +98,7 @@ describe('purchase entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', ()
       codes,
       accounts: purchaseAccounts,
     });
-    expect(rows(entry)).toEqual([['KOST', 1000, null, null], ['BTW_TV', 209, '5b', 'vat'], ['CRED', -1209, null, null]]);
+    expect(rows(entry)).toEqual([['KOST', 1000, 'IN', 'base'], ['BTW_TV', 209, '59', 'vat'], ['CRED', -1209, null, null]]);
   });
 
   it('stated VAT may differ from the computed VAT by one cent per line (supplier rounds per line)', () => {
@@ -110,7 +112,7 @@ describe('purchase entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', ()
       codes,
       accounts: purchaseAccounts,
     });
-    expect(rows(entry)).toEqual([['KOST', 750, null, null], ['BTW_TV', 159, '5b', 'vat'], ['CRED', -909, null, null]]);
+    expect(rows(entry)).toEqual([['KOST', 750, 'IN', 'base'], ['BTW_TV', 159, '59', 'vat'], ['CRED', -909, null, null]]);
   });
 
   it.each([
@@ -123,11 +125,12 @@ describe('purchase entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', ()
     expect(() => buildPurchaseEntry({ kind: 'invoice', lines, codes, accounts: purchaseAccounts })).toThrow(StatedVatError);
   });
 
-  it('a purchase credit note mirrors the invoice', () => {
+  it('a purchase credit note mirrors the amounts and uses the credit note tags (BE3)', () => {
     const lines = [{ accountId: 'KOST', amountCents: 8000, vatCode: 'IEUD' }];
     const inv = buildPurchaseEntry({ kind: 'invoice', lines, codes, accounts: purchaseAccounts });
     const cn = buildPurchaseEntry({ kind: 'credit_note', lines, codes, accounts: purchaseAccounts });
-    expect(rows(cn)).toEqual(rows(inv).map(([a, n, r, c]) => [a, -n, r, c]));
+    expect(rows(cn).map(([a, n]) => [a, n])).toEqual(rows(inv).map(([a, n]) => [a, -n]));
+    expect(rows(cn).map(([, , r]) => r)).toEqual(['88C', '62', '62', null]);
   });
 });
 
@@ -135,11 +138,11 @@ describe('bank and private entries (PLAN.md paragraph 7)', () => {
   const accounts = { vatPayable: 'BTW_TB', vatReceivable: 'BTW_TV' };
 
   it.each<[string, number, Row[]]>([
-    ['I21', -12100, [['BANK', -12100, null, null], ['KOST', 10000, null, null], ['BTW_TV', 2100, '5b', 'vat']]],
+    ['I21', -12100, [['BANK', -12100, null, null], ['KOST', 10000, 'IN', 'base'], ['BTW_TV', 2100, '59', 'vat']]],
     ['IGEEN', -1500, [['BANK', -1500, null, null], ['KOST', 1500, null, null]]],
-    ['IEUD', -8000, [['BANK', -8000, null, null], ['KOST', 8000, '4b', 'base'], ['BTW_TV', 1680, '5b', 'vat'], ['BTW_TB', -1680, '4b', 'vat']]],
-    ['V21', 12100, [['BANK', 12100, null, null], ['KOST', -10000, '1a', 'base'], ['BTW_TB', -2100, '1a', 'vat']]],
-    ['I21', 12100, [['BANK', 12100, null, null], ['KOST', -10000, null, null], ['BTW_TV', -2100, '5b', 'vat']]],
+    ['IEUD', -8000, [['BANK', -8000, null, null], ['KOST', 8000, '88', 'base'], ['BTW_TV', 1680, '59', 'vat'], ['BTW_TB', -1680, '55', 'vat']]],
+    ['V21', 12100, [['BANK', 12100, null, null], ['KOST', -10000, '03', 'base'], ['BTW_TB', -2100, '54', 'vat']]],
+    ['I21', 12100, [['BANK', 12100, null, null], ['KOST', -10000, 'IN', 'base'], ['BTW_TV', -2100, '59', 'vat']]],
   ])('direct booking with %s, gross %i', (vatCode, gross, expected) => {
     const entry = buildBankDirectEntry({ grossCents: gross, bankAccountId: 'BANK', accountId: 'KOST', vatCode, codes, accounts });
     expect(rows(entry)).toEqual(expected);

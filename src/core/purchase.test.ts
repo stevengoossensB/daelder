@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type JournalLineDraft, isBalanced } from './journal';
-import { buildPurchaseEntry } from './postings';
+import { buildSignedPurchaseEntry } from './postings';
 import {
   type ParsedExtraction,
   type PurchaseLineDraft,
@@ -30,7 +30,7 @@ const rows = (lines: JournalLineDraft[]): Row[] => lines.map((l) => [l.accountId
 function apiAnswer(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     document_type: 'invoice',
-    supplier: { name: 'Voorbeeld Hosting B.V.', vat_id: 'NL000099998B57', enterprise_number: '12345678', country_code: 'NL', iban: 'NL91ABNA0417164300' },
+    supplier: { name: 'Voorbeeld Hosting BV', vat_id: 'BE0999999922', enterprise_number: '0999999922', country_code: 'BE', iban: 'BE68539007547034' },
     invoice_number: 'F-2026-001',
     invoice_date: '2026-03-02',
     delivery_date: null,
@@ -54,7 +54,7 @@ function parsed(overrides: Record<string, unknown> = {}): ParsedExtraction {
 }
 
 function book(lines: readonly PurchaseLineDraft[]): JournalLineDraft[] {
-  return buildPurchaseEntry({ kind: 'invoice', lines, codes, accounts });
+  return buildSignedPurchaseEntry({ lines, codes, accounts });
 }
 
 describe('decimal text to cents (API output is never a float)', () => {
@@ -86,7 +86,7 @@ describe('the Zod schema of the extraction', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.value).toMatchObject({ totalCents: 12100, amountDueCents: null, vatLines: [{ rateBps: 2100, baseCents: 10000, vatCents: 2100 }], currency: 'EUR' });
-    expect(r.value.supplier.vatId).toBe('NL000099998B57');
+    expect(r.value.supplier.vatId).toBe('BE0999999922');
   });
 
   it.each(['currency', 'total_amount', 'vat_lines', 'vat_treatment', 'supplier', 'customer_details_on_document'])('refuses a missing field: %s', (field) => {
@@ -130,12 +130,12 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
   const propose = (overrides: Record<string, unknown>, remembered: Parameters<typeof proposePurchase>[0]['remembered'] = null) =>
     proposePurchase({ extraction: parsed(overrides), remembered, codes, accounts: proposalAccounts });
 
-  it('21%: D cost 100, D VAT receivable 21 (5b), C creditors 121', () => {
+  it('21%: D cost 100, D VAT receivable 21 (59), C creditors 121', () => {
     const p = propose({});
     expect(p.lines).toEqual([{ description: 'Hosting maart', accountId: 'KOSTEN', vatCode: 'I21', amountCents: 10000, vatCents: 2100 }]);
     expect(rows(book(p.lines))).toEqual([
-      ['KOSTEN', 10000, null, null],
-      ['BTW_TV', 2100, '5b', 'vat'],
+      ['KOSTEN', 10000, 'IN', 'base'],
+      ['BTW_TV', 2100, '59', 'vat'],
       ['CRED', -12100, null, null],
     ]);
     expect(p.warnings).toEqual([]);
@@ -144,23 +144,23 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
   it('two rates on one receipt: one line per rate, VAT as stated', () => {
     const p = propose({
       document_type: 'receipt',
-      total_amount: '34.55',
+      total_amount: '33.94',
       vat_lines: [
         { rate_percent: '21', base_amount: '10.00', vat_amount: '2.10' },
-        { rate_percent: '9', base_amount: '20.60', vat_amount: '1.85' },
+        { rate_percent: '6', base_amount: '20.60', vat_amount: '1.24' },
       ],
     });
     expect(p.lines.map((l) => [l.vatCode, l.amountCents, l.vatCents])).toEqual([
       ['I21', 1000, 210],
-      ['I6', 2060, 185],
+      ['I6', 2060, 124],
     ]);
     const entry = book(p.lines);
     expect(rows(entry)).toEqual([
-      ['KOSTEN', 1000, null, null],
-      ['KOSTEN', 2060, null, null],
-      ['BTW_TV', 210, '5b', 'vat'],
-      ['BTW_TV', 185, '5b', 'vat'],
-      ['CRED', -3455, null, null],
+      ['KOSTEN', 1000, 'IN', 'base'],
+      ['KOSTEN', 2060, 'IN', 'base'],
+      ['BTW_TV', 210, '59', 'vat'],
+      ['BTW_TV', 124, '59', 'vat'],
+      ['CRED', -3394, null, null],
     ]);
     expect(isBalanced(entry)).toBe(true);
   });
@@ -176,9 +176,9 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
     expect(p.lines).toMatchObject([{ vatCode: 'IEUD', amountCents: 10000 }]);
     expect(p.lines[0]!.vatCents).toBeUndefined();
     expect(rows(book(p.lines))).toEqual([
-      ['KOSTEN', 10000, '4b', 'base'],
-      ['BTW_TV', 2100, '5b', 'vat'],
-      ['BTW_TB', -2100, '4b', 'vat'],
+      ['KOSTEN', 10000, '88', 'base'],
+      ['BTW_TV', 2100, '59', 'vat'],
+      ['BTW_TB', -2100, '55', 'vat'],
       ['CRED', -10000, null, null],
     ]);
   });
@@ -193,9 +193,9 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
     });
     expect(p.lines).toMatchObject([{ vatCode: 'IEUG', amountCents: 124995 }]);
     expect(rows(book(p.lines))).toEqual([
-      ['KOSTEN', 124995, '4b', 'base'],
-      ['BTW_TV', 26249, '5b', 'vat'],
-      ['BTW_TB', -26249, '4b', 'vat'],
+      ['KOSTEN', 124995, '86', 'base'],
+      ['BTW_TV', 26249, '59', 'vat'],
+      ['BTW_TB', -26249, '55', 'vat'],
       ['CRED', -124995, null, null],
     ]);
   });
@@ -210,14 +210,14 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
     });
     expect(p.lines).toMatchObject([{ vatCode: 'IBEUD', amountCents: 5000 }]);
     expect(rows(book(p.lines))).toEqual([
-      ['KOSTEN', 5000, '4a', 'base'],
-      ['BTW_TV', 1050, '5b', 'vat'],
-      ['BTW_TB', -1050, '4a', 'vat'],
+      ['KOSTEN', 5000, '87', 'base'],
+      ['BTW_TV', 1050, '59', 'vat'],
+      ['BTW_TB', -1050, '56', 'vat'],
       ['CRED', -5000, null, null],
     ]);
   });
 
-  it('no VAT (Dutch supplier, exempt or no VAT): gross on costs, no rubric', () => {
+  it('no VAT (Belgian supplier, exempt or no VAT): gross on costs, no rubric', () => {
     const p = propose({ total_amount: '35.00', vat_lines: [], vat_treatment: 'none' });
     expect(p.lines).toMatchObject([{ vatCode: 'IGEEN', amountCents: 3500 }]);
     expect(rows(book(p.lines))).toEqual([
@@ -228,7 +228,7 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
 
   it('foreign VAT is not deductible: gross on costs with IGEEN (B19)', () => {
     const p = propose({
-      supplier: { name: 'Exemple SA', vat_id: 'BE0123456789', enterprise_number: null, country_code: 'BE', iban: null },
+      supplier: { name: 'Exemple SA', vat_id: 'FR12345678901', enterprise_number: null, country_code: 'FR', iban: null },
       total_amount: '121.00',
       vat_lines: [{ rate_percent: '21', base_amount: '100.00', vat_amount: '21.00' }],
       vat_treatment: 'foreign_vat',
@@ -248,9 +248,9 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
       { description: 'Verrekende vooruitbetaling', accountId: 'VOORUIT', vatCode: 'IGEEN', amountCents: -525 },
     ]);
     expect(rows(book(p.lines))).toEqual([
-      ['KOSTEN', 3050, null, null],
+      ['KOSTEN', 3050, 'IN', 'base'],
       ['VOORUIT', -525, null, null],
-      ['BTW_TV', 641, '5b', 'vat'],
+      ['BTW_TV', 641, '59', 'vat'],
       ['CRED', -3166, null, null],
     ]);
     expect(p.warnings.map((w) => w.code)).toEqual(['prepayment_settled']);
@@ -261,8 +261,8 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
     const p = propose({ document_type: 'credit_note', total_amount: '121.00' });
     expect(p.lines).toMatchObject([{ vatCode: 'I21', amountCents: -10000, vatCents: -2100 }]);
     expect(rows(book(p.lines))).toEqual([
-      ['KOSTEN', -10000, null, null],
-      ['BTW_TV', -2100, '5b', 'vat'],
+      ['KOSTEN', -10000, 'INC', 'base'],
+      ['BTW_TV', -2100, '63', 'vat'],
       ['CRED', 12100, null, null],
     ]);
   });
@@ -292,12 +292,21 @@ describe('the remembered category per supplier', () => {
 
   it('a remembered account without deduction wins over the rate on the receipt (horeca, B20)', () => {
     const p = proposePurchase({
-      extraction: parsed({ document_type: 'receipt', total_amount: '10.90', vat_lines: [{ rate_percent: '9', base_amount: '10.00', vat_amount: '0.90' }] }),
+      extraction: parsed({ document_type: 'receipt', total_amount: '10.60', vat_lines: [{ rate_percent: '6', base_amount: '10.00', vat_amount: '0.60' }] }),
       remembered: { accountId: 'ETEN', vatCode: 'IGEEN', accountVatCode: 'IGEEN' },
       codes,
       accounts: proposalAccounts,
     });
-    expect(p.lines).toEqual([{ description: 'Hosting maart', accountId: 'ETEN', vatCode: 'IGEEN', amountCents: 1090 }]);
+    expect(p.lines).toEqual([{ description: 'Hosting maart', accountId: 'ETEN', vatCode: 'IGEEN', amountCents: 1060 }]);
+  });
+
+  it('a remembered car account limits the deduction to half; the rest is a cost (BE4)', () => {
+    const p = proposePurchase({ extraction: parsed({}), remembered: { accountId: 'AUTO', vatCode: 'I21A50', accountVatCode: 'I21A50' }, codes, accounts: proposalAccounts });
+    expect(p.lines).toMatchObject([{ accountId: 'AUTO', vatCode: 'I21A50', amountCents: 10000, vatCents: 2100 }]);
+    const entry = book(p.lines);
+    expect(isBalanced(entry)).toBe(true);
+    expect(entry.filter((l) => l.accountId === 'BTW_TV').map((l) => l.amountCents)).toEqual([1050]);
+    expect(entry.filter((l) => l.accountId === 'AUTO').reduce((s, l) => s + l.amountCents, 0)).toBe(11050);
   });
 
   it('a supplier once booked without VAT does not lose the deduction on a later invoice with VAT', () => {
@@ -317,7 +326,7 @@ describe('the remembered category per supplier', () => {
 
   it('a remembered charged code does not override the rate on the document', () => {
     const p = proposePurchase({
-      extraction: parsed({ vat_lines: [{ rate_percent: '9', base_amount: '100.00', vat_amount: '9.00' }], total_amount: '109.00' }),
+      extraction: parsed({ vat_lines: [{ rate_percent: '6', base_amount: '100.00', vat_amount: '6.00' }], total_amount: '106.00' }),
       remembered: { accountId: 'BOEKEN', vatCode: 'I21' },
       codes,
       accounts: proposalAccounts,
@@ -337,10 +346,11 @@ describe('the remembered category per supplier', () => {
   });
 });
 
-describe('simplified invoice over EUR 100 (B18)', () => {
-  it('warns for a receipt above EUR 100 incl. VAT without customer details, and only then', () => {
+describe('receipt without customer details (BE13)', () => {
+  it('warns for every document without the details of the customer, whatever the amount', () => {
     expect(purchaseWarnings({ totalCents: 12535, customerDetailsOnDocument: false }).map((w) => w.code)).toEqual(['no_customer_details']);
-    expect(purchaseWarnings({ totalCents: 10000, customerDetailsOnDocument: false })).toEqual([]);
+    expect(purchaseWarnings({ totalCents: 500, customerDetailsOnDocument: false }).map((w) => w.code)).toEqual(['no_customer_details']);
+    expect(purchaseWarnings({ totalCents: 0, customerDetailsOnDocument: false })).toEqual([]);
     expect(purchaseWarnings({ totalCents: 12535, customerDetailsOnDocument: true })).toEqual([]);
     expect(purchaseWarnings({ totalCents: -12535, customerDetailsOnDocument: false }).map((w) => w.code)).toEqual(['no_customer_details']);
     expect(purchaseWarnings({ totalCents: 12535, customerDetailsOnDocument: null })).toEqual([]);
@@ -348,7 +358,7 @@ describe('simplified invoice over EUR 100 (B18)', () => {
 
   it('is part of the proposal', () => {
     const p = proposePurchase({
-      extraction: parsed({ document_type: 'receipt', customer_details_on_document: false, total_amount: '125.35', vat_lines: [{ rate_percent: '9', base_amount: '115.00', vat_amount: '10.35' }] }),
+      extraction: parsed({ document_type: 'receipt', customer_details_on_document: false, total_amount: '121.90', vat_lines: [{ rate_percent: '6', base_amount: '115.00', vat_amount: '6.90' }] }),
       remembered: null,
       codes,
       accounts: proposalAccounts,
@@ -378,9 +388,9 @@ describe('foreign currency', () => {
     expect(p.warnings.map((w) => w.code)).toContain('foreign_currency');
     const euro = p.lines.map((l) => ({ ...l, amountCents: toEuroCents(l.amountCents, 1_085_000) }));
     expect(rows(book(euro))).toEqual([
-      ['KOSTEN', 10000, '4a', 'base'],
-      ['BTW_TV', 2100, '5b', 'vat'],
-      ['BTW_TB', -2100, '4a', 'vat'],
+      ['KOSTEN', 10000, '87', 'base'],
+      ['BTW_TV', 2100, '59', 'vat'],
+      ['BTW_TB', -2100, '56', 'vat'],
       ['CRED', -10000, null, null],
     ]);
   });
@@ -397,17 +407,17 @@ describe('VAT date of a purchase document', () => {
 
 describe('matching the supplier to a contact', () => {
   const contacts = [
-    { id: 'c1', companyName: 'Voorbeeld Hosting B.V.', vatId: 'NL000099998B57', enterpriseNumber: null },
-    { id: 'c2', companyName: 'Boekhandel De Letter', vatId: null, enterpriseNumber: '87654321' },
+    { id: 'c1', companyName: 'Voorbeeld Hosting BV', vatId: 'BE0999999922', enterpriseNumber: null },
+    { id: 'c2', companyName: 'Boekhandel De Letter', vatId: null, enterpriseNumber: '0876543270' },
     { id: 'c3', companyName: 'Exemple SARL', vatId: null, enterpriseNumber: null },
   ];
   const supplier = (s: Partial<ParsedExtraction['supplier']>): ParsedExtraction['supplier'] => ({ name: null, vatId: null, enterpriseNumber: null, countryCode: null, iban: null, ...s });
 
   it('on VAT id, ignoring spaces, dots and case', () => {
-    expect(matchSupplier(supplier({ vatId: 'nl 0000.99998.b57', name: 'Iets anders' }), contacts)).toEqual({ contactId: 'c1', matchedOn: 'vat_id' });
+    expect(matchSupplier(supplier({ vatId: 'be 0999.999.922', name: 'Iets anders' }), contacts)).toEqual({ contactId: 'c1', matchedOn: 'vat_id' });
   });
-  it('on KVK number', () => {
-    expect(matchSupplier(supplier({ enterpriseNumber: '8765 4321' }), contacts)).toEqual({ contactId: 'c2', matchedOn: 'enterprise_number' });
+  it('on enterprise number', () => {
+    expect(matchSupplier(supplier({ enterpriseNumber: '0876.543.270' }), contacts)).toEqual({ contactId: 'c2', matchedOn: 'enterprise_number' });
   });
   it('on name without legal form and punctuation', () => {
     expect(matchSupplier(supplier({ name: 'EXEMPLE S.A.R.L.' }), contacts)).toEqual({ contactId: 'c3', matchedOn: 'name' });

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { type LegalForm } from '../../src/core/legal-forms';
+import { type VatPeriodKind } from '../../src/core/periods';
 import { ownerDb } from '../../src/db/admin';
 import { createAdministration } from '../../src/db/seed';
 import { type Ctx } from '../../src/services/context';
@@ -25,12 +27,19 @@ export async function createUser(name = 'Test'): Promise<string> {
   return id;
 }
 
-/** A fresh administration with the standard schema and the given user as owner. */
-export async function createTenant(name: string, role: 'owner' | 'viewer' = 'owner'): Promise<{ userId: string; administrationId: string; ctx: Ctx }> {
+/**
+ * A fresh administration with the standard schema and the given user as owner. A sole proprietorship
+ * with quarterly returns unless the test asks otherwise: its chart has the private accounts.
+ */
+export async function createTenant(
+  name: string,
+  role: 'owner' | 'viewer' = 'owner',
+  options: { legalForm?: LegalForm; vatPeriod?: VatPeriodKind } = {},
+): Promise<{ userId: string; administrationId: string; ctx: Ctx }> {
   const userId = await createUser(name);
   const { db, close } = ownerDb(ownerUrl());
   try {
-    const administrationId = await db.transaction((tx) => createAdministration(tx, { name }));
+    const administrationId = await db.transaction((tx) => createAdministration(tx, { name, legalForm: options.legalForm ?? 'sole_proprietorship', vatPeriod: options.vatPeriod ?? 'quarter' }));
     await asOwner(`insert into memberships (administration_id, user_id, role) values ($1, $2, $3)`, [administrationId, userId, role]);
     return { userId, administrationId, ctx: { userId, administrationId, source: 'ui', requestId: randomUUID() } };
   } finally {
