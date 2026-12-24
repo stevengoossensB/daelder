@@ -4,11 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createManualEntryDraft, getManualEntry } from '../../src/services/manual-entries';
 import { accountId, createTenant } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
 // Review finding 11 (phase 6): list_manual_entries, get_manual_entry, update_manual_entry_draft,
-// get_vat_quarter and get_trial_balance through the real MCP client; the administration comes from
+// get_vat_period and get_trial_balance through the real MCP client; the administration comes from
 // the token, so A never reads or changes B.
 
 let server: Awaited<ReturnType<typeof startAppServer>>;
@@ -45,7 +45,7 @@ beforeAll(async () => {
   a.draft = (await createManualEntryDraft(A.ctx, { date: '2026-05-01', description: 'Concept van A', lines: [] })).id;
   b.draft = (await createManualEntryDraft(B.ctx, { date: '2026-05-01', description: 'Concept van B', lines: [] })).id;
   await completeSeller(A.ctx);
-  await finalInvoice(A.ctx, (await dutchCustomer(A.ctx)).id, { invoiceDate: '2025-02-10', amountCents: 10050 });
+  await finalInvoice(A.ctx, (await belgianCustomer(A.ctx)).id, { invoiceDate: '2025-02-10', amountCents: 10050 });
 });
 
 afterAll(async () => {
@@ -85,12 +85,12 @@ describe('memoriaal read and update tools', () => {
   });
 });
 
-describe('get_vat_quarter and get_trial_balance', () => {
-  it('get_vat_quarter gives the rounded return (B9) and what blocks closing; closing itself is no tool', async () => {
+describe('get_vat_period and get_trial_balance', () => {
+  it('get_vat_period gives the return to the cent and what blocks closing; closing itself is no tool', async () => {
     const client = await connect(A, 'read');
-    const q = await call<{ payableCents: number; roundingCents: number; canClose: boolean; vatReturn: { total: { exactCents: number; roundedCents: number } } }>(client, 'get_vat_quarter', { year: 2025, quarter: 1 });
-    // 100,50 x 21% = 21,105 -> 21,11 exact; rounded down to 21 euro.
-    expect(q).toMatchObject({ payableCents: 2100, roundingCents: -11, canClose: true, vatReturn: { total: { exactCents: 2111, roundedCents: 2100 } } });
+    const q = await call<{ payableCents: number; canClose: boolean; vatReturn: { totalCents: number; grids: Record<string, number> } }>(client, 'get_vat_period', { year: 2025, quarter: 1 });
+    // 100,50 x 21% = 21,105 -> 21,11.
+    expect(q).toMatchObject({ payableCents: 2111, canClose: true, vatReturn: { totalCents: 2111, grids: { '03': 10050, '54': 2111 } } });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).filter((n) => /close|closing/.test(n))).toEqual([]);
     await client.close();

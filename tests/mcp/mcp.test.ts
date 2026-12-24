@@ -84,13 +84,13 @@ describe('MCP endpoint with the real client', () => {
     const client = await connect(await signAccessToken({ userId: A.userId, administrationId: A.administrationId, scope: 'read' }));
     const accounts = await client.callTool({ name: 'list_ledger_accounts', arguments: {} });
     const items = (accounts.structuredContent as { items: { code: string }[] }).items;
-    expect(items).toHaveLength(41);
-    const first = await client.callTool({ name: 'list_vat_codes', arguments: { limit: 10 } });
+    expect(items).toHaveLength(69);
+    const first = await client.callTool({ name: 'list_vat_codes', arguments: { limit: 15 } });
     const p1 = first.structuredContent as { items: { code: string }[]; nextCursor: string };
-    expect(p1.items).toHaveLength(10);
-    const second = await client.callTool({ name: 'list_vat_codes', arguments: { limit: 10, cursor: p1.nextCursor } });
+    expect(p1.items).toHaveLength(15);
+    const second = await client.callTool({ name: 'list_vat_codes', arguments: { limit: 15, cursor: p1.nextCursor } });
     const p2 = second.structuredContent as { items: { code: string }[]; nextCursor: string | null };
-    expect(p2.items).toHaveLength(4);
+    expect(p2.items).toHaveLength(8);
     expect(p2.nextCursor).toBeNull();
     await client.close();
   });

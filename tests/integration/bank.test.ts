@@ -24,7 +24,7 @@ import { createCreditNoteDraft, finalizeSalesInvoice, getSalesInvoice } from '..
 import { CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, csvFixtureRows, ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, inAppTransaction, vatCodeId } from '../helpers/db';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 
 // PLAN.md fase 5: import with deduplication and balance checks, a journal entry per booking type,
 // partial payments, reversal, booking rules and the database rules on bank transactions.
@@ -166,7 +166,7 @@ describe('import: every fixture file, deduplication and balance checks', () => {
     await importBankFile(T.ctx, { filename: 'ing.csv', bytes: CSV_FIXTURE });
     const r = await importBankFile(T.ctx, { filename: 'spaar.csv', bytes: ingCsv(IBAN, [{ date: '2026-01-02', amountCents: 500 }]) });
     expect(r.bankAccountCreated).toBe(true);
-    expect((await listBankAccounts(T.ctx)).items.map((a) => a.ledgerAccountCode)).toEqual(['550000', '1010']);
+    expect((await listBankAccounts(T.ctx)).items.map((a) => a.ledgerAccountCode)).toEqual(['550000', '550100']);
     const renamed = await updateBankAccount(T.ctx, { id: r.bankAccountId, name: 'Spaarrekening' });
     expect(renamed.name).toBe('Spaarrekening');
   });
@@ -186,7 +186,7 @@ describe('booking: a journal entry for every type', () => {
   beforeAll(async () => {
     T = await createTenant('Bank boeken');
     await completeSeller(T.ctx);
-    customer = (await dutchCustomer(T.ctx, { companyName: 'Klant Alfa B.V.' })).id;
+    customer = (await belgianCustomer(T.ctx, { companyName: 'Klant Alfa B.V.' })).id;
   });
 
   it('a received payment of a sales invoice: D Bank; C Debtors, and the invoice is paid', async () => {
@@ -273,10 +273,10 @@ describe('booking: a journal entry for every type', () => {
     expect(await getPurchaseDocument(T.ctx, doc.id)).toMatchObject({ openCents: 0, paid: true });
   });
 
-  it('direct with I21: D Expense; D VAT receivable (5b); C Bank, with a warning that there is no document', async () => {
+  it('direct with I21: D Expense; D VAT receivable (59); C Bank, with a warning that there is no document', async () => {
     const { items } = await importTxs(T, [{ date: '2026-09-01', amountCents: -12100, name: 'Webwinkel' }]);
     const booked = await bookBankTransaction(T.ctx, { id: items[0]!.id, booking: { type: 'direct', ledgerAccountId: await accountId(T.administrationId, '612000'), vatCodeId: await vatCodeId(T.administrationId, 'I21') } });
-    expect(await bookingLines(items[0]!.id)).toEqual([['550000', -12100, null, null], ['612000', 10000, null, null], ['411000', 2100, '5b', 'vat']]);
+    expect(await bookingLines(items[0]!.id)).toEqual([['550000', -12100, null, null], ['612000', 10000, 'IN', 'base'], ['411000', 2100, '59', 'vat']]);
     expect(booked.warnings.map((w) => w.code)).toEqual(['vat_without_document']);
   });
 
@@ -320,7 +320,7 @@ describe('booking: a journal entry for every type', () => {
   it('direct with IEUD (EU service, reverse charge): 4b base and VAT, 5b deduction', async () => {
     const { items } = await importTxs(T, [{ date: '2026-09-03', amountCents: -10000, name: 'EU Software GmbH' }]);
     await bookBankTransaction(T.ctx, { id: items[0]!.id, booking: { type: 'direct', ledgerAccountId: await accountId(T.administrationId, '612300'), vatCodeId: await vatCodeId(T.administrationId, 'IEUD') } });
-    expect(await bookingLines(items[0]!.id)).toEqual([['550000', -10000, null, null], ['612300', 10000, '4b', 'base'], ['411000', 2100, '5b', 'vat'], ['451000', -2100, '4b', 'vat']]);
+    expect(await bookingLines(items[0]!.id)).toEqual([['550000', -10000, null, null], ['612300', 10000, '88', 'base'], ['411000', 2100, '59', 'vat'], ['451000', -2100, '55', 'vat']]);
   });
 
   it('a sales VAT code on an expense account and a purchase code on a revenue account are refused', async () => {
@@ -334,7 +334,7 @@ describe('booking: a journal entry for every type', () => {
   });
 
   it('the IBAN of the latest confirmed match wins, so a wrong link is corrected', async () => {
-    const other = (await dutchCustomer(T.ctx, { companyName: 'Klant Beta' })).id;
+    const other = (await belgianCustomer(T.ctx, { companyName: 'Klant Beta' })).id;
     const a = await finalInvoice(T.ctx, customer, { amountCents: 300 });
     const b = await finalInvoice(T.ctx, other, { amountCents: 400 });
     const { items } = await importTxs(T, [
@@ -390,7 +390,7 @@ describe('payment and currency differences (B24, B27) and reversal date (B28)', 
   async function bookedPurchase(a = answer(), fxRateE6?: number) {
     extractorAnswers(a);
     const up = await uploadPurchaseDocument(T.ctx, { filename: 'f.pdf', bytes: pdfBytes() });
-    const updated = await updatePurchaseDocumentDraft(T.ctx, { id: up.id, newSupplier: { companyName: a.supplier.name ?? 'Leverancier', countryCode: a.supplier.country_code ?? 'NL' }, ...(fxRateE6 ? { fxRateE6 } : {}) });
+    const updated = await updatePurchaseDocumentDraft(T.ctx, { id: up.id, newSupplier: { companyName: a.supplier.name ?? 'Leverancier', countryCode: a.supplier.country_code ?? 'BE' }, ...(fxRateE6 ? { fxRateE6 } : {}) });
     if (fxRateE6) {
       await updatePurchaseDocumentDraft(T.ctx, {
         id: up.id,
@@ -448,7 +448,7 @@ describe('payment and currency differences (B24, B27) and reversal date (B28)', 
 
   it('two payments of the same invoice at the same time never take more than is open', async () => {
     await completeSeller(T.ctx);
-    const inv = await finalInvoice(T.ctx, (await dutchCustomer(T.ctx)).id);
+    const inv = await finalInvoice(T.ctx, (await belgianCustomer(T.ctx)).id);
     const { items } = await importTxs(T, [
       { date: '2026-06-20', amountCents: 12100, name: 'Klant' },
       { date: '2026-06-21', amountCents: 12100, name: 'Klant' },
@@ -503,7 +503,7 @@ describe('bank account settings', () => {
       [M.administrationId, await accountId(M.administrationId, '550000'), await accountId(M.administrationId, '100000')],
     );
     const m = await importBankFile(M.ctx, { filename: 'a.csv', bytes: ingCsv(IBAN, [{ date: '2026-02-01', amountCents: 100 }]) });
-    expect((await listBankAccounts(M.ctx)).items.find((a) => a.id === m.bankAccountId)?.ledgerAccountCode).toBe('1010');
+    expect((await listBankAccounts(M.ctx)).items.find((a) => a.id === m.bankAccountId)?.ledgerAccountCode).toBe('550100');
   });
 });
 
@@ -532,7 +532,7 @@ describe('booking rules and the bulk confirmation', () => {
     expect(r.failed).toEqual([]);
     // The same key again gives the same answer.
     expect(await confirmRuleProposals(T.ctx, { idempotencyKey: 'bulk-1' })).toEqual(r);
-    expect(await bookingLines(items[0]!.id)).toEqual([['550000', -1210, null, null], ['612400', 1000, null, null], ['411000', 210, '5b', 'vat']]);
+    expect(await bookingLines(items[0]!.id)).toEqual([['550000', -1210, null, null], ['612400', 1000, 'IN', 'base'], ['411000', 210, '59', 'vat']]);
     expect(await bookingLines(items[2]!.id)).toEqual([['550000', -5000, null, null], ['100200', 5000, null, null]]);
     expect((await listBankTransactions(T.ctx, { status: 'unprocessed' })).items.map((t) => t.id)).toEqual([items[3]!.id, items[4]!.id]);
     expect((await confirmRuleProposals(T.ctx)).booked).toEqual([]);

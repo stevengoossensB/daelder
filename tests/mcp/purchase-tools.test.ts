@@ -47,7 +47,7 @@ beforeAll(async () => {
   server = await startAppServer();
   A = await createTenant('MCP Inkoop A');
   B = await createTenant('MCP Inkoop B');
-  extractorAnswers(answer({ supplier: { name: 'Leverancier van B', vat_id: 'NL000000003B03', enterprise_number: null, country_code: 'NL', iban: null } }));
+  extractorAnswers(answer({ supplier: { name: 'Leverancier van B', vat_id: 'BE0555555523', enterprise_number: null, country_code: 'BE', iban: null } }));
   b.draft = (await uploadPurchaseDocument(B.ctx, { filename: 'b.pdf', bytes: pdfBytes() })).id;
   const booked = await uploadPurchaseDocument(B.ctx, { filename: 'b2.pdf', bytes: pdfBytes() });
   await updatePurchaseDocumentDraft(B.ctx, { id: booked.id, newSupplier: { companyName: 'Leverancier van B' } });
@@ -91,7 +91,7 @@ describe('from upload to booked journal entry through MCP', () => {
       { filename: 'factuur.pdf', content_base64: b64(bytes), idempotency_key: 'mcp-upload-1' },
     );
     expect(draft).toMatchObject({ status: 'draft', journalEntryId: null, duplicate: false });
-    expect(draft.extraction.supplier.name).toBe('Voorbeeld Hosting B.V.');
+    expect(draft.extraction.supplier.name).toBe('Voorbeeld Hosting BV');
     expect((await asOwner<{ n: number }>('select count(*)::int as n from journal_entries where administration_id = $1', [A.administrationId])).rows[0]!.n).toBe(entriesBefore);
 
     // Same file again: same draft. Same key: same answer.
@@ -103,7 +103,7 @@ describe('from upload to booked journal entry through MCP', () => {
     const hosting = await accountId(A.administrationId, '612400');
     const updated = await call<{ contactId: string; totalCents: number }>(client, 'update_purchase_document_draft', {
       id: draft.id,
-      new_supplier: { company_name: 'Voorbeeld Hosting B.V.', vat_id: 'NL000099998B57', country_code: 'NL' },
+      new_supplier: { company_name: 'Voorbeeld Hosting BV', vat_id: 'BE0123456749', country_code: 'BE' },
       lines: [{ description: 'Hosting', ledger_account_id: hosting, vat_code_id: draft.lines[0]!.vatCodeId, amount_cents: 10000, vat_cents: 2100 }],
       idempotency_key: 'mcp-update-1',
     });

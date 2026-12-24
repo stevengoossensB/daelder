@@ -10,17 +10,17 @@ export async function completeSeller(ctx: Ctx, name = 'Frugal Test') {
     name,
     legalName: `${name} Eenmanszaak`,
     addressLine1: 'Kanaalweg 1',
-    postalCode: '3526 KL',
-    city: 'Utrecht',
-    enterpriseNumber: '12345678',
-    vatId: 'NL123456789B01',
+    postalCode: '3000',
+    city: 'Leuven',
+    enterpriseNumber: '0999999922',
+    vatId: 'BE0999999922',
     iban: 'NL91ABNA0417164300',
     email: 'factuur@example.test',
   });
 }
 
-export async function dutchCustomer(ctx: Ctx, over: Partial<Parameters<typeof createContact>[1]> = {}) {
-  return createContact(ctx, { companyName: 'Klant BV', addressLine1: 'Marktplein 2', postalCode: '2801 AA', city: 'Gouda', countryCode: 'NL', ...over });
+export async function belgianCustomer(ctx: Ctx, over: Partial<Parameters<typeof createContact>[1]> = {}) {
+  return createContact(ctx, { companyName: 'Klant BV', addressLine1: 'Marktplein 2', postalCode: '9000', city: 'Gent', countryCode: 'BE', ...over });
 }
 
 export async function germanCustomer(ctx: Ctx) {

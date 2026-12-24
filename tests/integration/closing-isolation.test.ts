@@ -1,6 +1,6 @@
 import '../helpers/storage';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { closeFiscalYear, closeVatQuarter, getVatQuarter, listFiscalYearClosings, listPeriodLocks, listVatReturns } from '../../src/services/closing';
+import { closeFiscalYear, closeVatPeriod, getVatPeriod, listFiscalYearClosings, listPeriodLocks, listVatReturns } from '../../src/services/closing';
 import { ServiceError } from '../../src/services/context';
 import {
   createManualEntryDraft,
@@ -11,7 +11,7 @@ import {
   updateManualEntryDraft,
 } from '../../src/services/manual-entries';
 import { accountId, asOwner, createTenant, inAppTransaction, vatCodeId } from '../helpers/db';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 
 // SPEC.md: for every service a test with two administrations that proves A reads and changes nothing of B.
 
@@ -31,11 +31,11 @@ beforeAll(async () => {
   a.revenue = await accountId(A.administrationId, '700000');
   a.costs = await accountId(A.administrationId, '612000');
   await completeSeller(B.ctx);
-  b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx)).id, { invoiceDate: '2024-02-01' })).id;
+  b.invoice = (await finalInvoice(B.ctx, (await belgianCustomer(B.ctx)).id, { invoiceDate: '2024-02-01' })).id;
   b.draft = (await createManualEntryDraft(B.ctx, { date: '2024-05-01', description: 'Concept van B', lines: [{ ledgerAccountId: b.costs, amountCents: 100 }, { ledgerAccountId: b.revenue, amountCents: -100 }] })).id;
   const p = await createManualEntryDraft(B.ctx, { date: '2024-05-02', description: 'Definitief van B', lines: [{ ledgerAccountId: b.costs, amountCents: 200 }, { ledgerAccountId: await accountId(B.administrationId, '612300'), amountCents: -200 }] });
   b.posted = (await postManualEntry(B.ctx, { id: p.id })).id;
-  b.vatReturn = (await closeVatQuarter(B.ctx, { year: 2024, quarter: 1 })).vatReturnId!;
+  b.vatReturn = (await closeVatPeriod(B.ctx, { year: 2024, quarter: 1 })).vatReturnId!;
   // A has data of its own, so an empty answer is not the reason a test passes.
   await createManualEntryDraft(A.ctx, { date: '2024-05-01', description: 'Concept van A', lines: [{ ledgerAccountId: a.costs, amountCents: 100 }, { ledgerAccountId: a.revenue, amountCents: -100 }] });
 });
@@ -84,17 +84,17 @@ describe('closing services: A sees and closes nothing of B', () => {
   it('B closing a quarter does not close it for A', async () => {
     expect((await listVatReturns(A.ctx)).items).toEqual([]);
     expect((await listPeriodLocks(A.ctx)).items).toEqual([]);
-    expect(await getVatQuarter(A.ctx, { year: 2024, quarter: 1 })).toMatchObject({ closed: false, vatReturnId: null });
+    expect(await getVatPeriod(A.ctx, { year: 2024, quarter: 1 })).toMatchObject({ closed: false, vatReturnId: null });
     expect((await listVatReturns(B.ctx)).items.map((r) => r.vatReturnId)).toEqual([b.vatReturn]);
   });
 
   it('A closes its own quarters and year without touching B', async () => {
-    for (const q of [1, 2, 3, 4]) await closeVatQuarter(A.ctx, { year: 2024, quarter: q });
+    for (const q of [1, 2, 3, 4]) await closeVatPeriod(A.ctx, { year: 2024, quarter: q });
     const y = await closeFiscalYear(A.ctx, { year: 2024 });
     expect(y.year).toBe(2024);
     expect((await listFiscalYearClosings(B.ctx)).items).toEqual([]);
     expect((await listPeriodLocks(B.ctx)).items.map((l) => l.kind)).toEqual(['vat']);
-    expect(await getVatQuarter(B.ctx, { year: 2024, quarter: 2 })).toMatchObject({ closed: false });
+    expect(await getVatPeriod(B.ctx, { year: 2024, quarter: 2 })).toMatchObject({ closed: false });
   });
 
   it('as the app role with raw SQL, A sees no closing row of B and cannot lock a period of B', async () => {

@@ -3,20 +3,20 @@ import { randomUUID } from 'node:crypto';
 import { extractText } from 'unpdf';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { formatEuro } from '../../src/core/money';
-import { RUBRICS } from '../../src/core/vat';
+import { GRIDS } from '../../src/core/vat-report';
 import { ownerDb } from '../../src/db/admin';
 import { TEST_ADMINISTRATION_ID, bookTestAdministration } from '../../src/db/seed';
 import { setExtractor } from '../../src/lib/extraction';
 import { bookBankTransaction, importBankFile, listBankTransactions } from '../../src/services/bank';
 import { type Ctx } from '../../src/services/context';
 import { readDocument } from '../../src/services/documents';
-import { closeVatQuarter } from '../../src/services/closing';
+import { closeVatPeriod } from '../../src/services/closing';
 import { requestExport } from '../../src/services/export';
 import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
 import {
   getBalanceSheet,
   getDashboard,
-  getIcpList,
+  getIntraListing,
   getLedgerAccountStatement,
   getPeriodStatus,
   getProfitAndLoss,
@@ -31,12 +31,12 @@ import winstEnVerlies from '../fixtures/verwacht/winst-en-verlies.json';
 import { ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, createUser, ownerUrl } from '../helpers/db';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
-import { completeSeller, dutchCustomer, finalInvoice, germanCustomer } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice, germanCustomer } from '../helpers/sales';
 
 // PLAN.md fase 6: on the fixed test administration the VAT report, profit and loss and balance sheet
 // equal tests/fixtures/verwacht exactly, read through the services as the app role. Properties: the
 // balance sheet balances on every date with entries, the ledger cards add up to 0, and the drill-down
-// of every rubric adds up to the rubric amount.
+// of every grid adds up to the grid.
 
 let seeded: Ctx;
 const toRecord = (rows: { code: string; amountCents: number }[]) => Object.fromEntries(rows.map((r) => [r.code, r.amountCents]));
@@ -70,11 +70,11 @@ describe('fixed test administration equals tests/fixtures/verwacht', () => {
     const { _toelichting, ...expected } = btwOverzicht;
     void _toelichting;
     const r = await getVatReport(seeded, { year: 2026, quarter: 1 });
-    expect({ rubrics: r.rubrics, due5aCents: r.due5aCents, input5bCents: r.input5bCents, totalCents: r.totalCents }).toEqual(expected);
+    expect({ grids: r.grids, dueCents: r.dueCents, deductibleCents: r.deductibleCents, totalCents: r.totalCents }).toEqual(expected);
     expect(r.period).toEqual({ from: '2026-01-01', to: '2026-03-31' });
-    expect(r.unsupportedRubrics).toEqual(['1c', '1d', '3a', '3c']);
+    expect(r.unsupportedGrids).toEqual(['61']);
     // The same quarter given as dates.
-    expect((await getVatReport(seeded, { from: '2026-01-01', to: '2026-03-31' })).rubrics).toEqual(expected.rubrics);
+    expect((await getVatReport(seeded, { from: '2026-01-01', to: '2026-03-31' })).grids).toEqual(expected.grids);
   });
 
   it('profit and loss Q1 2026 equals winst-en-verlies.json', async () => {
@@ -126,25 +126,22 @@ describe('fixed test administration equals tests/fixtures/verwacht', () => {
     expect(sum).toBe(0);
   });
 
-  it('property: the drill-down of every rubric and component adds up to the rubric amount', async () => {
+  it('property: the drill-down of every grid adds up to the grid', async () => {
     const r = await getVatReport(seeded, { year: 2026, quarter: 1 });
-    for (const rubric of RUBRICS) {
-      for (const component of ['base', 'vat'] as const) {
-        const d = (await getVatReport(seeded, { year: 2026, quarter: 1, drillDown: { rubric, component } })).drillDown!;
-        const expected = component === 'base' ? r.rubrics[rubric].baseCents : r.rubrics[rubric].vatCents;
-        expect(d.nextCursor).toBeNull();
-        expect([rubric, component, d.totalReportedCents]).toEqual([rubric, component, expected]);
-        expect([rubric, component, d.items.reduce((a, l) => a + l.reportedCents, 0)]).toEqual([rubric, component, expected]);
-        expect(d.items.every((l) => l.vatRubric === rubric && l.vatComponent === component && l.vatCode)).toBe(true);
-      }
+    for (const grid of GRIDS) {
+      const d = (await getVatReport(seeded, { year: 2026, quarter: 1, drillDown: { grid } })).drillDown!;
+      expect(d.nextCursor).toBeNull();
+      expect([grid, d.totalReportedCents]).toEqual([grid, r.grids[grid]]);
+      expect([grid, d.items.reduce((a, l) => a + l.reportedCents, 0)]).toEqual([grid, r.grids[grid]]);
+      expect(d.items.every((l) => l.vatCode)).toBe(true);
     }
   });
 
   it('the drill-down pages with limit and cursor', async () => {
-    const first = (await getVatReport(seeded, { year: 2026, quarter: 1, drillDown: { rubric: '5b', limit: 2 } })).drillDown!;
+    const first = (await getVatReport(seeded, { year: 2026, quarter: 1, drillDown: { grid: '59', limit: 2 } })).drillDown!;
     expect(first.items).toHaveLength(2);
-    const rest = (await getVatReport(seeded, { year: 2026, quarter: 1, drillDown: { rubric: '5b', limit: 100, cursor: first.nextCursor! } })).drillDown!;
-    expect([...first.items, ...rest.items].reduce((a, l) => a + l.reportedCents, 0)).toBe(btwOverzicht.rubrics['5b'].vatCents);
+    const rest = (await getVatReport(seeded, { year: 2026, quarter: 1, drillDown: { grid: '59', limit: 100, cursor: first.nextCursor! } })).drillDown!;
+    expect([...first.items, ...rest.items].reduce((a, l) => a + l.reportedCents, 0)).toBe(btwOverzicht.grids['59']);
   });
 
   it('open items reconcile with the debtors and creditors balances (no documents in the seed: unallocated)', async () => {
@@ -170,21 +167,21 @@ describe('fixed test administration equals tests/fixtures/verwacht', () => {
     expect((await searchJournalEntries(seeded, { sourceType: 'sales_invoice' })).items).toEqual([]);
   });
 
-  it('period status without closings: every quarter open, with the return deadline (O9)', async () => {
+  it('period status without closings: every quarter open, with the return deadline (BE5)', async () => {
     const s = await getPeriodStatus(seeded, { year: 2026 });
     expect(s.yearClosed).toBeNull();
-    expect(s.quarters.map((q) => [q.vatLocked, q.fullLocked, q.vatReturn, q.returnDueDate])).toEqual([
-      [false, false, null, '2026-04-30'],
-      [false, false, null, '2026-07-31'],
-      [false, false, null, '2026-10-31'],
-      [false, false, null, '2027-01-31'],
+    expect(s.periods.map((q) => [q.vatLocked, q.fullLocked, q.vatReturn, q.returnDueDate])).toEqual([
+      [false, false, null, '2026-04-27'],
+      [false, false, null, '2026-07-25'],
+      [false, false, null, '2026-10-25'],
+      [false, false, null, '2027-01-25'],
     ]);
   });
 
   it('the dashboard shows the VAT of the quarter of the given date', async () => {
     const d = await getDashboard(seeded, { date: '2026-02-15' });
-    expect(d.vat).toMatchObject({ year: 2026, quarter: 1, totalCents: btwOverzicht.totalCents, due5aCents: btwOverzicht.due5aCents, input5bCents: btwOverzicht.input5bCents, returnDueDate: '2026-04-30', vatLocked: false });
-    expect(d.previousQuarterVat).toMatchObject({ year: 2025, quarter: 4, totalCents: 0 });
+    expect(d.vat).toMatchObject({ kind: 'quarter', year: 2026, number: 1, totalCents: btwOverzicht.totalCents, dueCents: btwOverzicht.dueCents, deductibleCents: btwOverzicht.deductibleCents, returnDueDate: '2026-04-27', vatLocked: false });
+    expect(d.previousPeriodVat).toMatchObject({ kind: 'quarter', year: 2025, number: 4, totalCents: 0 });
     expect(d.bank).toEqual({ unprocessedCount: 0, unprocessedOnArchivedAccounts: 0 });
   });
 
@@ -207,13 +204,13 @@ describe('reports on invoices, purchase documents and bank bookings', () => {
   beforeAll(async () => {
     T = await createTenant('Rapporten scenario');
     await completeSeller(T.ctx);
-    const inv = await finalInvoice(T.ctx, (await dutchCustomer(T.ctx)).id, { invoiceDate: '2026-06-15', amountCents: 10000 });
+    const inv = await finalInvoice(T.ctx, (await belgianCustomer(T.ctx)).id, { invoiceDate: '2026-06-15', amountCents: 10000 });
     ids.inv = inv.id;
     ids.invNumber = inv.number!;
     ids.eu = (await finalInvoice(T.ctx, (await germanCustomer(T.ctx)).id, { code: 'VEUD', amountCents: 40000, invoiceDate: '2026-06-20', deliveryDate: '2026-06-30' })).id;
     extractorAnswers(answer());
     const up = await uploadPurchaseDocument(T.ctx, { filename: 'hosting.pdf', bytes: pdfBytes() });
-    await updatePurchaseDocumentDraft(T.ctx, { id: up.id, newSupplier: { companyName: 'Voorbeeld Hosting B.V.' } });
+    await updatePurchaseDocumentDraft(T.ctx, { id: up.id, newSupplier: { companyName: 'Voorbeeld Hosting BV' } });
     ids.purchase = (await bookPurchaseDocument(T.ctx, { id: up.id })).id;
     setExtractor(null);
     await importBankFile(T.ctx, { filename: 'bank.csv', bytes: ingCsv('NL13TEST0123456789', [{ date: '2026-07-02', amountCents: 5000, name: 'Klant BV', description: `Factuur ${inv.number}` }]) });
@@ -232,7 +229,7 @@ describe('reports on invoices, purchase documents and bank bookings', () => {
     const inv = july.items.find((i) => i.documentId === ids.inv)!;
     expect(inv).toMatchObject({ number: ids.invNumber, contactName: 'Klant BV', documentDate: '2026-06-15', documentTotalCents: 12100, openCents: 7100 });
     expect(inv.daysOverdue).toBe(Math.round((Date.parse('2026-07-31') - Date.parse(inv.dueDate!)) / 86400000));
-    expect(july.items.find((i) => i.documentId === ids.purchase)).toMatchObject({ number: 'VH-2026-0042', contactName: 'Voorbeeld Hosting B.V.', openCents: 12100 });
+    expect(july.items.find((i) => i.documentId === ids.purchase)).toMatchObject({ number: 'VH-2026-0042', contactName: 'Voorbeeld Hosting BV', openCents: 12100 });
     expect(july.receivables).toEqual({ count: 2, totalCents: 47100, unallocatedCents: 0 });
     expect(july.payables).toEqual({ count: 1, totalCents: 12100, unallocatedCents: 0 });
     expect((await listOpenItems(T.ctx, { date: '2026-07-31', kind: 'payable' })).items.map((i) => i.documentId)).toEqual([ids.purchase]);
@@ -241,15 +238,14 @@ describe('reports on invoices, purchase documents and bank bookings', () => {
     expect((await listOpenItems(T.ctx, { date: '2026-07-31', limit: 2, cursor: page.nextCursor! })).items).toHaveLength(1);
   });
 
-  it('the VAT report puts the EU service in 3b on its delivery date and lists it per customer VAT id', async () => {
+  it('the VAT report puts the EU service in 44 on its delivery date and lists it per customer VAT id', async () => {
     const q2 = await getVatReport(T.ctx, { year: 2026, quarter: 2 });
-    expect(q2.rubrics['3b']).toEqual({ baseCents: 40000, vatCents: 0 });
-    expect(q2.rubrics['1a']).toEqual({ baseCents: 10000, vatCents: 2100 });
-    expect(q2.icp).toMatchObject({ totalCents: 40000, missingVatIdCents: 0, items: [{ vatId: 'DE123456789', countryCode: 'DE', name: 'Kunde GmbH', servicesCents: 40000 }] });
-    expect(await getIcpList(T.ctx, { year: 2026, quarter: 2 })).toEqual(q2.icp);
-    const d = (await getVatReport(T.ctx, { year: 2026, quarter: 2, drillDown: { rubric: '3b' } })).drillDown!;
+    expect(q2.grids).toMatchObject({ '44': 40000, '03': 10000, '54': 2100 });
+    expect(q2.intraListing).toMatchObject({ totalCents: 40000, missingVatIdCents: 0, items: [{ vatId: 'DE123456789', countryCode: 'DE', name: 'Kunde GmbH', code: 'S', amountCents: 40000 }] });
+    expect(await getIntraListing(T.ctx, { year: 2026, quarter: 2 })).toEqual(q2.intraListing);
+    const d = (await getVatReport(T.ctx, { year: 2026, quarter: 2, drillDown: { grid: '44' } })).drillDown!;
     expect(d.items.map((l) => [l.sourceType, l.sourceId, l.reportedCents, l.vatCode])).toEqual([['sales_invoice', ids.eu, 40000, 'VEUD']]);
-    expect((await getVatReport(T.ctx, { year: 2026, quarter: 1 })).rubrics['5b']).toEqual({ baseCents: 0, vatCents: 2100 });
+    expect((await getVatReport(T.ctx, { year: 2026, quarter: 1 })).grids['59']).toBe(2100);
   });
 
   it('the bank ledger card has the payment with a running balance; all cards add up to 0', async () => {
@@ -277,9 +273,9 @@ describe('reports on invoices, purchase documents and bank bookings', () => {
   });
 
   it('the dashboard counts open invoices, unpaid purchase documents and VAT per quarter', async () => {
-    const d = await getDashboard(T.ctx, { date: '2026-07-15' });
-    expect(d.vat).toMatchObject({ year: 2026, quarter: 3, totalCents: 0, returnDueDate: '2026-10-31' });
-    expect(d.previousQuarterVat).toMatchObject({ year: 2026, quarter: 2, due5aCents: 2100, input5bCents: 0, totalCents: 2100, vatLocked: false });
+    const d = await getDashboard(T.ctx, { date: '2026-07-25' });
+    expect(d.vat).toMatchObject({ kind: 'quarter', year: 2026, number: 3, totalCents: 0, returnDueDate: '2026-10-25' });
+    expect(d.previousPeriodVat).toMatchObject({ kind: 'quarter', year: 2026, number: 2, dueCents: 2100, deductibleCents: 0, totalCents: 2100, vatLocked: false });
     expect(d.bank).toEqual({ unprocessedCount: 0, unprocessedOnArchivedAccounts: 0 });
     expect(d.purchases).toEqual({ draftCount: 0, unpaidCount: 1, unpaidCents: 12100 });
     expect(d.sales).toEqual({ openCount: 2, openCents: 47100, overdueCount: 2, overdueCents: 47100 });
@@ -291,26 +287,26 @@ describe('reports on invoices, purchase documents and bank bookings', () => {
     // together with its closing entry and VAT lock in one transaction).
     const F = await createTenant('Periodestatus');
     await asOwner(`update administrations set bookkeeping_start_date = '2026-01-01' where id = $1`, [F.administrationId]);
-    await closeVatQuarter(F.ctx, { year: 2026, quarter: 1 });
-    const q2 = await closeVatQuarter(F.ctx, { year: 2026, quarter: 2, filedOn: '2026-07-20' });
+    await closeVatPeriod(F.ctx, { year: 2026, quarter: 1 });
+    const q2 = await closeVatPeriod(F.ctx, { year: 2026, quarter: 2, filedOn: '2026-07-20' });
     const s = await getPeriodStatus(F.ctx, { year: 2026 });
-    expect(s.quarters[1]).toMatchObject({ quarter: 2, vatLocked: true, fullLocked: false, vatReturn: { payableCents: 0, periodStart: '2026-04-01', periodEnd: '2026-06-30', filedOn: '2026-07-20' } });
+    expect(s.periods[1]).toMatchObject({ number: 2, vatLocked: true, fullLocked: false, vatReturn: { payableCents: 0, periodStart: '2026-04-01', periodEnd: '2026-06-30', filedOn: '2026-07-20' } });
     expect(q2.closed).toBe(true);
-    expect(s.quarters.filter((q) => q.vatLocked)).toHaveLength(2);
-    expect((await getDashboard(F.ctx, { date: '2026-07-15' })).previousQuarterVat.vatLocked).toBe(true);
+    expect(s.periods.filter((q) => q.vatLocked)).toHaveLength(2);
+    expect((await getDashboard(F.ctx, { date: '2026-07-15' })).previousPeriodVat.vatLocked).toBe(true);
   });
 });
 
 describe('year overview PDF', () => {
-  it('is rendered like the invoice PDF and holds profit and loss, balance sheet and VAT per quarter', async () => {
+  it('is rendered like the invoice PDF and holds profit and loss, balance sheet and VAT per period', async () => {
     const T = await copyOfTestAdministration('Jaaroverzicht');
     const exp = await requestExport(T.ctx, { kind: 'year_overview_pdf', year: 2026 });
-    expect(exp).toMatchObject({ kind: 'export', exportKind: 'year_overview_pdf', mimeType: 'application/pdf', originalFilename: 'daelder-jaaroverzicht-2026.pdf', fileCount: 1 });
+    expect(exp).toMatchObject({ kind: 'export', exportKind: 'year_overview_pdf', mimeType: 'application/pdf', originalFilename: 'dossio-jaaroverzicht-2026.pdf', fileCount: 1 });
     expect(exp.downloadUrl).toContain(`/api/documenten/${exp.id}`);
     const { bytes } = await readDocument(T.ctx, exp.id);
     const text = (await extractText(new Uint8Array(bytes), { mergePages: true })).text.replace(/\s+/g, ' ');
-    for (const s of ['Jaaroverzicht 2026', 'Winst-en-verliesrekening', 'Balans per 31-12-2026', 'Btw per kwartaal', 'Resultaat lopend boekjaar']) expect(text).toContain(s);
-    for (const cents of [winstEnVerlies.revenueTotalCents, winstEnVerlies.expenseTotalCents, winstEnVerlies.resultCents, balans.assetsCents, btwOverzicht.totalCents, btwOverzicht.due5aCents]) {
+    for (const s of ['Jaaroverzicht 2026', 'Winst-en-verliesrekening', 'Balans per 31-12-2026', 'Btw per aangifteperiode', 'Resultaat lopend boekjaar']) expect(text).toContain(s);
+    for (const cents of [winstEnVerlies.revenueTotalCents, winstEnVerlies.expenseTotalCents, winstEnVerlies.resultCents, balans.assetsCents, btwOverzicht.totalCents, btwOverzicht.dueCents]) {
       expect(text).toContain(formatEuro(cents));
     }
     await expect(requestExport(T.ctx, { kind: 'year_overview_pdf' })).rejects.toMatchObject({ code: 'validation' });

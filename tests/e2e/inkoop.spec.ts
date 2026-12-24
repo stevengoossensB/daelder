@@ -47,8 +47,8 @@ test('purchase invoice from upload to booked journal entry, with a remembered su
   const file1 = generatedPdf();
   const id1 = await upload(page, file1, 'hosting-maart.pdf');
   await expect(page.getByTestId('extraction-succeeded')).toBeVisible();
-  await expect(page.getByLabel('Naam leverancier')).toHaveValue('Voorbeeld Hosting B.V.');
-  await expect(page.getByLabel('Btw-nummer leverancier')).toHaveValue('NL000099998B57');
+  await expect(page.getByLabel('Naam leverancier')).toHaveValue('Voorbeeld Hosting BV');
+  await expect(page.getByLabel('Btw-nummer leverancier')).toHaveValue('BE0123456749');
   await expect(page.getByLabel('Factuurnummer')).toHaveValue('VH-2026-0042');
   await expect(page.getByLabel('Factuurdatum')).toHaveValue('2026-03-02');
   await expect(page.getByLabel('Omschrijving', { exact: true })).toHaveValue('Hosting maart 2026');
@@ -62,15 +62,15 @@ test('purchase invoice from upload to booked journal entry, with a remembered su
   expect(Number(before[0]!.n)).toBe(0);
 
   // Create the supplier from the extraction, choose the account, book
-  await page.getByLabel('Kostenrekening regel 1').selectOption({ label: '4220 Hosting en domeinen' });
+  await page.getByLabel('Kostenrekening regel 1').selectOption({ label: '612400 Hosting en domeinen' });
   await page.getByRole('button', { name: 'Boeken' }).click();
   await expect(page.getByTestId('journal-entry')).toBeVisible({ timeout: 20_000 });
 
   // Journal entry in the UI
   await expect(page.getByTestId('journal-entry').getByTestId('journal-line')).toHaveCount(3);
   expect(await journalLine(page, 'Hosting en domeinen')).toEqual({ debit: 'EUR 100,00', credit: '' });
-  expect(await journalLine(page, 'Te vorderen btw')).toEqual({ debit: 'EUR 21,00', credit: '' });
-  expect(await journalLine(page, 'Crediteuren')).toEqual({ debit: '', credit: 'EUR 121,00' });
+  expect(await journalLine(page, '411000')).toEqual({ debit: 'EUR 21,00', credit: '' });
+  expect(await journalLine(page, '440000')).toEqual({ debit: '', credit: 'EUR 121,00' });
   await expect(page.getByTestId('open-amount')).toHaveText('EUR 121,00');
 
   // Journal entry in the database: balanced, exactly these amounts
@@ -86,8 +86,8 @@ test('purchase invoice from upload to booked journal entry, with a remembered su
   const id2 = await upload(page, generatedPdf(), 'hosting-april.pdf');
   expect(id2).not.toBe(id1);
   await expect(page.getByTestId('extraction-succeeded')).toBeVisible();
-  await expect(page.getByLabel('Leverancier', { exact: true }).locator('option:checked')).toHaveText('Voorbeeld Hosting B.V.');
-  await expect(page.getByLabel('Kostenrekening regel 1').locator('option:checked')).toHaveText('4220 Hosting en domeinen');
+  await expect(page.getByLabel('Leverancier', { exact: true }).locator('option:checked')).toHaveText('Voorbeeld Hosting BV');
+  await expect(page.getByLabel('Kostenrekening regel 1').locator('option:checked')).toHaveText('612400 Hosting en domeinen');
   const second = await ownerQuery<{ n: string }>('select count(*)::text as n from journal_entries where purchase_document_id = $1', [id2]);
   expect(Number(second[0]!.n)).toBe(0);
 

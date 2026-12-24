@@ -6,7 +6,7 @@ import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { getSalesInvoicePdf } from '../../src/services/sales-invoices';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
 // PLAN.md 8, fase 3: the sales tools with the real MCP client; a token of A never reads or changes B.
@@ -45,7 +45,7 @@ beforeAll(async () => {
   B = await createTenant('MCP Verkoop B');
   await completeSeller(A.ctx);
   await completeSeller(B.ctx);
-  b.contact = (await dutchCustomer(B.ctx, { companyName: 'Geheime klant van B' })).id;
+  b.contact = (await belgianCustomer(B.ctx, { companyName: 'Geheime klant van B' })).id;
   b.invoice = (await finalInvoice(B.ctx, b.contact)).id;
   b.pdf = (await getSalesInvoicePdf(B.ctx, b.invoice)).documentId!;
   b.product = (await asOwner<{ id: string }>(
@@ -108,13 +108,13 @@ describe('sales flow via MCP', () => {
     const contact = await call<{ id: string; vatId: string }>(client, 'create_contact', {
       company_name: 'MCP Klant BV',
       address_line1: 'Dorpsstraat 1',
-      postal_code: '1234 AB',
-      city: 'Delft',
-      vat_id: 'NL999999999B01',
+      postal_code: '2000',
+      city: 'Antwerpen',
+      vat_id: 'BE0876543270',
       idempotency_key: 'contact-1',
     });
-    expect(contact.vatId).toBe('NL999999999B01');
-    expect((await call<{ id: string }>(client, 'create_contact', { company_name: 'MCP Klant BV', address_line1: 'Dorpsstraat 1', postal_code: '1234 AB', city: 'Delft', vat_id: 'NL999999999B01', idempotency_key: 'contact-1' })).id).toBe(contact.id);
+    expect(contact.vatId).toBe('BE0876543270');
+    expect((await call<{ id: string }>(client, 'create_contact', { company_name: 'MCP Klant BV', address_line1: 'Dorpsstraat 1', postal_code: '2000', city: 'Antwerpen', vat_id: 'BE0876543270', idempotency_key: 'contact-1' })).id).toBe(contact.id);
     expect(await callError(client, 'create_contact', { company_name: 'Ander', idempotency_key: 'contact-1' })).toMatch(/conflict/);
     await call(client, 'update_contact', { id: contact.id, city: 'Leiden', idempotency_key: 'contact-1-city' });
     expect((await call<{ city: string }>(client, 'get_contact', { id: contact.id })).city).toBe('Leiden');

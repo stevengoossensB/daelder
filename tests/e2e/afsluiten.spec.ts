@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { draftInvoice, bookInvoice, prepareInvoicing } from './bookkeeping';
+import { vatPeriod } from '../../src/core/periods';
 import { ownerDb } from '../../src/db/admin';
 import { reopenPeriod } from '../../src/services/reopen';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
@@ -17,24 +18,24 @@ test('close a VAT quarter, get refused on a new invoice in it, and post a memori
 
   // Close Q1 through the UI, with the confirmation
   await page.goto(`/rapporten/periodes?jaar=${YEAR}`);
-  await expect(page.getByTestId('quarter-status-1')).toHaveText('Open');
-  await expect(page.getByTestId('quarter-payable-1')).toHaveText('EUR 42,00');
-  await page.getByTestId('close-quarter-1').click();
-  await expect(page.getByTestId('close-quarter-confirm-1')).toContainText('Dit kan in de app niet ongedaan worden gemaakt');
-  await page.getByRole('button', { name: 'Ja, kwartaal afsluiten' }).click();
-  await expect(page.getByTestId('quarter-status-1')).toHaveText('Btw afgesloten', { timeout: 20_000 });
-  await expect(page.getByTestId('close-quarter-1')).toHaveCount(0);
+  await expect(page.getByTestId('period-status-k1')).toHaveText('Open');
+  await expect(page.getByTestId('period-payable-k1')).toHaveText('EUR 42,00');
+  await page.getByTestId('close-period-k1').click();
+  await expect(page.getByTestId('close-period-confirm-k1')).toContainText('Dit kan in de app niet ongedaan worden gemaakt');
+  await page.getByRole('button', { name: 'Ja, periode afsluiten' }).click();
+  await expect(page.getByTestId('period-status-k1')).toHaveText('Btw afgesloten', { timeout: 20_000 });
+  await expect(page.getByTestId('close-period-k1')).toHaveCount(0);
   // Filing date: set once, after the end of the quarter
-  await page.getByTestId('set-filed-on-1').click();
+  await page.getByTestId('set-filed-on-k1').click();
   await page.getByLabel('Aangifte ingediend op').fill(`${YEAR}-03-15`);
   await page.getByRole('button', { name: 'Vastleggen' }).click();
-  await expect(page.getByTestId('filed-on-form-1').getByTestId('form-error')).toContainText(/kwartaal/i);
+  await expect(page.getByTestId('filed-on-form-k1').getByTestId('form-error')).toContainText(/afloop/i);
   await page.getByLabel('Aangifte ingediend op').fill(`${YEAR}-04-15`);
   await page.getByRole('button', { name: 'Vastleggen' }).click();
-  await expect(page.getByTestId('quarter-1')).toContainText(`aangifte gedaan op 15-04-${YEAR}`, { timeout: 20_000 });
-  await expect(page.getByTestId('set-filed-on-1')).toHaveCount(0);
+  await expect(page.getByTestId('period-k1')).toContainText(`aangifte gedaan op 15-04-${YEAR}`, { timeout: 20_000 });
+  await expect(page.getByTestId('set-filed-on-k1')).toHaveCount(0);
   // The next quarter is open and may be closed now (it has ended, nothing is blocking it)
-  await expect(page.getByTestId('quarter-status-2')).toHaveText('Open');
+  await expect(page.getByTestId('period-status-k2')).toHaveText('Open');
 
   // A new invoice with VAT in the closed quarter is refused, in Dutch
   await draftInvoice(page, `${YEAR}-03-10`);
@@ -48,9 +49,9 @@ test('close a VAT quarter, get refused on a new invoice in it, and post a memori
   await page.goto('/memoriaal/nieuw');
   await page.getByLabel('Datum', { exact: true }).fill(today);
   await page.getByLabel('Omschrijving', { exact: true }).fill('Correctie privestorting');
-  await page.getByLabel('Rekening regel 1').selectOption({ label: '0500 - Eigen vermogen' });
+  await page.getByLabel('Rekening regel 1').selectOption({ label: '100000 - Kapitaal' });
   await page.getByLabel('Debet regel 1').fill('50,00');
-  await page.getByLabel('Rekening regel 2').selectOption({ label: '0510 - Privéstortingen' });
+  await page.getByLabel('Rekening regel 2').selectOption({ label: '489100 - Rekening-courant bestuurder' });
   await page.getByLabel('Credit regel 2').fill('50,00');
   await expect(page.getByTestId('total-debit')).toHaveText('EUR 50,00');
   await expect(page.getByTestId('total-credit')).toHaveText('EUR 50,00');
@@ -95,9 +96,9 @@ test('a quarter reopened with the script is open again on the screen, with who, 
   await registerAndSignIn(page, registrationPath, administration);
   await page.goto(`/rapporten/periodes?jaar=${YEAR}`);
   const close = async () => {
-    await page.getByTestId('close-quarter-1').click();
-    await page.getByRole('button', { name: 'Ja, kwartaal afsluiten' }).click();
-    await expect(page.getByTestId('quarter-status-1')).toHaveText('Btw afgesloten', { timeout: 20_000 });
+    await page.getByTestId('close-period-k1').click();
+    await page.getByRole('button', { name: 'Ja, periode afsluiten' }).click();
+    await expect(page.getByTestId('period-status-k1')).toHaveText('Btw afgesloten', { timeout: 20_000 });
   };
   await close();
   await expect(page.getByTestId('reopenings')).toHaveCount(0);
@@ -105,13 +106,13 @@ test('a quarter reopened with the script is open again on the screen, with who, 
   const [adm] = await ownerQuery<{ id: string }>('select id from administrations where name = $1', [administration]);
   const { db, close: closeDb } = ownerDb(process.env.DATABASE_OWNER_URL!);
   try {
-    await reopenPeriod(db, { administrationId: adm!.id, email, reason: 'Bon vergeten', target: { kind: 'quarter', year: YEAR, quarter: 1 }, notFiled: true }, { confirm: true });
+    await reopenPeriod(db, { administrationId: adm!.id, email, reason: 'Bon vergeten', target: { kind: 'vat', period: vatPeriod('quarter', YEAR, 1) }, notFiled: true }, { confirm: true });
   } finally {
     await closeDb();
   }
   await page.reload();
-  await expect(page.getByTestId('quarter-status-1')).toHaveText('Open');
-  await expect(page.getByTestId('quarter-1').getByTestId('reopenings')).toContainText(/Heropend op \d\d-\d\d-\d{4} door E2E .*Reden: Bon vergeten/);
+  await expect(page.getByTestId('period-status-k1')).toHaveText('Open');
+  await expect(page.getByTestId('period-k1').getByTestId('reopenings')).toContainText(/Heropend op \d\d-\d\d-\d{4} door E2E .*Reden: Bon vergeten/);
   await close();
-  await expect(page.getByTestId('quarter-1').getByTestId('reopenings')).toContainText('Bon vergeten');
+  await expect(page.getByTestId('period-k1').getByTestId('reopenings')).toContainText('Bon vergeten');
 });

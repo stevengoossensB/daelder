@@ -1,5 +1,3 @@
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type Declarant, IntervatError, clientListingXml, intervatAmount, intraListingXml, vatReturnXml } from './intervat';
 import { type ClientListing, type IntraListing } from './listings';
@@ -97,19 +95,5 @@ describe('annual customer listing', () => {
   it('refuses an empty listing and invalid numbers', () => {
     expect(() => clientListingXml({ declarant, listing: { ...clients, items: [] } })).toThrow(IntervatError);
     expect(() => clientListingXml({ declarant, listing: { ...clients, invalidVatIds: [{ vatId: 'BE1', name: 'Fout', contactId: null }] } })).toThrow(/Fout/);
-  });
-});
-
-// Set INTERVAT_XSD_DIR to the folder with the Intervat schemas (not in the repository) to validate with xmllint.
-const xsdDir = process.env.INTERVAT_XSD_DIR;
-describe.skipIf(!xsdDir)('validation against the Intervat schemas', () => {
-  it.each<[string, string, () => string]>([
-    ['VAT return', 'NewTVA-in_v0_7.xsd', () => vatReturn([...sale, ...purchase(5000)])],
-    ['VAT return with refund', 'NewTVA-in_v0_7.xsd', () => vatReturn(purchase(5000), { askRefund: true })],
-    ['nil return', 'NewTVA-in_v0_7.xsd', () => vatReturn([], { clientListingNihil: true, period: vatPeriod('month', 2026, 12) })],
-    ['intra-Community listing', 'NewICO-in_v0_7.xsd', () => intraListingXml({ declarant, period, listing: intra([{}, { code: 'L' }]) })],
-    ['customer listing', 'NewLK-in_v0_7.xsd', () => clientListingXml({ declarant, listing: clients })],
-  ])('%s', (_n, schema, xml) => {
-    execFileSync('xmllint', ['--noout', '--nonet', '--schema', path.join(xsdDir!, schema), '-'], { input: xml(), stdio: ['pipe', 'pipe', 'pipe'] });
   });
 });

@@ -5,7 +5,7 @@ import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { createManualEntryDraft, getManualEntry, listManualEntries, postManualEntry } from '../../src/services/manual-entries';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
 // PLAN.md 8, fase 6: create_manual_entry_draft with the real MCP client. Posting a memoriaal and
@@ -45,7 +45,7 @@ beforeAll(async () => {
   b.costs = await accountId(B.administrationId, '612000');
   b.draft = (await createManualEntryDraft(B.ctx, { date: '2026-05-01', description: 'Concept van B', lines: [{ ledgerAccountId: b.costs, amountCents: 100 }] })).id;
   await completeSeller(B.ctx);
-  b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx)).id)).id;
+  b.invoice = (await finalInvoice(B.ctx, (await belgianCustomer(B.ctx)).id)).id;
 });
 
 afterAll(async () => {

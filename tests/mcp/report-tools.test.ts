@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ownerDb } from '../../src/db/admin';
 import { bookTestAdministration } from '../../src/db/seed';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
-import { closeVatQuarter } from '../../src/services/closing';
+import { vatPeriod } from '../../src/core/periods';
+import { closeVatPeriod } from '../../src/services/closing';
 import { readDocument } from '../../src/services/documents';
 import { reopenPeriod } from '../../src/services/reopen';
 import balans from '../fixtures/verwacht/balans.json';
@@ -12,7 +13,7 @@ import btwOverzicht from '../fixtures/verwacht/btw-overzicht.json';
 import winstEnVerlies from '../fixtures/verwacht/winst-en-verlies.json';
 import { accountId, asOwner, createTenant, ownerUrl } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 import { parseCsv, readZip } from '../helpers/zip';
 
@@ -61,7 +62,7 @@ beforeAll(async () => {
   }
   B = await createTenant('MCP Rapporten B');
   await completeSeller(B.ctx, 'Bedrijf B');
-  b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx, { companyName: 'Klant van B' })).id, { invoiceDate: '2026-02-10', amountCents: 55500 })).id;
+  b.invoice = (await finalInvoice(B.ctx, (await belgianCustomer(B.ctx, { companyName: 'Klant van B' })).id, { invoiceDate: '2026-02-10', amountCents: 55500 })).id;
   b.bank = await accountId(B.administrationId, '400000');
 });
 
@@ -76,13 +77,15 @@ describe('report tools with the real MCP client', () => {
     expect(READ_TOOLS.sort()).toEqual(
       [
         'get_balance_sheet',
+        'get_client_listing',
         'get_dashboard',
+        'get_intra_listing',
         'get_ledger_account_statement',
         'get_manual_entry',
         'get_period_status',
         'get_profit_and_loss',
         'get_trial_balance',
-        'get_vat_quarter',
+        'get_vat_period',
         'get_vat_report',
         'list_journal_entries',
         'list_manual_entries',
@@ -103,9 +106,9 @@ describe('report tools with the real MCP client', () => {
     const client = await connect(A, 'read');
     const { _toelichting, ...expected } = btwOverzicht;
     void _toelichting;
-    const vat = await call<{ rubrics: unknown; due5aCents: number; input5bCents: number; totalCents: number; labels: Record<string, string>; drillDown: unknown }>(client, 'get_vat_report', { year: 2026, quarter: 1 });
-    expect({ rubrics: vat.rubrics, due5aCents: vat.due5aCents, input5bCents: vat.input5bCents, totalCents: vat.totalCents }).toEqual(expected);
-    expect(vat.labels['5b']).toBe('Voorbelasting');
+    const vat = await call<{ grids: unknown; dueCents: number; deductibleCents: number; totalCents: number; labels: Record<string, string>; drillDown: unknown }>(client, 'get_vat_report', { year: 2026, quarter: 1 });
+    expect({ grids: vat.grids, dueCents: vat.dueCents, deductibleCents: vat.deductibleCents, totalCents: vat.totalCents }).toEqual(expected);
+    expect(vat.labels['59']).toBe('Aftrekbare btw');
     expect(vat.drillDown).toBeNull();
     const pl = await call<{ revenue: { code: string; amountCents: number }[]; expenses: { code: string; amountCents: number }[]; resultCents: number }>(client, 'get_profit_and_loss', { from: '2026-01-01', to: '2026-03-31' });
     expect({ revenue: toRecord(pl.revenue), expenses: toRecord(pl.expenses), resultCents: pl.resultCents }).toEqual({ revenue: winstEnVerlies.revenue, expenses: winstEnVerlies.expenses, resultCents: winstEnVerlies.resultCents });
@@ -114,16 +117,16 @@ describe('report tools with the real MCP client', () => {
     await client.close();
   });
 
-  it('get_vat_report drills down to the journal lines of a rubric, paged; they add up to the rubric', async () => {
+  it('get_vat_report drills down to the journal lines of a grid, paged; they add up to the grid', async () => {
     const client = await connect(A);
     type Drill = { drillDown: { totalReportedCents: number; items: { reportedCents: number; vatRubric: string; entryDescription: string }[]; nextCursor: string | null } };
-    const first = await call<Drill>(client, 'get_vat_report', { year: 2026, quarter: 1, drill_down_rubric: '1a', limit: 3 });
-    expect(first.drillDown.items).toHaveLength(3);
-    expect(first.drillDown.totalReportedCents).toBe(btwOverzicht.rubrics['1a'].baseCents + btwOverzicht.rubrics['1a'].vatCents);
-    const rest = await call<Drill>(client, 'get_vat_report', { year: 2026, quarter: 1, drill_down_rubric: '1a', limit: 100, cursor: first.drillDown.nextCursor });
+    const first = await call<Drill>(client, 'get_vat_report', { year: 2026, quarter: 1, drill_down_grid: '03', limit: 2 });
+    expect(first.drillDown.items).toHaveLength(2);
+    expect(first.drillDown.totalReportedCents).toBe(btwOverzicht.grids['03']);
+    const rest = await call<Drill>(client, 'get_vat_report', { year: 2026, quarter: 1, drill_down_grid: '03', limit: 100, cursor: first.drillDown.nextCursor });
     expect([...first.drillDown.items, ...rest.drillDown.items].reduce((a, l) => a + l.reportedCents, 0)).toBe(first.drillDown.totalReportedCents);
-    const vat = await call<Drill>(client, 'get_vat_report', { year: 2026, quarter: 1, drill_down_rubric: '4b', drill_down_component: 'vat' });
-    expect(vat.drillDown.totalReportedCents).toBe(btwOverzicht.rubrics['4b'].vatCents);
+    const vat = await call<Drill>(client, 'get_vat_report', { year: 2026, quarter: 1, drill_down_grid: '55' });
+    expect(vat.drillDown.totalReportedCents).toBe(btwOverzicht.grids['55']);
     expect(await callError(client, 'get_vat_report', { year: 2026, quarter: 5 })).toMatch(/quarter|Invalid|validation/i);
     expect(await callError(client, 'get_vat_report', { from: '2026-03-01', to: '2026-01-01' })).toMatch(/validation/);
     await client.close();
@@ -158,32 +161,40 @@ describe('report tools with the real MCP client', () => {
 
   it('get_dashboard and get_period_status', async () => {
     const client = await connect(A);
-    const d = await call<{ vat: { quarter: number; totalCents: number; returnDueDate: string }; sales: { openCount: number } }>(client, 'get_dashboard', { date: '2026-03-15' });
-    expect(d.vat).toMatchObject({ quarter: 1, totalCents: btwOverzicht.totalCents, returnDueDate: '2026-04-30' });
-    const s = await call<{ yearClosed: unknown; quarters: { vatLocked: boolean; returnDueDate: string }[] }>(client, 'get_period_status', { year: 2026 });
+    const d = await call<{ vat: { kind: string; number: number; totalCents: number; returnDueDate: string }; sales: { openCount: number } }>(client, 'get_dashboard', { date: '2026-03-15' });
+    expect(d.vat).toMatchObject({ kind: 'quarter', number: 1, totalCents: btwOverzicht.totalCents, returnDueDate: '2026-04-27' });
+    const s = await call<{ yearClosed: unknown; periods: { vatLocked: boolean; returnDueDate: string }[] }>(client, 'get_period_status', { year: 2026 });
     expect(s.yearClosed).toBeNull();
-    expect(s.quarters.map((q) => [q.vatLocked, q.returnDueDate])).toEqual([
-      [false, '2026-04-30'],
-      [false, '2026-07-31'],
-      [false, '2026-10-31'],
-      [false, '2027-01-31'],
+    expect(s.periods.map((q) => [q.vatLocked, q.returnDueDate])).toEqual([
+      [false, '2026-04-27'],
+      [false, '2026-07-25'],
+      [false, '2026-10-25'],
+      [false, '2027-01-25'],
     ]);
     // Reopening is a script only; its history is visible here.
     expect(s).toMatchObject({ reopenings: [] });
     const R = await createTenant('MCP heropend BV');
-    await closeVatQuarter(R.ctx, { year: 2024, quarter: 1 });
+    await closeVatPeriod(R.ctx, { year: 2024, quarter: 1 });
     const { db, close } = ownerDb(ownerUrl());
     try {
-      await reopenPeriod(db, { administrationId: R.administrationId, email: `${R.userId}@example.test`, reason: 'Te vroeg afgesloten', target: { kind: 'quarter', year: 2024, quarter: 1 }, notFiled: true }, { confirm: true });
+      await reopenPeriod(db, { administrationId: R.administrationId, email: `${R.userId}@example.test`, reason: 'Te vroeg afgesloten', target: { kind: 'vat', period: vatPeriod('quarter', 2024, 1) }, notFiled: true }, { confirm: true });
     } finally {
       await close();
     }
     const reopened = await connect(R);
     expect(await call(reopened, 'get_period_status', { year: 2024 })).toMatchObject({
-      quarters: [{ vatLocked: false, vatReturn: null }, {}, {}, {}],
-      reopenings: [{ kind: 'quarter', quarter: 1, reopenedBy: 'MCP heropend BV', reason: 'Te vroeg afgesloten' }],
+      periods: [{ vatLocked: false, vatReturn: null }, {}, {}, {}],
+      reopenings: [{ kind: 'vat', label: 'kwartaal 1 2024', reopenedBy: 'MCP heropend BV', reason: 'Te vroeg afgesloten' }],
     });
     await reopened.close();
+    await client.close();
+  });
+
+  it('get_intra_listing and get_client_listing', async () => {
+    const client = await connect(A);
+    // The bookings of the test administration have no contacts: the amount is there, the VAT number is missing.
+    expect(await call(client, 'get_intra_listing', { year: 2026, quarter: 1 })).toMatchObject({ totalCents: btwOverzicht.grids['44'], missingVatIdCents: btwOverzicht.grids['44'] });
+    expect(await call(client, 'get_client_listing', { year: 2026 })).toMatchObject({ year: 2026, items: [], belowThreshold: 0 });
     await client.close();
   });
 
@@ -202,6 +213,8 @@ describe('report tools with the real MCP client', () => {
     const lines = parseCsv(readZip((await readDocument(A.ctx, exp.id)).bytes).get('journal_lines.csv')!.toString('utf8'));
     expect(lines.rows).toHaveLength(Number((await asOwner<{ n: number }>('select count(*)::int as n from journal_lines where administration_id = $1', [A.administrationId])).rows[0]!.n));
     expect(await callError(client, 'request_export', { kind: 'year_overview_pdf', idempotency_key: 'exp-2' })).toMatch(/validation/);
+    // A file for Intervat over a period that is still open is refused with the reason.
+    expect(await callError(client, 'request_export', { kind: 'intervat_vat_return', year: 2026, quarter: 1, idempotency_key: 'exp-3' })).toMatch(/Sluit eerst kwartaal 1 2026 af/);
     // The export is audited with its source.
     const audit = await asOwner<{ source: string; action: string }>('select source, action from audit_log where administration_id = $1 and entity_id = $2', [A.administrationId, exp.id]);
     expect(audit.rows).toEqual([{ source: 'mcp', action: 'export.request' }]);
@@ -217,8 +230,8 @@ describe('report tools: a token of A never reads B', () => {
     expect(await callError(client, 'get_ledger_account_statement', { ledger_account_id: b.bank, year: 2026 })).toMatch(/not_found/);
     expect((await call<{ items: unknown[] }>(client, 'list_journal_entries', { ledger_account_id: b.bank })).items).toEqual([]);
     expect((await call<{ items: unknown[] }>(client, 'list_journal_entries', { source_type: 'sales_invoice' })).items).toEqual([]);
-    const vat = await call<{ rubrics: { '1a': { baseCents: number } } }>(client, 'get_vat_report', { year: 2026, quarter: 1 });
-    expect(vat.rubrics['1a'].baseCents).toBe(btwOverzicht.rubrics['1a'].baseCents);
+    const vat = await call<{ grids: { '03': number } }>(client, 'get_vat_report', { year: 2026, quarter: 1 });
+    expect(vat.grids['03']).toBe(btwOverzicht.grids['03']);
     const writer = await connect(A, 'read write');
     const exp = await call<{ id: string }>(writer, 'request_export', { kind: 'tables_csv', idempotency_key: 'exp-iso' });
     await writer.close();
@@ -234,13 +247,15 @@ describe('report tools: a token of A never reads B', () => {
     const client = await connect({ userId: A.userId, administrationId: B.administrationId });
     const args: Record<string, Record<string, unknown>> = {
       get_vat_report: { year: 2026 },
+      get_intra_listing: { year: 2026, quarter: 1 },
+      get_client_listing: { year: 2026 },
       get_profit_and_loss: { year: 2026 },
       get_balance_sheet: { date: '2026-12-31' },
       get_ledger_account_statement: { ledger_account_id: b.bank, year: 2026 },
       get_period_status: { year: 2026 },
       get_trial_balance: { year: 2026 },
       get_manual_entry: { id: '00000000-0000-7000-8000-000000000000' },
-      get_vat_quarter: { year: 2026, quarter: 1 },
+      get_vat_period: { year: 2026, quarter: 1 },
     };
     for (const name of READ_TOOLS) {
       const res = await client.callTool({ name, arguments: args[name] ?? {} });

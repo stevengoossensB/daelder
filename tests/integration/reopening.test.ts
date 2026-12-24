@@ -8,17 +8,16 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ownerDb } from '../../src/db/admin';
 import { MANIFEST_VERSION, requireRecentBackup, sha256 } from '../../src/db/backup';
+import { vatPeriod } from '../../src/core/periods';
 import { bookBankTransaction, importBankFile, listBankTransactions } from '../../src/services/bank';
-import { closeFiscalYear, closeVatQuarter, getVatQuarter, listFiscalYearClosings, listVatReturns, setVatReturnFiledOn } from '../../src/services/closing';
+import { closeFiscalYear, closeVatPeriod, getVatPeriod, listFiscalYearClosings, listVatReturns, setVatReturnFiledOn } from '../../src/services/closing';
 import { reverseJournalEntry } from '../../src/services/journal';
 import { createManualEntryDraft, postManualEntry } from '../../src/services/manual-entries';
 import { type ReopenInput, reopenInTransaction, reopenPeriod } from '../../src/services/reopen';
 import { getBalanceSheet, getPeriodStatus, getProfitAndLoss, getTrialBalance, getVatReport, getYearOverview } from '../../src/services/reports';
 import { ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, inAppTransaction, ownerUrl, vatCodeId } from '../helpers/db';
-import { importAuditfile } from '../helpers/ledger-import';
-import { miniXaf } from '../helpers/mini-xaf';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 
 // docs/voorstel-heropenen.md: reopening a fiscal year or a VAT quarter as the owner role. Nothing in the
 // ledger is changed or removed: the closing entry is reversed and the lock is marked as released.
@@ -61,14 +60,14 @@ async function balance(t: Tenant, code: string, to = '2024-12-31'): Promise<numb
 }
 
 async function closeQuarters(t: Tenant, year: number, quarters = [1, 2, 3, 4]) {
-  for (const quarter of quarters) await closeVatQuarter(t.ctx, { year, quarter });
+  for (const quarter of quarters) await closeVatPeriod(t.ctx, { year, quarter });
 }
 
 /** An administration with a 2024 that has revenue, VAT, bank and private bookings; nothing closed yet. */
 async function bookedYear(name: string): Promise<Tenant> {
   const t = await createTenant(name);
   await completeSeller(t.ctx);
-  const customer = await dutchCustomer(t.ctx);
+  const customer = await belgianCustomer(t.ctx);
   const invoice = await finalInvoice(t.ctx, customer.id, { invoiceDate: '2024-02-10', amountCents: 100099 });
   const imp = await importBankFile(t.ctx, { filename: 'bank.csv', bytes: ingCsv(IBAN, BANK) });
   const txs = (await listBankTransactions(t.ctx, { bankAccountId: imp.bankAccountId, status: 'all' })).items;
@@ -141,8 +140,8 @@ describe('reopening a fiscal year', () => {
   it('the year is open again, its VAT quarters stay closed, and the reports agree', async () => {
     const s = await getPeriodStatus(T.ctx, { year: 2024 });
     expect(s.yearClosed).toBeNull();
-    expect(s.quarters.map((q) => [q.vatLocked, q.fullLocked])).toEqual(Array(4).fill([true, false]));
-    expect(s.reopenings).toEqual([expect.objectContaining({ kind: 'year', quarter: null, reason: 'Bankbestand december vergeten', reopenedBy: 'Heropenen jaar BV' })]);
+    expect(s.periods.map((q) => [q.vatLocked, q.fullLocked])).toEqual(Array(4).fill([true, false]));
+    expect(s.reopenings).toEqual([expect.objectContaining({ kind: 'year', label: 'boekjaar 2024', reason: 'Bankbestand december vergeten', reopenedBy: 'Heropenen jaar BV' })]);
     expect((await listFiscalYearClosings(T.ctx)).items).toEqual([]);
     const now = await reports(T);
     // The closing entry and its reversal are no result, and the VAT did not change.
@@ -214,14 +213,6 @@ describe('conditions for reopening a year', () => {
     await expect(closeFiscalYear(T.ctx, { year: 2024 })).resolves.toMatchObject({ year: 2024 });
   });
 
-  it('never an imported year (B33), also not with raw SQL as the owner', async () => {
-    const T = await createTenant('Import BV');
-    await importAuditfile(T.ctx, miniXaf({ startDate: '2025-01-01', opening: [['1300', 2000], ['100000', -2000]], txs: [{ date: '2025-04-10', lines: [['1300', 10000, 'A'], ['700000', -10000]] }] }), 'heropenen.xaf');
-    await closeFiscalYear(T.ctx, { year: 2025 });
-    await expect(reopen(T, { kind: 'year', year: 2025 })).rejects.toThrow(/geïmporteerd/);
-    await expect(asOwner(`update fiscal_year_closings set reopened_at = now(), reopened_by_user_id = $2, reopen_reason = 'x' where administration_id = $1`, [T.administrationId, T.userId])).rejects.toThrow(/imported ledger history/);
-  });
-
   it('needs a reason, an owner of this administration, and refuses a full lock that is not a year closing', async () => {
     const T = await createTenant('Voorwaarden BV');
     const viewer = await createTenant('Kijker', 'viewer');
@@ -260,61 +251,60 @@ describe('reopening a VAT quarter', () => {
   });
 
   it('needs the confirmation that the return was not filed, and only the last closed quarter', async () => {
-    await expect(reopen(T, { kind: 'quarter', year: 2024, quarter: 2 })).rejects.toThrow(/--not-filed/);
-    await expect(reopen(T, { kind: 'quarter', year: 2024, quarter: 1 }, { notFiled: true })).rejects.toThrow(/eerst Q2 2024/);
-    await expect(reopen(T, { kind: 'quarter', year: 2024, quarter: 3 }, { notFiled: true })).rejects.toThrow(/niet afgesloten/);
+    await expect(reopen(T, { kind: 'vat', period: vatPeriod('quarter', 2024, 2) })).rejects.toThrow(/--not-filed/);
+    await expect(reopen(T, { kind: 'vat', period: vatPeriod('quarter', 2024, 1) }, { notFiled: true })).rejects.toThrow(/eerst kwartaal 2 2024/);
+    await expect(reopen(T, { kind: 'vat', period: vatPeriod('quarter', 2024, 3) }, { notFiled: true })).rejects.toThrow(/niet afgesloten/);
   });
 
   it('puts the VAT back on its accounts, keeps the old return, and the quarter closes again with a new one', async () => {
-    const first = await getVatQuarter(T.ctx, { year: 2024, quarter: 1 });
+    const first = await getVatPeriod(T.ctx, { year: 2024, quarter: 1 });
     const report = await getVatReport(T.ctx, { year: 2024, quarter: 1 });
     const settled = await balance(T, '451200');
-    await reopen(T, { kind: 'quarter', year: 2024, quarter: 2 }, { notFiled: true });
-    await reopen(T, { kind: 'quarter', year: 2024, quarter: 1 }, { notFiled: true });
-    for (const [code, cents] of [['451000', -21021], ['451200', 0], ['4930', 0]] as const) expect(await balance(T, code), code).toBe(cents);
+    await reopen(T, { kind: 'vat', period: vatPeriod('quarter', 2024, 2) }, { notFiled: true });
+    await reopen(T, { kind: 'vat', period: vatPeriod('quarter', 2024, 1) }, { notFiled: true });
+    for (const [code, cents] of [['451000', -21021], ['451200', 0]] as const) expect(await balance(T, code), code).toBe(cents);
 
-    const open = await getVatQuarter(T.ctx, { year: 2024, quarter: 1 });
-    expect(open).toMatchObject({ closed: false, canClose: true, vatReturnId: null, payableCents: first.payableCents, roundingCents: first.roundingCents });
+    const open = await getVatPeriod(T.ctx, { year: 2024, quarter: 1 });
+    expect(open).toMatchObject({ closed: false, canClose: true, vatReturnId: null, payableCents: first.payableCents });
     expect(await getVatReport(T.ctx, { year: 2024, quarter: 1 })).toEqual(report);
     expect((await listVatReturns(T.ctx)).items).toEqual([]);
     // The filing date of the expired return cannot be set any more.
     await expect(setVatReturnFiledOn(T.ctx, { vatReturnId: first.vatReturnId!, filedOn: '2024-04-20' })).rejects.toThrow(/niet gevonden/);
 
     // A second invoice in the quarter, then close again.
-    await finalInvoice(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Tweede Klant BV' })).id, { invoiceDate: '2024-03-20', amountCents: 10000 });
-    const again = await closeVatQuarter(T.ctx, { year: 2024, quarter: 1 });
+    await finalInvoice(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Tweede Klant BV' })).id, { invoiceDate: '2024-03-20', amountCents: 10000 });
+    const again = await closeVatPeriod(T.ctx, { year: 2024, quarter: 1 });
     expect(again.vatReturnId).not.toBe(first.vatReturnId);
-    expect(again.payableCents).toBe(23100);
-    expect((await getVatQuarter(T.ctx, { year: 2024, quarter: 1 })).journalEntryId).toBe(again.journalEntryId);
+    expect(again.payableCents).toBe(23121);
+    expect((await getVatPeriod(T.ctx, { year: 2024, quarter: 1 })).journalEntryId).toBe(again.journalEntryId);
     expect(await balance(T, '451000')).toBe(0);
     expect(await balance(T, '451200')).toBe(settled - 2100);
     const s = await getPeriodStatus(T.ctx, { year: 2024 });
-    expect(s.quarters[0]).toMatchObject({ vatLocked: true, vatReturn: { id: again.vatReturnId, payableCents: 23100 } });
-    expect(s.reopenings.map((r) => [r.kind, r.quarter])).toEqual([['quarter', 2], ['quarter', 1]]);
+    expect(s.periods[0]).toMatchObject({ vatLocked: true, vatReturn: { id: again.vatReturnId, payableCents: 23121 } });
+    expect(s.reopenings.map((r) => [r.kind, r.label])).toEqual([['vat', 'kwartaal 2 2024'], ['vat', 'kwartaal 1 2024']]);
   });
 
-  it('shows the bookings on Btw-afdracht after the quarter: a payment means the return was filed', async () => {
+  it('shows the bookings on Btw-rekening after the quarter: a payment means the return was filed', async () => {
     const d = await createManualEntryDraft(T.ctx, {
       date: '2024-04-25',
       description: 'Betaling btw Q1',
       lines: [
-        { ledgerAccountId: await accountId(T.administrationId, '451200'), amountCents: 23100 },
-        { ledgerAccountId: await accountId(T.administrationId, '100100'), amountCents: -23100 },
+        { ledgerAccountId: await accountId(T.administrationId, '451200'), amountCents: 23121 },
+        { ledgerAccountId: await accountId(T.administrationId, '100100'), amountCents: -23121 },
       ],
     });
     await postManualEntry(T.ctx, { id: d.id });
-    const r = await reopen(T, { kind: 'quarter', year: 2024, quarter: 1 }, { confirm: false });
+    const r = await reopen(T, { kind: 'vat', period: vatPeriod('quarter', 2024, 1) }, { confirm: false });
     expect(r.notes[0]).toMatch(/--not-filed/);
-    expect(r.settlementEntries).toEqual([expect.objectContaining({ date: '2024-04-25', description: 'Betaling btw Q1', amountCents: 23100 })]);
+    expect(r.settlementEntries).toEqual([expect.objectContaining({ date: '2024-04-25', description: 'Betaling btw Q1', amountCents: 23121 })]);
   });
 
   it('refuses a filed return and names the two routes, and the database refuses it too', async () => {
-    const { vatReturnId } = await getVatQuarter(T.ctx, { year: 2024, quarter: 1 });
+    const { vatReturnId } = await getVatPeriod(T.ctx, { year: 2024, quarter: 1 });
     await setVatReturnFiledOn(T.ctx, { vatReturnId: vatReturnId!, filedOn: '2024-04-20' });
-    const e = await reopen(T, { kind: 'quarter', year: 2024, quarter: 1 }, { notFiled: true }).catch((x: Error) => x.message);
+    const e = await reopen(T, { kind: 'vat', period: vatPeriod('quarter', 2024, 1) }, { notFiled: true }).catch((x: Error) => x.message);
     expect(e).toMatch(/ingediend op 20-04-2024/);
     expect(e).toMatch(/volgende aangifte/);
-    expect(e).toMatch(/suppletie/i);
     await expect(asOwner(`update vat_returns set reopened_at = now(), reopened_by_user_id = 'x', reopen_reason = 'x' where id = $1`, [vatReturnId])).rejects.toThrow(/filed VAT return cannot be reopened/);
   });
 
@@ -322,10 +312,10 @@ describe('reopening a VAT quarter', () => {
     const U = await createTenant('Eerst het jaar BV');
     await closeQuarters(U, 2024);
     await closeFiscalYear(U.ctx, { year: 2024 });
-    await expect(reopen(U, { kind: 'quarter', year: 2024, quarter: 4 }, { notFiled: true })).rejects.toThrow(/eerst boekjaar 2024/);
+    await expect(reopen(U, { kind: 'vat', period: vatPeriod('quarter', 2024, 4) }, { notFiled: true })).rejects.toThrow(/eerst boekjaar 2024/);
     await reopen(U, { kind: 'year', year: 2024 });
-    await expect(reopen(U, { kind: 'quarter', year: 2024, quarter: 4 }, { notFiled: true })).resolves.toMatchObject({ confirmed: true, reversal: null });
-    await expect(closeFiscalYear(U.ctx, { year: 2024 })).rejects.toThrow(/Q4 2024/);
+    await expect(reopen(U, { kind: 'vat', period: vatPeriod('quarter', 2024, 4) }, { notFiled: true })).resolves.toMatchObject({ confirmed: true, reversal: null });
+    await expect(closeFiscalYear(U.ctx, { year: 2024 })).rejects.toThrow(/kwartaal 4 2024/);
   });
 });
 
@@ -337,23 +327,23 @@ describe('year and quarter together', () => {
     const first = await closeFiscalYear(T.ctx, { year: 2024, idempotencyKey: key });
     const both = async () => {
       await reopen(T, { kind: 'year', year: 2024 });
-      await reopen(T, { kind: 'quarter', year: 2024, quarter: 4 }, { notFiled: true });
+      await reopen(T, { kind: 'vat', period: vatPeriod('quarter', 2024, 4) }, { notFiled: true });
     };
     await both();
     // The old answer to this key no longer holds.
     await expect(closeFiscalYear(T.ctx, { year: 2024, idempotencyKey: key })).rejects.toThrow(/nieuwe sleutel/);
-    await finalInvoice(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Decemberklant BV' })).id, { invoiceDate: '2024-12-10', amountCents: 5555 });
-    const q4 = await closeVatQuarter(T.ctx, { year: 2024, quarter: 4 });
-    // 55,55 x 21% = 11,67 (rounded per invoice); the return says 11.
-    expect(q4).toMatchObject({ payableCents: 1100, roundingCents: -67 });
+    await finalInvoice(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Decemberklant BV' })).id, { invoiceDate: '2024-12-10', amountCents: 5555 });
+    const q4 = await closeVatPeriod(T.ctx, { year: 2024, quarter: 4 });
+    // 55,55 x 21% = 11,67 (rounded per invoice); the return is exact.
+    expect(q4).toMatchObject({ payableCents: 1167 });
     const closed = await closeFiscalYear(T.ctx, { year: 2024 });
-    expect(closed.resultCents).toBe(first.resultCents + 5555 + 67);
-    for (const code of ['700000', '4930', '100200', '451000']) expect(await balance(T, code), code).toBe(0);
+    expect(closed.resultCents).toBe(first.resultCents + 5555);
+    for (const code of ['700000', '100200', '451000']) expect(await balance(T, code), code).toBe(0);
     expect(await balance(T, '100000')).toBe(-(closed.resultCents - 5000));
     const before = await reports(T);
     expect(before.balance).toMatchObject({ balanced: true, resultCents: 0 });
     await both();
-    await closeVatQuarter(T.ctx, { year: 2024, quarter: 4 });
+    await closeVatPeriod(T.ctx, { year: 2024, quarter: 4 });
     await closeFiscalYear(T.ctx, { year: 2024 });
     expect(await reports(T)).toEqual(before);
   });
@@ -407,7 +397,7 @@ describe('the database guards reopening', () => {
       [`update fiscal_year_closings set reopened_at = now(), reopened_by_user_id = 'x', reopen_reason = 'x'`, /permission denied/],
       [`update vat_returns set reopened_at = now(), reopened_by_user_id = 'x', reopen_reason = 'x'`, /Only the owner role/],
       [`insert into period_locks (administration_id, kind, start_date, end_date, released_at, released_by_user_id) values (app.current_administration_id(), 'full', '2030-01-01', '2030-12-31', now(), 'x')`, /cannot be created as released/],
-      [`insert into vat_returns (administration_id, period_start, period_end, rubrics, payable_cents, created_via, reopened_at, reopened_by_user_id, reopen_reason) values (app.current_administration_id(), '2030-01-01', '2030-03-31', '{}', 0, 'ui', now(), 'x', 'x')`, /cannot be created as reopened/],
+      [`insert into vat_returns (administration_id, period_start, period_end, grids, payable_cents, created_via, reopened_at, reopened_by_user_id, reopen_reason) values (app.current_administration_id(), '2030-01-01', '2030-03-31', '{}', 0, 'ui', now(), 'x', 'x')`, /cannot be created as reopened/],
       [`insert into fiscal_year_closings (administration_id, year, created_via, reopened_at, reopened_by_user_id, reopen_reason) values (app.current_administration_id(), 2030, 'ui', now(), 'x', 'x')`, /cannot be created as reopened/],
     ];
     for (const [q, message] of attempts) {
@@ -442,13 +432,13 @@ describe('the database guards reopening', () => {
     const mark = (c: pg.Client, start: string) => c.query(`update vat_returns set reopened_at = now(), reopened_by_user_id = 'x', reopen_reason = 'x' where administration_id = $1 and period_start = $2`, [adm, start]);
     expect((await ownerTx(async (c) => { await mark(c, '2024-01-01'); }))?.message).toMatch(/later quarter or its year is closed/);
     expect((await ownerTx(async (c) => { await mark(c, '2024-04-01'); }))?.message).toMatch(/release of its lock/);
-    await reopen(V, { kind: 'quarter', year: 2024, quarter: 2 }, { notFiled: true });
+    await reopen(V, { kind: 'vat', period: vatPeriod('quarter', 2024, 2) }, { notFiled: true });
     const release = (c: pg.Client) => c.query(`update period_locks set released_at = now(), released_by_user_id = 'x' where administration_id = $1 and start_date = '2024-01-01'`, [adm]);
     expect((await ownerTx(async (c) => { await mark(c, '2024-01-01'); await release(c); }))?.message).toMatch(/exact reversal/);
     await expect(
-      withOwner((db) => db.transaction((tx) => tx.transaction((sp) => reopenInTransaction(sp, { administrationId: adm, email: emailOf(V), reason: 'x', target: { kind: 'quarter', year: 2024, quarter: 1 }, notFiled: true })))),
+      withOwner((db) => db.transaction((tx) => tx.transaction((sp) => reopenInTransaction(sp, { administrationId: adm, email: emailOf(V), reason: 'x', target: { kind: 'vat', period: vatPeriod('quarter', 2024, 1) }, notFiled: true })))),
     ).rejects.toMatchObject({ cause: { message: expect.stringMatching(/only be made in the transaction/) } });
-    expect((await getVatQuarter(V.ctx, { year: 2024, quarter: 1 })).closed).toBe(true);
+    expect((await getVatPeriod(V.ctx, { year: 2024, quarter: 1 })).closed).toBe(true);
   });
 
   it('an earlier year stays closed while a later one is, also with raw SQL', async () => {
@@ -549,7 +539,7 @@ describe('the reopen script', () => {
     const args = ['--administration', T.administrationId, '--year', '2024', '--email', emailOf(T), '--reason', 'Bankbestand vergeten'];
     const show = await script(...args);
     expect(show).toMatchObject({ code: 0, out: expect.stringMatching(/Er is niets gewijzigd/) });
-    expect(show.out).toMatch(/8000 .*0,00.*-1\.000,99/);
+    expect(show.out).toMatch(/700000 .*0,00.*-1\.000,99/);
     await rm(work, { recursive: true, force: true });
     await mkdir(work);
     expect(await script(...args, '--confirm')).toMatchObject({ code: 1, out: expect.stringMatching(/backup/) });
@@ -565,7 +555,7 @@ describe('the reopen script', () => {
     const list = await script('--year', '2024', '--email', emailOf(T), '--reason', 'x');
     expect(list).toMatchObject({ code: 64, out: expect.stringContaining(T.administrationId) });
     expect(list.out.match(/[0-9a-f]{8}-[0-9a-f-]{27}/g)).toEqual([T.administrationId]);
-    expect((await script('--administration', T.administrationId, '--year', '2024', '--quarter', '2024-Q1', '--email', 'x', '--reason', 'x')).code).toBe(64);
-    expect((await script('--administration', T.administrationId, '--quarter', '2024-5', '--email', 'x', '--reason', 'x')).code).toBe(64);
+    expect((await script('--administration', T.administrationId, '--year', '2024', '--period', '2024-Q1', '--email', 'x', '--reason', 'x')).code).toBe(64);
+    expect((await script('--administration', T.administrationId, '--period', '2024-Q5', '--email', 'x', '--reason', 'x')).code).toBe(64);
   });
 });

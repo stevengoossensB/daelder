@@ -6,7 +6,7 @@ import { bookBankTransaction, createBankAccount, createBookingRule, importBankFi
 import { CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
 // PLAN.md 8, fase 5: the bank tools with the real MCP client, from import to a booked journal entry;
@@ -55,7 +55,7 @@ beforeAll(async () => {
   await bookBankTransaction(B.ctx, { id: b.booked, booking: { type: 'private' } });
   b.rule = (await createBookingRule(B.ctx, { name: 'Regel van B', matchField: 'description', matchValue: 'bestelling', action: 'private' })).id;
   await completeSeller(B.ctx);
-  b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx)).id)).id;
+  b.invoice = (await finalInvoice(B.ctx, (await belgianCustomer(B.ctx)).id)).id;
 });
 
 afterAll(async () => {
@@ -75,7 +75,7 @@ describe('bank tools with the real MCP client', () => {
   it('from import to a booked journal entry: import, suggestion, book, reverse', async () => {
     const client = await connect(A);
     await completeSeller(A.ctx);
-    const inv = await finalInvoice(A.ctx, (await dutchCustomer(A.ctx, { companyName: 'Klant Alfa B.V.' })).id);
+    const inv = await finalInvoice(A.ctx, (await belgianCustomer(A.ctx, { companyName: 'Klant Alfa B.V.' })).id);
     const file = ingCsv('NL13TEST0123456789', [{ date: '2026-06-20', amountCents: 12100, name: 'Klant Alfa B.V.', iban: 'NL02XBNK0000000001', description: `Factuur ${inv.number}` }]);
     // Adding a bank account is a setting: via MCP an unknown IBAN is refused (PLAN.md 8).
     expect(await callError(client, 'import_bank_file', { filename: 'ing.csv', content_base64: b64(file), idempotency_key: 'imp-a-0' })).toMatch(/Voeg de rekening eerst toe/);

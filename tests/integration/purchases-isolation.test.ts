@@ -36,12 +36,12 @@ async function snapshotB() {
 beforeAll(async () => {
   A = await createTenant('Inkoop isolatie A');
   B = await createTenant('Inkoop isolatie B');
-  extractorAnswers(answer({ supplier: { name: 'Geheime leverancier van B', vat_id: 'NL000000002B02', enterprise_number: null, country_code: 'NL', iban: null } }));
+  extractorAnswers(answer({ supplier: { name: 'Geheime leverancier van B', vat_id: 'BE0765432146', enterprise_number: null, country_code: 'BE', iban: null } }));
   const draft = await uploadPurchaseDocument(B.ctx, { filename: 'b-concept.pdf', bytes: b.bytes });
   b.draft = draft.id;
   b.document = draft.documentId!;
   const booked = await uploadPurchaseDocument(B.ctx, { filename: 'b-geboekt.pdf', bytes: pdfBytes() });
-  const withSupplier = await updatePurchaseDocumentDraft(B.ctx, { id: booked.id, newSupplier: { companyName: 'Geheime leverancier van B', vatId: 'NL000000002B02' } });
+  const withSupplier = await updatePurchaseDocumentDraft(B.ctx, { id: booked.id, newSupplier: { companyName: 'Geheime leverancier van B', vatId: 'BE0765432146' } });
   b.contact = withSupplier.contactId!;
   b.booked = (await bookPurchaseDocument(B.ctx, { id: booked.id })).id;
 });
@@ -71,7 +71,7 @@ describe('A never reads B', () => {
     expect(mine.id).not.toBe(b.draft);
     expect(mine.documentId).not.toBe(b.document);
     // The supplier of B is not matched for A.
-    extractorAnswers(answer({ supplier: { name: 'Geheime leverancier van B', vat_id: 'NL000000002B02', enterprise_number: null, country_code: 'NL', iban: null } }));
+    extractorAnswers(answer({ supplier: { name: 'Geheime leverancier van B', vat_id: 'BE0765432146', enterprise_number: null, country_code: 'BE', iban: null } }));
     const other = await uploadPurchaseDocument(A.ctx, { filename: 'ander.pdf', bytes: pdfBytes() });
     expect(other.contactId).toBeNull();
   });

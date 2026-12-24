@@ -2,7 +2,7 @@ import '../helpers/storage';
 import type pg from 'pg';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bookBankTransaction, importBankFile, listBankTransactions } from '../../src/services/bank';
-import { closeFiscalYear, closeVatQuarter, getVatQuarter, setVatReturnFiledOn } from '../../src/services/closing';
+import { closeFiscalYear, closeVatPeriod, getVatPeriod, setVatReturnFiledOn } from '../../src/services/closing';
 import { type Ctx, ServiceError } from '../../src/services/context';
 import { postJournalEntry, reverseJournalEntry } from '../../src/services/journal';
 import { createManualEntryDraft, deleteManualEntryDraft, listManualEntries, postManualEntry, reverseManualEntry } from '../../src/services/manual-entries';
@@ -11,9 +11,8 @@ import { getBalanceSheet } from '../../src/services/reports';
 import { deleteSalesInvoiceDraft } from '../../src/services/sales-invoices';
 import { ingCsv } from '../helpers/bank';
 import { accountId, appClient, asOwner, createTenant, inAppTransaction, vatCodeId } from '../helpers/db';
-import { importAuditfile } from '../helpers/ledger-import';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
-import { completeSeller, draft, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, draft, belgianCustomer, finalInvoice } from '../helpers/sales';
 
 // Boekhoud-reviewer phase 6, round 1: the fixes for closing and memoriaal (B38-B41), each proven on a
 // fresh administration, the database rules with raw SQL as the app role.
@@ -62,7 +61,7 @@ async function balanceOn(t: Tenant, account: string, opts: { to?: string; vatFro
 async function bookedPurchase(ctx: Ctx, invoiceNumber: string, invoiceDate: string) {
   extractorAnswers(answer({ invoice_number: invoiceNumber, invoice_date: invoiceDate, due_date: invoiceDate }));
   const doc = await uploadPurchaseDocument(ctx, { filename: `${invoiceNumber}.pdf`, bytes: pdfBytes() });
-  const updated = doc.contactId ? doc : await updatePurchaseDocumentDraft(ctx, { id: doc.id, newSupplier: { companyName: 'Voorbeeld Hosting B.V.', vatId: 'NL000099998B57', countryCode: 'NL' } });
+  const updated = doc.contactId ? doc : await updatePurchaseDocumentDraft(ctx, { id: doc.id, newSupplier: { companyName: 'Voorbeeld Hosting BV', vatId: 'BE0123456749', countryCode: 'BE' } });
   const account = await accountId(ctx.administrationId, '612400');
   await updatePurchaseDocumentDraft(ctx, { id: doc.id, lines: updated.lines.map((l) => ({ description: l.description, ledgerAccountId: account, vatCodeId: l.vatCodeId, amountCents: l.amountCents!, vatCents: l.vatCents })) });
   return bookPurchaseDocument(ctx, { id: doc.id });
@@ -78,13 +77,13 @@ beforeAll(async () => {
   F = await createTenant('Herstel BV');
   acc = await accounts(F, ['100000', '416000', '411000', '451000', '451200', '440000', '489000', '612000', '612300', '700000']);
   await completeSeller(F.ctx);
-  const customer = await dutchCustomer(F.ctx);
+  const customer = await belgianCustomer(F.ctx);
   await finalInvoice(F.ctx, customer.id, { invoiceDate: '2025-02-10', amountCents: 10000 });
 });
 
 describe('the VAT lock protects the VAT accounts (finding 2, 0008)', () => {
   it('after closing Q1, a rubric-less line on Te vorderen btw in Q1 fails on the database (raw SQL as the app role)', async () => {
-    expect(await closeVatQuarter(F.ctx, { year: 2025, quarter: 1 })).toMatchObject({ payableCents: 2100 });
+    expect(await closeVatPeriod(F.ctx, { year: 2025, quarter: 1 })).toMatchObject({ payableCents: 2100 });
     const err = await inAppTransaction(appCtx(F), async (c) => {
       await rawEntry(c, F, '2025-03-15', [[acc['411000']!, 500], [acc['612000']!, -500]]);
     });
@@ -95,7 +94,7 @@ describe('the VAT lock protects the VAT accounts (finding 2, 0008)', () => {
   it('postJournalEntry refuses a rubric-less line on a VAT account outside a VAT transfer (B38)', async () => {
     await expect(
       postJournalEntry(F.ctx, { date: '2025-05-01', description: 'los', lines: [{ ledgerAccountId: acc['411000']!, amountCents: 500 }, { ledgerAccountId: acc['612000']!, amountCents: -500 }] }),
-    ).rejects.toThrow(/btw-rubriek nodig/);
+    ).rejects.toThrow(/btw-label nodig/);
   });
 });
 
@@ -106,21 +105,21 @@ describe('a VAT accounts mismatch can be repaired, and a VAT transfer stays out 
       stray = await rawEntry(c, F, '2025-05-01', [[acc['411000']!, 500], [acc['612000']!, -500]]);
     });
     expect(err).toBeUndefined();
-    expect((await getVatQuarter(F.ctx, { year: 2025, quarter: 2 })).blockers).toMatchObject({ vatAccountsMismatch: true });
-    await expect(closeVatQuarter(F.ctx, { year: 2025, quarter: 2 })).rejects.toThrow(/boek die tegen in hetzelfde kwartaal/);
+    expect((await getVatPeriod(F.ctx, { year: 2025, quarter: 2 })).blockers).toMatchObject({ vatAccountsMismatch: true });
+    await expect(closeVatPeriod(F.ctx, { year: 2025, quarter: 2 })).rejects.toThrow(/boek die tegen in dezelfde periode/);
     await reverseJournalEntry(F.ctx, { entryId: stray, date: '2025-05-02' });
-    expect((await getVatQuarter(F.ctx, { year: 2025, quarter: 2 })).blockers).toMatchObject({ vatAccountsMismatch: false });
+    expect((await getVatPeriod(F.ctx, { year: 2025, quarter: 2 })).blockers).toMatchObject({ vatAccountsMismatch: false });
     // A second reversal gives a clear message, not "Bestaat al.".
     await expect(reverseJournalEntry(F.ctx, { entryId: stray, date: '2025-05-03' })).rejects.toThrow(/al tegengeboekt/);
   });
 
-  it('a memoriaal VAT transfer (Te vorderen btw to Btw-afdracht, no rubric) is posted and left out of the Q2 closing', async () => {
+  it('a memoriaal VAT transfer (Terug te vorderen btw to Btw-rekening, no rubric) is posted and left out of the Q2 closing', async () => {
     const d = await createManualEntryDraft(F.ctx, { date: '2025-05-03', description: 'Overboeking btw', lines: [{ ledgerAccountId: acc['411000']!, amountCents: 300 }, { ledgerAccountId: acc['451200']!, amountCents: -300 }] });
     const posted = await postManualEntry(F.ctx, { id: d.id });
     expect(posted.status).toBe('posted');
-    const q2 = await getVatQuarter(F.ctx, { year: 2025, quarter: 2 });
+    const q2 = await getVatPeriod(F.ctx, { year: 2025, quarter: 2 });
     expect(q2).toMatchObject({ canClose: true, payableCents: 0, blockers: { vatAccountsMismatch: false } });
-    const closed = await closeVatQuarter(F.ctx, { year: 2025, quarter: 2 });
+    const closed = await closeVatPeriod(F.ctx, { year: 2025, quarter: 2 });
     expect(closed).toMatchObject({ closed: true, payableCents: 0, journalEntryId: null });
     // The transfer stays on the account: it was not swept by the closing.
     expect(await balanceOn(F, acc['411000']!, { vatFrom: '2025-04-01', vatTo: '2025-06-30' })).toBe(300);
@@ -129,8 +128,8 @@ describe('a VAT accounts mismatch can be repaired, and a VAT transfer stays out 
 
 describe('the filing date can be set once after closing (finding 9)', () => {
   it('refuses a filing date inside the quarter, then sets it once', async () => {
-    await expect(closeVatQuarter(F.ctx, { year: 2025, quarter: 3, filedOn: '2025-09-30' })).rejects.toThrow(/na afloop/);
-    const q3 = await closeVatQuarter(F.ctx, { year: 2025, quarter: 3 });
+    await expect(closeVatPeriod(F.ctx, { year: 2025, quarter: 3, filedOn: '2025-09-30' })).rejects.toThrow(/na afloop/);
+    const q3 = await closeVatPeriod(F.ctx, { year: 2025, quarter: 3 });
     expect(q3.filedOn).toBeNull();
     f.q3Return = q3.vatReturnId!;
     await expect(setVatReturnFiledOn(F.ctx, { vatReturnId: f.q3Return, filedOn: '2025-09-15' })).rejects.toThrow(/na afloop/);
@@ -159,11 +158,11 @@ describe('closing blockers (finding 8, B40)', () => {
     extractorAnswers(answer({ invoice_date: null, due_date: null, delivery_date: null }));
     const undated = await uploadPurchaseDocument(F.ctx, { filename: 'zonder-datum.pdf', bytes: pdfBytes() });
     expect(undated.invoiceDate).toBeNull();
-    expect((await getVatQuarter(F.ctx, { year: 2025, quarter: 4 })).blockers).toMatchObject({ draftPurchaseDocuments: 1 });
+    expect((await getVatPeriod(F.ctx, { year: 2025, quarter: 4 })).blockers).toMatchObject({ draftPurchaseDocuments: 1 });
     await deletePurchaseDocumentDraft(F.ctx, { id: undated.id });
-    const sales = await draft(F.ctx, (await dutchCustomer(F.ctx)).id, { invoiceDate: '2025-11-05' });
+    const sales = await draft(F.ctx, (await belgianCustomer(F.ctx)).id, { invoiceDate: '2025-11-05' });
     const memo = await createManualEntryDraft(F.ctx, { date: '2025-11-06', description: 'concept', lines: [] });
-    const q4 = await getVatQuarter(F.ctx, { year: 2025, quarter: 4 });
+    const q4 = await getVatPeriod(F.ctx, { year: 2025, quarter: 4 });
     expect(q4).toMatchObject({ canClose: true, blockers: { draftPurchaseDocuments: 0, draftSalesInvoices: 1, draftManualEntries: 1 } });
     await deleteSalesInvoiceDraft(F.ctx, { id: sales.id });
     await deleteManualEntryDraft(F.ctx, { id: memo.id });
@@ -172,7 +171,7 @@ describe('closing blockers (finding 8, B40)', () => {
 
 describe('closing the year (findings 1, 6)', () => {
   it('a transaction that arrives after the VAT closing of Q4 blocks the year closing until it is booked (without VAT)', async () => {
-    await closeVatQuarter(F.ctx, { year: 2025, quarter: 4 });
+    await closeVatPeriod(F.ctx, { year: 2025, quarter: 4 });
     const imp = await importBankFile(F.ctx, { filename: 'laat.csv', bytes: ingCsv('NL13TEST0123456780', [{ date: '2025-12-20', amountCents: -5000, name: 'Eigen rekening', iban: 'NL02XBNK0000000009', description: 'Opname' }]) });
     expect(imp.warnings.map((w) => w.code)).toContain('vat_period_closed');
     await expect(closeFiscalYear(F.ctx, { year: 2025 })).rejects.toThrow(/1 onverwerkte banktransactie/);
@@ -243,7 +242,7 @@ describe('memoriaal (findings 10, 15, 18)', () => {
   it('moves a supplier payment to another purchase document; open items follow', async () => {
     const doc1 = await bookedPurchase(F.ctx, 'P-1', '2026-03-02');
     const doc2 = await bookedPurchase(F.ctx, 'P-2', '2026-03-03');
-    const imp = await importBankFile(F.ctx, { filename: 'betaling.csv', bytes: ingCsv('NL13TEST0123456780', [{ date: '2026-03-20', amountCents: -12100, name: 'Voorbeeld Hosting B.V.', iban: 'NL91ABNA0417164300', description: 'P-2' }]) });
+    const imp = await importBankFile(F.ctx, { filename: 'betaling.csv', bytes: ingCsv('NL13TEST0123456780', [{ date: '2026-03-20', amountCents: -12100, name: 'Voorbeeld Hosting BV', iban: 'NL91ABNA0417164300', description: 'P-2' }]) });
     const tx = (await listBankTransactions(F.ctx, { bankAccountId: imp.bankAccountId })).items.find((t) => t.amountCents === -12100)!;
     // Linked to P-1 by mistake.
     await bookBankTransaction(F.ctx, { id: tx.id, booking: { type: 'match', items: [{ kind: 'purchase_document', id: doc1.id }] } });
@@ -275,23 +274,6 @@ describe('memoriaal (findings 10, 15, 18)', () => {
     await expect(postManualEntry(F.ctx, { id: d.id })).rejects.toThrow(/tegengeboekt stuk/);
     await deleteManualEntryDraft(F.ctx, { id: d.id });
   });
-
-  it('the suppletion warning looks at the total VAT effect of the quarter, not at one entry (B41)', async () => {
-    const i21 = await vatCodeId(F.administrationId, 'I21');
-    const post = async (date: string) => {
-      const d = await createManualEntryDraft(F.ctx, {
-        date,
-        description: 'Correctie voorbelasting',
-        lines: [
-          { ledgerAccountId: acc['411000']!, amountCents: 60000, vatCodeId: i21 },
-          { ledgerAccountId: acc['612000']!, amountCents: -60000 },
-        ],
-      });
-      return postManualEntry(F.ctx, { id: d.id });
-    };
-    expect((await post('2026-04-10')).warnings.map((w) => w.code)).not.toContain('suppletion');
-    expect((await post('2026-05-10')).warnings.map((w) => w.code)).toContain('suppletion');
-  });
 });
 
 describe('closing and memoriaal services refuse a viewer and a non-member (finding 18)', () => {
@@ -299,7 +281,7 @@ describe('closing and memoriaal services refuse a viewer and a non-member (findi
     const V = await createTenant('Kijker', 'viewer');
     // Thunks: each call starts only when awaited, so no rejection is left unhandled.
     for (const call of [
-      () => closeVatQuarter(V.ctx, { year: 2025, quarter: 1 }),
+      () => closeVatPeriod(V.ctx, { year: 2025, quarter: 1 }),
       () => closeFiscalYear(V.ctx, { year: 2025 }),
       () => setVatReturnFiledOn(V.ctx, { vatReturnId: '00000000-0000-7000-8000-000000000000', filedOn: '2025-04-20' }),
       () => createManualEntryDraft(V.ctx, { date: '2026-01-01', description: 'x', lines: [] }),
@@ -309,9 +291,9 @@ describe('closing and memoriaal services refuse a viewer and a non-member (findi
       expect(code(await call().catch((e: unknown) => e))).toBe('forbidden');
     }
     const outsider = { ...F.ctx, administrationId: V.administrationId };
-    expect(code(await getVatQuarter(outsider, { year: 2025, quarter: 1 }).catch((e: unknown) => e))).toBe('forbidden');
+    expect(code(await getVatPeriod(outsider, { year: 2025, quarter: 1 }).catch((e: unknown) => e))).toBe('forbidden');
     expect(code(await listManualEntries(outsider).catch((e: unknown) => e))).toBe('forbidden');
-    expect(code(await closeVatQuarter(outsider, { year: 2025, quarter: 1 }).catch((e: unknown) => e))).toBe('forbidden');
+    expect(code(await closeVatPeriod(outsider, { year: 2025, quarter: 1 }).catch((e: unknown) => e))).toBe('forbidden');
   });
 });
 
@@ -324,62 +306,11 @@ describe('the previous year must be closed with a lock (finding 7)', () => {
     // 2024: only a balance sheet posting, so its result is 0.
     const d = await createManualEntryDraft(G.ctx, { date: '2024-12-01', description: 'Vordering', lines: [{ ledgerAccountId: g['416000']!, amountCents: 1000 }, { ledgerAccountId: g['489000']!, amountCents: -1000 }] });
     await postManualEntry(G.ctx, { id: d.id });
-    await closeVatQuarter(G.ctx, { year: 2024, quarter: 4 });
-    for (const q of [1, 2, 3, 4]) await closeVatQuarter(G.ctx, { year: 2025, quarter: q });
+    await closeVatPeriod(G.ctx, { year: 2024, quarter: 4 });
+    for (const q of [1, 2, 3, 4]) await closeVatPeriod(G.ctx, { year: 2025, quarter: q });
     await expect(closeFiscalYear(G.ctx, { year: 2025 })).rejects.toThrow(/Sluit eerst boekjaar 2024 af/);
     await closeFiscalYear(G.ctx, { year: 2024 });
     expect((await closeFiscalYear(G.ctx, { year: 2025 })).year).toBe(2025);
-  });
-});
-
-// ===== An imported year (XAF): VAT-closed, closable; carried VAT balances moved by a transfer (finding 7, O12, finding 20) =====
-
-describe('an XAF-imported year (findings 3, 7, 20; O12, B39)', () => {
-  let H: Tenant;
-  let h: Record<string, string>;
-  beforeAll(async () => {
-    H = await createTenant('Import BV');
-    await importAuditfile(H.ctx);
-    h = await accounts(H, ['100000', '411000', '451000', '451200']);
-  });
-
-  it('imported history cannot be reversed: a clear message', async () => {
-    const r = await asOwner<{ id: string }>(`select id from journal_entries where administration_id = $1 and source_type in ('opening_balance', 'ledger_import') order by entry_no limit 1`, [H.administrationId]);
-    await expect(reverseJournalEntry(H.ctx, { entryId: r.rows[0]!.id, date: '2026-01-05' })).rejects.toThrow(/Geïmporteerde historie is alleen-lezen/);
-  });
-
-  it('the imported year counts as VAT-closed: it is closed without VAT returns, and 2026 stays open', async () => {
-    const closed = await closeFiscalYear(H.ctx, { year: 2025 });
-    expect(closed.year).toBe(2025);
-    const imp = await importBankFile(H.ctx, {
-      filename: 'h.csv',
-      bytes: ingCsv('NL13TEST0123456781', [
-        { date: '2025-06-01', amountCents: -100, name: 'Oud', iban: 'NL02XBNK0000000011', description: 'in de import' },
-        { date: '2026-01-10', amountCents: -200, name: 'Nieuw', iban: 'NL02XBNK0000000011', description: '2026' },
-      ]),
-    });
-    // Skipped: before the import start date of the new account (the day after the imported year).
-    expect(imp).toMatchObject({ insertedCount: 1, skippedCount: 1 });
-    const tx = (await listBankTransactions(H.ctx, { bankAccountId: imp.bankAccountId })).items[0]!;
-    await bookBankTransaction(H.ctx, { id: tx.id, booking: { type: 'private' } });
-  });
-
-  it('O12: the carried VAT balances move to Btw-afdracht with a transfer in Q1 2026, which Q1 does not sweep', async () => {
-    const p = await balanceOn(H, h['451000']!, { to: '2025-12-31' });
-    const r = await balanceOn(H, h['411000']!, { to: '2025-12-31' });
-    expect(p !== 0 || r !== 0).toBe(true);
-    const lines = [
-      ...(p !== 0 ? [{ ledgerAccountId: h['451000']!, amountCents: -p }] : []),
-      ...(r !== 0 ? [{ ledgerAccountId: h['411000']!, amountCents: -r }] : []),
-      { ledgerAccountId: h['451200']!, amountCents: p + r },
-    ];
-    const d = await createManualEntryDraft(H.ctx, { date: '2026-01-02', description: 'Btw-saldi 2025 naar Btw-afdracht', lines });
-    await postManualEntry(H.ctx, { id: d.id });
-    const q1 = await getVatQuarter(H.ctx, { year: 2026, quarter: 1 });
-    expect(q1).toMatchObject({ canClose: true, payableCents: 0, blockers: { vatAccountsMismatch: false, previousQuarterOpen: null } });
-    await closeVatQuarter(H.ctx, { year: 2026, quarter: 1 });
-    expect(await balanceOn(H, h['451000']!)).toBe(0);
-    expect(await balanceOn(H, h['411000']!)).toBe(0);
   });
 });
 
@@ -391,7 +322,7 @@ describe('closing a quarter waits for a booking that is still running (finding 1
     const c = await accounts(C, ['416000', '451000', '700000']);
     const v21 = await vatCodeId(C.administrationId, 'V21');
     await completeSeller(C.ctx);
-    await finalInvoice(C.ctx, (await dutchCustomer(C.ctx)).id, { invoiceDate: '2025-02-10', amountCents: 10000 });
+    await finalInvoice(C.ctx, (await belgianCustomer(C.ctx)).id, { invoiceDate: '2025-02-10', amountCents: 10000 });
     const client = await appClient();
     try {
       await client.query('begin');
@@ -399,10 +330,10 @@ describe('closing a quarter waits for a booking that is still running (finding 1
       await client.query(`select pg_advisory_xact_lock_shared(app.period_guard_key($1::uuid))`, [C.administrationId]);
       await rawEntry(client, C, '2025-03-01', [
         [c['416000']!, 12100],
-        [c['700000']!, -10000, v21, '1a', 'base'],
-        [c['451000']!, -2100, v21, '1a', 'vat'],
+        [c['700000']!, -10000, v21, '03', 'base'],
+        [c['451000']!, -2100, v21, '54', 'vat'],
       ]);
-      const closing = closeVatQuarter(C.ctx, { year: 2025, quarter: 1 });
+      const closing = closeVatPeriod(C.ctx, { year: 2025, quarter: 1 });
       await new Promise((r) => setTimeout(r, 300));
       await client.query('commit');
       expect(await closing).toMatchObject({ payableCents: 4200 });
@@ -424,7 +355,7 @@ describe('the 0006 closing rules in the database (raw SQL as the app role, findi
 
   const insertReturn = (c: pg.Client, payable: number) =>
     c.query<{ id: string }>(
-      `insert into vat_returns (administration_id, period_start, period_end, rubrics, payable_cents, created_via) values ($1, '2024-01-01', '2024-03-31', '{}'::jsonb, $2, 'ui') returning id`,
+      `insert into vat_returns (administration_id, period_start, period_end, grids, payable_cents, created_via) values ($1, '2024-01-01', '2024-03-31', '{}'::jsonb, $2, 'ui') returning id`,
       [R.administrationId, payable],
     );
 
@@ -435,7 +366,7 @@ describe('the 0006 closing rules in the database (raw SQL as the app role, findi
     expect(err?.message).toMatch(/needs the VAT lock of its period/);
   });
 
-  it('a VAT return whose closing entry does not put the payable amount on Btw-afdracht fails', async () => {
+  it('a VAT return whose closing entry does not put the payable amount on Btw-rekening fails', async () => {
     const err = await inAppTransaction(appCtx(R), async (c) => {
       const ret = await insertReturn(c, 100);
       await c.query(`insert into period_locks (administration_id, kind, start_date, end_date, vat_return_id) values ($1, 'vat', '2024-01-01', '2024-03-31', $2)`, [R.administrationId, ret.rows[0]!.id]);

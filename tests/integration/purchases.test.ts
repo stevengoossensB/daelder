@@ -49,7 +49,7 @@ async function uploadAndBook(T: Tenant, a = answer(), opts: { account?: string; 
   const account = await accountId(T.administrationId, opts.account ?? '612400');
   const updated = await updatePurchaseDocumentDraft(T.ctx, {
     id: doc.id,
-    ...(doc.contactId ? {} : { newSupplier: { companyName: opts.supplier ?? a.supplier.name ?? 'Leverancier', vatId: a.supplier.vat_id, countryCode: a.supplier.country_code ?? 'NL' } }),
+    ...(doc.contactId ? {} : { newSupplier: { companyName: opts.supplier ?? a.supplier.name ?? 'Leverancier', vatId: a.supplier.vat_id, countryCode: a.supplier.country_code ?? 'BE' } }),
     ...(opts.fxRateE6 ? { fxRateE6: opts.fxRateE6 } : {}),
   });
   const lines = updated.lines.map((l) => ({
@@ -86,7 +86,7 @@ describe('upload and extraction book nothing', () => {
       contactId: null,
       duplicate: false,
     });
-    expect(doc.extraction?.supplier).toMatchObject({ name: 'Voorbeeld Hosting B.V.', vatId: 'NL000099998B57' });
+    expect(doc.extraction?.supplier).toMatchObject({ name: 'Voorbeeld Hosting BV', vatId: 'BE0123456749' });
     expect(doc.lines).toMatchObject([{ vatCode: 'I21', amountCents: 10000, vatCents: 2100, ledgerAccountId: await accountId(T.administrationId, '619000') }]);
     expect(await entryCount(T.administrationId)).toBe(before);
     const ext = await asOwner<{ status: string; result: unknown }>('select status, result from extractions where id = (select extraction_id from purchase_documents where id = $1)', [doc.id]);
@@ -178,14 +178,14 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     T = await createTenant('Inkoop boeken');
   });
 
-  it('21%: D cost, D VAT receivable (5b), C creditors with contact and open item', async () => {
+  it('21%: D cost, D VAT receivable (59), C creditors with contact and open item', async () => {
     const before = await entryCount(T.administrationId);
     const doc = await uploadAndBook(T);
     expect(await entryCount(T.administrationId)).toBe(before + 1);
     expect(doc).toMatchObject({ status: 'booked', totalCents: 12100, openCents: 12100, paid: false });
     expect(await bookingLines(doc.id)).toEqual([
-      ['612400', 10000, null, null],
-      ['411000', 2100, '5b', 'vat'],
+      ['612400', 10000, 'IN', 'base'],
+      ['411000', 2100, '59', 'vat'],
       ['440000', -12100, null, null],
     ]);
     const cred = await asOwner<{ contact_id: string; purchase_document_id: string }>(
@@ -203,20 +203,20 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
       answer({
         document_type: 'receipt',
         invoice_number: 'TT-1',
-        total_amount: '34.55',
+        total_amount: '33.94',
         vat_lines: [
           { rate_percent: '21', base_amount: '10.00', vat_amount: '2.10' },
-          { rate_percent: '9', base_amount: '20.60', vat_amount: '1.85' },
+          { rate_percent: '6', base_amount: '20.60', vat_amount: '1.24' },
         ],
       }),
       { supplier: 'Winkel Twee Tarieven' },
     );
     expect(await bookingLines(doc.id)).toEqual([
-      ['612400', 1000, null, null],
-      ['612400', 2060, null, null],
-      ['411000', 210, '5b', 'vat'],
-      ['411000', 185, '5b', 'vat'],
-      ['440000', -3455, null, null],
+      ['612400', 1000, 'IN', 'base'],
+      ['612400', 2060, 'IN', 'base'],
+      ['411000', 210, '59', 'vat'],
+      ['411000', 124, '59', 'vat'],
+      ['440000', -3394, null, null],
     ]);
   });
 
@@ -234,9 +234,9 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
       { account: '612300' },
     );
     expect(await bookingLines(doc.id)).toEqual([
-      ['612300', 10000, '4b', 'base'],
-      ['411000', 2100, '5b', 'vat'],
-      ['451000', -2100, '4b', 'vat'],
+      ['612300', 10000, '88', 'base'],
+      ['411000', 2100, '59', 'vat'],
+      ['451000', -2100, '55', 'vat'],
       ['440000', -10000, null, null],
     ]);
     const entry = await asOwner<{ vat_date: string }>('select vat_date::text from journal_entries where id = $1', [doc.journalEntryId]);
@@ -256,9 +256,9 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
       { account: '240100' },
     );
     expect(await bookingLines(doc.id)).toEqual([
-      ['240100', 124995, '4b', 'base'],
-      ['411000', 26249, '5b', 'vat'],
-      ['451000', -26249, '4b', 'vat'],
+      ['240100', 124995, '86', 'base'],
+      ['411000', 26249, '59', 'vat'],
+      ['451000', -26249, '55', 'vat'],
       ['440000', -124995, null, null],
     ]);
   });
@@ -278,9 +278,9 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     expect(doc).toMatchObject({ currency: 'USD', fxRateE6: 1_085_000, totalForeignCents: 10850, totalCents: 10000 });
     expect(doc.lines[0]).toMatchObject({ vatCode: 'IBEUD', foreignAmountCents: 10850, amountCents: 10000 });
     expect(await bookingLines(doc.id)).toEqual([
-      ['612300', 10000, '4a', 'base'],
-      ['411000', 2100, '5b', 'vat'],
-      ['451000', -2100, '4a', 'vat'],
+      ['612300', 10000, '87', 'base'],
+      ['411000', 2100, '59', 'vat'],
+      ['451000', -2100, '56', 'vat'],
       ['440000', -10000, null, null],
     ]);
   });
@@ -298,7 +298,7 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     expect(withRate.lines[0]).toMatchObject({ foreignAmountCents: 5000, amountCents: 5882 });
   });
 
-  it('no VAT: gross on costs without rubric', async () => {
+  it('no VAT: gross on costs without a tag', async () => {
     const doc = await uploadAndBook(T, answer({ invoice_number: 'ZB-1', total_amount: '35.00', vat_lines: [], vat_treatment: 'none' }), { supplier: 'Vereniging Zonder Btw', account: '616000' });
     expect(await bookingLines(doc.id)).toEqual([
       ['616000', 3500, null, null],
@@ -313,9 +313,9 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
       { supplier: 'Hosting Met Vooruitbetaling' },
     );
     expect(await bookingLines(doc.id)).toEqual([
-      ['612400', 3050, null, null],
+      ['612400', 3050, 'IN', 'base'],
       ['416000', -525, null, null],
-      ['411000', 641, '5b', 'vat'],
+      ['411000', 641, '59', 'vat'],
       ['440000', -3166, null, null],
     ]);
     expect(doc).toMatchObject({ subtotalCents: 2525, vatCents: 641, totalCents: 3166 });
@@ -361,24 +361,24 @@ describe('the remembered category per supplier', () => {
 
   it('a horeca supplier remembered as "no deduction" keeps that over the rate on the receipt (B20)', async () => {
     const T = await createTenant('Inkoop horeca');
-    const lunch = answer({ supplier: { name: 'Café De Hoek', vat_id: 'NL000000001B01', enterprise_number: null, country_code: 'NL', iban: null }, document_type: 'receipt', total_amount: '21.80', vat_lines: [{ rate_percent: '9', base_amount: '20.00', vat_amount: '1.80' }] });
+    const lunch = answer({ supplier: { name: 'Café De Hoek', vat_id: 'BE0987654394', enterprise_number: null, country_code: 'BE', iban: null }, document_type: 'receipt', total_amount: '21.20', vat_lines: [{ rate_percent: '6', base_amount: '20.00', vat_amount: '1.20' }] });
     extractorAnswers(lunch);
     const first = await uploadPurchaseDocument(T.ctx, { filename: 'lunch.pdf', bytes: pdfBytes() });
     await updatePurchaseDocumentDraft(T.ctx, {
       id: first.id,
-      newSupplier: { companyName: 'Café De Hoek', vatId: 'NL000000001B01' },
-      lines: [{ ledgerAccountId: await accountId(T.administrationId, '615200'), vatCodeId: await vatCodeId(T.administrationId, 'IGEEN'), amountCents: 2180 }],
+      newSupplier: { companyName: 'Café De Hoek', vatId: 'BE0987654394' },
+      lines: [{ ledgerAccountId: await accountId(T.administrationId, '615200'), vatCodeId: await vatCodeId(T.administrationId, 'IGEEN'), amountCents: 2120 }],
     });
     await bookPurchaseDocument(T.ctx, { id: first.id });
     extractorAnswers(lunch);
     const second = await uploadPurchaseDocument(T.ctx, { filename: 'lunch2.pdf', bytes: pdfBytes() });
-    expect(second.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '615200'), vatCode: 'IGEEN', amountCents: 2180, vatCents: null }]);
+    expect(second.lines).toMatchObject([{ ledgerAccountId: await accountId(T.administrationId, '615200'), vatCode: 'INAFTR', amountCents: 2120, vatCents: null }]);
   });
 
   it('choosing a known supplier on a draft brings its remembered category', async () => {
     const T = await createTenant('Inkoop kiezen');
     const first = await uploadAndBook(T, answer(), { account: '612200' });
-    extractorAnswers(answer({ supplier: { name: 'Andere naam op de bon', vat_id: null, enterprise_number: null, country_code: 'NL', iban: null } }));
+    extractorAnswers(answer({ supplier: { name: 'Andere naam op de bon', vat_id: null, enterprise_number: null, country_code: 'BE', iban: null } }));
     const second = await uploadPurchaseDocument(T.ctx, { filename: 'x.pdf', bytes: pdfBytes() });
     expect(second.contactId).toBeNull();
     const linked = await updatePurchaseDocumentDraft(T.ctx, { id: second.id, contactId: first.contactId });
@@ -387,18 +387,18 @@ describe('the remembered category per supplier', () => {
 });
 
 describe('warnings', () => {
-  it('a receipt above EUR 100 without customer details warns (B18) but can be booked', async () => {
+  it('a receipt without customer details warns (BE13) but can be booked', async () => {
     const T = await createTenant('Inkoop B18');
     const doc = await uploadAndBook(
       T,
-      answer({ document_type: 'receipt', customer_details_on_document: false, total_amount: '125.35', vat_lines: [{ rate_percent: '9', base_amount: '115.00', vat_amount: '10.35' }] }),
+      answer({ document_type: 'receipt', customer_details_on_document: false, total_amount: '121.90', vat_lines: [{ rate_percent: '6', base_amount: '115.00', vat_amount: '6.90' }] }),
       { supplier: 'Boekhandel', account: '616000' },
     );
     expect(doc.status).toBe('booked');
     expect(doc.warnings.map((w) => w.code)).toContain('no_customer_details');
-    extractorAnswers(answer({ document_type: 'receipt', customer_details_on_document: false, total_amount: '99.00', vat_lines: [{ rate_percent: '9', base_amount: '90.83', vat_amount: '8.17' }] }));
+    extractorAnswers(answer({ document_type: 'receipt', customer_details_on_document: false, total_amount: '9.54', vat_lines: [{ rate_percent: '6', base_amount: '9.00', vat_amount: '0.54' }] }));
     const small = await uploadPurchaseDocument(T.ctx, { filename: 'klein.pdf', bytes: pdfBytes() });
-    expect(small.warnings.map((w) => w.code)).not.toContain('no_customer_details');
+    expect(small.warnings.map((w) => w.code)).toContain('no_customer_details');
   });
 });
 
@@ -414,7 +414,7 @@ describe('the same purchase invoice twice (B71)', () => {
   }
   const duplicateWarnings = (d: { warnings: { code: string; purchaseDocumentId?: string }[] }) => d.warnings.filter((w) => w.code.startsWith('duplicate_')).map((w) => [w.code, w.purchaseDocumentId]);
   const inputVat = async () =>
-    (await asOwner<{ n: number }>(`select coalesce(sum(amount_cents), 0)::int as n from journal_lines where administration_id = $1 and vat_rubric = '5b'`, [T.administrationId])).rows[0]!.n;
+    (await asOwner<{ n: number }>(`select coalesce(sum(amount_cents), 0)::int as n from journal_lines where administration_id = $1 and vat_rubric = '59'`, [T.administrationId])).rows[0]!.n;
 
   it('warns on the draft, refuses to book, and books after confirmation with a trace in the audit log', async () => {
     const first = await uploadAndBook(T);
@@ -468,7 +468,7 @@ describe('the same purchase invoice twice (B71)', () => {
     await uploadAndBook(T);
     expect(duplicateWarnings(await uploadAgain(answer({ invoice_number: 'VH-2026-0043', invoice_date: '2026-04-02' })))).toEqual([]);
     expect(duplicateWarnings(await uploadAgain(answer({ document_type: 'credit_note' })))).toEqual([]);
-    const other = await uploadAndBook(T, answer({ supplier: { name: 'Andere Leverancier', vat_id: null, enterprise_number: null, country_code: 'NL', iban: null } }));
+    const other = await uploadAndBook(T, answer({ supplier: { name: 'Andere Leverancier', vat_id: null, enterprise_number: null, country_code: 'BE', iban: null } }));
     expect(duplicateWarnings(other)).toEqual([]);
   });
 

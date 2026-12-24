@@ -46,7 +46,7 @@ beforeAll(async () => {
 describe('journal constraints as app role', () => {
   it('a balanced entry commits', async () => {
     const err = await inAppTransaction(ctxA(), async (c) => {
-      await insertEntry(c, '2026-04-01', [[bank, 12100], [revenue, -10000, v21, '1a', 'base'], [payable, -2100, v21, '1a', 'vat']]);
+      await insertEntry(c, '2026-04-01', [[bank, 12100], [revenue, -10000, v21, '03', 'base'], [payable, -2100, v21, '54', 'vat']]);
     });
     expect(err).toBeUndefined();
   });
@@ -81,7 +81,7 @@ describe('journal constraints as app role', () => {
 
   it('a rubric without component or VAT code fails', async () => {
     const err = await inAppTransaction(ctxA(), async (c) => {
-      await insertEntry(c, '2026-04-01', [[bank, 100], [revenue, -100, undefined, '1a', 'base']]);
+      await insertEntry(c, '2026-04-01', [[bank, 100], [revenue, -100, undefined, '03', 'base']]);
     });
     expect(err?.message).toMatch(/journal_lines_rubric_requires_component_and_code|does not belong to the VAT code/);
   });
@@ -140,7 +140,7 @@ describe('journal constraints as app role', () => {
 
     it('an entry with a VAT line in a VAT lock fails', async () => {
       const err = await inAppTransaction(ctxA(), async (c) => {
-        await insertEntry(c, '2026-02-15', [[bank, 12100], [revenue, -10000, v21, '1a', 'base'], [payable, -2100, v21, '1a', 'vat']]);
+        await insertEntry(c, '2026-02-15', [[bank, 12100], [revenue, -10000, v21, '03', 'base'], [payable, -2100, v21, '54', 'vat']]);
       });
       expect(err?.message).toMatch(/VAT period of .* is closed/);
     });
@@ -161,7 +161,7 @@ describe('journal constraints as app role', () => {
         await insertEntry(
           c,
           '2026-04-05',
-          [[cost, 8000, ieud, '4b', 'base'], [receivable, 1680, ieud, '5b', 'vat'], [payable, -1680, ieud, '4b', 'vat'], [creditors, -8000]],
+          [[cost, 8000, ieud, '88', 'base'], [receivable, 1680, ieud, '59', 'vat'], [payable, -1680, ieud, '55', 'vat'], [creditors, -8000]],
           A.administrationId,
           '2025-12-20',
         );
@@ -171,14 +171,14 @@ describe('journal constraints as app role', () => {
 
     it('a VAT date inside a VAT lock fails even when the entry date is open', async () => {
       const err = await inAppTransaction(ctxA(), async (c) => {
-        await insertEntry(c, '2026-04-10', [[bank, 12100], [revenue, -10000, v21, '1a', 'base'], [payable, -2100, v21, '1a', 'vat']], A.administrationId, '2026-03-31');
+        await insertEntry(c, '2026-04-10', [[bank, 12100], [revenue, -10000, v21, '03', 'base'], [payable, -2100, v21, '54', 'vat']], A.administrationId, '2026-03-31');
       });
       expect(err?.message).toMatch(/VAT period of .* is closed/);
     });
 
     it('the first open day after a VAT lock is accepted', async () => {
       const err = await inAppTransaction(ctxA(), async (c) => {
-        await insertEntry(c, '2026-04-01', [[bank, 12100], [revenue, -10000, v21, '1a', 'base'], [payable, -2100, v21, '1a', 'vat']]);
+        await insertEntry(c, '2026-04-01', [[bank, 12100], [revenue, -10000, v21, '03', 'base'], [payable, -2100, v21, '54', 'vat']]);
       });
       expect(err).toBeUndefined();
     });
@@ -330,15 +330,15 @@ describe('journal constraints as app role', () => {
       const i21 = await vatCodeId(A.administrationId, 'I21');
       const cost = await accountId(A.administrationId, '612300');
       const err = await inAppTransaction(ctxA(), async (c) => {
-        await insertEntry(c, '2026-04-02', [[cost, 2100, i21, '1a', 'vat'], [bank, -2100]]);
+        await insertEntry(c, '2026-04-02', [[cost, 2100, i21, '54', 'vat'], [bank, -2100]]);
       });
       expect(err?.message).toMatch(/does not belong to the VAT code/);
     });
 
     it.each([
-      ['5b as base', '5b', 'base'],
-      ['1e as VAT', '1e', 'vat'],
-      ['3b as VAT', '3b', 'vat'],
+      ['59 as base', '59', 'base'],
+      ['00 as VAT', '00', 'vat'],
+      ['44 as VAT', '44', 'vat'],
     ])('the component/rubric pair %s is refused', async (_n, rubric, component) => {
       const err = await inAppTransaction(ctxA(), async (c) => {
         await insertEntry(c, '2026-04-02', [[bank, 100, v21, rubric, component], [revenue, -100]]);
@@ -347,11 +347,11 @@ describe('journal constraints as app role', () => {
     });
 
     it.each([
-      ['purchase charged with a sales rubric', `('X1', 'x', 'purchase', 2100, 'charged', '1a', null, '5b')`],
-      ['sales charged without VAT rubric', `('X2', 'x', 'sales', 2100, 'charged', '1a', null, null)`],
+      ['purchase charged with a sales rubric', `('X1', 'x', 'purchase', 2100, 'charged', '03', null, '59')`],
+      ['sales charged without VAT rubric', `('X2', 'x', 'sales', 2100, 'charged', '03', null, null)`],
       ['purchase charged without deduction', `('X3', 'x', 'purchase', 2100, 'charged', null, null, null)`],
-      ['sales with deduction', `('X4', 'x', 'sales', 0, 'none', '1e', null, '5b')`],
-      ['reverse charge with mismatched rubrics', `('X5', 'x', 'purchase', 2100, 'reverse_charge', '4b', '4a', '5b')`],
+      ['sales with deduction', `('X4', 'x', 'sales', 0, 'none', '00', null, '59')`],
+      ['reverse charge with mismatched rubrics', `('X5', 'x', 'purchase', 2100, 'reverse_charge', '88', '56', '59')`],
     ])('an inconsistent VAT code is refused: %s (M5)', async (_n, values) => {
       const err = await inAppTransaction(ctxA(), async (c) => {
         await c.query(
@@ -380,11 +380,11 @@ describe('journal constraints as app role', () => {
       expect(err?.message).toMatch(/permission denied/);
     });
 
-    it('KOR cannot be switched on (B22)', async () => {
+    it('the small business scheme cannot be switched on (BE14)', async () => {
       const err = await inAppTransaction(ctxA(), async (c) => {
-        await c.query(`update administrations set kor_enabled = true where id = $1`, [A.administrationId]);
+        await c.query(`update administrations set small_business_scheme = true where id = $1`, [A.administrationId]);
       });
-      expect(err?.message).toMatch(/administrations_kor_check/);
+      expect(err?.message).toMatch(/administrations_small_business_check/);
     });
   });
 });

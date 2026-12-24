@@ -10,7 +10,8 @@ import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocume
 import {
   getBalanceSheet,
   getDashboard,
-  getIcpList,
+  getClientListing,
+  getIntraListing,
   getLedgerAccountStatement,
   getPeriodStatus,
   getProfitAndLoss,
@@ -24,7 +25,7 @@ import {
 import { CSV_FIXTURE, ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant } from '../helpers/db';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
-import { completeSeller, dutchCustomer, finalInvoice, germanCustomer } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice, germanCustomer } from '../helpers/sales';
 import { parseCsv, readZip } from '../helpers/zip';
 
 // SPEC.md: for every service a test with two administrations that proves A reads nothing of B,
@@ -59,7 +60,7 @@ beforeAll(async () => {
   B = await createTenant('Rapporten isolatie B');
   // B: sales (also an EU service for the ICP list), a booked purchase document, a bank booking and a VAT lock.
   await completeSeller(B.ctx, 'Bedrijf B');
-  b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx, { companyName: 'Klant van B' })).id, { invoiceDate: '2026-05-04', amountCents: 77700 })).id;
+  b.invoice = (await finalInvoice(B.ctx, (await belgianCustomer(B.ctx, { companyName: 'Klant van B', vatId: 'BE0987654394' })).id, { invoiceDate: '2026-05-04', amountCents: 77700 })).id;
   b.eu = (await finalInvoice(B.ctx, (await germanCustomer(B.ctx)).id, { code: 'VEUD', amountCents: 33300, invoiceDate: '2026-05-05' })).id;
   extractorAnswers(answer());
   const up = await uploadPurchaseDocument(B.ctx, { filename: 'b.pdf', bytes: pdfBytes() });
@@ -75,23 +76,25 @@ beforeAll(async () => {
 
   // A has data of its own, so an empty answer is not the reason a test passes.
   await completeSeller(A.ctx, 'Bedrijf A');
-  a.invoice = (await finalInvoice(A.ctx, (await dutchCustomer(A.ctx, { companyName: 'Klant van A' })).id, { invoiceDate: '2026-05-06', amountCents: 10000 })).id;
+  a.invoice = (await finalInvoice(A.ctx, (await belgianCustomer(A.ctx, { companyName: 'Klant van A', vatId: 'BE0876543270' })).id, { invoiceDate: '2026-05-06', amountCents: 10000 })).id;
   await importBankFile(A.ctx, { filename: 'a.csv', bytes: ingCsv('NL13TEST0123456789', [{ date: '2026-05-10', amountCents: 2500, name: 'Klant van A' }]) });
   const own = (await listBankTransactions(A.ctx, { limit: 1 })).items[0]!.id;
   await bookBankTransaction(A.ctx, { id: own, booking: { type: 'private' } });
 });
 
 describe('report services: A sees nothing of B', () => {
-  it('VAT report and ICP list contain only A', async () => {
+  it('VAT report and the listings contain only A', async () => {
     const r = await getVatReport(A.ctx, { year: 2026, quarter: 2 });
-    expect(r.rubrics['1a']).toEqual({ baseCents: 10000, vatCents: 2100 });
-    expect(r.rubrics['3b']).toEqual({ baseCents: 0, vatCents: 0 });
-    expect(r.icp.items).toEqual([]);
-    expect(await getIcpList(A.ctx, { year: 2026 })).toMatchObject({ items: [], totalCents: 0 });
-    const d = (await getVatReport(A.ctx, { year: 2026, quarter: 2, drillDown: { rubric: '1a' } })).drillDown!;
-    expect(d.items.map((l) => l.sourceId)).toEqual([a.invoice, a.invoice]);
+    expect(r.grids).toMatchObject({ '03': 10000, '54': 2100, '44': 0 });
+    expect(r.intraListing.items).toEqual([]);
+    expect(await getIntraListing(A.ctx, { year: 2026 })).toMatchObject({ items: [], totalCents: 0 });
+    // A's own customer is below EUR 250.
+    expect(await getClientListing(A.ctx, { year: 2026 })).toMatchObject({ items: [], belowThreshold: 1 });
+    expect((await getClientListing(B.ctx, { year: 2026 })).items.map((i) => i.vatId)).toEqual(['BE0987654394']);
+    const d = (await getVatReport(A.ctx, { year: 2026, quarter: 2, drillDown: { grid: '03' } })).drillDown!;
+    expect(d.items.map((l) => l.sourceId)).toEqual([a.invoice]);
     // B sees its own, so the data is there.
-    expect((await getVatReport(B.ctx, { year: 2026, quarter: 2 })).rubrics['3b'].baseCents).toBe(33300);
+    expect((await getVatReport(B.ctx, { year: 2026, quarter: 2 })).grids['44']).toBe(33300);
   });
 
   it('profit and loss, balance sheet, trial balance and year overview contain only A', async () => {
@@ -103,7 +106,7 @@ describe('report services: A sees nothing of B', () => {
     expect(tb.items.reduce((s, r) => s + r.debitCents, 0)).toBe(12100 + 2500);
     const y = await getYearOverview(A.ctx, { year: 2026 });
     expect(y).toMatchObject({ administrationName: 'Bedrijf A', profitAndLoss: { revenueTotalCents: 10000 } });
-    expect(y.periodStatus.quarters.every((q) => !q.vatLocked)).toBe(true);
+    expect(y.periodStatus.periods.every((q) => !q.vatLocked)).toBe(true);
   });
 
   it('open items, journal entries and ledger cards contain only A; ids of B are not found', async () => {
@@ -128,15 +131,16 @@ describe('report services: A sees nothing of B', () => {
     // The menu counts are the same numbers; B has unprocessed transactions, A has none.
     expect(await getWorkCounts(A.ctx)).toEqual({ unprocessedCount: 0, unprocessedOnArchivedAccounts: 0, purchaseDraftCount: 0 });
     expect((await getWorkCounts(B.ctx)).unprocessedCount).toBeGreaterThan(0);
-    expect((await getPeriodStatus(A.ctx, { year: 2026 })).quarters[0]!.vatLocked).toBe(false);
-    expect((await getPeriodStatus(B.ctx, { year: 2026 })).quarters[0]!.vatLocked).toBe(true);
+    expect((await getPeriodStatus(A.ctx, { year: 2026 })).periods[0]!.vatLocked).toBe(false);
+    expect((await getPeriodStatus(B.ctx, { year: 2026 })).periods[0]!.vatLocked).toBe(true);
   });
 
   it('a user of A who names administration B is refused by every report service', async () => {
     const ctx = { ...A.ctx, administrationId: B.administrationId };
     const calls: [string, () => Promise<unknown>][] = [
       ['getVatReport', () => getVatReport(ctx, { year: 2026 })],
-      ['getIcpList', () => getIcpList(ctx, { year: 2026 })],
+      ['getIntraListing', () => getIntraListing(ctx, { year: 2026 })],
+      ['getClientListing', () => getClientListing(ctx, { year: 2026 })],
       ['getProfitAndLoss', () => getProfitAndLoss(ctx, { year: 2026 })],
       ['getBalanceSheet', () => getBalanceSheet(ctx, { date: '2026-12-31' })],
       ['getTrialBalance', () => getTrialBalance(ctx, { year: 2026 })],

@@ -14,7 +14,7 @@ import { UnsafeDatabaseRoleError, assertSafeAppRole } from '../../src/db/tenant'
 import { resetEnvForTests } from '../../src/env';
 import { LocalStorage, getStorage, storageKey } from '../../src/lib/storage';
 import { type Ctx } from '../../src/services/context';
-import { closeFiscalYear, closeVatQuarter } from '../../src/services/closing';
+import { closeFiscalYear, closeVatPeriod } from '../../src/services/closing';
 import { createManualEntryDraft, postManualEntry } from '../../src/services/manual-entries';
 import { reopenPeriod } from '../../src/services/reopen';
 import { getBalanceSheet, getPeriodStatus, getVatReport } from '../../src/services/reports';
@@ -98,7 +98,7 @@ describe('backup and restore', () => {
 
     const before = await reports(ctx);
     // The comparison only means something when there is something to compare.
-    expect(before.vat.due5aCents).not.toBe(0);
+    expect(before.vat.dueCents).not.toBe(0);
     expect(before.balance.assets.length).toBeGreaterThan(0);
 
     const backup = await createBackup({ backupUrl: original.backupUrl, storage: getStorage(), dir: path.join(work, 'backups') });
@@ -171,7 +171,7 @@ describe('a reopened period survives a restore', () => {
     const account = async (code: string) => (await asOwner<{ id: string }>('select id from ledger_accounts where administration_id = $1 and code = $2', [administrationId, code])).rows[0]!.id;
     const d = await createManualEntryDraft(ctx, { date: '2024-02-01', description: 'Omzet', lines: [{ ledgerAccountId: await account('100100'), amountCents: 5000 }, { ledgerAccountId: await account('700000'), amountCents: -5000 }] });
     await postManualEntry(ctx, { id: d.id });
-    for (const quarter of [1, 2, 3, 4]) await closeVatQuarter(ctx, { year: 2024, quarter });
+    for (const quarter of [1, 2, 3, 4]) await closeVatPeriod(ctx, { year: 2024, quarter });
     await closeFiscalYear(ctx, { year: 2024 });
     const reopen = async (url: string) => {
       const { db, close } = ownerDb(url);

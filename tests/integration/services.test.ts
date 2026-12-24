@@ -18,8 +18,8 @@ describe('onboarding', () => {
   it('is shown to the owner until it is completed, and only once', async () => {
     const O = await createTenant('Onboarding');
     expect(await needsOnboarding(O.ctx)).toBe(true);
-    const done = await completeOnboarding(O.ctx, { legalForm: 'sole_proprietorship', name: 'Atelier', enterpriseNumber: '12345678', bookkeepingStartDate: '2026-01-01' });
-    expect(done).toMatchObject({ legalForm: 'sole_proprietorship', name: 'Atelier', enterpriseNumber: '12345678', bookkeepingStartDate: '2026-01-01' });
+    const done = await completeOnboarding(O.ctx, { legalForm: 'sole_proprietorship', name: 'Atelier', enterpriseNumber: '0999999922', bookkeepingStartDate: '2026-01-01' });
+    expect(done).toMatchObject({ legalForm: 'sole_proprietorship', name: 'Atelier', enterpriseNumber: '0999999922', bookkeepingStartDate: '2026-01-01' });
     expect(await needsOnboarding(O.ctx)).toBe(false);
     await expect(completeOnboarding(O.ctx, { legalForm: 'sole_proprietorship', name: 'Anders' })).rejects.toSatisfy((e) => code(e) === 'conflict');
     expect((await getAdministration(O.ctx)).name).toBe('Atelier');
@@ -29,8 +29,8 @@ describe('onboarding', () => {
 
   it('refuses a legal form that is not supported yet, in the service and in the database', async () => {
     const O = await createTenant('Onboarding bv');
-    await expect(completeOnboarding(O.ctx, { legalForm: 'private_limited' } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
-    await expect(asOwner(`update administrations set legal_form = 'private_limited' where id = $1`, [O.administrationId])).rejects.toThrow(/administrations_legal_form_check/);
+    await expect(completeOnboarding(O.ctx, { legalForm: 'cooperative_x' } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
+    await expect(asOwner(`update administrations set legal_form = 'cooperative_x' where id = $1`, [O.administrationId])).rejects.toThrow(/administrations_legal_form_check/);
     expect(await needsOnboarding(O.ctx)).toBe(true);
   });
 
@@ -44,15 +44,15 @@ describe('onboarding', () => {
 describe('administration', () => {
   it('reads and updates the active administration, with an audit row', async () => {
     expect((await getAdministration(T.ctx)).name).toBe('Services BV');
-    const updated = await updateAdministration(T.ctx, { legalName: 'Services', enterpriseNumber: '12345678', vatId: 'NL123456789B01', city: 'Utrecht' });
-    expect(updated).toMatchObject({ legalName: 'Services', enterpriseNumber: '12345678', city: 'Utrecht' });
+    const updated = await updateAdministration(T.ctx, { legalName: 'Services', enterpriseNumber: '0999999922', vatId: 'BE0999999922', city: 'Leuven' });
+    expect(updated).toMatchObject({ legalName: 'Services', enterpriseNumber: '0999999922', city: 'Leuven' });
     const audit = await asOwner<{ action: string; source: string; actor_user_id: string }>('select action, source, actor_user_id from audit_log where administration_id = $1', [T.administrationId]);
     expect(audit.rows).toContainEqual({ action: 'administration.update', source: 'ui', actor_user_id: T.userId });
   });
 
-  it('rejects invalid input and KOR', async () => {
+  it('rejects invalid input and the small business scheme', async () => {
     await expect(updateAdministration(T.ctx, { enterpriseNumber: '123' })).rejects.toSatisfy((e) => code(e) === 'validation');
-    await expect(updateAdministration(T.ctx, { korEnabled: true } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
+    await expect(updateAdministration(T.ctx, { smallBusinessScheme: true } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
   });
 
   it('lists the administrations of the user', async () => {
@@ -63,7 +63,7 @@ describe('administration', () => {
 describe('ledger accounts', () => {
   it('lists the seeded chart, creates, renames, archives and deletes', async () => {
     const page = await listLedgerAccounts(T.ctx);
-    expect(page.items).toHaveLength(41);
+    expect(page.items).toHaveLength(69);
     const created = await createLedgerAccount(T.ctx, { code: '4250', name: 'Licenties', type: 'expense' });
     expect(created).toMatchObject({ code: '4250', archived: false });
     expect((await updateLedgerAccount(T.ctx, { id: created.id, name: 'Softwarelicenties' })).name).toBe('Softwarelicenties');
@@ -98,18 +98,18 @@ describe('ledger accounts', () => {
 
 describe('VAT codes', () => {
   it('lists, creates and updates; a used code keeps its rate', async () => {
-    expect((await listVatCodes(T.ctx)).items).toHaveLength(14);
-    const created = await createVatCode(T.ctx, { code: 'IEUD9', name: 'Inkoop diensten EU 9% verlegd', direction: 'purchase', rateBps: 900, mechanism: 'reverse_charge', baseRubric: '4b', vatRubric: '4b', deductionRubric: '5b', periodBasis: 'delivery_date' });
-    expect(created.rateBps).toBe(900);
-    expect((await updateVatCode(T.ctx, { id: created.id, rateBps: 1000 })).rateBps).toBe(1000);
+    expect((await listVatCodes(T.ctx)).items).toHaveLength(23);
+    const created = await createVatCode(T.ctx, { code: 'IEUD6', name: 'Aankoop diensten EU 6% verlegd', direction: 'purchase', rateBps: 600, mechanism: 'reverse_charge', baseRubric: '88', vatRubric: '55', deductionRubric: '59', periodBasis: 'delivery_date' });
+    expect(created.rateBps).toBe(600);
+    expect((await updateVatCode(T.ctx, { id: created.id, rateBps: 1200 })).rateBps).toBe(1200);
     const v21 = await vatCodeId(T.administrationId, 'V21');
     await postJournalEntry(T.ctx, {
       date: '2026-05-01',
       description: 'Gebruik V21',
       lines: [
         { ledgerAccountId: await accountId(T.administrationId, '400000'), amountCents: 121 },
-        { ledgerAccountId: await accountId(T.administrationId, '700000'), amountCents: -100, vatCodeId: v21, vatRubric: '1a', vatComponent: 'base' },
-        { ledgerAccountId: await accountId(T.administrationId, '451000'), amountCents: -21, vatCodeId: v21, vatRubric: '1a', vatComponent: 'vat' },
+        { ledgerAccountId: await accountId(T.administrationId, '700000'), amountCents: -100, vatCodeId: v21, vatRubric: '03', vatComponent: 'base' },
+        { ledgerAccountId: await accountId(T.administrationId, '451000'), amountCents: -21, vatCodeId: v21, vatRubric: '54', vatComponent: 'vat' },
       ],
     });
     await expect(updateVatCode(T.ctx, { id: v21, rateBps: 2000 })).rejects.toSatisfy((e) => code(e) === 'validation');
@@ -117,8 +117,8 @@ describe('VAT codes', () => {
   });
 
   it.each([
-    ['purchase charged with a sales rubric', { code: 'BAD1', direction: 'purchase', rateBps: 2100, mechanism: 'charged', baseRubric: '1a', deductionRubric: '5b' }],
-    ['sales charged without VAT rubric', { code: 'BAD2', direction: 'sales', rateBps: 2100, mechanism: 'charged', baseRubric: '1a' }],
+    ['purchase charged with a sales rubric', { code: 'BAD1', direction: 'purchase', rateBps: 2100, mechanism: 'charged', baseRubric: '03', deductionRubric: '59' }],
+    ['sales charged without VAT rubric', { code: 'BAD2', direction: 'sales', rateBps: 2100, mechanism: 'charged', baseRubric: '03' }],
     ['purchase charged without deduction', { code: 'BAD3', direction: 'purchase', rateBps: 2100, mechanism: 'charged' }],
   ] as const)('refuses a VAT code: %s', async (_n, input) => {
     await expect(createVatCode(T.ctx, { name: 'Fout', ...input })).rejects.toSatisfy((e) => code(e) === 'validation');
@@ -131,7 +131,7 @@ describe('VAT codes', () => {
   });
 
   it('refuses an inconsistent mapping', async () => {
-    await expect(createVatCode(T.ctx, { code: 'BAD', name: 'Fout', direction: 'sales', rateBps: 2100, mechanism: 'reverse_charge', vatRubric: '1a', deductionRubric: '5b' })).rejects.toSatisfy((e) => code(e) === 'validation');
+    await expect(createVatCode(T.ctx, { code: 'BAD', name: 'Fout', direction: 'sales', rateBps: 2100, mechanism: 'reverse_charge', vatRubric: '54', deductionRubric: '59' })).rejects.toSatisfy((e) => code(e) === 'validation');
   });
 });
 
@@ -168,7 +168,7 @@ describe('journal entries', () => {
         date: '2026-05-04',
         description: 'Verkeerde rubriek',
         lines: [
-          { ledgerAccountId: await accountId(T.administrationId, '612300'), amountCents: 21, vatCodeId: i21, vatRubric: '1a', vatComponent: 'vat' },
+          { ledgerAccountId: await accountId(T.administrationId, '612300'), amountCents: 21, vatCodeId: i21, vatRubric: '54', vatComponent: 'vat' },
           { ledgerAccountId: await accountId(T.administrationId, '550000'), amountCents: -21 },
         ],
       }),
@@ -180,13 +180,13 @@ describe('journal entries', () => {
     await expect(
       postJournalEntry(T.ctx, {
         date: '2026-05-04',
-        description: '5b op kosten',
+        description: '59 op kosten',
         lines: [
-          { ledgerAccountId: await accountId(T.administrationId, '612300'), amountCents: 21, vatCodeId: i21, vatRubric: '5b', vatComponent: 'vat' },
+          { ledgerAccountId: await accountId(T.administrationId, '612300'), amountCents: 21, vatCodeId: i21, vatRubric: '59', vatComponent: 'vat' },
           { ledgerAccountId: await accountId(T.administrationId, '550000'), amountCents: -21 },
         ],
       }),
-    ).rejects.toSatisfy((e) => e instanceof ServiceError && /Te vorderen btw/.test(e.message));
+    ).rejects.toSatisfy((e) => e instanceof ServiceError && /[Tt]erug(te|vor| te)/.test(e.message));
   });
 
   it('a booking that waits for a closing finishes without deadlock (N1)', async () => {
@@ -225,7 +225,7 @@ describe('journal entries', () => {
     await expect(reverseJournalEntry(T.ctx, { entryId: posted.id, date: '2026-05-09' })).rejects.toSatisfy((e) => code(e) === 'validation');
   });
 
-  it('gives a Dutch message for a closed VAT period, using the VAT date', async () => {
+  it('gives a message in Dutch for a closed VAT period, using the VAT date', async () => {
     await asOwner(`insert into period_locks (administration_id, kind, start_date, end_date) values ($1, 'vat', '2026-07-01', '2026-09-30')`, [T.administrationId]);
     const v21 = await vatCodeId(T.administrationId, 'V21');
     const err = await postJournalEntry(T.ctx, {
@@ -234,8 +234,8 @@ describe('journal entries', () => {
       description: 'Btw-datum in gesloten kwartaal',
       lines: [
         { ledgerAccountId: await accountId(T.administrationId, '400000'), amountCents: 121 },
-        { ledgerAccountId: await accountId(T.administrationId, '700000'), amountCents: -100, vatCodeId: v21, vatRubric: '1a', vatComponent: 'base' },
-        { ledgerAccountId: await accountId(T.administrationId, '451000'), amountCents: -21, vatCodeId: v21, vatRubric: '1a', vatComponent: 'vat' },
+        { ledgerAccountId: await accountId(T.administrationId, '700000'), amountCents: -100, vatCodeId: v21, vatRubric: '03', vatComponent: 'base' },
+        { ledgerAccountId: await accountId(T.administrationId, '451000'), amountCents: -21, vatCodeId: v21, vatRubric: '54', vatComponent: 'vat' },
       ],
     }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ServiceError);
@@ -272,7 +272,7 @@ describe('roles', () => {
   it('a viewer can read but not change', async () => {
     const V = await createTenant('Viewer BV', 'viewer');
     expect((await getAdministration(V.ctx)).name).toBe('Viewer BV');
-    await expect(updateAdministration(V.ctx, { city: 'Gouda' })).rejects.toSatisfy((e) => code(e) === 'forbidden');
+    await expect(updateAdministration(V.ctx, { city: 'Gent' })).rejects.toSatisfy((e) => code(e) === 'forbidden');
     await expect(createLedgerAccount(V.ctx, { code: '4280', name: 'x', type: 'expense' })).rejects.toSatisfy((e) => code(e) === 'forbidden');
   });
 });

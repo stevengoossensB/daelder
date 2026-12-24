@@ -31,10 +31,10 @@ test('sales invoice from draft to final with journal entry, pdf and credit note'
   // Company data
   await page.goto('/instellingen');
   await page.getByLabel('Adres', { exact: true }).fill('Dorpsstraat 1');
-  await page.getByLabel('Postcode', { exact: true }).fill('1234 AB');
-  await page.getByLabel('Plaats', { exact: true }).fill('Utrecht');
-  await page.getByLabel('ondernemingsnummer').fill('12345678');
-  await page.getByLabel('Btw-nummer').fill('NL123456789B01');
+  await page.getByLabel('Postcode', { exact: true }).fill('2000');
+  await page.getByLabel('Plaats', { exact: true }).fill('Antwerpen');
+  await page.getByLabel('Ondernemingsnummer').fill('0999999922');
+  await page.getByLabel('Btw-nummer').fill('BE0999999922');
   await page.getByRole('button', { name: 'Bedrijfsgegevens opslaan' }).click();
   await expect(page.getByTestId('form-success').first()).toHaveText('Bedrijfsgegevens opgeslagen.');
 
@@ -42,8 +42,8 @@ test('sales invoice from draft to final with journal entry, pdf and credit note'
   await page.goto('/contacten/nieuw');
   await page.getByLabel('Bedrijfsnaam').fill('Klant BV');
   await page.getByLabel('Adres', { exact: true }).fill('Kerkstraat 2');
-  await page.getByLabel('Postcode', { exact: true }).fill('5678 CD');
-  await page.getByLabel('Plaats', { exact: true }).fill('Amsterdam');
+  await page.getByLabel('Postcode', { exact: true }).fill('8000');
+  await page.getByLabel('Plaats', { exact: true }).fill('Brugge');
   await page.getByRole('button', { name: 'Contact aanmaken' }).click();
   await expect(page).toHaveURL(/\/contacten$/);
   await expect(page.getByRole('link', { name: 'Klant BV' })).toBeVisible();
@@ -61,7 +61,7 @@ test('sales invoice from draft to final with journal entry, pdf and credit note'
   await page.getByLabel('Aantal regel 1').fill('2');
   await page.getByLabel('Prijs regel 1').fill('100,00');
   await page.getByLabel('Btw-code regel 1').selectOption({ label: 'V21 - Verkoop 21%' });
-  await page.getByLabel('Omzetrekening regel 1').selectOption({ label: '8000 - Omzet' });
+  await page.getByLabel('Omzetrekening regel 1').selectOption({ label: '700000 - Omzet' });
   await expect(page.getByTestId('total-subtotal')).toHaveText('EUR 200,00');
   await expect(page.getByTestId('total-vat')).toHaveText('EUR 42,00');
   await expect(page.getByTestId('total-total')).toHaveText('EUR 242,00');
@@ -76,9 +76,9 @@ test('sales invoice from draft to final with journal entry, pdf and credit note'
 
   // Journal entry in the UI
   await expect(page.getByTestId('journal-entry').getByTestId('journal-line')).toHaveCount(3);
-  expect(await journalLine(page, 'Debiteuren')).toEqual({ debit: 'EUR 242,00', credit: '' });
+  expect(await journalLine(page, '400000')).toEqual({ debit: 'EUR 242,00', credit: '' });
   expect(await journalLine(page, 'Omzet')).toEqual({ debit: '', credit: 'EUR 200,00' });
-  expect(await journalLine(page, 'Te betalen btw')).toEqual({ debit: '', credit: 'EUR 42,00' });
+  expect(await journalLine(page, '451000')).toEqual({ debit: '', credit: 'EUR 42,00' });
   await expect(page.getByTestId('open-amount')).toHaveText('EUR 242,00');
 
   // Journal entry in the database: balanced, exactly these amounts
@@ -104,9 +104,9 @@ test('sales invoice from draft to final with journal entry, pdf and credit note'
   await expect(page.getByTestId('invoice-number')).toHaveText(`${YEAR}-0002`, { timeout: 20_000 });
 
   // Mirror image
-  expect(await journalLine(page, 'Debiteuren')).toEqual({ debit: '', credit: 'EUR 242,00' });
+  expect(await journalLine(page, '400000')).toEqual({ debit: '', credit: 'EUR 242,00' });
   expect(await journalLine(page, 'Omzet')).toEqual({ debit: 'EUR 200,00', credit: '' });
-  expect(await journalLine(page, 'Te betalen btw')).toEqual({ debit: 'EUR 42,00', credit: '' });
+  expect(await journalLine(page, '451000')).toEqual({ debit: 'EUR 42,00', credit: '' });
   const credit = await journalSums(creditId);
   expect(credit.total).toBe(0);
   expect(credit.amounts).toEqual([-24200, 4200, 20000]);
@@ -136,11 +136,11 @@ test('settings, ledger schema, products and the refusal of a draft without lines
 
   // Ledger account: add, rename, archive, delete
   await page.goto('/instellingen/grootboekschema');
-  await page.getByLabel('Code').fill('8777');
+  await page.getByLabel('Code').fill('700777');
   await page.getByLabel('Naam', { exact: true }).fill('Testomzet');
   await page.getByLabel('Type').selectOption({ label: 'Opbrengsten' });
   await page.getByRole('button', { name: 'Rekening toevoegen' }).click();
-  const row = page.getByTestId('ledger-account').filter({ hasText: '8777' });
+  const row = page.getByTestId('ledger-account').filter({ hasText: '700777' });
   await expect(row).toContainText('Testomzet');
   await row.getByRole('button', { name: 'Archiveren' }).click();
   await expect(row).toContainText('Gearchiveerd');

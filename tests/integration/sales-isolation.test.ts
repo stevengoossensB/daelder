@@ -22,7 +22,7 @@ import {
 } from '../../src/services/sales-invoices';
 import { getLogoDocumentId, removeLogo, uploadLogo } from '../../src/services/settings';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
-import { completeSeller, draft, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, draft, belgianCustomer, finalInvoice } from '../helpers/sales';
 
 // PLAN.md fase 3: every new service with two administrations; A reads and changes nothing of B.
 
@@ -48,7 +48,7 @@ beforeAll(async () => {
   B = await createTenant('Verkoop B');
   await completeSeller(A.ctx, 'Verkoop A');
   await completeSeller(B.ctx, 'Verkoop B');
-  b.contact = (await dutchCustomer(B.ctx, { companyName: 'Klant van B' })).id;
+  b.contact = (await belgianCustomer(B.ctx, { companyName: 'Klant van B' })).id;
   b.product = (await createProduct(B.ctx, { name: 'Product van B', unitPriceCents: 5000, vatCodeId: await vatCodeId(B.administrationId, 'V21'), revenueAccountId: await accountId(B.administrationId, '700000') })).id;
   b.draft = (await draft(B.ctx, b.contact)).id;
   b.invoice = (await finalInvoice(B.ctx, b.contact)).id;
@@ -97,7 +97,7 @@ describe('A cannot change B', () => {
   it('nothing of B changes, whatever A tries', async () => {
     const before = await snapshotB();
     const aV21 = await vatCodeId(A.administrationId, 'V21');
-    const aContact = (await dutchCustomer(A.ctx, { companyName: 'Klant van A' })).id;
+    const aContact = (await belgianCustomer(A.ctx, { companyName: 'Klant van A' })).id;
     const aDraft = (await draft(A.ctx, aContact)).id;
     const attempts: [string, () => Promise<unknown>, string][] = [
       ['updateContact of B', () => updateContact(A.ctx, { id: b.contact, companyName: 'Hacked' }), 'not_found'],
@@ -183,9 +183,10 @@ describe('storage adapter', () => {
 
 describe('contacts and products', () => {
   it('normalizes the VAT id and refuses an invalid one', async () => {
-    const c = await createContact(A.ctx, { companyName: 'Normaal BV', vatId: 'nl 1234.56789 b01' });
-    expect(c.vatId).toBe('NL123456789B01');
+    const c = await createContact(A.ctx, { companyName: 'Normaal BV', vatId: 'be 0999.999.922' });
+    expect(c.vatId).toBe('BE0999999922');
     await expect(createContact(A.ctx, { companyName: 'Fout BV', vatId: '12' })).rejects.toSatisfy((e) => code(e) === 'validation');
+    await expect(createContact(A.ctx, { companyName: 'Fout BV', vatId: 'BE0999999923' })).rejects.toSatisfy((e) => code(e) === 'validation');
     const archived = await updateContact(A.ctx, { id: c.id, archived: true });
     expect(archived.archived).toBe(true);
     expect((await listContacts(A.ctx)).items.map((x) => x.id)).not.toContain(c.id);
@@ -199,14 +200,14 @@ describe('contacts and products', () => {
 
   it('a draft line takes description, price, VAT code and account from the product', async () => {
     const p = await createProduct(A.ctx, { name: 'Consult', unit: 'uur', unitPriceCents: 9500, vatCodeId: await vatCodeId(A.administrationId, 'V6'), revenueAccountId: await accountId(A.administrationId, '743000') });
-    const contact = (await dutchCustomer(A.ctx, { companyName: 'Product BV' })).id;
+    const contact = (await belgianCustomer(A.ctx, { companyName: 'Product BV' })).id;
     const d = await createSalesInvoiceDraft(A.ctx, { contactId: contact, lines: [{ productId: p.id, quantityMilli: 2000 }] });
-    expect(d.lines[0]).toMatchObject({ description: 'Consult', unitPriceCents: 9500, lineTotalCents: 19000, vatCode: 'V6', vatRateBps: 900, revenueAccountId: p.revenueAccountId, productId: p.id });
-    expect(d).toMatchObject({ subtotalCents: 19000, vatCents: 1710, totalCents: 20710 });
+    expect(d.lines[0]).toMatchObject({ description: 'Consult', unitPriceCents: 9500, lineTotalCents: 19000, vatCode: 'V6', vatRateBps: 600, revenueAccountId: p.revenueAccountId, productId: p.id });
+    expect(d).toMatchObject({ subtotalCents: 19000, vatCents: 1140, totalCents: 20140 });
   });
 
   it('idempotency: the same key gives the same draft once', async () => {
-    const contact = (await dutchCustomer(A.ctx, { companyName: 'Idem BV' })).id;
+    const contact = (await belgianCustomer(A.ctx, { companyName: 'Idem BV' })).id;
     const input = { contactId: contact, idempotencyKey: 'draft-1', lines: [{ description: 'x', unitPriceCents: 100 }] };
     const first = await createSalesInvoiceDraft(A.ctx, input);
     expect(await createSalesInvoiceDraft(A.ctx, input)).toEqual(first);

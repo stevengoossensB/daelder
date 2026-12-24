@@ -394,14 +394,14 @@ export async function listBankAccounts(ctx: Ctx, input: { includeArchived?: bool
   });
 }
 
-/** The ledger account for a new bank account: 1000 Bank if still free, else a new account 1010, 1020, ... */
+/** The ledger account for a new bank account: 550000 Bank if still free, else a new account 550100, 550200, ... */
 async function ledgerForNewBankAccount(tx: Tx, ctx: Ctx, name: string): Promise<string> {
   const accounts = await tx.select().from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, ctx.administrationId));
   const used = new Set((await tx.select({ id: bankAccounts.ledgerAccountId }).from(bankAccounts).where(eq(bankAccounts.administrationId, ctx.administrationId))).map((r) => r.id));
-  const free = accounts.find((a) => a.code === '1000' && a.type === 'asset' && !a.systemRole && !a.archivedAt && !used.has(a.id));
+  const free = accounts.find((a) => a.code === '550000' && a.type === 'asset' && !a.systemRole && !a.archivedAt && !used.has(a.id));
   if (free && !(await hasOwnLines(tx, ctx, free.id))) return free.id;
   const codes = new Set(accounts.map((a) => a.code));
-  for (let n = 1010; n < 1090; n += 10) {
+  for (let n = 550100; n < 560000; n += 100) {
     if (codes.has(String(n))) continue;
     const [row] = await tx
       .insert(ledgerAccounts)
@@ -409,7 +409,7 @@ async function ledgerForNewBankAccount(tx: Tx, ctx: Ctx, name: string): Promise<
       .returning({ id: ledgerAccounts.id });
     return row!.id;
   }
-  throw new ServiceError('validation', 'Er is geen vrije rekeningcode tussen 1000 en 1080 voor een nieuwe bankrekening.');
+  throw new ServiceError('validation', 'Er is geen vrije rekeningcode tussen 550000 en 559900 voor een nieuwe bankrekening.');
 }
 
 /** Lines on the account other than imported history (opening balance, ledger import, year close: see 0004_bank.sql). */

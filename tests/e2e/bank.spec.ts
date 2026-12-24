@@ -33,18 +33,18 @@ test('from import to a booked journal entry with only the keyboard', async ({ pa
   // Company data, contact and a final invoice of EUR 242,00 (as in verkoop.spec.ts)
   await page.goto('/instellingen');
   await page.getByLabel('Adres', { exact: true }).fill('Dorpsstraat 1');
-  await page.getByLabel('Postcode', { exact: true }).fill('1234 AB');
-  await page.getByLabel('Plaats', { exact: true }).fill('Utrecht');
-  await page.getByLabel('ondernemingsnummer').fill('12345678');
-  await page.getByLabel('Btw-nummer').fill('NL123456789B01');
+  await page.getByLabel('Postcode', { exact: true }).fill('2000');
+  await page.getByLabel('Plaats', { exact: true }).fill('Antwerpen');
+  await page.getByLabel('Ondernemingsnummer').fill('0999999922');
+  await page.getByLabel('Btw-nummer').fill('BE0999999922');
   await page.getByRole('button', { name: 'Bedrijfsgegevens opslaan' }).click();
   await expect(page.getByTestId('form-success').first()).toHaveText('Bedrijfsgegevens opgeslagen.');
 
   await page.goto('/contacten/nieuw');
   await page.getByLabel('Bedrijfsnaam').fill('Klant BV');
   await page.getByLabel('Adres', { exact: true }).fill('Kerkstraat 2');
-  await page.getByLabel('Postcode', { exact: true }).fill('5678 CD');
-  await page.getByLabel('Plaats', { exact: true }).fill('Amsterdam');
+  await page.getByLabel('Postcode', { exact: true }).fill('8000');
+  await page.getByLabel('Plaats', { exact: true }).fill('Brugge');
   await page.getByRole('button', { name: 'Contact aanmaken' }).click();
   await expect(page).toHaveURL(/\/contacten$/);
 
@@ -59,7 +59,7 @@ test('from import to a booked journal entry with only the keyboard', async ({ pa
   await page.getByLabel('Aantal regel 1').fill('2');
   await page.getByLabel('Prijs regel 1').fill('100,00');
   await page.getByLabel('Btw-code regel 1').selectOption({ label: 'V21 - Verkoop 21%' });
-  await page.getByLabel('Omzetrekening regel 1').selectOption({ label: '8000 - Omzet' });
+  await page.getByLabel('Omzetrekening regel 1').selectOption({ label: '700000 - Omzet' });
   await page.getByRole('button', { name: 'Opslaan', exact: true }).click();
   await expect(page.getByTestId('form-success')).toHaveText('Concept opgeslagen.');
   await page.getByRole('button', { name: 'Definitief maken' }).click();
@@ -98,7 +98,7 @@ test('from import to a booked journal entry with only the keyboard', async ({ pa
   await expect(page.getByTestId('tx-row')).toHaveCount(1);
   await expect(page.getByTestId('journal-entry').getByTestId('journal-line')).toHaveCount(2);
   expect(await journalLine(page, 'Bank')).toEqual({ debit: 'EUR 242,00', credit: '' });
-  expect(await journalLine(page, 'Debiteuren')).toEqual({ debit: '', credit: 'EUR 242,00' });
+  expect(await journalLine(page, '400000')).toEqual({ debit: '', credit: 'EUR 242,00' });
   const rows = await ownerQuery<{ amount_cents: string }>(
     `select l.amount_cents::text as amount_cents from journal_lines l join journal_entries e on e.id = l.entry_id where e.source_type = 'bank_transaction' and e.administration_id = (select id from administrations where name = $1) order by l.amount_cents`,
     [administration],
@@ -214,7 +214,7 @@ test('a rule proposes, "Bevestig alle voorstellen" books with the VAT warning, a
   await page.goto('/bank/regels');
   await page.getByLabel('Naam', { exact: true }).fill('Hosting');
   await page.getByLabel('Waarde', { exact: true }).fill('Cloudhost');
-  await page.getByRole('combobox', { name: 'Grootboekrekening' }).selectOption({ label: '4220 - Hosting en domeinen' });
+  await page.getByRole('combobox', { name: 'Grootboekrekening' }).selectOption({ label: '612400 - Hosting en domeinen' });
   await page.getByRole('combobox', { name: 'Btw-code' }).selectOption({ label: 'I21 - Inkoop 21%' });
   await page.getByRole('button', { name: 'Regel toevoegen' }).click();
   await expect(page.getByTestId('rule-row').filter({ hasText: 'Hosting' })).toHaveCount(1);

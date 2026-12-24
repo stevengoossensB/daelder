@@ -21,7 +21,7 @@ import { accountId, appClient, asOwner, createTenant, inAppTransaction, vatCodeI
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
 import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
 import { setExtractor } from '../../src/lib/extraction';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, belgianCustomer, finalInvoice } from '../helpers/sales';
 
 // SPEC.md: for every service a test with two administrations that proves A reads and changes nothing of B.
 
@@ -42,7 +42,7 @@ beforeAll(async () => {
   await bookBankTransaction(B.ctx, { id: b.booked, booking: { type: 'private' } });
   b.rule = (await createBookingRule(B.ctx, { name: 'Regel van B', matchField: 'counterparty_name', matchValue: 'cloudhost', action: 'private' })).id;
   await completeSeller(B.ctx);
-  b.invoice = (await finalInvoice(B.ctx, (await dutchCustomer(B.ctx)).id)).id;
+  b.invoice = (await finalInvoice(B.ctx, (await belgianCustomer(B.ctx)).id)).id;
   extractorAnswers(answer());
   const up = await uploadPurchaseDocument(B.ctx, { filename: 'b.pdf', bytes: pdfBytes() });
   await updatePurchaseDocumentDraft(B.ctx, { id: up.id, newSupplier: { companyName: 'Leverancier van B' } });

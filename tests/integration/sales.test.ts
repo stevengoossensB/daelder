@@ -16,7 +16,7 @@ import {
   updateSalesInvoiceDraft,
 } from '../../src/services/sales-invoices';
 import { accountId, asOwner, createTenant, inAppTransaction, vatCodeId } from '../helpers/db';
-import { completeSeller, draft, dutchCustomer, finalInvoice, germanCustomer } from '../helpers/sales';
+import { completeSeller, draft, belgianCustomer, finalInvoice, germanCustomer } from '../helpers/sales';
 
 // PLAN.md fase 3: numbering, immutability, journal entries, credit notes, PDF and refusals.
 
@@ -42,7 +42,7 @@ describe('numbering (B13)', () => {
   beforeAll(async () => {
     T = await createTenant('Nummering BV');
     await completeSeller(T.ctx);
-    customer = (await dutchCustomer(T.ctx)).id;
+    customer = (await belgianCustomer(T.ctx)).id;
   });
 
   it('a draft has no number; finalizing gives the first number of the year of the invoice date', async () => {
@@ -86,7 +86,7 @@ describe('numbering (B13)', () => {
   it('the next number can be set before the first invoice of a series, and is fixed after', async () => {
     const U = await createTenant('Doornummeren BV');
     await completeSeller(U.ctx);
-    const cust = (await dutchCustomer(U.ctx)).id;
+    const cust = (await belgianCustomer(U.ctx)).id;
     const set = await setInvoiceNumbering(U.ctx, { nextValue: 43, invoiceDate: '2026-05-01' });
     expect(set).toMatchObject({ seriesKey: '2026', nextValue: 43, nextNumber: '2026-0043', editable: true });
     expect((await finalInvoice(U.ctx, cust, { invoiceDate: '2026-05-01' })).number).toBe('2026-0043');
@@ -104,7 +104,7 @@ describe('immutability in the database (as the app role)', () => {
   beforeAll(async () => {
     T = await createTenant('Onveranderlijk BV');
     await completeSeller(T.ctx);
-    invoiceId = (await finalInvoice(T.ctx, (await dutchCustomer(T.ctx)).id)).id;
+    invoiceId = (await finalInvoice(T.ctx, (await belgianCustomer(T.ctx)).id)).id;
   });
   const asApp = (sql: string, values: unknown[] = []) => inAppTransaction({ userId: T.userId, administrationId: T.administrationId }, async (c) => void (await c.query(sql, values)));
 
@@ -127,7 +127,7 @@ describe('immutability in the database (as the app role)', () => {
   });
 
   it('a final invoice without journal entry fails at commit', async () => {
-    const d = await draft(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Zonder boeking' })).id);
+    const d = await draft(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Zonder boeking' })).id);
     const err = await asApp(
       `update sales_invoices set status = 'final', number = 'X-1', due_date = invoice_date, seller_snapshot = '{}', buyer_snapshot = '{}', vat_snapshot = '{}',
               subtotal_cents = 10000, vat_cents = 2100, total_cents = 12100, finalized_at = now() where id = $1`,
@@ -137,7 +137,7 @@ describe('immutability in the database (as the app role)', () => {
   });
 
   it('a journal entry cannot refer to a draft invoice', async () => {
-    const d = await draft(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Concept-ref' })).id);
+    const d = await draft(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Concept-ref' })).id);
     const err = await asApp(
       `insert into journal_entries (administration_id, entry_no, date, vat_date, description, source_type, sales_invoice_id, created_via) values ($1, 999, '2026-06-01', '2026-06-01', 'x', 'sales_invoice', $2, 'ui')`,
       [T.administrationId, d.id],
@@ -154,7 +154,7 @@ describe('immutability in the database (as the app role)', () => {
   });
 
   it('a save or finalize based on an older version of the draft is refused and changes nothing', async () => {
-    const opened = await draft(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Twee schermen' })).id);
+    const opened = await draft(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Twee schermen' })).id);
     // Meanwhile someone else (another tab, or the MCP connector) sets the delivery date.
     const newer = await updateSalesInvoiceDraft(T.ctx, { id: opened.id, deliveryDate: '2026-06-10' });
     expect(newer.version).not.toBe(opened.version);
@@ -171,7 +171,7 @@ describe('immutability in the database (as the app role)', () => {
   });
 
   it('a draft can be edited and deleted', async () => {
-    const d = await draft(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Wegwerp' })).id);
+    const d = await draft(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Wegwerp' })).id);
     const u = await updateSalesInvoiceDraft(T.ctx, { id: d.id, reference: 'PO-1', lines: [{ description: 'Uur', quantityMilli: 1500, unitPriceCents: 8000 }] });
     expect(u).toMatchObject({ reference: 'PO-1', subtotalCents: 12000, vatCents: 2520, totalCents: 14520 });
     await deleteSalesInvoiceDraft(T.ctx, { id: d.id });
@@ -187,19 +187,19 @@ describe('journal entries (paragraph 7) and credit notes', () => {
   });
 
   it('an invoice at 21% books D Debtors, C Revenue (1a base), C VAT payable (1a VAT)', async () => {
-    const c = await dutchCustomer(T.ctx);
+    const c = await belgianCustomer(T.ctx);
     const inv = await finalInvoice(T.ctx, c.id, { quantityMilli: 2000, amountCents: 10000 });
     expect(inv).toMatchObject({ subtotalCents: 20000, vatCents: 4200, totalCents: 24200, openCents: 24200, paid: false });
     const entry = await getJournalEntry(T.ctx, inv.journalEntryId!);
     expect(entry).toMatchObject({ date: '2026-06-15', vatDate: '2026-06-15', sourceType: 'sales_invoice' });
     expect(await entryLines(inv.journalEntryId!)).toEqual([
       { code: '400000', amount_cents: 24200, vat_rubric: null, vat_component: null, sales_invoice_id: inv.id, contact_id: c.id },
-      { code: '700000', amount_cents: -20000, vat_rubric: '1a', vat_component: 'base', sales_invoice_id: null, contact_id: null },
-      { code: '451000', amount_cents: -4200, vat_rubric: '1a', vat_component: 'vat', sales_invoice_id: null, contact_id: null },
+      { code: '700000', amount_cents: -20000, vat_rubric: '03', vat_component: 'base', sales_invoice_id: null, contact_id: null },
+      { code: '451000', amount_cents: -4200, vat_rubric: '54', vat_component: 'vat', sales_invoice_id: null, contact_id: null },
     ]);
   });
 
-  it('EU services: no VAT, rubric 3b, VAT date is the delivery date (B6, O6), reverse charge note', async () => {
+  it('EU services: no VAT, grid 44, VAT date is the delivery date (B6, O6), reverse charge note', async () => {
     const c = await germanCustomer(T.ctx);
     const inv = await finalInvoice(T.ctx, c.id, { code: 'VEUD', invoiceDate: '2026-07-03', deliveryDate: '2026-06-30' });
     expect(inv).toMatchObject({ subtotalCents: 10000, vatCents: 0, totalCents: 10000 });
@@ -207,12 +207,12 @@ describe('journal entries (paragraph 7) and credit notes', () => {
     expect(entry).toMatchObject({ date: '2026-07-03', vatDate: '2026-06-30' });
     expect((await entryLines(inv.journalEntryId!)).map((l) => [l.code, l.amount_cents, l.vat_rubric])).toEqual([
       ['400000', 10000, null],
-      ['700100', -10000, '3b'],
+      ['700100', -10000, '44'],
     ]);
   });
 
-  it('a credit note is the mirror image and settles the open item of the original', async () => {
-    const c = await dutchCustomer(T.ctx, { companyName: 'Credit BV' });
+  it('a credit note mirrors the amounts, uses grids 49 and 64 (BE3) and settles the open item of the original', async () => {
+    const c = await belgianCustomer(T.ctx, { companyName: 'Credit BV' });
     const inv = await finalInvoice(T.ctx, c.id, { amountCents: 12345 });
     const cn = await createCreditNoteDraft(T.ctx, { invoiceId: inv.id, invoiceDate: '2026-08-01' });
     expect(cn).toMatchObject({ kind: 'credit_note', status: 'draft', creditedInvoiceId: inv.id, creditedInvoiceNumber: inv.number, totalCents: inv.totalCents });
@@ -220,7 +220,9 @@ describe('journal entries (paragraph 7) and credit notes', () => {
     expect(done.number).toMatch(/^2026-\d{4}$/);
     const original = await entryLines(inv.journalEntryId!);
     const credit = await entryLines(done.journalEntryId!);
-    expect(credit.map((l) => [l.code, -l.amount_cents, l.vat_rubric, l.vat_component])).toEqual(original.map((l) => [l.code, l.amount_cents, l.vat_rubric, l.vat_component]));
+    expect(credit.map((l) => [l.code, -l.amount_cents, l.vat_component])).toEqual(original.map((l) => [l.code, l.amount_cents, l.vat_component]));
+    expect(original.map((l) => l.vat_rubric)).toEqual([null, '03', '54']);
+    expect(credit.map((l) => l.vat_rubric)).toEqual([null, '49', '64']);
     expect(credit[0]?.sales_invoice_id).toBe(inv.id);
     expect((await getJournalEntry(T.ctx, done.journalEntryId!)).vatDate).toBe('2026-08-01');
     expect((await getSalesInvoice(T.ctx, inv.id)).openCents).toBe(0);
@@ -232,7 +234,7 @@ describe('journal entries (paragraph 7) and credit notes', () => {
   });
 
   it('a partial credit note reduces the open amount', async () => {
-    const c = await dutchCustomer(T.ctx, { companyName: 'Deels BV' });
+    const c = await belgianCustomer(T.ctx, { companyName: 'Deels BV' });
     const inv = await finalInvoice(T.ctx, c.id, { amountCents: 10000 });
     const cn = await createCreditNoteDraft(T.ctx, { invoiceId: inv.id });
     await updateSalesInvoiceDraft(T.ctx, { id: cn.id, lines: [{ description: 'Korting', quantityMilli: 1000, unitPriceCents: 2500, vatCodeId: await vatCodeId(T.administrationId, 'V21') }] });
@@ -241,7 +243,7 @@ describe('journal entries (paragraph 7) and credit notes', () => {
   });
 
   it('a credit note on a paid invoice is its own negative open item', async () => {
-    const c = await dutchCustomer(T.ctx, { companyName: 'Betaald BV' });
+    const c = await belgianCustomer(T.ctx, { companyName: 'Betaald BV' });
     const inv = await finalInvoice(T.ctx, c.id, { amountCents: 10000 });
     // Payment received (phase 5 books this from the bank): D Bank, C Debtors for this invoice.
     await asOwner(
@@ -270,7 +272,7 @@ describe('finalization refusals', () => {
   });
 
   it('refuses without the mandatory seller data, with Dutch messages per problem', async () => {
-    const d = await draft(T.ctx, (await dutchCustomer(T.ctx)).id);
+    const d = await draft(T.ctx, (await belgianCustomer(T.ctx)).id);
     const err = (await finalizeSalesInvoice(T.ctx, { id: d.id }).catch((e: unknown) => e)) as ServiceError;
     expect(err.code).toBe('validation');
     expect((err.details as { code: string }[]).map((e) => e.code)).toEqual(expect.arrayContaining(['seller_address', 'seller_vat_id', 'seller_enterprise_number']));
@@ -280,7 +282,7 @@ describe('finalization refusals', () => {
 
   it('refuses a reverse charge code without the customer VAT id (B14)', async () => {
     await completeSeller(T.ctx);
-    const d = await draft(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Geen btw-nummer BV' })).id, { code: 'VVERL' });
+    const d = await draft(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Geen btw-nummer BV' })).id, { code: 'VVERL' });
     const err = (await finalizeSalesInvoice(T.ctx, { id: d.id }).catch((e: unknown) => e)) as ServiceError;
     expect(err.code).toBe('validation');
     expect((err.details as { code: string }[]).map((e) => e.code)).toEqual(['buyer_vat_id']);
@@ -297,7 +299,7 @@ describe('PDF', () => {
   const text = async (bytes: Uint8Array) => (await extractText(new Uint8Array(bytes), { mergePages: true })).text.replace(/\s+/g, ' ');
 
   it('contains every mandatory invoice field (B11, B12, B16) and is stored once', async () => {
-    const c = await dutchCustomer(T.ctx, { companyName: 'Afnemer BV' });
+    const c = await belgianCustomer(T.ctx, { companyName: 'Afnemer BV' });
     const inv = await finalInvoice(T.ctx, c.id, { quantityMilli: 1500, amountCents: 8000, deliveryDate: '2026-06-10' });
     const pdf = await getSalesInvoicePdf(T.ctx, inv.id);
     expect(Buffer.from(pdf.bytes.subarray(0, 5)).toString()).toBe('%PDF-');
@@ -306,13 +308,13 @@ describe('PDF', () => {
     for (const expected of [
       'Pdf Studio Eenmanszaak', // seller name
       'Kanaalweg 1',
-      '3526 KL',
-      'Utrecht',
+      '3000',
+      'Leuven',
       'Afnemer BV', // buyer name and address
       'Marktplein 2',
-      'Gouda',
-      'Btw-nummer: NL123456789B01', // B16
-      'KVK: 12345678', // B12
+      'Gent',
+      'Btw-nummer: BE0999999922', // B16
+      'Ondernemingsnr. 0999.999.922', // BE9
       'Factuurdatum 15-06-2026',
       `Factuurnummer ${inv.number}`,
       'Leverdatum 10-06-2026',
@@ -336,12 +338,12 @@ describe('PDF', () => {
     const t = await text((await getSalesInvoicePdf(T.ctx, inv.id)).bytes);
     expect(t).toContain('Btw verlegd');
     expect(t).toContain('DE123456789');
-    expect(t).toContain('NL123456789B01');
+    expect(t).toContain('BE0999999922');
     expect(t).toContain('Duitsland');
   });
 
   it('a credit note names the original invoice (B15) and shows negative amounts', async () => {
-    const inv = await finalInvoice(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Retour BV' })).id);
+    const inv = await finalInvoice(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Retour BV' })).id);
     const cn = await finalizeSalesInvoice(T.ctx, { id: (await createCreditNoteDraft(T.ctx, { invoiceId: inv.id, invoiceDate: '2026-06-20' })).id });
     const pdf = await getSalesInvoicePdf(T.ctx, cn.id);
     const t = await text(pdf.bytes);
@@ -352,7 +354,7 @@ describe('PDF', () => {
   });
 
   it('a draft renders as a preview and is not stored', async () => {
-    const d = await draft(T.ctx, (await dutchCustomer(T.ctx, { companyName: 'Concept BV' })).id);
+    const d = await draft(T.ctx, (await belgianCustomer(T.ctx, { companyName: 'Concept BV' })).id);
     const pdf = await getSalesInvoicePdf(T.ctx, d.id);
     expect(pdf.documentId).toBeNull();
     expect(await text(pdf.bytes)).toContain('CONCEPT');

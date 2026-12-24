@@ -22,24 +22,23 @@ test('reports, drill-down, exports and dashboard', async ({ page }) => {
   await expect(page.getByTestId('sales-overdue')).toContainText('1');
   await expect(page.getByTestId('sales-open')).toContainText('EUR 242,00');
 
-  // VAT overview: rubric 1a with the amounts, drill-down to the line
-  await page.goto(`/rapporten/btw?jaar=${YEAR}&kwartaal=1`);
-  const row = page.getByTestId('rubric-row-1a');
-  await expect(row).toContainText('Leveringen/diensten belast met hoog tarief');
-  await expect(page.getByTestId('rubric-1a-base')).toHaveText('EUR 200,00');
-  await expect(page.getByTestId('rubric-1a-vat')).toHaveText('EUR 42,00');
-  await expect(page.getByTestId('vat-due5a')).toHaveText('EUR 42,00');
+  // VAT overview: grids 03 and 54 with the amounts, drill-down to the line
+  await page.goto(`/rapporten/btw?jaar=${YEAR}&periode=k1`);
+  await expect(page.getByTestId('grid-row-03')).toContainText('Handelingen met 21% btw');
+  await expect(page.getByTestId('grid-03')).toHaveText('EUR 200,00');
+  await expect(page.getByTestId('grid-54')).toHaveText('EUR 42,00');
+  await expect(page.getByTestId('vat-due')).toHaveText('EUR 42,00');
   await expect(page.getByTestId('vat-total')).toHaveText('EUR 42,00');
-  await page.getByTestId('rubric-1a-base').click();
+  await page.getByTestId('grid-03').click();
   const drill = page.getByTestId('vat-drilldown');
   await expect(drill).toBeVisible();
   await expect(drill.getByTestId('drill-line')).toHaveCount(1);
   await expect(drill.getByTestId('drill-total')).toHaveText('EUR 200,00');
   await expect(drill.getByTestId('drill-line').getByRole('link', { name: 'Verkoopfactuur' })).toHaveAttribute('href', `/verkoop/${invoiceId}`);
-  await expect(page.getByTestId('icp-list')).toBeVisible();
+  await expect(page.getByTestId('intra-listing')).toBeVisible();
 
   // The next quarter is empty
-  await page.goto(`/rapporten/btw?jaar=${YEAR}&kwartaal=2`);
+  await page.goto(`/rapporten/btw?jaar=${YEAR}&periode=k2`);
   await expect(page.getByTestId('vat-total')).toHaveText('EUR 0,00');
 
   // Profit and loss and balance sheet
@@ -63,15 +62,15 @@ test('reports, drill-down, exports and dashboard', async ({ page }) => {
   await page.goto('/rapporten/journaal');
   await expect(page.getByTestId('journal-entry-item')).toHaveCount(1);
   await page.goto('/rapporten/grootboekkaart');
-  await page.getByLabel('Rekening').selectOption({ label: '1100 - Debiteuren' });
+  await page.getByLabel('Rekening').selectOption({ label: '400000 - Handelsdebiteuren' });
   await page.getByLabel('Jaar').selectOption(String(YEAR));
   await page.getByRole('button', { name: 'Tonen' }).click();
   await expect(page.getByTestId('ledger-closing')).toHaveText('EUR 242,00');
 
   // Periods: Q1 open, with the close button present
   await page.goto(`/rapporten/periodes?jaar=${YEAR}`);
-  await expect(page.getByTestId('quarter-status-1')).toHaveText('Open');
-  await expect(page.getByTestId('close-quarter-1')).toBeVisible();
+  await expect(page.getByTestId('period-status-k1')).toHaveText('Open');
+  await expect(page.getByTestId('close-period-k1')).toBeVisible();
 
   // Exports: CSV zip and documents zip download non-empty files
   await page.goto('/rapporten/export');
