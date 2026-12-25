@@ -45,6 +45,10 @@ Bronnen (afkortingen):
 | BE16 | Een correctie van een ingediende aangifte gaat in de eerstvolgende open periode. | BLG |
 | BE17 | Het land hoort bij de administratie (`bookkeeping_country`), Nederland is de standaard. Het bepaalt het rekeningschema, de btw-codes, de rechtsvormen en de aangifte. Het staat vast na de eerste boeking, net als de rechtsvorm. Bestaande administraties blijven Nederlands en migratie 0015 wijzigt hun gegevens niet. Een Nederlandse btw-code past niet op een Belgische administratie en omgekeerd; de database bewaakt dat. | Keuze eigenaar 24-12-2026 |
 | BE18 | Auditfiles in XAF zijn een Nederlands formaat. De import is er daarom alleen voor een Nederlandse administratie. | Keuze |
+| BE19 | De bankimport leest ook CODA (versie 1 en 2), de csv van KBC/CBC en Belfius en de Excel-export van Argenta, zonder tussenstap via een ander bestand. Eén bestand kan meer rekeningen bevatten: alles wordt geïmporteerd of niets. Alleen EUR. De herkenning hangt af van de inhoud, niet van het land of de bestandsnaam. | [Febelfin, CODA 2.7](https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/5d601609cd-1754302976/standard-coda-2.7-en.pdf) |
+| BE20 | CODA: één transactie per beweging op het afschrift (detailnummer 0000). De details van een verzamelbetaling tellen niet opnieuw mee en blijven bij de brongegevens. De bewegingen moeten optellen tot de totalen in record 9; een ontbrekend afschrift geeft een waarschuwing. | Febelfin, CODA 2.7 |
+| BE21 | Een kredietkaart is een aparte rekening. De zichtrekening toont alleen de maandelijkse afschrijving; de aankopen daar ook boeken zou ze dubbel tellen. De afrekening komt op de datum van debet als ontvangst op de kaart. De afrekening en de afschrijving boek je allebei als overboeking tussen eigen rekeningen. | Boekhoudkundige keuze |
+| BE22 | Daelder verzint geen saldo. Argenta geeft er geen, en het laatste saldo van Belfius telt alleen als de export tot dat moment loopt en niet gefilterd is. Anders zegt de import dat hij niet kan nagaan of er transacties ontbreken. | Keuze |
 
 ## Open vragen voor België
 
@@ -61,3 +65,4 @@ Bronnen (afkortingen):
 | OE9 | De bestanden voor Intervat zijn gecontroleerd met schema 0.7, niet op Intervat zelf. Het actuele schema voor de aangifte is 0.9. Schema 0.7 van de opgave kent Kroatië en Noord-Ierland niet. | Laad het eerste bestand op en kijk het na voor je ondertekent. |
 | OE10 | Een memoriaalcorrectie houdt het oorspronkelijke rooster en kan het negatief maken. | De app weigert dan het bestand (BE6). |
 | OE11 | De forfaitaire aftrek van 50% voor auto's hangt af van de gekozen methode. | `I21A50` is een standaard, geen advies. |
+| OE12 | De csv-, Excel- en pdf-bestanden zijn alleen met verzonnen voorbeelden getest. De uitgavenstaat met terugbetalingen is niet gezien. | Kijk de eerste import na. De transacties op de uitgavenstaat moeten optellen tot het totaal, anders wordt het bestand geweigerd. |

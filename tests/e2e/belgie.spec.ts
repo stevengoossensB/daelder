@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
+import { CARD_LINES, KBC_IBAN, OTHER_IBAN, codaFile, kbcCsv, pdfOf } from '../helpers/belgian-bank';
 import { addVirtualAuthenticator, createUserWithAdministration } from './helpers';
 
 // A Belgian administration through the UI: the choice at the start, monthly VAT returns, an invoice in the
@@ -103,4 +104,21 @@ test('a Belgian company from the first setup to a closed month and its file for 
   await expect(page.getByTestId('listing-row')).toHaveCount(1);
   await expect(page.getByTestId('listing-row')).toContainText('EUR 400,00');
   await expect(page.getByTestId('client-listing')).toBeVisible();
+
+  // Bank files of Belgian banks go straight in: a CODA file with two accounts, then the csv of the same period.
+  await page.goto('/bank');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('import-area')).toContainText('CODA');
+  const transactions = [{ date: `${YEAR}-02-05`, amountCents: 12_100, name: 'KLANT ALFA', iban: OTHER_IBAN }];
+  const day = { number: 1, date: `${YEAR}-02-05`, previousDate: `${YEAR}-02-04`, openingCents: 100_000, transactions };
+  await page.getByTestId('import-input').setInputFiles({ name: 'afschrift.cod', mimeType: 'application/octet-stream', buffer: Buffer.from(codaFile(day, { ...day, iban: OTHER_IBAN })) });
+  await expect(page.getByTestId('import-account')).toHaveCount(2, { timeout: 20_000 });
+  await expect(page.getByTestId('count-new')).toHaveText(['1', '1']);
+  await expect(page.getByTestId('bank-accounts')).toContainText(KBC_IBAN.slice(-4));
+  await page.getByTestId('import-input').setInputFiles({ name: 'export.csv', mimeType: 'text/csv', buffer: Buffer.from(kbcCsv([{ openingCents: 100_000, transactions }])) });
+  await expect(page.getByTestId('count-duplicate')).toHaveText(['1'], { timeout: 20_000 });
+  // The card statement runs from the year before the bookkeeping starts: that part is skipped.
+  await page.getByTestId('import-input').setInputFiles({ name: 'uitgavenstaat.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdfOf(CARD_LINES.map((l) => l.replace(/\/(202[56])/g, (_, y: string) => `/${Number(y) - 2026 + YEAR}`)))) });
+  await expect(page.getByTestId('bank-accounts')).toContainText('Kredietkaart Belfius 1234', { timeout: 20_000 });
+  await expect(page.getByTestId('count-new')).toHaveText(['2']);
 });

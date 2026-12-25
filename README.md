@@ -34,7 +34,8 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Sales**: contacts, products, invoices with gapless numbering per administration, credit notes, PDF.
 - **Purchases**: upload a PDF or photo; a language model proposes supplier, date, amounts and VAT. You confirm.
 - **Bank**: import CAMT.053 and ING CSV files. Importing the same file twice adds nothing. Matching suggestions and
-  booking rules, always confirmed by you.
+  booking rules, always confirmed by you. For Belgian banks also CODA, the CSV of KBC/CBC and Belfius, the Excel
+  export of Argenta and the PDF statement of a Belfius credit card.
 - **Reports**: VAT return per box (*rubriek*) with drill-down, profit and loss, balance sheet, trial balance, open items.
 - **Closing**: VAT quarters and financial years are locked in the database, not only in the interface.
 - **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV and all documents

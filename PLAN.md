@@ -351,7 +351,8 @@ op memoriaalregels in v1.
 die zitten in de geimporteerde historie).
 
 **bank_imports**: `bank_account_id`, `document_id`, `format` (`camt053`, `ing_csv`;
-later `psd2`), `period_start`, `period_end`, `opening_balance_cents`,
+later `psd2`; voor Belgische banken `coda`, `kbc_csv`, `belfius_csv`, `argenta_xlsx`,
+`belfius_card_pdf`), `period_start`, `period_end`, `opening_balance_cents`,
 `closing_balance_cents`, `parsed_count`, `inserted_count`, `duplicate_count`.
 
 **bank_transactions**: `bank_account_id`, `import_id`, `booking_date`, `value_date`,
@@ -1137,7 +1138,15 @@ Een administratie heeft een land: `bookkeeping_country`, `NL` (standaard) of `BE
   `tests/mcp/belgium-tools.test.ts`, `tests/e2e/belgie.spec.ts` en `src/core/belgium`, met een eigen vaste testadministratie
   in `tests/fixtures/belgie`.
 
-Nog niet: Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
+**Bankbestanden van Belgische banken (25-12-2026, BE19 tot BE22).** CODA, de csv van KBC/CBC en Belfius, de Excel-export van Argenta en
+de pdf-uitgavenstaat van een Belfius-kredietkaart gaan rechtstreeks naar de database, via dezelfde import, ontdubbeling en
+saldocontroles als CAMT.053 en ING. De parsers staan in `src/core/belgium`; `src/lib/pdf-text.ts` en `src/lib/unzip.ts` pakken pdf en
+Excel uit. Migratie 0016 laat de nieuwe formaten toe. Geen nieuwe tabel of tool: `import_bank_file` kent de formaten, en een bestand
+met meer rekeningen geeft de volgende in `otherAccounts`. `unpdf` is van een ontwikkel- een gewone afhankelijkheid geworden.
+Tests: `src/core/belgium/bank-files.test.ts` en `tests/integration/belgium/bank-files.test.ts`, met verzonnen gegevens. De pdf en de
+exports zijn nog niet met een echt bestand geprobeerd (OE12).
+
+Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7), niet op Intervat zelf (OE9).
 
 ## 10. Risico's

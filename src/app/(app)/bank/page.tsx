@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { requireSessionCtx } from '@/lib/session';
 import { listBankAccounts } from '@/services/bank';
+import { getBookkeepingCountry } from '@/services/country';
 import { AccountCard } from './account-card';
 import { ArchivedAccounts } from './archived-accounts';
 import { ConfirmAll } from './confirm-all';
@@ -14,13 +15,14 @@ export const metadata: Metadata = { title: 'Bank' };
 export default async function BankPage() {
   const ctx = await requireSessionCtx();
   const { items: all } = await listBankAccounts(ctx, { includeArchived: true });
+  const belgian = (await getBookkeepingCountry(ctx)) === 'BE';
   const items = all.filter((a) => !a.archived);
   const unprocessed = items.reduce((n, a) => n + a.unprocessedCount, 0);
   return (
     <div className="flex max-w-4xl flex-col">
       <PageHeader
         title="Bank"
-        description="Importeer je bankafschriften (CAMT.053 of ING-csv) en boek de transacties."
+        description={belgian ? 'Importeer je bankafschriften (CODA, CAMT.053, csv, Excel of pdf) en boek de transacties.' : 'Importeer je bankafschriften (CAMT.053 of ING-csv) en boek de transacties.'}
         actions={
           <>
             <Button variant="link" className="h-10 px-0 mr-3" nativeButton={false} render={<Link href="/bank/regels" />}>Boekingsregels</Button>
@@ -28,7 +30,7 @@ export default async function BankPage() {
           </>
         }
       />
-      <ImportArea />
+      <ImportArea belgian={belgian} />
       <section className="mt-5 flex flex-col gap-3" aria-labelledby="accounts-heading">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-b border-rule pb-2">
           <h2 id="accounts-heading" className="text-lg leading-10">Bankrekeningen</h2>

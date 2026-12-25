@@ -7,7 +7,9 @@ import { addDays, isIsoDate } from './sales-invoice';
  * the same type, so the import service only knows this.
  */
 
-export type BankFormat = 'camt053' | 'ing_csv';
+/** The formats of Belgian banks are in src/core/belgium. */
+export const BANK_FORMATS = ['camt053', 'ing_csv', 'coda', 'kbc_csv', 'belfius_csv', 'argenta_xlsx', 'belfius_card_pdf'] as const;
+export type BankFormat = (typeof BANK_FORMATS)[number];
 
 export interface ParsedTransaction {
   bookingDate: string;
@@ -41,6 +43,10 @@ export interface ParsedStatement {
   closingBalanceCents: Cents | null;
   /** Oldest first. */
   transactions: ParsedTransaction[];
+  /** The name for a new account, when the file suggests a better one than its number. */
+  accountName?: string;
+  /** What the user should know about this kind of file; shown with the warnings of the import. */
+  notices?: { code: string; message: string }[];
 }
 
 /** A file that cannot be read. The message is shown to the user; nothing is imported. */
@@ -101,12 +107,12 @@ export function decodeBankFile(bytes: Uint8Array): string {
   return text.replace(/^\uFEFF/, '');
 }
 
-export function detectBankFormat(text: string): BankFormat {
+export function detectBankFormat(text: string): 'camt053' | 'ing_csv' {
   const head = text.replace(/^\uFEFF/, '').trimStart().slice(0, 2000);
   if (head.startsWith('<')) return 'camt053';
   const firstLine = head.split(/\r?\n/)[0] ?? '';
   if (/^"?(Date|Datum)"?[;,]/i.test(firstLine)) return 'ing_csv';
-  throw new BankFileError('Onbekend bestand: verwacht een CAMT.053-bestand (xml) of een CSV-export van ING.');
+  throw new BankFileError('Onbekend bestand: verwacht een CAMT.053-bestand (xml) of een CSV-export van ING. Van Belgische banken kan ook: CODA, de CSV-export van KBC/CBC of Belfius, de Excel-export van Argenta en de uitgavenstaat (pdf) van een kredietkaart van Belfius.');
 }
 
 // ===== Checks =====

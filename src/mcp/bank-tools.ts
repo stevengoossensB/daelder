@@ -138,7 +138,7 @@ export function registerBankTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Bankbestand importeren',
       description:
-        'Importeert een CAMT.053-afschrift (xml) of een CSV-export van ING (base64, tot 5 MB). Dubbele transacties worden overgeslagen, ook uit een overlappend bestand of hetzelfde tijdvak in het andere formaat. Het IBAN moet een bestaande bankrekening zijn (toevoegen kan alleen in de app). Saldoverschillen komen als warnings terug. Er wordt niets geboekt.',
+        'Importeert een CAMT.053-afschrift (xml) of een CSV-export van ING (base64, tot 5 MB). Van Belgische banken ook: CODA, de CSV-export van KBC/CBC of Belfius, de Excel-export van Argenta en de uitgavenstaat (pdf) van een kredietkaart van Belfius; staan daar meer rekeningen in, dan staan de volgende in otherAccounts. Dubbele transacties worden overgeslagen, ook uit een overlappend bestand of hetzelfde tijdvak in het andere formaat. Het IBAN moet een bestaande bankrekening zijn (toevoegen kan alleen in de app). Saldoverschillen komen als warnings terug. Er wordt niets geboekt.',
       inputSchema: z
         .object({
           filename: z.string().min(1).max(255),
