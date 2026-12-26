@@ -4,6 +4,8 @@ import { isBelfiusCardStatement, parseBelfiusCardStatement } from './belgium/bel
 import { isBelfiusCsv, parseBelfiusCsv } from './belgium/belfius-csv';
 import { isCoda, parseCoda } from './belgium/coda';
 import { isKbcCsv, parseKbcCsv } from './belgium/kbc-csv';
+import { isPleoCsv, parsePleoCsv, parsePleoRows, pleoSheet } from './belgium/pleo';
+import { readXlsx } from './belgium/xlsx';
 import { parseCamt053 } from './camt053';
 import { parseIngCsv } from './ing-csv';
 
@@ -63,10 +65,15 @@ export function parseBankStatements(bytes: Uint8Array, unpacked: UnpackedFile = 
     }
     throw error;
   }
-  if (isZip(bytes)) return parseArgentaXlsx(unpacked.workbook ?? new Map());
+  if (isZip(bytes)) {
+    const sheets = readXlsx(unpacked.workbook ?? new Map());
+    const pleo = pleoSheet(sheets);
+    return pleo ? parsePleoRows(pleo) : parseArgentaXlsx(sheets);
+  }
   const text = decodeBankFile(bytes);
   if (isCoda(text)) return parseCoda(text);
   if (isKbcCsv(text)) return parseKbcCsv(text);
   if (isBelfiusCsv(text)) return parseBelfiusCsv(text);
+  if (isPleoCsv(text)) return parsePleoCsv(text);
   return [parseBankFile(bytes)];
 }

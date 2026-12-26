@@ -10,7 +10,7 @@ import { type ImportOutcome, importFile } from './actions';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const HINT = 'Sleep een bankbestand hierheen (CAMT.053 xml of ING-csv, maximaal 10 MB).';
-const BELGIAN_HINT = 'Sleep je bankbestanden hierheen: CODA, CAMT.053, csv van KBC/CBC, Belfius of ING, Excel van Argenta, of de pdf-uitgavenstaat van je Belfius-kredietkaart (maximaal 10 MB per bestand).';
+const BELGIAN_HINT = 'Sleep je bankbestanden hierheen: CODA, CAMT.053, csv van KBC/CBC, Belfius of ING, Excel van Argenta, de export van Pleo, of de pdf-uitgavenstaat van je Belfius-kredietkaart (maximaal 10 MB per bestand).';
 
 export function ImportArea({ belgian = false }: { belgian?: boolean }) {
   const router = useRouter();

@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
 import { type z } from 'zod';
+import { REVIEW_PROMPT_VERSION, reviewAnswerSchema } from '@/core/belgium/document-review';
 import { type BookkeepingCountry } from '@/core/countries';
 import { BELGIAN_EXTRACTION_PROMPT_VERSION, type BelgianExtractionAnswer, EXTRACTION_PROMPT_VERSION, type ExtractionAnswer, belgianExtractionAnswerSchema, extractionAnswerSchema } from '@/core/purchase';
 
@@ -66,9 +67,13 @@ Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk 
 const VARIANTS = {
   NL: { promptVersion: EXTRACTION_PROMPT_VERSION, system: systemPrompt, schema: extractionAnswerSchema },
   BE: { promptVersion: BELGIAN_EXTRACTION_PROMPT_VERSION, system: belgianSystemPrompt, schema: belgianExtractionAnswerSchema },
+  /** A second reading of a booked document also says to whom it is addressed (BE43). */
+  BE_REVIEW: { promptVersion: REVIEW_PROMPT_VERSION, system: (buyer: string) => `${belgianSystemPrompt(buyer)}\n- buyer is de geadresseerde zoals het stuk die noemt, ook als dat iemand anders is dan de koper hierboven.`, schema: reviewAnswerSchema },
 };
 
-function claudeExtractor(model: string, buyer: string, country: BookkeepingCountry): Extractor {
+type Variant = keyof typeof VARIANTS;
+
+function claudeExtractor(model: string, buyer: string, country: Variant): Extractor {
   const variant = VARIANTS[country];
   const client = new Anthropic();
   return {
@@ -106,7 +111,7 @@ function claudeExtractor(model: string, buyer: string, country: BookkeepingCount
 export const DEFAULT_OPENAI_MODEL = 'gpt-6.1-terra';
 
 /** The same schema and instructions through the OpenAI Responses API with structured outputs. */
-function openAiExtractor(model: string, buyer: string, country: BookkeepingCountry): Extractor {
+function openAiExtractor(model: string, buyer: string, country: Variant): Extractor {
   const variant = VARIANTS[country];
   const client = new OpenAI();
   return {
@@ -182,8 +187,29 @@ export function setExtractor(e: Extractor | null): void {
 export function getExtractor(buyer: string, country: BookkeepingCountry = 'NL'): Extractor {
   if (override) return override;
   if (process.env.EXTRACTION_MOCK === '1') return mockExtractor(country === 'BE' ? BELGIAN_MOCK_ANSWER : MOCK_ANSWER);
-  // Claude is the default (SPEC.md); OpenAI when chosen, or when only an OpenAI key is set.
-  const provider = process.env.EXTRACTION_PROVIDER || (!process.env.ANTHROPIC_API_KEY && process.env.OPENAI_API_KEY ? 'openai' : 'anthropic');
+  return providerExtractor(buyer, country);
+}
+
+/** For a second reading of a booked document of a Belgian administration, with the same provider and model. */
+export function getReviewExtractor(buyer: string): Extractor {
+  if (override) return override;
+  if (process.env.EXTRACTION_MOCK === '1') return mockExtractor({ ...BELGIAN_MOCK_ANSWER, buyer: { name: null, vat_id: null } });
+  return providerExtractor(buyer, 'BE_REVIEW');
+}
+
+/** Whether documents can be read at all: a key for the chosen provider. */
+export function extractionConfigured(): boolean {
+  if (override || process.env.EXTRACTION_MOCK === '1') return true;
+  return !!(extractionProvider() === 'openai' ? process.env.OPENAI_API_KEY : process.env.ANTHROPIC_API_KEY);
+}
+
+/** Claude is the default (SPEC.md); OpenAI when chosen, or when only an OpenAI key is set. */
+function extractionProvider(): string {
+  return process.env.EXTRACTION_PROVIDER || (!process.env.ANTHROPIC_API_KEY && process.env.OPENAI_API_KEY ? 'openai' : 'anthropic');
+}
+
+function providerExtractor(buyer: string, country: Variant): Extractor {
+  const provider = extractionProvider();
   if (provider === 'openai') return openAiExtractor(process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, buyer, country);
   return claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, buyer, country);
 }

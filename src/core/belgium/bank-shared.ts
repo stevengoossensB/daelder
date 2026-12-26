@@ -46,11 +46,13 @@ export function joinTexts(...texts: (string | null | undefined)[]): string | nul
   return out.length ? out.join(' | ') : null;
 }
 
+export const readSemicolonCsv = (text: string) => readCsv(text, ';');
+
 /**
- * Rows of a semicolon separated export. Unlike the ING reader it accepts a quote in the middle of an
+ * Rows of a separated export. Unlike the ING reader it accepts a quote in the middle of an
  * unquoted field: Belgian banks write descriptions without quotes around them. Empty rows are left out.
  */
-export function readSemicolonCsv(text: string): { line: number; fields: string[] }[] {
+export function readCsv(text: string, separator: ';' | ','): { line: number; fields: string[] }[] {
   const rows: { line: number; fields: string[] }[] = [];
   let fields: string[] = [];
   let field = '';
@@ -74,7 +76,7 @@ export function readSemicolonCsv(text: string): { line: number; fields: string[]
         i++;
       } else quoted = false;
     } else if (c === '"' && field === '') quoted = true;
-    else if (c === ';') {
+    else if (c === separator) {
       fields.push(field);
       field = '';
     } else if (newline) {

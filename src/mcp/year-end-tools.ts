@@ -8,9 +8,12 @@ import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from 
 import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
 import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } from '@/services/belgium/cars';
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
-import { deleteFeeIdentity, feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
+import { feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
 import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
+import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
+import { MAX_REVIEW_SAMPLE, documentReviewsSchema, listDocumentReviews, startDocumentReview } from '@/services/belgium/document-review';
+import { getTaxAdvice, recommendationSchema, saveTaxAdvice, saveTaxAdviceInput, taxAdviceSchema } from '@/services/belgium/tax-advice';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -30,6 +33,8 @@ const cents = (text: string) => z.number().int().min(0).describe(`${text}, in eu
 const idempotency_key = z.string().min(1).max(200).describe('Unieke sleutel per bedoelde wijziging; dezelfde sleutel met dezelfde invoer geeft hetzelfde antwoord.');
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const DRAFT = 'Er wordt niets geboekt: de gebruiker controleert het concept en maakt het definitief in de app.';
+
+const advised = recommendationSchema.shape;
 
 export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
   /** Runs a change only for a token that may write. */
@@ -353,18 +358,6 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
   );
 
   server.registerTool(
-    'delete_fee_beneficiary',
-    {
-      title: 'Persoonsgegevens van een begunstigde verwijderen (België)',
-      description: 'Alleen voor een Belgische administratie: verwijdert naam, adres en nummers voor de fiche 281.50. De relatie en de boekingen blijven. Dit kan niet ongedaan gemaakt worden; vraag eerst een akkoord.',
-      inputSchema: z.object({ contact_id: z.uuid(), idempotency_key }).strict(),
-      outputSchema: z.object({ contactId: z.uuid() }),
-      annotations: write,
-    },
-    (a) => change(() => deleteFeeIdentity(ctx, { contactId: a.contact_id, idempotencyKey: a.idempotency_key })),
-  );
-
-  server.registerTool(
     'set_fee_accounts',
     {
       title: 'Rekeningen met erelonen (België)',
@@ -532,6 +525,125 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => createCurrencyValuation(ctx, { year: a.year, currency: a.currency, rate: { rateE6: a.rate.rate_e6, source: a.rate.source }, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Stripe and Pleo (BE40, BE41) =====
+
+  const base64 = z.string().min(4).max(7_000_000);
+  const decode = (content: string) => {
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(content)) throw new ServiceError('validation', 'content_base64 is geen geldige base64.');
+    return new Uint8Array(Buffer.from(content, 'base64'));
+  };
+
+  server.registerTool(
+    'get_payment_services',
+    {
+      title: 'Stripe en Pleo (België)',
+      description:
+        'Alleen voor een Belgische administratie: de ingelezen uitbetalingen van Stripe met verkopen, terugbetalingen en kosten, of het bedrag op de bank staat, het saldo van de tussenrekening, en de betalingen van Pleo met hun bon.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: paymentServicesSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getPaymentServices(ctx, a)),
+  );
+
+  server.registerTool(
+    'create_stripe_payout_drafts',
+    {
+      title: 'Uitbetalingen van Stripe (concepten, België)',
+      description: `Alleen voor een Belgische administratie: leest het rapport "Itemized payout reconciliation" van Stripe (csv als base64) en maakt per uitbetaling een boeking over 580100. Een uitbetaling die er al staat of niet zeker is, wordt overgeslagen met de reden. Vraag de gebruiker welke btw-code voor de verkopen geldt, en laat hem of haar de btw op de kosten bevestigen; het voorstel is IEUD (Stripe levert vanuit Ierland). Niet gebruiken als de verkopen al als factuur in de administratie staan. ${DRAFT}`,
+      inputSchema: z.object({ content_base64: base64, sales_account_id: z.uuid(), sales_vat_code_id: z.uuid(), fees_account_id: z.uuid(), fees_vat_code_id: z.uuid(), idempotency_key }).strict(),
+      outputSchema: stripeResultSchema,
+      annotations: write,
+    },
+    (a) => change(() => createStripeDrafts(ctx, { bytes: decode(a.content_base64), salesAccountId: a.sales_account_id, salesVatCodeId: a.sales_vat_code_id, feesAccountId: a.fees_account_id, feesVatCodeId: a.fees_vat_code_id, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'attach_pleo_receipts',
+    {
+      title: 'Bonnen van Pleo toevoegen (België)',
+      description:
+        'Alleen voor een Belgische administratie: koppelt bonnen aan de betalingen van Pleo op het bonnummer waarmee de bestandsnaam begint, en maakt er inkoopconcepten van. Importeer eerst de export met import_bank_file. Wat niet zeker is, komt terug in skipped. Dezelfde bon nog eens geeft niets nieuws. Boekt niets.',
+      inputSchema: z.object({ files: z.array(z.object({ filename: z.string().min(1).max(255), content_base64: base64 }).strict()).min(1).max(20), idempotency_key }).strict(),
+      outputSchema: receiptsResultSchema,
+      annotations: write,
+    },
+    (a) => change(() => attachPleoReceipts(ctx, { files: a.files.map((f) => ({ filename: f.filename, bytes: decode(f.content_base64) })), idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Sample of purchase documents (BE43) =====
+
+  server.registerTool(
+    'list_document_reviews',
+    {
+      title: 'Steekproeven van inkoopstukken (België)',
+      description:
+        'Alleen voor een Belgische administratie: de steekproeven van dit jaar waarin AI geboekte inkoopstukken opnieuw las, met wat afwijkt van de boeking, en een schatting van de kosten van een nieuwe steekproef. Een verschil is een twijfel, geen fout: laat de gebruiker het stuk bekijken.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: documentReviewsSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listDocumentReviews(ctx, a)),
+  );
+
+  server.registerTool(
+    'start_document_review',
+    {
+      title: 'Steekproef van inkoopstukken starten (België)',
+      description:
+        'Alleen voor een Belgische administratie: trekt willekeurig geboekte inkoopstukken en laat de ingestelde AI-aanbieder ze opnieuw lezen. Dat kost geld: haal eerst de schatting op met list_document_reviews en vraag de gebruiker om akkoord. Verandert geen boeking.',
+      inputSchema: z.object({ year, sample_size: z.number().int().min(1).max(MAX_REVIEW_SAMPLE), idempotency_key }).strict(),
+      outputSchema: documentReviewsSchema,
+      annotations: { ...write, openWorldHint: true },
+    },
+    (a) => change(() => startDocumentReview(ctx, { year: a.year, sampleSize: a.sample_size, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Tax advice (BE44) =====
+
+  server.registerTool(
+    'get_tax_advice',
+    {
+      title: 'Cijfers en advies voor de vennootschapsbelasting (België)',
+      description:
+        'Alleen voor een Belgische vennootschap, boekjaren 2025 en 2026. Alle cijfers voor een fiscaal advies in een keer (belasting, jaarrekening, bezoldiging, wagens, fiches, open punten van de jaarcontrole), en de bewaarde adviezen. Gebruik alleen deze cijfers. provisional zegt waarom ze voorlopig zijn; noem dat altijd erbij, en ook dat een boekhouder of belastingadviseur het advies moet bevestigen.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: taxAdviceSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getTaxAdvice(ctx, a)),
+  );
+
+  server.registerTool(
+    'save_tax_advice',
+    {
+      title: 'Fiscaal advies bewaren (België)',
+      description:
+        'Alleen voor een Belgische vennootschap: bewaart een nieuwe versie van het advies voor een jaar; oudere versies blijven staan. Haal eerst de cijfers op met get_tax_advice. Elke aanbeveling heeft een wettelijke basis (zoek het artikel op, verzin niets), een bedrag en een uiterste datum. Zet wat je niet weet, zoals de personenbelasting van de bestuurder, in assumptions. Gewone tekst: opmaak en HTML worden letterlijk getoond.',
+      inputSchema: z
+        .object({
+          year,
+          summary: saveTaxAdviceInput.shape.summary,
+          assumptions: saveTaxAdviceInput.shape.assumptions,
+          recommendations: z.array(z.object({ title: advised.title, text: advised.text, legal_basis: advised.legalBasis, amount_cents: advised.amountCents, deadline: advised.deadline }).strict()).min(1).max(20),
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: taxAdviceSchema,
+      annotations: write,
+    },
+    (a) =>
+      change(() =>
+        saveTaxAdvice(ctx, {
+          year: a.year,
+          summary: a.summary,
+          assumptions: a.assumptions,
+          recommendations: a.recommendations.map(({ legal_basis, amount_cents, ...r }) => ({ ...r, legalBasis: legal_basis, amountCents: amount_cents })),
+          idempotencyKey: a.idempotency_key,
+        }),
+      ),
   );
 
   // ===== Over two years (BE31) =====

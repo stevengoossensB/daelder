@@ -2,14 +2,13 @@ import { BankFileError, type ParsedStatement, type ParsedTransaction, cleanText,
 import { type Cents, assertCents } from '../money';
 import { addDays } from '../sales-invoice';
 import { BELGIAN_EXPORT_IBAN, assertEuro, belgianAmountToCents, belgianDate, joinTexts, paymentReferenceIn } from './bank-shared';
-import { readXlsx } from './xlsx';
 
 /** The Excel export of Argenta: one table, no balances. */
 
 const HEADER = ['Rekening', 'Boekdatum', 'Valutadatum', 'Referentie', 'Beschrijving', 'Bedrag', 'Munt', 'Verrichtingsdatum', 'Rekening tegenpartij', 'Naam tegenpartij', 'Mededeling'];
 
 /** A date as text, or as the number of days Excel counts from 30 December 1899. */
-function excelDate(text: string, label: string): string {
+export function excelDate(text: string, label: string): string {
   return /^\d{4,5}(\.0*)?$/.test(text.trim()) ? addDays('1899-12-30', parseInt(text, 10)) : belgianDate(text, label);
 }
 
@@ -34,9 +33,9 @@ export function excelAmountToCents(text: string, label: string): Cents {
   return m[1] && value !== 0 ? -value : value;
 }
 
-export function parseArgentaXlsx(workbook: ReadonlyMap<string, string>): ParsedStatement[] {
-  const rows = readXlsx(workbook).find((sheet) => HEADER.every((h, i) => cleanText(sheet[0]?.[i]) === h));
-  if (!rows) throw new BankFileError('Onbekend Excel-bestand: verwacht de export van Argenta.');
+export function parseArgentaXlsx(sheets: readonly string[][][]): ParsedStatement[] {
+  const rows = sheets.find((sheet) => HEADER.every((h, i) => cleanText(sheet[0]?.[i]) === h));
+  if (!rows) throw new BankFileError('Onbekend Excel-bestand: verwacht de export van Argenta of Pleo.');
   const accounts = new Map<string, ParsedTransaction[]>();
   rows.slice(1).forEach((cells, i) => {
     if (cells.every((c) => c.trim() === '')) return;

@@ -590,6 +590,7 @@ const MIME_TYPES: Record<BankFormat, string> = {
   belfius_csv: 'text/csv',
   argenta_xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   belfius_card_pdf: 'application/pdf',
+  pleo: 'text/csv',
 };
 
 export const importBankFileInput = z
@@ -788,7 +789,7 @@ async function storeBankFile(ctx: Ctx, data: Omit<z.output<typeof importBankFile
     const document = await storeDocument(tx, ctx, {
       kind: 'bank_file',
       filename: data.filename,
-      mimeType: MIME_TYPES[s.format],
+      mimeType: isZip(data.bytes) ? MIME_TYPES.argenta_xlsx : MIME_TYPES[s.format],
       bytes: data.bytes,
     });
     const result: AccountImportResult = {

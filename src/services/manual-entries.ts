@@ -206,7 +206,7 @@ async function loadRefs(tx: Tx, ctx: Ctx, ls: readonly ManualEntryLine[], openin
   return { accounts, codes, sales, purchases };
 }
 
-function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
+export function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
   return {
     code: c.code,
     name: c.name,

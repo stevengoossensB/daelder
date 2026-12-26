@@ -8,7 +8,7 @@ import { addDays, isIsoDate } from './sales-invoice';
  */
 
 /** The formats of Belgian banks are in src/core/belgium. */
-export const BANK_FORMATS = ['camt053', 'ing_csv', 'coda', 'kbc_csv', 'belfius_csv', 'argenta_xlsx', 'belfius_card_pdf'] as const;
+export const BANK_FORMATS = ['camt053', 'ing_csv', 'coda', 'kbc_csv', 'belfius_csv', 'argenta_xlsx', 'belfius_card_pdf', 'pleo'] as const;
 export type BankFormat = (typeof BANK_FORMATS)[number];
 
 export interface ParsedTransaction {

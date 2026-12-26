@@ -55,7 +55,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The text of a transaction, prepared once to look for many document numbers. */
 function searchable(text: string) {
-  return { text, tokens: new Set(text.split(/\s+/).map(compact)) };
+  return { text, upper: text.toUpperCase(), tokens: new Set(text.split(/\s+/).map(compact)) };
 }
 
 /** Looks for one document number, prepared once to look in many texts. Null when it is too short to look for. */
@@ -64,9 +64,11 @@ function numberFinder(number: string): ((s: ReturnType<typeof searchable>) => bo
   const c = compact(n);
   if (c.length < 4) return null;
   const whole = new RegExp(`(?<![A-Za-z0-9])${escape(n)}(?![A-Za-z0-9])`, 'i');
+  // A plain search first: most numbers are not in the text, and it is much quicker than the expression.
+  const upper = /^[\x20-\x7e]+$/.test(n) ? n.toUpperCase() : '';
   // The structured communication on the invoices of a Belgian administration (BE9).
   const ogm = structuredCommunication(n)?.replace(/\D/g, '');
-  return (s) => s.tokens.has(c) || whole.test(s.text) || (ogm !== undefined && findStructuredCommunications(s.text).includes(ogm));
+  return (s) => s.tokens.has(c) || (s.upper.includes(upper) && whole.test(s.text)) || (ogm !== undefined && findStructuredCommunications(s.text).includes(ogm));
 }
 
 /**
@@ -77,9 +79,7 @@ export function containsDocumentNumber(text: string, number: string): boolean {
   return numberFinder(number)?.(searchable(text)) ?? false;
 }
 
-function daysBetween(a: string, b: string): number {
-  return Math.abs(Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) - Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10))) / 86_400_000;
-}
+const dayNumber = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86_400_000;
 
 /** Both names normalized. */
 export function namesMatch(x: string, y: string): boolean {
@@ -104,7 +104,7 @@ export function suggestMatches(tx: MatchTransaction, openItems: readonly OpenIte
 export function matcher(openItems: readonly OpenItem[], contactIbans: ReadonlyMap<string, string>): (tx: MatchTransaction, limit?: number) => MatchSuggestion[] {
   const prepared = openItems
     .filter((i) => i.openCents !== 0)
-    .map((item) => ({ item, hasNumber: item.number ? numberFinder(item.number) : null, name: item.contactName ? normalizeCompanyName(item.contactName) : '' }));
+    .map((item) => ({ item, hasNumber: item.number ? numberFinder(item.number) : null, name: item.contactName ? normalizeCompanyName(item.contactName) : '', day: dayNumber(item.dueDate ?? item.date) }));
   return (tx, limit = 5) => matchesFor(tx, prepared, contactIbans, limit);
 }
 
@@ -112,6 +112,8 @@ interface PreparedItem {
   item: OpenItem;
   hasNumber: ReturnType<typeof numberFinder>;
   name: string;
+  /** The due date, or else the document date, as a number of days. */
+  day: number;
 }
 
 function matchesFor(tx: MatchTransaction, openItems: readonly PreparedItem[], contactIbans: ReadonlyMap<string, string>, limit: number): MatchSuggestion[] {
@@ -122,12 +124,14 @@ function matchesFor(tx: MatchTransaction, openItems: readonly PreparedItem[], co
   const ibanContact = iban ? contactIbans.get(iban) : undefined;
   const name = tx.counterpartyName ? normalizeCompanyName(cut(tx.counterpartyName)!) : '';
 
+  const booked = dayNumber(tx.bookingDate);
+  const distance = (items: readonly OpenItem[]) => Math.min(...items.map((i) => Math.abs(dayNumber(i.dueDate ?? i.date) - booked)));
   const candidates: OpenItem[] = [];
   const named: OpenItem[] = [];
   let nameContact: string | null | undefined;
   let nameFound = false;
-  const singles: { items: OpenItem[]; reasons: Set<MatchReason>; score: number }[] = [];
-  for (const { item, hasNumber, name: contactName } of openItems) {
+  const singles: { items: OpenItem[]; reasons: Set<MatchReason>; score: number; days: number }[] = [];
+  for (const { item, hasNumber, name: contactName, day } of openItems) {
     if (Math.sign(item.openCents) !== sign) continue;
     candidates.push(item);
     const reasons = new Set<MatchReason>();
@@ -143,18 +147,19 @@ function matchesFor(tx: MatchTransaction, openItems: readonly PreparedItem[], co
       nameFound = true;
     }
     if (reasons.size === 0) continue;
-    if (daysBetween(item.dueDate ?? item.date, tx.bookingDate) <= DATE_WINDOW_DAYS) reasons.add('date');
-    singles.push({ items: [item], reasons, score: scoreOf(reasons) });
+    const days = Math.abs(day - booked);
+    if (days <= DATE_WINDOW_DAYS) reasons.add('date');
+    singles.push({ items: [item], reasons, score: scoreOf(reasons), days });
   }
 
   const byDate = (a: OpenItem, b: OpenItem) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1);
-  const combos: { items: OpenItem[]; reasons: Set<MatchReason>; score: number }[] = [];
+  const combos: typeof singles = [];
   const total = (items: readonly OpenItem[]) => items.reduce((a, i) => a + i.openCents, 0);
   // Several document numbers in the text that together make the amount.
   named.sort(byDate);
   if (named.length >= 2 && named.length <= MAX_COMBINATION_ITEMS && total(named) === tx.amountCents) {
     const reasons = new Set<MatchReason>(['number', 'amount']);
-    combos.push({ items: named, reasons, score: scoreOf(reasons, COMBINATION_BONUS) });
+    combos.push({ items: named, reasons, score: scoreOf(reasons, COMBINATION_BONUS), days: distance(named) });
   }
   // All open items of the contact behind the IBAN (or else the name) that together make the amount.
   const contactId = ibanContact ?? nameContact;
@@ -163,13 +168,12 @@ function matchesFor(tx: MatchTransaction, openItems: readonly PreparedItem[], co
     const same = named.length === ofContact.length && named.every((i, k) => ofContact[k]?.id === i.id);
     if (!same && ofContact.length >= 2 && ofContact.length <= MAX_COMBINATION_ITEMS && total(ofContact) === tx.amountCents) {
       const reasons = new Set<MatchReason>(['amount', ibanContact ? 'iban' : 'name']);
-      combos.push({ items: ofContact, reasons, score: scoreOf(reasons, COMBINATION_BONUS) });
+      combos.push({ items: ofContact, reasons, score: scoreOf(reasons, COMBINATION_BONUS), days: distance(ofContact) });
     }
   }
 
-  const distance = (items: readonly OpenItem[]) => Math.min(...items.map((i) => daysBetween(i.dueDate ?? i.date, tx.bookingDate)));
   const key = (items: readonly OpenItem[]) => items.map((i) => `${i.number ?? ''}\u0000${i.id}`).join('|');
-  const compare = (a: (typeof singles)[number], b: (typeof singles)[number]) => b.score - a.score || distance(a.items) - distance(b.items) || (key(a.items) < key(b.items) ? -1 : 1);
+  const compare = (a: (typeof singles)[number], b: (typeof singles)[number]) => b.score - a.score || a.days - b.days || (key(a.items) < key(b.items) ? -1 : 1);
   // Only the best few are kept, so thousands of items with the same score are not all put in order.
   const best: typeof singles = [];
   for (const s of [...combos, ...singles]) {

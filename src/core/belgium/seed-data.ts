@@ -54,6 +54,7 @@ export const BELGIAN_CHART: readonly BelgianAccountDef[] = [
   { code: '550000', name: 'Bank', type: 'asset', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '570000', name: 'Kas', type: 'asset', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '580000', name: 'Interne overboekingen', type: 'asset', systemRole: 'transfers', defaultVatCode: null, legalForm: null },
+  { code: '580100', name: 'Stripe, nog uit te betalen', type: 'asset', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '600000', name: 'Aankoop van grondstoffen', type: 'expense', systemRole: null, defaultVatCode: 'I21', legalForm: null },
   { code: '602000', name: 'Aankoop van diensten, werk en studies (onderaanneming)', type: 'expense', systemRole: null, defaultVatCode: 'I21', legalForm: null },
   { code: '604000', name: 'Aankoop van handelsgoederen', type: 'expense', systemRole: null, defaultVatCode: 'I21', legalForm: null },
