@@ -113,6 +113,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   via MCP als memoriaalconcept.
 
 Voor beide landen:
+- Vorige jaarrekening (vennootschap): het XBRL-bestand van de Nationale Bank inlezen als beginbalans en ter vergelijking, met per
+  totaal wat er nog na te kijken is. Een bestand van een andere onderneming wordt geweigerd.
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat
   het oplost (BE32). Een punt uitleggen kan alleen in de app; lezen kan ook via MCP.
 

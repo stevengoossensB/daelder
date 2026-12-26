@@ -589,7 +589,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 6 | `get_vat_report`, `get_profit_and_loss`, `get_balance_sheet`, `list_open_items`, `get_ledger_account_statement`, `list_journal_entries`, `get_dashboard`, `get_period_status`, `get_trial_balance`, `list_manual_entries`, `get_manual_entry`, `get_vat_quarter` | `create_manual_entry_draft`, `update_manual_entry_draft`, `request_export` |
 | 7 | | |
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1224,6 +1224,10 @@ is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belg
 - **Jaarcontrole (BE32)**: voor beide landen. De regels staan als pure functies in `src/core/year-check.ts`, de feiten komen uit
   `src/services/year-check.ts`, een uitleg staat in `year_check_explanations` (migratie `0004_year_check`; in de reeks van België,
   omdat `src/db/migrations` gelijk blijft aan die van Daelder zelf). MCP leest alleen (`get_year_check`): een uitleg is een oordeel van de eigenaar.
+- **Vorige jaarrekening (BE33)**: `src/core/belgium/nbb-rubrics.ts` heeft de rubrieken van de modellen voor micro- en kleine
+  vennootschappen met hun rekeningen en hun plaats in de taxonomie; `filed-accounts.ts` leest het XBRL-bestand en maakt de beginbalans.
+  Tabel `filed_accounts` (migratie `0005_filed_accounts`). De beginbalans is een gewone memoriaalboeking die als enige ook op de
+  rekening van een bankrekening mag boeken: de migratie vervangt daarvoor `app.check_bank_ledger_line` van migratie 0004 van Daelder.
 
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).

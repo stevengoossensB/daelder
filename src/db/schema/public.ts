@@ -16,6 +16,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { AccrualDirection } from '../../core/belgium/accruals';
+import type { CapitalModel } from '../../core/belgium/nbb-rubrics';
 import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
 import type { LegalForm } from '../../core/legal-forms';
@@ -927,6 +928,32 @@ export const yearCheckExplanations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique('year_check_explanations_administration_id_id_key').on(t.administrationId, t.id), unique('year_check_explanations_finding_key').on(t.administrationId, t.year, t.findingKey)],
+);
+
+/** Annual accounts filed with the National Bank, kept as comparatives and as the source of the opening balance (Belgium, BE33). */
+export const filedAccounts = pgTable(
+  'filed_accounts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    fiscalYear: integer('fiscal_year').notNull(),
+    documentId: uuid('document_id').notNull(),
+    modelSize: text('model_size').$type<'micro' | 'abridged' | 'full'>().notNull(),
+    capital: text('capital').$type<CapitalModel>().notNull(),
+    companyName: text('company_name'),
+    /** The headings of its year and of the year before it: { current, prior }. */
+    figures: jsonb('figures').notNull(),
+    openingEntryId: uuid('opening_entry_id'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('filed_accounts_administration_id_id_key').on(t.administrationId, t.id),
+    unique('filed_accounts_fiscal_year_key').on(t.administrationId, t.fiscalYear),
+    unique('filed_accounts_opening_entry_key').on(t.administrationId, t.openingEntryId),
+    foreignKey({ name: 'filed_accounts_document_fk', columns: [t.administrationId, t.documentId], foreignColumns: [documents.administrationId, documents.id] }),
+    foreignKey({ name: 'filed_accounts_opening_entry_fk', columns: [t.administrationId, t.openingEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }),
+  ],
 );
 
 export const ledgerImports = pgTable(

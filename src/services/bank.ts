@@ -518,6 +518,8 @@ async function hasOwnLines(tx: Tx, ctx: Ctx, ledgerAccountId: string): Promise<b
         eq(journalLines.administrationId, ctx.administrationId),
         eq(journalLines.ledgerAccountId, ledgerAccountId),
         sql`${journalEntries.sourceType} not in ('opening_balance', 'ledger_import', 'year_close')`,
+        // The opening balance from filed annual accounts (Belgium, BE33) is a memoriaal.
+        sql`not exists (select 1 from filed_accounts f where f.administration_id = ${journalEntries.administrationId} and f.opening_entry_id = ${journalEntries.manualEntryId})`,
       ),
     )
     .limit(1);

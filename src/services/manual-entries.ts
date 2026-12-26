@@ -5,7 +5,7 @@ import { ManualEntryError, type ManualEntryErrorCode, buildManualEntryLines } fr
 import { type VatCodeDef } from '@/core/vat';
 import { quarterOf } from '@/core/vat-closing';
 import { insertJournalEntry } from '@/db/journal-store';
-import { accruals, bankAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
+import { accruals, bankAccounts, filedAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf, requireCountry } from './country';
@@ -177,7 +177,7 @@ async function lockDraft(tx: Tx, ctx: Ctx, id: string, version?: string): Promis
 }
 
 /** The accounts, codes and documents the lines refer to, all within the active administration. */
-async function loadRefs(tx: Tx, ctx: Ctx, ls: readonly ManualEntryLine[]) {
+async function loadRefs(tx: Tx, ctx: Ctx, ls: readonly ManualEntryLine[], opening = false) {
   const ids = (pick: (l: ManualEntryLine) => string | null) => [...new Set(ls.flatMap((l) => (pick(l) ? [pick(l)!] : [])))];
   const accountIds = ids((l) => l.ledgerAccountId);
   const codeIds = ids((l) => l.vatCodeId);
@@ -201,7 +201,8 @@ async function loadRefs(tx: Tx, ctx: Ctx, ls: readonly ManualEntryLine[]) {
   for (const a of accounts) checkAccountFits(vatPeriod, a);
   for (const id of salesIds) if (!sales.some((s) => s.id === id)) throw new ServiceError('validation', 'Een verkoopfactuur van de memoriaalboeking bestaat niet in deze administratie.');
   for (const id of purchaseIds) if (!purchases.some((p) => p.id === id)) throw new ServiceError('validation', 'Een inkoopstuk van de memoriaalboeking bestaat niet in deze administratie.');
-  for (const id of accountIds) if (bankLedgers.has(id)) throw new ServiceError('validation', 'De grootboekrekening van een bankrekening wordt alleen via de banktransacties geboekt, niet met een memoriaalboeking.');
+  // Only the opening balance from filed annual accounts sets the first balance of a bank account.
+  for (const id of accountIds) if (bankLedgers.has(id) && !opening) throw new ServiceError('validation', 'De grootboekrekening van een bankrekening wordt alleen via de banktransacties geboekt, niet met een memoriaalboeking.');
   return { accounts, codes, sales, purchases };
 }
 
@@ -248,6 +249,10 @@ export async function getManualEntry(ctx: Ctx, id: string): Promise<ManualEntry>
     const warnings = await suppletionWarnings(tx, ctx, row);
     if (row.status === 'draft') warnings.push(...(await resultWarnings(tx, ctx, row)));
     if (await isPaired(tx, ctx, mid)) warnings.push({ code: 'accrual_pair', message: PAIRED });
+    const filedYear = row.status === 'draft' ? await openingOf(tx, ctx, mid) : null;
+    if (filedYear !== null) {
+      warnings.push({ code: 'opening_from_filing', message: `Deze beginbalans komt uit de jaarrekening van ${filedYear}, die alleen totalen per rubriek heeft. Verdeel ze over de juiste rekeningen voor je ze definitief maakt. Wat er na te kijken is, staat bij Rapporten, Jaareinde, Vorige jaarrekening.` });
+    }
     return manualEntryView(tx, ctx, row, warnings);
   });
 }
@@ -296,8 +301,8 @@ export async function createManualEntryDraft(ctx: Ctx, input: z.input<typeof cre
 }
 
 /** Stores a draft inside the caller's transaction, after checking what its lines refer to. */
-export async function insertManualEntryDraft(tx: Tx, ctx: Ctx, input: { date: string; description: string; lines: ManualEntryLine[]; documentId?: string | null }): Promise<Row> {
-  await loadRefs(tx, ctx, input.lines);
+export async function insertManualEntryDraft(tx: Tx, ctx: Ctx, input: { date: string; description: string; lines: ManualEntryLine[]; documentId?: string | null; opening?: boolean }): Promise<Row> {
+  await loadRefs(tx, ctx, input.lines, input.opening);
   const [row] = await tx
     .insert(manualEntries)
     .values({ administrationId: ctx.administrationId, date: input.date, description: input.description, lines: input.lines, documentId: input.documentId ?? null, createdByUserId: ctx.userId, createdVia: ctx.source })
@@ -316,6 +321,12 @@ async function isPaired(tx: Tx, ctx: Ctx, id: string): Promise<boolean> {
   return pair !== undefined;
 }
 
+/** The year of the filed annual accounts this entry opens the books with (Belgium, BE33), or null. */
+async function openingOf(tx: Tx, ctx: Ctx, id: string): Promise<number | null> {
+  const [filed] = await tx.select({ year: filedAccounts.fiscalYear }).from(filedAccounts).where(and(eq(filedAccounts.administrationId, ctx.administrationId), eq(filedAccounts.openingEntryId, id)));
+  return filed?.year ?? null;
+}
+
 const PAIRED = 'Deze boeking hoort bij een andere: samen verdelen ze een bedrag over twee jaren. Maak ze samen definitief, of verwijder of boek ze samen tegen, bij Rapporten, Jaareinde, Over twee jaren.';
 
 export async function updateManualEntryDraft(ctx: Ctx, input: z.input<typeof updateManualEntryDraftInput>): Promise<ManualEntry> {
@@ -324,7 +335,7 @@ export async function updateManualEntryDraft(ctx: Ctx, input: z.input<typeof upd
   return mutate(ctx, { action: 'manual_entry.update_draft', entityType: 'manual_entry', input: { id, ...data, lines: ls, expectedVersion: version }, idempotencyKey: key }, async (tx) => {
     await lockDraft(tx, ctx, id, version);
     await refusePaired(tx, ctx, id);
-    if (ls) await loadRefs(tx, ctx, ls);
+    if (ls) await loadRefs(tx, ctx, ls, (await openingOf(tx, ctx, id)) !== null);
     const [row] = await tx
       .update(manualEntries)
       .set({ ...(data.date ? { date: data.date } : {}), ...(data.description ? { description: data.description } : {}), ...(ls ? { lines: ls } : {}), updatedAt: new Date() })
@@ -370,7 +381,7 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
 /** Books a locked draft inside the caller's transaction, which holds the period guard. */
 export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: Row; entry: { id: string; entryNo: number; lines: number }; warnings: { code: string; message: string }[] }> {
   const ls = z.array(manualEntryLineSchema).parse(row.lines);
-  const refs = await loadRefs(tx, ctx, ls);
+  const refs = await loadRefs(tx, ctx, ls, (await openingOf(tx, ctx, row.id)) !== null);
   for (const s of refs.sales) if (s.status !== 'final') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een definitieve verkoopfactuur.');
   for (const p of refs.purchases) if (p.status !== 'booked') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een geboekt inkoopstuk, niet naar een concept of een tegengeboekt stuk.');
   let built: ReturnType<typeof buildManualEntryLines>;

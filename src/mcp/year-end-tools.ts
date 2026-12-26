@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ACCRUAL_DIRECTIONS } from '@/core/belgium/accruals';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
+import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
 import { manualEntrySchema } from '@/services/manual-entries';
 import { getYearCheck, yearCheckSchema } from '@/services/year-check';
@@ -138,6 +139,43 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => createAssetDisposalDraft(ctx, { id: a.id, kind: a.kind, date: a.date, proceedsCents: a.proceeds_cents, proceedsAccountId: a.proceeds_account_id, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Last year's filed accounts (BE33) =====
+
+  server.registerTool(
+    'list_filed_accounts',
+    {
+      title: 'Neergelegde jaarrekeningen (België)',
+      description:
+        'Alleen voor een Belgische vennootschap. De ingelezen jaarrekeningen van de Nationale Bank met hun rubrieken, en de beginbalans die eruit is gemaakt: haar status, wat er nog na te kijken is (notes) en welke rubrieken na het verplaatsen van bedragen niet meer overeenkomen (differences).',
+      inputSchema: z.object({}).strict(),
+      outputSchema: filedAccountsListSchema,
+      annotations: readOnly,
+    },
+    () => run(() => listFiledAccounts(ctx)),
+  );
+
+  server.registerTool(
+    'create_opening_balance_draft',
+    {
+      title: 'Beginbalans uit de neergelegde jaarrekening (concept, België)',
+      description: `Alleen voor een Belgische vennootschap: leest het XBRL-bestand van de jaarrekening van vorig jaar (Balanscentrale, indeling sinds 2022) en zet een beginbalans op 1 januari klaar als concept-memoriaalboeking. Een bestand van een andere onderneming wordt geweigerd. De cijfers blijven bewaard ter vergelijking. ${DRAFT}`,
+      inputSchema: z
+        .object({
+          filename: z.string().min(1).max(255),
+          content_base64: z.string().min(16).max(7_000_000).describe('Het XBRL-bestand als base64, tot 5 MB.'),
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: filedAccountsViewSchema,
+      annotations: write,
+    },
+    (a) =>
+      change(() => {
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(a.content_base64)) throw new ServiceError('validation', 'content_base64 is geen geldige base64.');
+        return importFiledAccounts(ctx, { filename: a.filename, bytes: new Uint8Array(Buffer.from(a.content_base64, 'base64')), idempotencyKey: a.idempotency_key });
+      }),
   );
 
   // ===== Over two years (BE31) =====

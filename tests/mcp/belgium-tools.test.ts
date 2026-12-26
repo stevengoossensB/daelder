@@ -33,6 +33,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_client_listing: { year: 2026 },
   list_fixed_assets: { year: 2026 },
   list_accruals: { year: 2026 },
+  list_filed_accounts: {},
 };
 
 let server: Awaited<ReturnType<typeof startAppServer>>;

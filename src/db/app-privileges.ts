@@ -49,6 +49,7 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   fixed_assets: ['DELETE', 'INSERT', 'SELECT'],
   fixed_asset_bookings: APPEND_ONLY,
   accruals: ['DELETE', 'INSERT', 'SELECT'],
+  filed_accounts: ['DELETE', 'INSERT', 'SELECT'],
   // For both countries
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
 };

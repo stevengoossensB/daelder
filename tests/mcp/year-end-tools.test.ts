@@ -1,9 +1,10 @@
 import '../helpers/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bookedPurchase, createBelgianTenant } from '../helpers/belgium';
-import { accountId, createTenant } from '../helpers/db';
+import { accountId, asOwner, createTenant } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { callTool as call, connectMcp, toolError } from '../helpers/mcp';
+import { filedBytes } from '../helpers/nbb';
 
 // PLAN.md 8, row 0: the tools for the end of the year with the real MCP client. The read tools also run in
 // belgium-tools.test.ts (another administration, a Dutch administration). A draft books nothing.
@@ -69,6 +70,23 @@ describe('an amount over two years (BE31)', () => {
     expect(await call(client, 'list_accruals', { year: 2025 })).toMatchObject({ items: [{ amountCents: 33_400, sourceReversed: false }] });
     expect(await call(client, 'get_manual_entry', { id: a.firstManualEntryId })).toMatchObject({ status: 'draft', date: '2025-12-31' });
     expect(await toolError(client, 'create_accrual_draft', { ...args, period_to: undefined, idempotency_key: 'accrual-2' })).toMatch(/samen/);
+    await client.close();
+  });
+});
+
+describe('annual accounts filed last year (BE33)', () => {
+  it('prepares the opening balance as a draft', async () => {
+    const T = await createBelgianTenant('MCP beginbalans', 'owner', { legalForm: 'company' });
+    const number = '0999999922';
+    await asOwner('update administrations set enterprise_number = $2 where id = $1', [T.administrationId, number]);
+    const args = { filename: 'jaarrekening.xbrl', content_base64: Buffer.from(filedBytes({ enterpriseNumber: number })).toString('base64'), idempotency_key: 'filing-1' };
+    await refusesOthers('create_opening_balance_draft', args);
+    const client = await connect(T, 'read write');
+    const filed = await call<{ opening: { manualEntryId: string } }>(client, 'create_opening_balance_draft', args);
+    expect(filed).toMatchObject({ fiscalYear: 2024, opening: { status: 'draft', differences: [] } });
+    expect(await call(client, 'get_manual_entry', { id: filed.opening.manualEntryId })).toMatchObject({ status: 'draft', date: '2025-01-01', differenceCents: 0 });
+    expect(await call(client, 'list_filed_accounts', {})).toMatchObject({ items: [{ fiscalYear: 2024 }] });
+    expect(await toolError(client, 'create_opening_balance_draft', { ...args, content_base64: '%%%%%%%%%%%%%%%%', idempotency_key: 'filing-2' })).toMatch(/base64/);
     await client.close();
   });
 });
