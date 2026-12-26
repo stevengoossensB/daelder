@@ -1,16 +1,23 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { GRIDS } from '@/core/belgium/grids';
+import { CORRECTION_GRIDS } from '@/core/belgium/vat-correction';
 import { getVatPeriod, vatPeriodSchema } from '@/services/belgium/closing';
 import { belgianVatReportSchema, clientListingSchema, getBelgianVatReport, getClientListing, getIntraListing, intraListingSchema } from '@/services/belgium/reports';
-import { type Ctx } from '@/services/context';
+import { createVatCorrectionDraft } from '@/services/belgium/vat-corrections';
+import { type Ctx, ServiceError } from '@/services/context';
+import { manualEntrySchema } from '@/services/manual-entries';
 import { readOnly, run } from './server';
 
 /**
- * Read tools (PLAN.md 8), for an administration with Belgian bookkeeping rules. They stand next
+ * The tools for an administration with Belgian bookkeeping rules (PLAN.md 8). The read tools stand next
  * to `get_vat_report` and `get_vat_quarter`, which give the Dutch return. Closing a period is not
- * available through MCP; the files for Intervat come from `request_export`.
+ * available through MCP; the files for Intervat come from `request_export`. A VAT correction is prepared
+ * as a memoriaal draft; making it final happens in the app.
  */
+
+/** 5 MB of bytes as base64. */
+const MAX_INLINE_BASE64 = Math.ceil((5 * 1024 * 1024) / 3) * 4;
 
 const date = z.iso.date();
 const periodArgs = {
@@ -95,5 +102,43 @@ export function registerBelgiumTools(server: McpServer, ctx: Ctx): void {
       annotations: readOnly,
     },
     (a) => run(() => getClientListing(ctx, a)),
+  );
+
+  server.registerTool(
+    'create_vat_correction_draft',
+    {
+      title: 'Btw-regularisatie (concept)',
+      description:
+        'Alleen voor een Belgische administratie: zet een concept-memoriaalboeking klaar voor een btw-correctie die uit geen factuur volgt, zoals een vergissing in een eerdere aangifte, een jaarlijkse herziening of een beslissing van de administratie. Rooster 61 is in het voordeel van de Staat, 62 in het voordeel van de onderneming. Niet voor een creditnota: die heeft de roosters 63 en 64 en boek je als inkoop- of verkoopcreditnota. De correctie komt in de aangifte van de periode waarin de datum valt; een afgesloten periode wordt geweigerd. Er wordt niets geboekt: de gebruiker controleert het concept en maakt het definitief in de app.',
+      inputSchema: z
+        .object({
+          grid: z.enum(CORRECTION_GRIDS).describe('61: btw die je alsnog verschuldigd bent. 62: btw die je terugkrijgt.'),
+          date,
+          amount_cents: z.number().int().min(1).describe('Btw-bedrag in eurocent, altijd positief.'),
+          ledger_account_id: z.uuid().describe('Tegenrekening (list_ledger_accounts), meestal de kosten- of opbrengstenrekening waar het verschil hoort. Geen bank-, btw-, klanten- of leveranciersrekening.'),
+          reason: z.string().min(3).max(400).describe('Waarom de correctie nodig is; komt in de omschrijving van de boeking.'),
+          filename: z.string().min(1).max(255).optional().describe('Bestandsnaam van het bewijsstuk, samen met content_base64.'),
+          content_base64: z.string().min(16).max(MAX_INLINE_BASE64).optional().describe('Bewijsstuk (pdf, jpeg, png of webp) als base64, tot 5 MB.'),
+          idempotency_key: z.string().min(1).max(200).describe('Unieke sleutel per bedoelde wijziging; dezelfde sleutel met dezelfde invoer geeft hetzelfde antwoord.'),
+        })
+        .strict(),
+      outputSchema: manualEntrySchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (a) =>
+      run(() => {
+        if (!ctx.scopes?.includes('write')) throw new ServiceError('forbidden', 'insufficient_scope: deze tool vereist de scope write.');
+        if ((a.filename === undefined) !== (a.content_base64 === undefined)) throw new ServiceError('validation', 'Geef filename en content_base64 samen, of geen van beide.');
+        if (a.content_base64 !== undefined && !/^[A-Za-z0-9+/]+={0,2}$/.test(a.content_base64)) throw new ServiceError('validation', 'content_base64 is geen geldige base64.');
+        return createVatCorrectionDraft(ctx, {
+          grid: a.grid,
+          date: a.date,
+          amountCents: a.amount_cents,
+          ledgerAccountId: a.ledger_account_id,
+          reason: a.reason,
+          ...(a.filename !== undefined && a.content_base64 !== undefined ? { file: { filename: a.filename, bytes: new Uint8Array(Buffer.from(a.content_base64, 'base64')) } } : {}),
+          idempotencyKey: a.idempotency_key,
+        });
+      }),
   );
 }

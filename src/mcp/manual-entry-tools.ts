@@ -1,5 +1,6 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { CORRECTION_GRIDS } from '@/core/belgium/vat-correction';
 import { type Ctx, ServiceError } from '@/services/context';
 import { getVatQuarter, vatQuarterSchema } from '@/services/closing';
 import { createManualEntryDraft, getManualEntry, listManualEntries, manualEntrySchema, updateManualEntryDraft } from '@/services/manual-entries';
@@ -26,6 +27,7 @@ const lineInput = z
     amount_cents: z.number().int().describe('Bedrag in eurocent: positief is debet, negatief is credit.'),
     description: z.string().max(500).nullable().optional(),
     vat_code_id: uuid.nullable().optional().describe('Btw-code (list_vat_codes). Verplicht op Te betalen en Te vorderen btw (België: Verschuldigde en Terugvorderbare btw); de rubriek volgt uit code en rekening.'),
+    vat_grid: z.enum(CORRECTION_GRIDS).nullable().optional().describe('Alleen in een Belgische administratie: btw-regularisatie in rooster 61 (credit op Verschuldigde btw) of 62 (debet op Terugvorderbare btw), in plaats van een btw-code. Maak een nieuwe met create_vat_correction_draft.'),
     sales_invoice_id: uuid.nullable().optional().describe('Verplicht op een Debiteuren-regel: de verkoopfactuur waar het bedrag bij hoort.'),
     purchase_document_id: uuid.nullable().optional().describe('Verplicht op een Crediteuren-regel: het inkoopstuk waar het bedrag bij hoort.'),
   })
@@ -37,6 +39,7 @@ const toLines = (ls: z.infer<typeof lineInput>[]) =>
     amountCents: l.amount_cents,
     description: l.description ?? null,
     vatCodeId: l.vat_code_id ?? null,
+    vatGrid: l.vat_grid ?? null,
     salesInvoiceId: l.sales_invoice_id ?? null,
     purchaseDocumentId: l.purchase_document_id ?? null,
   }));

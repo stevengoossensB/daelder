@@ -161,7 +161,7 @@ export async function getBelgianVatReport(ctx: Ctx, input: z.input<typeof belgia
     const intra = intraListing(await loadListingLines(tx, ctx.administrationId, p), p);
     const notices: { code: string; message: string }[] = [];
     if (includesYearEnd(p)) {
-      notices.push({ code: 'year_end_corrections', message: 'Privégebruik en de jaarlijkse btw-herzieningen zitten niet in de app. Controleer ze bij de laatste aangifte van het jaar.' });
+      notices.push({ code: 'year_end_corrections', message: 'Privégebruik en de jaarlijkse btw-herzieningen berekent de app niet. Controleer ze bij de laatste aangifte van het jaar; een herziening boek je met een btw-regularisatie in rooster 61 of 62.' });
     }
     if (intra.missingVatIdCents !== 0) {
       notices.push({ code: 'intra_missing_vat_id', message: 'Bij een deel van de roosters 44 en 46 is geen geldig buitenlands btw-nummer van de klant bekend. Vul het aan voor de intracommunautaire opgave.' });

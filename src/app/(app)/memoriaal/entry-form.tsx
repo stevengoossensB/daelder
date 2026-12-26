@@ -25,6 +25,7 @@ interface LineState {
   debit: string;
   credit: string;
   description: string;
+  /** The id of a VAT code, or "G:61" or "G:62" for a Belgian VAT correction (BE28). */
   vatCodeId: string;
   /** "S:<id>" for a sales invoice, "P:<id>" for a purchase document, "" for none. */
   ref: string;
@@ -42,7 +43,7 @@ function toState(e: ManualEntry | null): LineState[] {
     debit: l.amountCents > 0 ? plain(l.amountCents) : '',
     credit: l.amountCents < 0 ? plain(-l.amountCents) : '',
     description: l.description ?? '',
-    vatCodeId: l.vatCodeId ?? '',
+    vatCodeId: l.vatGrid ? `G:${l.vatGrid}` : (l.vatCodeId ?? ''),
     ref: l.salesInvoiceId ? `S:${l.salesInvoiceId}` : l.purchaseDocumentId ? `P:${l.purchaseDocumentId}` : '',
   }));
 }
@@ -71,6 +72,8 @@ function lineCents(l: LineState): number | null {
     return null;
   }
 }
+
+const isGrid = (choice: string) => choice.startsWith('G:');
 
 /** Nothing was filled in; such a line is left out when saving. */
 const isEmpty = (l: LineState) => !l.accountId && !l.debit.trim() && !l.credit.trim() && !l.description.trim() && !l.vatCodeId && !l.ref;
@@ -132,7 +135,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
           ledgerAccountId: l.accountId,
           amountCents: lineCents(l) ?? 0,
           description: l.description.trim() || null,
-          vatCodeId: l.vatCodeId || null,
+          ...(isGrid(l.vatCodeId) ? { vatCodeId: null, vatGrid: l.vatCodeId === 'G:61' ? ('61' as const) : ('62' as const) } : { vatCodeId: l.vatCodeId || null }),
           salesInvoiceId: l.ref.startsWith('S:') ? l.ref.slice(2) : null,
           purchaseDocumentId: l.ref.startsWith('P:') ? l.ref.slice(2) : null,
         })),
@@ -211,6 +214,13 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
           </AlertDescription>
         </Alert>
       )}
+      {entry?.documentId && (
+        <p className="text-sm">
+          <a className="underline underline-offset-4" href={`/memoriaal/${entry.id}/bestand`} target="_blank" rel="noreferrer" data-testid="entry-document">
+            Bewijsstuk bekijken
+          </a>
+        </p>
+      )}
       {withVat && !posted && (
         <p className="text-sm text-muted-foreground" data-testid="vat-transfer-hint">
           {options.country === 'BE'
@@ -281,6 +291,12 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                           {c.label}
                         </option>
                       ))}
+                      {options.country === 'BE' && (
+                        <optgroup label="Btw-regularisatie">
+                          <option value="G:61">Rooster 61 - in het voordeel van de Staat</option>
+                          <option value="G:62">Rooster 62 - in je eigen voordeel</option>
+                        </optgroup>
+                      )}
                     </NativeSelect>
                   </TableCell>
                 )}

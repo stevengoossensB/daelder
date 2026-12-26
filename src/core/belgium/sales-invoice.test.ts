@@ -91,6 +91,16 @@ describe('finalization checks', () => {
     ],
   ])('%s', (_, over, expected) => expect(errorCodes(base(over))).toContain(expected));
 
+  // Goods to Northern Ireland are intra-Community supplies, services are not (BE26).
+  it.each([
+    ['goods to Northern Ireland', 'VEUG', 'GB', 'XI123456789', []],
+    ['goods to Great Britain', 'VEUG', 'GB', 'GB123456789', ['buyer_country']],
+    ['services to Northern Ireland', 'VEUD', 'GB', 'XI123456789', ['buyer_country']],
+    ['goods to Croatia', 'VEUG', 'HR', 'HR12345678901', []],
+  ])('%s', (_n, code, countryCode, vatId, expected) => {
+    expect(errorCodes(base({ lines: [line(100, code)], buyer: { ...deBuyer, countryCode, vatId } }))).toEqual(expected);
+  });
+
   it('EU services with a customer VAT id in another member state pass', () => {
     expect(validateFinalization(base({ lines: [line(100, 'VEUD')], buyer: deBuyer }))).toEqual([]);
   });

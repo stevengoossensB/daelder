@@ -91,6 +91,22 @@ describe('purchase entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', ()
     expect(isBalanced(entry)).toBe(true);
   });
 
+  // The flat rate for cars (BE27): 35% of the VAT in grid 59, the rest is a cost on the same account.
+  it.each<[string, number, number | undefined, Row[]]>([
+    ['100,00', 10000, undefined, [['AUTO', 11365, 'IN', 'base'], ['BTW_TV', 735, '59', 'vat'], ['CRED', -12100, null, null]]],
+    ['a half cent: 35% of 0,10 is 0,04', 48, undefined, [['AUTO', 54, 'IN', 'base'], ['BTW_TV', 4, '59', 'vat'], ['CRED', -58, null, null]]],
+    ['the VAT stated on the document', 1585, 332, [['AUTO', 1801, 'IN', 'base'], ['BTW_TV', 116, '59', 'vat'], ['CRED', -1917, null, null]]],
+  ])('I21A35: %s', (_n, amountCents, vatCents, expected) => {
+    const lines = [{ accountId: 'AUTO', amountCents, vatCode: 'I21A35', ...(vatCents === undefined ? {} : { vatCents }) }];
+    const invoice = buildPurchaseEntry({ kind: 'invoice', lines, codes, accounts: purchaseAccounts });
+    expect(rows(invoice)).toEqual(expected);
+    // A credit note takes back exactly what the invoice deducted, with the credit note tags (BE3).
+    const credit = buildPurchaseEntry({ kind: 'credit_note', lines, codes, accounts: purchaseAccounts });
+    const tag: Record<string, string> = { IN: 'INC', '59': '63' };
+    expect(rows(credit)).toEqual(expected.map(([a, n, r, c]) => [a, -n, r && tag[r], c]));
+    expect(isBalanced(invoice) && isBalanced(credit)).toBe(true);
+  });
+
   it('uses the VAT stated on the document for charged codes', () => {
     const entry = buildPurchaseEntry({
       kind: 'invoice',

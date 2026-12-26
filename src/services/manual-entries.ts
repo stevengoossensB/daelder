@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { CORRECTION_GRIDS, isCorrectionGrid } from '@/core/belgium/vat-correction';
 import { ManualEntryError, type ManualEntryErrorCode, buildManualEntryLines } from '@/core/manual-entry';
 import { type VatCodeDef } from '@/core/vat';
 import { quarterOf } from '@/core/vat-closing';
@@ -7,7 +8,7 @@ import { insertJournalEntry } from '@/db/journal-store';
 import { bankAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
-import { countryOf } from './country';
+import { countryOf, requireCountry } from './country';
 import { bookReversal } from './journal';
 import { mutate, parseInput, read } from './run';
 import { appropriationWarning } from './unappropriated-result';
@@ -33,6 +34,8 @@ export const manualEntryLineInput = z
     description: z.string().trim().max(500).nullable().optional(),
     /** VAT code: required on Te betalen/Te vorderen btw; the rubric follows from code and account. */
     vatCodeId: uuid.nullable().optional(),
+    /** Belgium: a VAT correction in grid 61 or 62 on a VAT account, instead of a VAT code (BE28). */
+    vatGrid: z.enum(CORRECTION_GRIDS).nullable().optional(),
     /** Required on a Debiteuren line: the sales invoice the amount belongs to. */
     salesInvoiceId: uuid.nullable().optional(),
     /** Required on a Crediteuren line: the purchase document the amount belongs to. */
@@ -70,6 +73,7 @@ export const manualEntryLineSchema = z.object({
   amountCents: z.number().int(),
   description: z.string().nullable(),
   vatCodeId: z.uuid().nullable(),
+  vatGrid: z.enum(CORRECTION_GRIDS).optional().describe('Alleen bij een btw-regularisatie (België): rooster 61 of 62.'),
   salesInvoiceId: z.uuid().nullable(),
   purchaseDocumentId: z.uuid().nullable(),
 });
@@ -87,6 +91,8 @@ export const manualEntrySchema = z.object({
   debitCents: z.number().int(),
   /** Debit minus credit; must be 0 to post. */
   differenceCents: z.number().int(),
+  /** The document the entry is based on (get_document); only there when it has one. */
+  documentId: z.uuid().optional(),
   journalEntryId: z.uuid().nullable(),
   entryNo: z.number().int().nullable(),
   /** Set once the posted entry is reversed (reverseManualEntry): the reversal and its date. */
@@ -112,6 +118,7 @@ function normalizeLines(input: readonly z.output<typeof manualEntryLineInput>[])
     amountCents: l.amountCents === 0 ? 0 : l.amountCents,
     description: l.description ? l.description : null,
     vatCodeId: l.vatCodeId ?? null,
+    ...(l.vatGrid ? { vatGrid: l.vatGrid } : {}),
     salesInvoiceId: l.salesInvoiceId ?? null,
     purchaseDocumentId: l.purchaseDocumentId ?? null,
   }));
@@ -139,6 +146,7 @@ export async function manualEntryView(tx: Tx, ctx: Ctx, row: Row, warnings: { co
     lines: ls,
     debitCents: Number(debit),
     differenceCents: diff === 0n ? 0 : Number(diff),
+    ...(row.documentId ? { documentId: row.documentId } : {}),
     journalEntryId: entry?.id ?? null,
     entryNo: entry?.entryNo ?? null,
     reversalEntryId: reversal?.id ?? null,
@@ -187,6 +195,7 @@ async function loadRefs(tx: Tx, ctx: Ctx, ls: readonly ManualEntryLine[]) {
   const bankLedgers = new Set((await tx.select({ id: bankAccounts.ledgerAccountId }).from(bankAccounts).where(eq(bankAccounts.administrationId, adm))).map((r) => r.id));
   for (const id of accountIds) if (!accounts.some((a) => a.id === id)) throw new ServiceError('validation', 'Een grootboekrekening van de memoriaalboeking bestaat niet in deze administratie.');
   for (const id of codeIds) if (!codes.some((c) => c.id === id)) throw new ServiceError('validation', 'Een btw-code van de memoriaalboeking bestaat niet in deze administratie.');
+  if (ls.some((l) => isCorrectionGrid(l.vatGrid))) await requireCountry(tx, ctx, 'BE', 'Een btw-regularisatie in rooster 61 of 62');
   await checkCodeIdsFit(tx, adm, codeIds);
   const vatPeriod = await loadVatPeriod(tx, adm);
   for (const a of accounts) checkAccountFits(vatPeriod, a);
@@ -225,6 +234,9 @@ const ERROR_MESSAGES: Record<ManualEntryErrorCode, string> = {
   debtors_needs_sales_invoice: 'Een regel op Debiteuren verwijst naar een verkoopfactuur.',
   creditors_needs_purchase_document: 'Een regel op Crediteuren verwijst naar een inkoopstuk.',
   reference_on_wrong_account: 'Alleen een regel op Debiteuren verwijst naar een verkoopfactuur, en alleen een regel op Crediteuren naar een inkoopstuk.',
+  correction_on_wrong_account: 'Rooster 61 hoort op Verschuldigde btw en rooster 62 op Terugvorderbare btw.',
+  correction_on_wrong_side: 'Rooster 61 boek je credit en rooster 62 debet. Is de regularisatie in het voordeel van de ander, kies dan het andere rooster.',
+  correction_with_vat_code: 'Een regularisatie in rooster 61 of 62 heeft geen btw-code.',
 };
 
 // ===== Read =====
@@ -277,14 +289,20 @@ export async function createManualEntryDraft(ctx: Ctx, input: z.input<typeof cre
   const { idempotencyKey: key, ...data } = parseInput(createManualEntryDraftInput, input);
   const ls = normalizeLines(data.lines);
   return mutate(ctx, { action: 'manual_entry.create_draft', entityType: 'manual_entry', input: { ...data, lines: ls }, idempotencyKey: key }, async (tx) => {
-    await loadRefs(tx, ctx, ls);
-    const [row] = await tx
-      .insert(manualEntries)
-      .values({ administrationId: ctx.administrationId, date: data.date, description: data.description, lines: ls, createdByUserId: ctx.userId, createdVia: ctx.source })
-      .returning();
-    if (!row) throw new Error('manual entry insert returned nothing');
+    const row = await insertManualEntryDraft(tx, ctx, { ...data, lines: ls });
     return { result: await manualEntryView(tx, ctx, row), entityId: row.id, summary: { lines: ls.length } };
   });
+}
+
+/** Stores a draft inside the caller's transaction, after checking what its lines refer to. */
+export async function insertManualEntryDraft(tx: Tx, ctx: Ctx, input: { date: string; description: string; lines: ManualEntryLine[]; documentId?: string | null }): Promise<Row> {
+  await loadRefs(tx, ctx, input.lines);
+  const [row] = await tx
+    .insert(manualEntries)
+    .values({ administrationId: ctx.administrationId, date: input.date, description: input.description, lines: input.lines, documentId: input.documentId ?? null, createdByUserId: ctx.userId, createdVia: ctx.source })
+    .returning();
+  if (!row) throw new Error('manual entry insert returned nothing');
+  return row;
 }
 
 export async function updateManualEntryDraft(ctx: Ctx, input: z.input<typeof updateManualEntryDraftInput>): Promise<ManualEntry> {
@@ -342,6 +360,7 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
             amountCents: l.amountCents,
             description: l.description,
             vatCode: code ? toDef(code) : null,
+            vatGrid: l.vatGrid ?? null,
             salesInvoiceId: l.salesInvoiceId,
             purchaseDocumentId: l.purchaseDocumentId,
           };

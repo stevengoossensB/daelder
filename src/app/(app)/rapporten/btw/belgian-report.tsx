@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Fragment } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { type Grid, GRIDS } from '@/core/belgium/grids';
@@ -124,6 +125,9 @@ export async function BelgianVatReport({ ctx, sp, usual }: { ctx: Ctx; sp: Recor
             </NativeSelect>
           </FilterField>
         </FilterForm>
+        <Button variant="outline" nativeButton={false} render={<Link href="/rapporten/btw/regularisatie" />}>
+          Btw-regularisatie
+        </Button>
       </ReportHeader>
 
       {report.notices.length > 0 && (

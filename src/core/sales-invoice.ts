@@ -240,7 +240,9 @@ export function validateFinalization(input: FinalizationInput): FinalizationErro
       add('buyer_vat_id', 'De verlegging naar de medecontractant vereist een klant met een Belgisch btw-nummer.');
     }
     if (defs.some((d) => d.baseRubric === '44' || d.baseRubric === '46')) {
-      if (buyer.countryCode === 'BE' || !isEuCountry(buyer.countryCode)) add('buyer_country', 'Diensten en leveringen binnen de EU vereisen een klant in een ander EU-land.');
+      // Goods to Northern Ireland are still intra-Community, services are not (BE26).
+      const northernIreland = buyerVatId.startsWith('XI') && (buyer.countryCode === 'GB' || buyer.countryCode === 'XI') && !defs.some((d) => d.baseRubric === '44');
+      if (!northernIreland && (buyer.countryCode === 'BE' || !isEuCountry(buyer.countryCode))) add('buyer_country', 'Diensten en leveringen binnen de EU vereisen een klant in een ander EU-land.');
       if (buyerVatId.startsWith('BE')) add('buyer_vat_id', 'Voor een verkoop binnen de EU is een btw-nummer van een ander EU-land nodig.');
     }
   }
