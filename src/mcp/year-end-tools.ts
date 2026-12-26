@@ -10,6 +10,7 @@ import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } fro
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
 import { deleteFeeIdentity, feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
 import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
+import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -436,6 +437,101 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => explainPayrollDifference(ctx, { year: a.year, key: a.key, differenceCents: a.difference_cents, name: a.name, text: a.text, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Foreign currency (BE39) =====
+
+  server.registerTool(
+    'list_currency_accounts',
+    {
+      title: 'Rekeningen in vreemde valuta (België)',
+      description:
+        'Alleen voor een Belgische administratie: bankrekeningen en leningen in een andere munt, met saldo in die munt, de kostprijs in euro, de bewegingen van het jaar en de waardering op 31 december. Een schuld is negatief. realisedCents positief is een koersverlies. warnings zegt wat niet klopt.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: currencyYearSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listCurrencyAccounts(ctx, a)),
+  );
+
+  server.registerTool(
+    'create_currency_account',
+    {
+      title: 'Rekening in vreemde valuta toevoegen (België)',
+      description: 'Alleen voor een Belgische administratie. Een beginsaldo geef je alleen als het al in de boeken staat; kies dan ook de grootboekrekening. Zonder ledger_account_id komt er een nieuwe rekening. Boekt niets.',
+      inputSchema: z
+        .object({ name: z.string().min(2).max(80), kind: z.enum(['bank', 'loan']).describe('loan: geld dat je geleend hebt.'), currency: z.string().regex(/^[A-Z]{3}$/), ledger_account_id: z.uuid().optional(), opening: z.object({ date, foreign_cents: z.number().int().min(1), euro_cents: z.number().int().min(1) }).strict().optional(), idempotency_key })
+        .strict(),
+      outputSchema: z.object({ id: z.uuid() }),
+      annotations: write,
+    },
+    (a) => change(() => createCurrencyAccount(ctx, { name: a.name, kind: a.kind, currency: a.currency, ledgerAccountId: a.ledger_account_id, opening: a.opening && { date: a.opening.date, foreignCents: a.opening.foreign_cents, euroCents: a.opening.euro_cents }, idempotencyKey: a.idempotency_key })),
+  );
+
+  const rate = z.object({ rate_e6: z.number().int().min(1).describe('Vreemde eenheden per euro, maal een miljoen: 1,0850 is 1085000.'), source: z.string().min(2).max(100).describe('Wie de koers publiceerde, bijvoorbeeld ECB.') }).strict();
+
+  server.registerTool(
+    'create_currency_movement_draft',
+    {
+      title: 'Beweging in vreemde valuta (concept, België)',
+      description: `Alleen voor een Belgische administratie: maakt de boeking in euro van een beweging, met het gerealiseerde koersverschil. Geef euro_cents als de bank dat bedrag gaf (omwisseling), anders de koers met haar bron. Betaalt de beweging een inkoopstuk in deze munt, dan geef je alleen purchase_document_id. Verzin geen koers. Vul de bewegingen in volgorde van datum in. ${DRAFT}`,
+      inputSchema: z
+        .object({
+          account_id: z.uuid(),
+          date,
+          description: z.string().min(2).max(400),
+          direction: z.enum(['in', 'out']).describe('in: ontvangen, of een lening terugbetaald. out: betaald, of geleend.'),
+          foreign_cents: z.number().int().min(1),
+          transfer: z.boolean().optional().describe('Van of naar een eigen rekening, via 580000.'),
+          ledger_account_id: z.uuid().optional(),
+          purchase_document_id: z.uuid().optional(),
+          euro_cents: z.number().int().min(1).optional(),
+          rate: rate.optional(),
+          idempotency_key,
+        })
+        .strict()
+        .refine((a) => [a.transfer === true, a.ledger_account_id !== undefined, a.purchase_document_id !== undefined].filter(Boolean).length === 1, 'Geef precies een van transfer, ledger_account_id en purchase_document_id.'),
+      outputSchema: currencyYearSchema,
+      annotations: write,
+    },
+    (a) =>
+      change(() =>
+        createCurrencyMovement(ctx, {
+          accountId: a.account_id,
+          date: a.date,
+          description: a.description,
+          direction: a.direction,
+          foreignCents: a.foreign_cents,
+          counterpart: a.purchase_document_id ? { type: 'purchase', purchaseDocumentId: a.purchase_document_id } : a.ledger_account_id ? { type: 'account', ledgerAccountId: a.ledger_account_id } : { type: 'transfer' },
+          euroCents: a.euro_cents,
+          rate: a.rate && { rateE6: a.rate.rate_e6, source: a.rate.source },
+          idempotencyKey: a.idempotency_key,
+        }),
+      ),
+  );
+
+  server.registerTool(
+    'set_currency_statement',
+    {
+      title: 'Saldo op het afschrift in vreemde valuta (België)',
+      description: 'Alleen voor een Belgische administratie: bewaart het saldo van een afschrift, zodat de app het met het register vergelijkt. Een schuld geef je als positief bedrag. Boekt niets.',
+      inputSchema: z.object({ account_id: z.uuid(), date, foreign_cents: z.number().int().min(0), idempotency_key }).strict(),
+      outputSchema: currencyYearSchema,
+      annotations: write,
+    },
+    (a) => change(() => setCurrencyStatement(ctx, { accountId: a.account_id, date: a.date, foreignCents: a.foreign_cents, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'create_currency_valuation_draft',
+    {
+      title: 'Waardering van vreemde valuta (concept, België)',
+      description: `Alleen voor een Belgische administratie: maakt voor alle rekeningen in een munt samen de waardering op 31 december en de terugname op 1 januari. Een verlies gaat naar 655000, een winst naar 493000. Vraag de slotkoers en haar bron. ${DRAFT}`,
+      inputSchema: z.object({ year, currency: z.string().regex(/^[A-Z]{3}$/), rate, idempotency_key }).strict(),
+      outputSchema: currencyYearSchema,
+      annotations: write,
+    },
+    (a) => change(() => createCurrencyValuation(ctx, { year: a.year, currency: a.currency, rate: { rateE6: a.rate.rate_e6, source: a.rate.source }, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Over two years (BE31) =====

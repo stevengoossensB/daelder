@@ -124,6 +124,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   MCP, behalve het rijksregisternummer: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
 - Lonen: de totalen van het sociaal secretariaat worden een conceptboeking; verschillen met de boeken en de bank krijgen een uitleg met
   naam (BE38). Geen gegevens per persoon. Via de UI en via MCP.
+- Vreemde valuta: bankrekeningen en leningen in een andere munt, met saldo in die munt, gerealiseerde en niet-gerealiseerde
+  koersverschillen en de waardering aan het einde van het jaar (BE39). Bewegingen vul je in via de UI of MCP; bankbestanden blijven in euro.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat

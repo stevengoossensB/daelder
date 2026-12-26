@@ -180,3 +180,23 @@ describe('payroll (BE38)', () => {
     await client.close();
   });
 });
+
+describe('foreign currency (BE39)', () => {
+  it('keeps an account, a movement, a statement and a valuation', async () => {
+    const args = { name: 'Dollar via MCP', kind: 'bank', currency: 'USD', idempotency_key: 'fx-1' };
+    await refusesOthers('create_currency_account', args);
+    const client = await connect(A, 'read write');
+    const { id } = await call<{ id: string }>(client, 'create_currency_account', args);
+    const movement = { account_id: id, date: '2026-04-01', description: 'Omwisseling', direction: 'in', foreign_cents: 10_000, transfer: true, euro_cents: 9_000, idempotency_key: 'fx-2' };
+    await refusesOthers('create_currency_movement_draft', movement);
+    expect(await call(client, 'create_currency_movement_draft', movement)).toMatchObject({ accounts: [{ id, costCents: 9_000 }] });
+    const statement = { account_id: id, date: '2026-04-30', foreign_cents: 10_000, idempotency_key: 'fx-3' };
+    await refusesOthers('set_currency_statement', statement);
+    expect(await call(client, 'set_currency_statement', statement)).toMatchObject({ accounts: [{ statement: { differenceCents: 0 } }] });
+    const valuation = { year: 2026, currency: 'USD', rate: { rate_e6: 1_250_000, source: 'ECB' }, idempotency_key: 'fx-4' };
+    await refusesOthers('create_currency_valuation_draft', valuation);
+    await call(client, 'create_currency_valuation_draft', valuation);
+    expect(await call(client, 'list_currency_accounts', { year: 2026 })).toMatchObject({ valuations: [{ status: 'draft', netCents: -1_000 }] });
+    await client.close();
+  });
+});

@@ -64,6 +64,13 @@
       "when": 1798296000000,
       "tag": "0008_fee_beneficiaries",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798297000000,
+      "tag": "0009_currency_accounts",
+      "breakpoints": true
     }
   ]
 }

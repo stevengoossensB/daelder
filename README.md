@@ -44,6 +44,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
 - **Fee slips in Belgium**: fees paid per payee without VAT, who needs a slip 281.50 and what is missing. No upload file yet.
 - **Payroll in Belgium**: the totals of the social secretariat become an entry; differences with the books and the bank need an explanation. No data per person.
+- **Foreign currency in Belgium**: bank accounts and loans in another currency beside the euro books, with realised and unrealised differences and the year-end valuation. Movements are entered by hand; bank files are still in euro only.
 - **Yearly check**: one page per year with what is missing per step, such as a month without bank data or a balance on a
   suspense account, each with a link to the screen that fixes it. Also through MCP.
 - **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. For a *bv*, a draft

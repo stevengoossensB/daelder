@@ -86,6 +86,7 @@ export const BELGIAN_CHART: readonly BelgianAccountDef[] = [
   { code: '643000', name: 'Betalingsverschillen', type: 'expense', systemRole: 'payment_differences', defaultVatCode: null, legalForm: null },
   { code: '650000', name: 'Rente op leningen', type: 'expense', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '654000', name: 'Wisselresultaten', type: 'expense', systemRole: 'fx_differences', defaultVatCode: null, legalForm: null },
+  { code: '655000', name: 'Omrekeningsverschillen vreemde valuta', type: 'expense', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '657000', name: 'Bankkosten', type: 'expense', systemRole: null, defaultVatCode: 'IGEEN', legalForm: null },
   { code: '670000', name: 'Belgische belastingen op het resultaat', type: 'expense', systemRole: null, defaultVatCode: null, legalForm: 'company' },
   { code: '700000', name: 'Omzet', type: 'revenue', systemRole: null, defaultVatCode: 'V21', legalForm: null },

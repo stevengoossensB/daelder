@@ -1045,6 +1045,51 @@ export const feeBeneficiaries = pgTable(
   ],
 );
 
+/** Bank accounts and loans in a foreign currency (Belgium, BE39). */
+export const currencyAccounts = pgTable(
+  'currency_accounts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    name: text('name').notNull(),
+    kind: text('kind').$type<'bank' | 'loan'>().notNull(),
+    currency: text('currency').notNull(),
+    ledgerAccountId: uuid('ledger_account_id').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('currency_accounts_administration_id_id_key').on(t.administrationId, t.id),
+    unique('currency_accounts_ledger_account_key').on(t.administrationId, t.ledgerAccountId),
+    foreignKey({ name: 'currency_accounts_ledger_account_fk', columns: [t.administrationId, t.ledgerAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+  ],
+);
+
+export const currencyMovements = pgTable(
+  'currency_movements',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    currencyAccountId: uuid('currency_account_id').notNull(),
+    kind: text('kind').$type<'opening' | 'movement' | 'valuation'>().notNull(),
+    date: date('date').notNull(),
+    description: text('description').notNull(),
+    foreignCents: money('foreign_cents').notNull(),
+    euroCents: money('euro_cents').notNull(),
+    realisedCents: money('realised_cents').notNull().default(0),
+    /** Foreign units per euro times 10^6. */
+    rateE6: bigint('rate_e6', { mode: 'number' }),
+    rateSource: text('rate_source'),
+    manualEntryId: uuid('manual_entry_id'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('currency_movements_administration_id_id_key').on(t.administrationId, t.id),
+    foreignKey({ name: 'currency_movements_account_fk', columns: [t.administrationId, t.currencyAccountId], foreignColumns: [currencyAccounts.administrationId, currencyAccounts.id] }),
+  ],
+);
+
 export const ledgerImports = pgTable(
   'ledger_imports',
   {
