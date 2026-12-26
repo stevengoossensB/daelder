@@ -64,6 +64,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   // A sample of purchase documents that was read again; each result comes in later (Belgium, BE43).
   document_reviews: ['INSERT', 'SELECT'],
   document_review_items: ['INSERT', 'SELECT', 'UPDATE'],
+  // Versions of a tax advice never change (Belgium, BE44).
+  tax_advices: ['INSERT', 'SELECT'],
   // Personal data for the slips 281.50; it must be possible to delete it (Belgium, BE37).
   fee_beneficiaries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   // For both countries

@@ -132,6 +132,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   niet via MCP, want een token leest een administratie. Er wordt niets geboekt.
 - Steekproef inkoop: AI leest willekeurige geboekte stukken opnieuw en de app toont wat afwijkt van de boeking (BE43). Alleen met een
   sleutel voor een AI-aanbieder, met vooraf een schatting van de kosten. Er verandert geen boeking.
+- Fiscaal advies voor een vennootschap: de app geeft zelf alleen cijfers en signalen, en bewaart het advies dat de gebruiker of een
+  verbonden assistent schrijft, per versie en met een wettelijke basis, een bedrag en een datum per aanbeveling (BE44).
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat

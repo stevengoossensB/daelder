@@ -1174,6 +1174,24 @@ export const documentReviewItems = pgTable(
   ],
 );
 
+/** Tax advice about a year; every version is a row of its own (Belgium, BE44). */
+export const taxAdvices = pgTable(
+  'tax_advices',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    fiscalYear: integer('fiscal_year').notNull(),
+    summary: text('summary').notNull(),
+    assumptions: text('assumptions').notNull().default(''),
+    recommendations: jsonb('recommendations').notNull(),
+    figures: jsonb('figures').notNull(),
+    provisional: boolean('provisional').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('tax_advices_administration_id_id_key').on(t.administrationId, t.id)],
+);
+
 export const ledgerImports = pgTable(
   'ledger_imports',
   {

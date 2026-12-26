@@ -245,3 +245,14 @@ describe('sample of purchase documents (BE43)', () => {
     setExtractor(null);
   });
 });
+
+describe('tax advice (BE44)', () => {
+  it('gives the figures and keeps the text', async () => {
+    const args = { year: 2026, summary: 'Betaal vooraf.', recommendations: [{ title: 'Voorafbetalen', text: 'Voor het vierde kwartaal.', legal_basis: 'Art. 218 WIB 92', amount_cents: 100_000, deadline: '2026-12-20' }], idempotency_key: 'advice-1' };
+    await refusesOthers('save_tax_advice', args);
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'save_tax_advice', args)).toMatchObject({ advices: [{ summary: 'Betaal vooraf.', recommendations: [{ legalBasis: 'Art. 218 WIB 92', amountCents: 100_000 }] }] });
+    expect(await call(client, 'get_tax_advice', { year: 2026 })).toMatchObject({ year: 2026, advices: [{ assumptions: '' }] });
+    await client.close();
+  });
+});

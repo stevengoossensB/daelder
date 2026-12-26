@@ -13,6 +13,7 @@ import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollSta
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
 import { MAX_REVIEW_SAMPLE, documentReviewsSchema, listDocumentReviews, startDocumentReview } from '@/services/belgium/document-review';
+import { getTaxAdvice, recommendationSchema, saveTaxAdvice, saveTaxAdviceInput, taxAdviceSchema } from '@/services/belgium/tax-advice';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -32,6 +33,8 @@ const cents = (text: string) => z.number().int().min(0).describe(`${text}, in eu
 const idempotency_key = z.string().min(1).max(200).describe('Unieke sleutel per bedoelde wijziging; dezelfde sleutel met dezelfde invoer geeft hetzelfde antwoord.');
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const DRAFT = 'Er wordt niets geboekt: de gebruiker controleert het concept en maakt het definitief in de app.';
+
+const advised = recommendationSchema.shape;
 
 export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
   /** Runs a change only for a token that may write. */
@@ -608,6 +611,51 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: { ...write, openWorldHint: true },
     },
     (a) => change(() => startDocumentReview(ctx, { year: a.year, sampleSize: a.sample_size, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Tax advice (BE44) =====
+
+  server.registerTool(
+    'get_tax_advice',
+    {
+      title: 'Cijfers en advies voor de vennootschapsbelasting (België)',
+      description:
+        'Alleen voor een Belgische vennootschap, boekjaren 2025 en 2026. Alle cijfers voor een fiscaal advies in een keer (belasting, jaarrekening, bezoldiging, wagens, fiches, open punten van de jaarcontrole), en de bewaarde adviezen. Gebruik alleen deze cijfers. provisional zegt waarom ze voorlopig zijn; noem dat altijd erbij, en ook dat een boekhouder of belastingadviseur het advies moet bevestigen.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: taxAdviceSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getTaxAdvice(ctx, a)),
+  );
+
+  server.registerTool(
+    'save_tax_advice',
+    {
+      title: 'Fiscaal advies bewaren (België)',
+      description:
+        'Alleen voor een Belgische vennootschap: bewaart een nieuwe versie van het advies voor een jaar; oudere versies blijven staan. Haal eerst de cijfers op met get_tax_advice. Elke aanbeveling heeft een wettelijke basis (zoek het artikel op, verzin niets), een bedrag en een uiterste datum. Zet wat je niet weet, zoals de personenbelasting van de bestuurder, in assumptions. Gewone tekst: opmaak en HTML worden letterlijk getoond.',
+      inputSchema: z
+        .object({
+          year,
+          summary: saveTaxAdviceInput.shape.summary,
+          assumptions: saveTaxAdviceInput.shape.assumptions,
+          recommendations: z.array(z.object({ title: advised.title, text: advised.text, legal_basis: advised.legalBasis, amount_cents: advised.amountCents, deadline: advised.deadline }).strict()).min(1).max(20),
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: taxAdviceSchema,
+      annotations: write,
+    },
+    (a) =>
+      change(() =>
+        saveTaxAdvice(ctx, {
+          year: a.year,
+          summary: a.summary,
+          assumptions: a.assumptions,
+          recommendations: a.recommendations.map(({ legal_basis, amount_cents, ...r }) => ({ ...r, legalBasis: legal_basis, amountCents: amount_cents })),
+          idempotencyKey: a.idempotency_key,
+        }),
+      ),
   );
 
   // ===== Over two years (BE31) =====

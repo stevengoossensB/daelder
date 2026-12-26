@@ -102,6 +102,8 @@ export const TOOL_MANIFEST = {
   attach_pleo_receipts: { phase: 0, access: 'write' },
   list_document_reviews: { phase: 0, access: 'read' },
   start_document_review: { phase: 0, access: 'write' },
+  get_tax_advice: { phase: 0, access: 'read' },
+  save_tax_advice: { phase: 0, access: 'write' },
   save_car: { phase: 0, access: 'write' },
   assign_car_costs: { phase: 0, access: 'write' },
   set_car_benefit: { phase: 0, access: 'write' },
