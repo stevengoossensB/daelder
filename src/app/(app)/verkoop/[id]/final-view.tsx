@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatDateNl, formatQuantity, signedAmount } from '@/core/sales-invoice';
 import { allLedgerAccounts } from '@/lib/lookups';
+import { sessionCan } from '@/lib/session';
 import type { Ctx } from '@/services/context';
 import { getJournalEntry } from '@/services/journal';
 import type { SalesInvoice } from '@/services/sales-invoices';
@@ -28,6 +29,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const kind = invoice.kind;
   const imported = isImportedInvoice(invoice);
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
+  const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
   const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
 
   return (
@@ -86,14 +88,14 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-5">
         {!imported && <Button nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf`} target="_blank" rel="noreferrer" />}>Pdf bekijken</Button>}
         {!imported && <Button variant="link" className="px-0" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>}
-        {kind === 'invoice' && !imported && <CreditButton invoiceId={invoice.id} />}
+        {kind === 'invoice' && !imported && canCredit && <CreditButton invoiceId={invoice.id} />}
         <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/verkoop" />}>Terug naar verkoop</Button>
       </div>
 
       {entry && (
         <section className="mt-4 flex flex-col gap-2">
           <h2 className="text-lg font-semibold">Journaalpost</h2>
-          <p className="text-sm text-muted-foreground">Boeking {entry.entryNo} van {formatDateNl(entry.date)}: {entry.description}</p>
+          <p className="text-sm text-muted-foreground">Boeking {entry.entryNo} van {formatDateNl(entry.date)}{entry.createdByName ? ` door ${entry.createdByName}` : ''}: {entry.description}</p>
           <Table data-testid="journal-entry">
             <TableHeader>
               <TableRow>

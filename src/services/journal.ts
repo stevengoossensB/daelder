@@ -10,6 +10,7 @@ import { journalEntries, journalLines, ledgerAccounts, vatCodes } from '@/db/sch
 import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
 import { mutate, parseInput, read } from './run';
+import { userNames } from './user-names';
 
 const lineInput = z
   .object({
@@ -41,6 +42,8 @@ export const journalEntrySchema = z.object({
   sourceType: z.string(),
   reversesEntryId: z.uuid().nullable(),
   createdVia: z.string(),
+  /** Who booked it; only from getJournalEntry. */
+  createdByName: z.string().nullable().optional(),
   lines: z.array(
     z.object({
       lineNo: z.number().int(),
@@ -185,7 +188,8 @@ export async function getJournalEntry(ctx: Ctx, id: string): Promise<JournalEntr
     const [e] = await tx.select().from(journalEntries).where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.id, id)));
     if (!e) throw notFound('Journaalpost');
     const lines = await tx.select().from(journalLines).where(eq(journalLines.entryId, e.id)).orderBy(asc(journalLines.lineNo));
-    return journalEntrySchema.parse({ ...e, lines });
+    const names = await userNames(tx, [e.createdByUserId]);
+    return journalEntrySchema.parse({ ...e, createdByName: e.createdByUserId ? (names.get(e.createdByUserId) ?? null) : null, lines });
   });
 }
 

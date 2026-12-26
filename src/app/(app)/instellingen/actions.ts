@@ -3,12 +3,15 @@
 import { revalidatePath } from 'next/cache';
 import { type ActionResult, runAction } from '@/lib/action';
 import type { VatPeriod } from '@/core/vat-period';
+import { validatePartners } from '@/core/partners';
+import { partnersFromRows } from '@/lib/partner-input';
 import { blank, parseCompanyIdentifiers } from '@/lib/company-input';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import { updateAdministration } from '@/services/administration';
 import { setCarVat } from '@/services/belgium/car-vat';
 import { getBookkeepingCountry } from '@/services/country';
+import { type Partner, updatePartners } from '@/services/partners';
 import { removeLogo, uploadLogo } from '@/services/settings';
 import { setInvoiceNumbering } from '@/services/sales-invoices';
 
@@ -35,7 +38,7 @@ export interface CompanyValues {
 }
 
 export async function saveCompany(values: CompanyValues): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const bookkeepingCountry = await getBookkeepingCountry(ctx);
     const parsed = parseCompanyIdentifiers(values, bookkeepingCountry);
@@ -66,7 +69,7 @@ export async function saveCompany(values: CompanyValues): Promise<ActionResult> 
 }
 
 export async function saveNumbering(values: { format: string; nextValue: string; includeNextValue: boolean }): Promise<ActionResult<{ nextNumber: string }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const input: { format: string; nextValue?: number } = { format: values.format.trim() };
     if (values.includeNextValue) {
@@ -82,7 +85,7 @@ export async function saveNumbering(values: { format: string; nextValue: string;
 }
 
 export async function saveCarVat(vatCodeId: string): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     await setCarVat(ctx, { vatCodeId });
     return undefined;
@@ -92,7 +95,7 @@ export async function saveCarVat(vatCodeId: string): Promise<ActionResult> {
 }
 
 export async function uploadLogoAction(formData: FormData): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const file = formData.get('logo');
   if (!(file instanceof File) || file.size === 0) return { ok: false, error: 'Kies eerst een bestand.' };
   const result = await runAction(async () => {
@@ -104,11 +107,24 @@ export async function uploadLogoAction(formData: FormData): Promise<ActionResult
 }
 
 export async function removeLogoAction(): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     await removeLogo(ctx);
     return undefined;
   });
   if (result.ok) revalidatePath('/instellingen');
+  return result;
+}
+
+export async function savePartners(rows: { id?: string; name: string; percentage: string }[]): Promise<ActionResult<Partner[]>> {
+  const ctx = await requireActionCtx();
+  const result = await runAction(async () => {
+    const partners = partnersFromRows(rows);
+    const errors = validatePartners(partners);
+    if (errors.length > 0) throw new ServiceError('validation', errors.join(' '));
+    return (await updatePartners(ctx, { partners })).items;
+  });
+  // The names are also on accounts, rules and reports.
+  if (result.ok) revalidatePath('/', 'layout');
   return result;
 }

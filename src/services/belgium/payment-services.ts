@@ -11,7 +11,7 @@ import { requireCountry } from '../country';
 import { type Ctx, ServiceError, notFound } from '../context';
 import { insertManualEntryDraft, toDef } from '../manual-entries';
 import { uploadPurchaseDocument } from '../purchases';
-import { mutate, parseInput, read } from '../run';
+import { mutate, parseInput, read, requirePermission } from '../run';
 
 /**
  * Payment services beside the bank (docs/beslissingen-belgie.md BE40, BE41): payouts of Stripe become memoriaal drafts over a
@@ -145,6 +145,7 @@ export const createStripeDraftsInput = z
 /** One draft per payout and month of the sales. Payouts that are already there, or that are not certain, are left out. */
 export async function createStripeDrafts(ctx: Ctx, input: z.input<typeof createStripeDraftsInput>): Promise<StripeResult> {
   const { idempotencyKey: key, bytes, ...data } = parseInput(createStripeDraftsInput, input);
+  await requirePermission(ctx, 'stripe_payout.create_drafts');
   if (bytes.byteLength > MAX_REPORT_BYTES) throw new ServiceError('validation', 'Het rapport is groter dan 5 MB.');
   let report: StripeReport;
   try {
@@ -213,6 +214,7 @@ export const attachPleoReceiptsInput = z.object({ files: z.array(z.object({ file
 /** Each receipt whose number belongs to exactly one payment becomes a purchase draft beside it. */
 export async function attachPleoReceipts(ctx: Ctx, input: z.input<typeof attachPleoReceiptsInput>): Promise<ReceiptsResult> {
   const { files, idempotencyKey: key } = parseInput(attachPleoReceiptsInput, input);
+  await requirePermission(ctx, 'pleo_receipt.attach');
   const payments = await read(ctx, async (tx) => {
     await requireCountry(tx, ctx, 'BE', ONLY);
     return pleoPayments(tx, ctx);

@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { RoleNotice } from '@/components/role-notice';
 import { allLedgerAccounts } from '@/lib/lookups';
-import { requireSessionCtx } from '@/lib/session';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { listBankAccounts } from '@/services/bank';
 import { getBookkeepingCountry } from '@/services/country';
 import { todayInNetherlands } from '@/services/reports';
@@ -22,10 +23,14 @@ export default async function RegularisatiePage() {
   return (
     <div className="max-w-2xl">
       <ReportHeader title="Btw-regularisatie" description="Een btw-correctie die uit geen factuur volgt, in rooster 61 of 62 van de aangifte. Bedragen in EUR." />
-      <CorrectionForm
-        today={todayInNetherlands()}
-        accounts={accounts.filter((a) => !(a.systemRole && EXCLUDED.has(a.systemRole)) && !bankLedgers.has(a.id)).map((a) => ({ id: a.id, label: `${a.code} - ${a.name}` }))}
-      />
+      {(await sessionCan('vat_correction.create_draft')) ? (
+        <CorrectionForm
+          today={todayInNetherlands()}
+          accounts={accounts.filter((a) => !(a.systemRole && EXCLUDED.has(a.systemRole)) && !bankLedgers.has(a.id)).map((a) => ({ id: a.id, label: `${a.code} - ${a.name}` }))}
+        />
+      ) : (
+        <RoleNotice back={{ href: '/rapporten/btw', label: 'Terug naar het btw-overzicht' }} />
+      )}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { MoneyError, parseEuro } from '@/core/money';
 import { type ActionResult, runAction } from '@/lib/action';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import { createResultAppropriationDraft } from '@/services/result-appropriation';
 
@@ -29,7 +29,7 @@ function amount(label: string, value: string): number {
 }
 
 export async function createAppropriationDraftAction(year: number, v: AppropriationValues): Promise<ActionResult<{ id: string; warnings: { code: string; message: string }[] }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     if (!v.date) throw new ServiceError('validation', 'Vul de datum van het besluit in.');
     const e = await createResultAppropriationDraft(ctx, {

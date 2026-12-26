@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { type ActionResult, runAction } from '@/lib/action';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { parseEuro } from '@/core/money';
 import { ServiceError } from '@/services/context';
 import { createProduct, updateProduct } from '@/services/products';
@@ -19,7 +19,7 @@ export interface ProductValues {
 }
 
 export async function saveProduct(id: string | null, v: ProductValues): Promise<ActionResult<{ id: string }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     let unitPriceCents: number;
     try {
@@ -42,7 +42,7 @@ export async function saveProduct(id: string | null, v: ProductValues): Promise<
 }
 
 export async function setProductArchived(id: string, archived: boolean): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     await updateProduct(ctx, { id, archived });
     return undefined;

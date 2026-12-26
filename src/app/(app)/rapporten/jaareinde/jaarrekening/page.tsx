@@ -71,7 +71,7 @@ function Details({ v }: { v: AnnualAccountsView }) {
   const money = (name: string, label: string, cents: number | null, hint?: string) => <Field label={label} htmlFor={`aa-${name}`} hint={hint}><Input id={`aa-${name}`} name={name} inputMode="decimal" defaultValue={euro(cents)} className="max-w-56 text-right" /></Field>;
   return (
     // The key brings in a new empty row once a director is saved.
-    <ActionForm key={`${v.year}-${rows}`} action={saveAnnualAccountsAction} submit="Bewaren" testId="annual-accounts-form" keepValues className="mt-10 flex max-w-3xl flex-col gap-6 text-sm">
+    <ActionForm key={`${v.year}-${rows}`} action={saveAnnualAccountsAction} needs="annual_accounts.save" submit="Bewaren" testId="annual-accounts-form" keepValues className="mt-10 flex max-w-3xl flex-col gap-6 text-sm">
       <h2 className="text-lg">Wat de boekhouding niet weet</h2>
       <input type="hidden" name="year" value={v.year} />
       <input type="hidden" name="directorRows" value={rows} />

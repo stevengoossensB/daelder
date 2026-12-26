@@ -3,12 +3,12 @@
 import type { FormOutcome } from '@/components/action-form';
 import { type ActionResult, runAction } from '@/lib/action';
 import { optionalFile, text } from '@/lib/form-values';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { deleteFiledAccounts, importFiledAccounts } from '@/services/belgium/filed-accounts';
 import { ServiceError } from '@/services/context';
 
 export async function importFilingAction(form: FormData): Promise<ActionResult<FormOutcome>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const file = await optionalFile(form, 'file');
     if (!file) throw new ServiceError('validation', 'Kies het XBRL-bestand van de jaarrekening.');
@@ -18,7 +18,7 @@ export async function importFilingAction(form: FormData): Promise<ActionResult<F
 }
 
 export async function deleteFilingAction(form: FormData): Promise<ActionResult<FormOutcome>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await deleteFiledAccounts(ctx, { id: text(form, 'id') });
     return {};

@@ -7,9 +7,11 @@ import { formatEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { today } from '@/core/today';
 import { allLedgerAccounts } from '@/lib/lookups';
+import { sessionCan } from '@/lib/session';
 import type { Ctx } from '@/services/context';
 import { getJournalEntry } from '@/services/journal';
 import { getLegalFormProfile } from '@/services/legal-form';
+import { listPartners } from '@/services/partners';
 import type { PurchaseDocument } from '@/services/purchases';
 import { getBookkeepingCountry } from '@/services/country';
 import { isAssetAccountCode } from '@/core/belgium/fixed-assets';
@@ -24,17 +26,20 @@ import { BookedActions } from './booked-actions';
 import { formatFxRateE6 } from '@/lib/fx-rate';
 
 export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: PurchaseDocument; preview: React.ReactNode }) {
-  const [entry, accounts, profile, vatPeriod, country] = await Promise.all([
+  const [entry, accounts, profile, vatPeriod, country, partners] = await Promise.all([
     doc.journalEntryId ? getJournalEntry(ctx, doc.journalEntryId) : Promise.resolve(null),
     allLedgerAccounts(ctx, true),
     getLegalFormProfile(ctx),
     getVatPeriod(ctx),
     getBookkeepingCountry(ctx),
+    listPartners(ctx),
   ]);
   const withVat = vatPeriod !== 'none';
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const isAsset = country === 'BE' && doc.status === 'booked' && doc.lines.some((l) => isAssetAccountCode(accountById.get(l.ledgerAccountId)?.code ?? ''));
   const foreign = doc.currency !== 'EUR';
+  const [mayPay, mayUndoPayment, mayReverse, mayAddAsset] = await Promise.all([sessionCan('purchase_document.private_payment'), sessionCan('purchase_document.reverse_private_payment'), sessionCan('purchase_document.reverse'), sessionCan('fixed_asset.create')]);
+  const mayAccrue = country === 'BE' && (await sessionCan('accrual.create_draft'));
 
   return (
     <div className="flex max-w-7xl flex-col gap-5">
@@ -103,9 +108,9 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
 
           <WarningList warnings={doc.warnings} />
 
-          <BookedActions id={doc.id} canPay={ownerBooking(profile) !== null && doc.status === 'booked' && (doc.openCents ?? 0) > 0} privatePaidLabel={profile.words.privatePaid} canUndoPayment={doc.privatePaymentEntryIds.length > 0} canReverse={doc.status === 'booked'} defaultDate={today()} />
-          {country === 'BE' && doc.status === 'booked' && doc.journalEntryId && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/overlopend/nieuw?boeking=${doc.journalEntryId}`}>Over twee jaren verdelen</Link></div>}
-          {isAsset && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/activa/nieuw?inkoop=${doc.id}`}>Toevoegen aan het activaregister</Link></div>}
+          <BookedActions id={doc.id} canPay={mayPay && (profile.hasPartners || ownerBooking(profile) !== null) && doc.status === 'booked' && (doc.openCents ?? 0) > 0} privatePaidLabel={profile.words.privatePaid} partners={partners.items.map((p) => ({ id: p.id, name: p.name }))} canUndoPayment={mayUndoPayment && doc.privatePaymentEntryIds.length > 0} canReverse={mayReverse && doc.status === 'booked'} defaultDate={today()} />
+          {mayAccrue && doc.status === 'booked' && doc.journalEntryId && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/overlopend/nieuw?boeking=${doc.journalEntryId}`}>Over twee jaren verdelen</Link></div>}
+          {isAsset && mayAddAsset && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/activa/nieuw?inkoop=${doc.id}`}>Toevoegen aan het activaregister</Link></div>}
           <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href="/inkoop">Terug naar inkoop</Link></div>
         </div>
       </div>
@@ -113,7 +118,7 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
       {entry && (
         <section className="mt-4 flex flex-col gap-2">
           <h2 className="text-lg font-semibold">Journaalpost</h2>
-          <p className="text-sm text-muted-foreground">Boeking {entry.entryNo} van {formatDateNl(entry.date)}: {entry.description}</p>
+          <p className="text-sm text-muted-foreground">Boeking {entry.entryNo} van {formatDateNl(entry.date)}{entry.createdByName ? ` door ${entry.createdByName}` : ''}: {entry.description}</p>
           <Table data-testid="journal-entry">
             <TableHeader>
               <TableRow>

@@ -21,7 +21,7 @@ export default async function ChooseAdministrationPage({ searchParams }: { searc
           </div>
         </AuthColumn>
       ) : (
-        <AdministrationPicker administrations={administrations} activeId={active} oauth={'sig' in params} />
+        <AdministrationPicker administrations={administrations} activeId={active} oauth={'sig' in params} switched={'gewisseld' in params} />
       )}
     </AuthShell>
   );

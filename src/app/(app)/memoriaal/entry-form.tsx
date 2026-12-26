@@ -2,7 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { READY_FOR_BOOKKEEPER, RoleNotice } from '@/components/role-notice';
 import { CloseIcon, PlusIcon } from '@/components/icons';
 import { Money } from '@/components/money';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -84,6 +86,12 @@ let refusal: { id: string; error: string; details?: ErrorDetail[] } | null = nul
 export function EntryForm({ entry, options }: { entry: ManualEntry | null; options: FormOptions }) {
   const router = useRouter();
   const posted = entry?.status === 'posted';
+  const may = useCan();
+  const canEdit = may(entry ? 'manual_entry.update_draft' : 'manual_entry.create_draft');
+  const canPost = may('manual_entry.post');
+  const canDelete = may('manual_entry.delete_draft');
+  // A posted entry and a draft that may not be changed look the same: fields off, no line buttons.
+  const locked = posted || !canEdit;
   const { withVat } = options;
   const [date, setDate] = useState(entry?.date ?? today());
   const [description, setDescription] = useState(entry?.description ?? '');
@@ -221,7 +229,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
           </a>
         </p>
       )}
-      {withVat && !posted && (
+      {withVat && !locked && (
         <p className="text-sm text-muted-foreground" data-testid="vat-transfer-hint">
           {options.country === 'BE'
             ? 'Tip: een memoriaalboeking met alleen regels zonder btw-code op 411000, 451000 en 451200 is een btw-overboeking. Daarmee boek je een meegenomen btw-saldo over naar de Btw-rekening.'
@@ -230,10 +238,10 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
       )}
       <div className="grid gap-4 border-t border-rule pt-5 @xl/main:grid-cols-[10rem_1fr]">
         <Field label="Datum" htmlFor="m-date">
-          <Input id="m-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={posted} />
+          <Input id="m-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={locked} />
         </Field>
         <Field label="Omschrijving" htmlFor="m-desc">
-          <Input id="m-desc" value={description} onChange={(e) => setDescription(e.target.value)} disabled={posted} maxLength={500} />
+          <Input id="m-desc" value={description} onChange={(e) => setDescription(e.target.value)} disabled={locked} maxLength={500} />
         </Field>
       </div>
 
@@ -247,7 +255,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             <TableHead className="px-2">Omschrijving</TableHead>
             {withVat && <TableHead className="w-[14%] px-0">Btw-code</TableHead>}
             <TableHead className="w-[17%] px-0">Verwijzing</TableHead>
-            {!posted && <TableHead className="w-10 px-0"><span className="sr-only">Verwijderen</span></TableHead>}
+            {!locked && <TableHead className="w-10 px-0"><span className="sr-only">Verwijderen</span></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody className="block @3xl/main:table-row-group">
@@ -260,7 +268,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
               <TableRow key={l.key} data-testid="entry-line" className="grid grid-cols-2 gap-x-3 py-3 hover:bg-transparent @xl/main:grid-cols-4 @3xl/main:table-row @3xl/main:py-0">
                 <TableCell className={`${LINE_CELL} col-span-2`}>
                   <LineLabel>Rekening</LineLabel>
-                  <NativeSelect className={CELL_FIELD} aria-label={`Rekening regel ${n}`} value={l.accountId} onChange={(e) => patch(l.key, { accountId: e.target.value, ref: '' })} disabled={posted}>
+                  <NativeSelect className={CELL_FIELD} aria-label={`Rekening regel ${n}`} value={l.accountId} onChange={(e) => patch(l.key, { accountId: e.target.value, ref: '' })} disabled={locked}>
                     <option value="">Kies een rekening</option>
                     {options.accounts.map((a) => (
                       <option key={a.id} value={a.id}>
@@ -271,20 +279,20 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                 </TableCell>
                 <TableCell className={AMOUNT_CELL}>
                   <LineLabel>Debet (EUR)</LineLabel>
-                  <Input aria-label={`Debet regel ${n}`} inputMode="decimal" className={`${CELL_FIELD} text-right`} value={l.debit} onChange={(e) => patch(l.key, { debit: e.target.value, credit: e.target.value ? '' : l.credit })} disabled={posted} />
+                  <Input aria-label={`Debet regel ${n}`} inputMode="decimal" className={`${CELL_FIELD} text-right`} value={l.debit} onChange={(e) => patch(l.key, { debit: e.target.value, credit: e.target.value ? '' : l.credit })} disabled={locked} />
                 </TableCell>
                 <TableCell className={AMOUNT_CELL}>
                   <LineLabel>Credit (EUR)</LineLabel>
-                  <Input aria-label={`Credit regel ${n}`} inputMode="decimal" className={`${CELL_FIELD} text-right`} value={l.credit} onChange={(e) => patch(l.key, { credit: e.target.value, debit: e.target.value ? '' : l.debit })} disabled={posted} />
+                  <Input aria-label={`Credit regel ${n}`} inputMode="decimal" className={`${CELL_FIELD} text-right`} value={l.credit} onChange={(e) => patch(l.key, { credit: e.target.value, debit: e.target.value ? '' : l.debit })} disabled={locked} />
                 </TableCell>
                 <TableCell className={`${AMOUNT_CELL} col-span-2`}>
                   <LineLabel>Omschrijving</LineLabel>
-                  <Input className={CELL_FIELD} aria-label={`Omschrijving regel ${n}`} value={l.description} onChange={(e) => patch(l.key, { description: e.target.value })} disabled={posted} />
+                  <Input className={CELL_FIELD} aria-label={`Omschrijving regel ${n}`} value={l.description} onChange={(e) => patch(l.key, { description: e.target.value })} disabled={locked} />
                 </TableCell>
                 {withVat && (
                   <TableCell className={LINE_CELL}>
                     <LineLabel>Btw-code</LineLabel>
-                    <NativeSelect className={CELL_FIELD} aria-label={`Btw-code regel ${n}`} value={l.vatCodeId} onChange={(e) => patch(l.key, { vatCodeId: e.target.value })} disabled={posted}>
+                    <NativeSelect className={CELL_FIELD} aria-label={`Btw-code regel ${n}`} value={l.vatCodeId} onChange={(e) => patch(l.key, { vatCodeId: e.target.value })} disabled={locked}>
                       <option value="">Geen</option>
                       {options.vatCodes.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -302,7 +310,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                 )}
                 <TableCell className={withVat ? LINE_CELL : `${LINE_CELL} col-span-2`}>
                   <LineLabel>Verwijzing</LineLabel>
-                  <NativeSelect className={CELL_FIELD} aria-label={`Verwijzing regel ${n}`} value={l.ref} onChange={(e) => patch(l.key, { ref: e.target.value })} disabled={posted}>
+                  <NativeSelect className={CELL_FIELD} aria-label={`Verwijzing regel ${n}`} value={l.ref} onChange={(e) => patch(l.key, { ref: e.target.value })} disabled={locked}>
                     <option value="">{needsSales ? 'Kies een factuur (verplicht)' : needsPurchase ? 'Kies een bon (verplicht)' : 'Geen'}</option>
                     {(!role || needsSales || (!needsPurchase && !needsSales)) &&
                       (needsPurchase ? [] : options.salesInvoices).map((s) => (
@@ -319,7 +327,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                   </NativeSelect>
                   {(needsSales || needsPurchase) && !l.ref && <p className="mt-1 text-xs text-destructive">Verwijzing verplicht op {needsSales ? 'Debiteuren' : 'Crediteuren'}.</p>}
                 </TableCell>
-                {!posted && (
+                {!locked && (
                   <TableCell className={`${LINE_CELL} col-span-full justify-self-end`}>
                     <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={`Regel ${n} verwijderen`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} disabled={lines.length <= 1}>
                       <CloseIcon />
@@ -333,7 +341,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
       </Table>
 
       <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
-        {!posted && (
+        {!locked && (
           <Button
             type="button"
             variant="link"
@@ -386,7 +394,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
       )}
       <FormSuccess message={success} />
 
-      {posted && entry && !entry.reversalEntryId && (
+      {posted && entry && !entry.reversalEntryId && may('manual_entry.reverse') && (
         <div className="flex flex-col gap-2" data-testid="reverse-section">
           {!reversing && (
             <div>
@@ -429,15 +437,21 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
         </div>
       )}
 
-      {!posted && (
+      {!posted && canEdit && !canPost && entry && totals.diff === 0 && !totals.invalid && <RoleNotice>{READY_FOR_BOOKKEEPER}</RoleNotice>}
+
+      {!posted && (canEdit || canPost || (entry && canDelete)) && (
         <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-5">
-          <Button type="button" size="lg" disabled={pending || description.trim() === '' || totals.diff !== 0 || totals.invalid} onClick={() => save(true)}>
-            Definitief maken
-          </Button>
-          <Button type="button" variant="link" className="px-0" disabled={pending || description.trim() === ''} onClick={() => save(false)}>
-            Concept opslaan
-          </Button>
-          {entry && !confirmDelete && (
+          {canPost && (
+            <Button type="button" size="lg" disabled={pending || description.trim() === '' || totals.diff !== 0 || totals.invalid} onClick={() => save(true)}>
+              Definitief maken
+            </Button>
+          )}
+          {canEdit && (
+            <Button type="button" variant="link" className="px-0" disabled={pending || description.trim() === ''} onClick={() => save(false)}>
+              Concept opslaan
+            </Button>
+          )}
+          {entry && canDelete && !confirmDelete && (
             <Button type="button" variant="link" className="ml-auto px-0 text-destructive" disabled={pending} onClick={() => setConfirmDelete(true)}>
               Concept verwijderen
             </Button>

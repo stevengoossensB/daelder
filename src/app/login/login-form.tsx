@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { authClient, isOAuthFlow } from '@/lib/auth-client';
+import { openApp } from '@/lib/shown-administration';
 import { AuthColumn } from './auth-column';
 
 export function LoginForm() {
@@ -24,8 +25,7 @@ export function LoginForm() {
       }
       // In an OAuth flow the oauth-provider plugin answers with a redirect that the client follows.
       if (!isOAuthFlow(window.location.search)) {
-        router.push('/');
-        router.refresh();
+        openApp(router);
       }
     } catch {
       setError('Inloggen met je passkey is niet gelukt. Probeer het opnieuw.');

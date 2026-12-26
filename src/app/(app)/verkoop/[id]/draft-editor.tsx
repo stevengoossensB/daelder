@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useSyncExternalStore, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { READY_FOR_BOOKKEEPER, RoleNotice } from '@/components/role-notice';
 import { CloseIcon, PlusIcon } from '@/components/icons';
 import { Money } from '@/components/money';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -38,6 +40,10 @@ const head = 'px-1';
 
 export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: { invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[] }) {
   const router = useRouter();
+  const may = useCan();
+  const canEdit = may('sales_invoice.update_draft');
+  const canFinalize = may('sales_invoice.finalize');
+  const canDelete = may('sales_invoice.delete_draft');
   const salesCodes = vatCodes.filter((c) => c.direction === 'sales');
   const [invoiceDate, setInvoiceDate] = useState(invoice.invoiceDate);
   const [deliveryDate, setDeliveryDate] = useState(invoice.deliveryDate ?? '');
@@ -164,7 +170,7 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: 
   // autoComplete off: otherwise the browser puts the old field values back when an outdated screen is reloaded.
   return (
     <form autoComplete="off" onSubmit={(e) => e.preventDefault()} className="max-w-6xl">
-      <fieldset disabled={!ready} className="flex min-w-0 flex-col gap-6">
+      <fieldset disabled={!ready || !canEdit} className="flex min-w-0 flex-col gap-6">
       <TitleRow title={`${kind === 'credit_note' ? 'Creditfactuur' : 'Factuur'} voor ${invoice.contactName}`}>
         <StatusBadge status="draft" paid={false} />
       </TitleRow>
@@ -244,7 +250,7 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: 
                     {amount == null ? '' : amountOf(amount)}
                   </TableCell>
                   <TableCell className={`${cell} col-span-1 justify-self-end @4xl/main:pr-0`}>
-                    <Button type="button" variant="ghost" size="icon" className="text-muted-foreground @4xl/main:w-full" aria-label={`Regel ${n} verwijderen`} onClick={() => setLines((p) => p.filter((_, j) => j !== i))}><CloseIcon className="size-4" /></Button>
+                    {canEdit && <Button type="button" variant="ghost" size="icon" className="text-muted-foreground @4xl/main:w-full" aria-label={`Regel ${n} verwijderen`} onClick={() => setLines((p) => p.filter((_, j) => j !== i))}><CloseIcon className="size-4" /></Button>}
                   </TableCell>
                 </TableRow>
               );
@@ -252,7 +258,7 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: 
           </TableBody>
         </Table>
         <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
-          <Button type="button" variant="link" className="px-0 no-underline hover:underline" onClick={addLine}><PlusIcon /> Regel toevoegen</Button>
+          {canEdit && <Button type="button" variant="link" className="px-0 no-underline hover:underline" onClick={addLine}><PlusIcon /> Regel toevoegen</Button>}
           <Totals data-testid="invoice-totals">
             {withVat && <TotalRow label="Subtotaal" testId="total-subtotal">{totals ? amountOf(totals.subtotalCents) : ''}</TotalRow>}
             {withVat && <TotalRow label="Btw" testId="total-vat">{totals ? amountOf(totals.vatCents) : ''}</TotalRow>}
@@ -301,11 +307,13 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: 
         </Alert>
       )}
 
+      {canEdit && !canFinalize && totals && lines.length > 0 && <RoleNotice>{READY_FOR_BOOKKEEPER}</RoleNotice>}
+
       <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-5">
-        <Button type="button" size="lg" onClick={() => setConfirming('finalize')} disabled={pending}>Definitief maken</Button>
-        <Button type="button" variant="link" className="px-0" onClick={save} disabled={pending}>Opslaan</Button>
+        {canFinalize && <Button type="button" size="lg" onClick={() => setConfirming('finalize')} disabled={pending}>Definitief maken</Button>}
+        {canEdit && <Button type="button" variant="link" className="px-0" onClick={save} disabled={pending}>Opslaan</Button>}
         <Button variant="link" className="px-0" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf`} target="_blank" rel="noreferrer" />}>Voorbeeld-pdf</Button>
-        <Button type="button" variant="link" className="ml-auto px-0 text-destructive" onClick={() => setConfirming('delete')} disabled={pending}>Concept verwijderen</Button>
+        {canDelete && <Button type="button" variant="link" className="ml-auto px-0 text-destructive" onClick={() => setConfirming('delete')} disabled={pending}>Concept verwijderen</Button>}
       </div>
       </fieldset>
     </form>

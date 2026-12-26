@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { ReadOnly } from '@/components/role-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +21,9 @@ export function AccountCard({ account }: { account: BankAccount }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [pending, run] = useTransition();
   const id = account.id;
+  const may = useCan();
+  const canSave = may('bank_account.update');
+  const canProcess = may('bank_transaction.book') && account.unprocessedCount > 0;
   return (
     <section className="flex flex-col gap-4 py-4 first:pt-1" data-testid="bank-account" aria-labelledby={`account-${id}`}>
       <div className="flex flex-col gap-1">
@@ -37,6 +42,7 @@ export function AccountCard({ account }: { account: BankAccount }) {
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!canSave) return;
             setError(null);
             setSaved(null);
             run(async () => {
@@ -48,6 +54,7 @@ export function AccountCard({ account }: { account: BankAccount }) {
             });
           }}
         >
+          <ReadOnly when={!canSave}>
           <div className="grid items-start gap-3 @2xl/main:grid-cols-[minmax(0,16rem)_minmax(0,20rem)]">
             <Field label="Naam" htmlFor={`name-${id}`}>
               <Input id={`name-${id}`} value={name} onChange={(e) => setName(e.target.value)} required />
@@ -56,10 +63,12 @@ export function AccountCard({ account }: { account: BankAccount }) {
               <Input id={`start-${id}`} type="date" value={start} onChange={(e) => setStart(e.target.value)} />
             </Field>
           </div>
+          </ReadOnly>
+          {(canSave || canProcess) && (
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Button type="submit" variant="outline" disabled={pending}>Instellingen opslaan</Button>
-            {account.unprocessedCount > 0 && <Button type="button" variant="link" className="h-10 px-0" nativeButton={false} render={<Link href="/bank/verwerken" />}>Verwerken</Button>}
-            <Button
+            {canSave && <Button type="submit" variant="outline" disabled={pending}>Instellingen opslaan</Button>}
+            {canProcess && <Button type="button" variant="link" className="h-10 px-0" nativeButton={false} render={<Link href="/bank/verwerken" />}>Verwerken</Button>}
+            {canSave && <Button
               type="button"
               variant="link"
               className="h-10 px-0"
@@ -75,8 +84,9 @@ export function AccountCard({ account }: { account: BankAccount }) {
               }}
             >
               Archiveren
-            </Button>
+            </Button>}
           </div>
+          )}
         </form>
         <FormError error={error} />
         <FormSuccess message={saved} />

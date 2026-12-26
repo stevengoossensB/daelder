@@ -3,13 +3,13 @@
 import type { FormOutcome } from '@/components/action-form';
 import { type ActionResult, runAction } from '@/lib/action';
 import { optional, optionalCents, required, text } from '@/lib/form-values';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { deleteFeeIdentity, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
 
 type Result = Promise<ActionResult<FormOutcome>>;
 
 export async function saveDecisionAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await saveFeeDecision(ctx, {
       year: Number(text(form, 'year')),
@@ -25,7 +25,7 @@ export async function saveDecisionAction(form: FormData): Result {
 }
 
 export async function saveIdentityAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await saveFeeIdentity(ctx, {
       contactId: text(form, 'contactId'),
@@ -46,7 +46,7 @@ export async function saveIdentityAction(form: FormData): Result {
 }
 
 export async function deleteIdentityAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await deleteFeeIdentity(ctx, { contactId: text(form, 'contactId') });
     return { message: 'De persoonsgegevens zijn verwijderd.' };
@@ -54,7 +54,7 @@ export async function deleteIdentityAction(form: FormData): Result {
 }
 
 export async function setAccountsAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await setFeeAccounts(ctx, { year: Number(text(form, 'year')), accounts: text(form, 'accounts').split(/[\s,;]+/).filter(Boolean) });
     return { message: 'Bewaard.' };

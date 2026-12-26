@@ -3,14 +3,14 @@
 import type { FormOutcome } from '@/components/action-form';
 import { type ActionResult, runAction } from '@/lib/action';
 import { optional, optionalBps, optionalCents, optionalInteger, required, text } from '@/lib/form-values';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, deleteFixedAsset } from '@/services/belgium/fixed-assets';
 import { ServiceError } from '@/services/context';
 
 type Result = Promise<ActionResult<FormOutcome>>;
 
 export async function createAssetAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     // A purchase is `document|account`; without one the account is chosen by itself.
     const [purchaseDocumentId, sourceAccount] = text(form, 'source').split('|');
@@ -33,12 +33,12 @@ export async function createAssetAction(form: FormData): Result {
 }
 
 export async function createDepreciationAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => ({ href: `/memoriaal/${(await createDepreciationDraft(ctx, { year: Number(text(form, 'year')) })).id}` }));
 }
 
 export async function disposeAssetAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const kind = text(form, 'kind');
     if (kind !== 'sale' && kind !== 'scrapping') throw new ServiceError('validation', 'Kies verkoop of buitengebruikstelling.');
@@ -54,7 +54,7 @@ export async function disposeAssetAction(form: FormData): Result {
 }
 
 export async function deleteAssetAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await deleteFixedAsset(ctx, { id: text(form, 'id') });
     return {};

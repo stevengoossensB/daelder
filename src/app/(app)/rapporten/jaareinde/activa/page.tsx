@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { allLedgerAccounts } from '@/lib/lookups';
-import { requireSessionCtx } from '@/lib/session';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { type FixedAsset, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { getBookkeepingCountry } from '@/services/country';
 import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, parseYear } from '../../shared';
@@ -63,7 +63,7 @@ function Asset({ a, year, revenue }: { a: FixedAsset; year: number; revenue: { i
         {!a.disposal && (
           <details>
             <summary className="cursor-pointer underline underline-offset-4">Verkocht of buiten gebruik</summary>
-            <ActionForm action={disposeAssetAction} submit="Concept maken" testId="disposal-form" className="mt-3 flex max-w-xl flex-col gap-4">
+            <ActionForm action={disposeAssetAction} needs="fixed_asset.create_disposal_draft" submit="Concept maken" testId="disposal-form" className="mt-3 flex max-w-xl flex-col gap-4">
               <input type="hidden" name="id" value={a.id} />
               <Field label="Wat is er gebeurd?" htmlFor={`${id}-kind`}>
                 <NativeSelect id={`${id}-kind`} name="kind" defaultValue="sale">
@@ -82,7 +82,7 @@ function Asset({ a, year, revenue }: { a: FixedAsset; year: number; revenue: { i
           </details>
         )}
         {a.bookings.length === 0 && (
-          <ActionForm action={deleteAssetAction} submit="Uit het register halen" variant="outline"><input type="hidden" name="id" value={a.id} /></ActionForm>
+          <ActionForm action={deleteAssetAction} needs="fixed_asset.delete" submit="Uit het register halen" variant="outline"><input type="hidden" name="id" value={a.id} /></ActionForm>
         )}
       </div>
     </details>
@@ -104,7 +104,7 @@ export default async function ActivaPage({ searchParams }: { searchParams: Promi
       <ReportHeader title={`Activaregister, ${year}`} description="Investeringen met hun afschrijving per jaar. Bedragen in EUR.">
         <FilterForm><YearSelect year={year} /></FilterForm>
       </ReportHeader>
-      <div className="mb-6"><Button nativeButton={false} render={<Link href="/rapporten/jaareinde/activa/nieuw" />}>Activum toevoegen</Button></div>
+      {(await sessionCan('fixed_asset.create')) && <div className="mb-6"><Button nativeButton={false} render={<Link href="/rapporten/jaareinde/activa/nieuw" />}>Activum toevoegen</Button></div>}
       {register.earlierYearsOpen.length > 0 && (
         <Alert className="mb-4" data-testid="earlier-years">
           <AlertDescription>Nog niet geboekt: {register.earlierYearsOpen.map((y) => `afschrijving ${y.year}`).join(', ')}. Kies dat jaar om de boeking te maken. Is het jaar afgesloten, overleg dan met je boekhouder.</AlertDescription>
@@ -116,7 +116,7 @@ export default async function ActivaPage({ searchParams }: { searchParams: Promi
           {register.dueCents === 0 ? 'Alles is geboekt.' : <>Nog definitief te boeken: <Money cents={register.dueCents} />{register.draftCents > 0 && <>, waarvan <Money cents={register.draftCents} /> als concept klaarstaat bij <Link className="underline underline-offset-4" href="/memoriaal">Memoriaal</Link></>}.</>}
         </p>
         {toDraft > 0 && !register.yearClosed && (
-          <ActionForm action={createDepreciationAction} submit={`Concept voor ${year} maken`} testId="depreciation-form"><input type="hidden" name="year" value={year} /></ActionForm>
+          <ActionForm action={createDepreciationAction} needs="fixed_asset.create_depreciation_draft" submit={`Concept voor ${year} maken`} testId="depreciation-form"><input type="hidden" name="year" value={year} /></ActionForm>
         )}
       </section>
       <section className="mb-8 border-t border-rule" data-testid="assets">

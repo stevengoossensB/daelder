@@ -4,11 +4,11 @@ import type { FormOutcome } from '@/components/action-form';
 import type { AnnualAccountsInput } from '@/core/belgium/annual-accounts';
 import { type ActionResult, runAction } from '@/lib/action';
 import { optional, optionalCents, optionalInteger, text } from '@/lib/form-values';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { saveAnnualAccounts } from '@/services/belgium/annual-accounts';
 
 export async function saveAnnualAccountsAction(form: FormData): Promise<ActionResult<FormOutcome>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const has = (name: string) => form.get(name) !== null;
     const directors = Array.from({ length: Math.min(Number(text(form, 'directorRows')) || 0, 50) }, (_, i) => {

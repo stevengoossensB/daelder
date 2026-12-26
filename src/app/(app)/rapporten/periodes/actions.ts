@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { type ActionResult, runAction } from '@/lib/action';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { closeVatPeriod, setVatPeriodFiledOn } from '@/services/belgium/closing';
 import { closeFiscalYear, closeVatQuarter, setVatReturnFiledOn } from '@/services/closing';
 
@@ -19,7 +19,7 @@ function refresh() {
 }
 
 export async function closeQuarterAction(year: number, quarter: number, filedOn: string | null): Promise<ActionResult<void>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     await closeVatQuarter(ctx, { year, quarter, filedOn: filedOn || null });
   });
@@ -27,17 +27,18 @@ export async function closeQuarterAction(year: number, quarter: number, filedOn:
   return r;
 }
 
-export async function closeYearAction(year: number): Promise<ActionResult<void>> {
-  const ctx = await requireSessionCtx();
+/** `distribution`: only in a vof or maatschap, the result per partner. */
+export async function closeYearAction(year: number, distribution?: { partnerId: string; amountCents: number }[]): Promise<ActionResult<void>> {
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
-    await closeFiscalYear(ctx, { year });
+    await closeFiscalYear(ctx, { year, ...(distribution ? { distribution } : {}) });
   });
   if (r.ok) refresh();
   return r;
 }
 
 export async function setFiledOnAction(vatReturnId: string, filedOn: string): Promise<ActionResult<void>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     await setVatReturnFiledOn(ctx, { vatReturnId, filedOn });
   });
@@ -46,7 +47,7 @@ export async function setFiledOnAction(vatReturnId: string, filedOn: string): Pr
 }
 
 export async function closeVatPeriodAction(p: PeriodRef, filedOn: string | null): Promise<ActionResult<void>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     await closeVatPeriod(ctx, { year: p.year, ...(p.kind === 'month' ? { month: p.number } : { quarter: p.number }), filedOn: filedOn || null });
   });
@@ -55,7 +56,7 @@ export async function closeVatPeriodAction(p: PeriodRef, filedOn: string | null)
 }
 
 export async function setPeriodFiledOnAction(vatReturnId: string, filedOn: string): Promise<ActionResult<void>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     await setVatPeriodFiledOn(ctx, { vatReturnId, filedOn });
   });

@@ -1,0 +1,114 @@
+{
+  "_toelichting": {
+    "stukken": "Verzonnen vof met btw-aangifte per kwartaal en drie vennoten: Carla 33,3333%, Dirk 33,3333% en Els 33,3334%. Verder als vof-twee-vennoten.json.",
+    "2024_winst": "Omzet 5000 - advies 900 = 4100.",
+    "2024_voorstel": "Carla en Dirk 1366,6653, Els 1366,6694. Afgekapt 3 x 1366,66 = 4099,98; de twee centen die over zijn gaan naar Els (grootste restje) en daarna Carla (gelijk met Dirk, maar eerder in de lijst).",
+    "2024_bank": "100 Carla + 200 Dirk + 6050 klant - 861 btw (1050 - 189) - 700 Dirk - 50 inkomstenbelasting Els = 4739.",
+    "2024_kapitaal": "Carla 100 + 1366,67 = 1466,67. Dirk 200 - 700 + 1366,66 = 866,66. Els 1089 bon zelf betaald - 50 + 1366,67 = 2405,67. Samen 4739.",
+    "2025_verlies": "Advies 100,01. Carla en Dirk 33,336633, Els 33,336733. Afgekapt 3 x 33,33 = 99,99; twee centen: Els en Carla.",
+    "2025_bank": "4739 - 121,01 leverancier + 21 btw terug = 4638,99.",
+    "2025_kapitaal": "Carla 1466,67 - 33,34 = 1433,33. Dirk 866,66 - 33,33 = 833,33. Els 2405,67 - 33,34 = 2372,33. Samen 4638,99."
+  },
+  "2024": {
+    "revenue": {
+      "8000": 500000
+    },
+    "expenses": {
+      "4500": 90000
+    },
+    "resultCents": 410000,
+    "assets": {
+      "1000": 473900
+    },
+    "assetsCents": 473900,
+    "proposal": {
+      "Carla Proef": 136667,
+      "Dirk Proef": 136666,
+      "Els Proef": 136667
+    },
+    "distribution": {
+      "Carla Proef": 136667,
+      "Dirk Proef": 136666,
+      "Els Proef": 136667
+    },
+    "capital": {
+      "Carla Proef": {
+        "openingCents": 0,
+        "depositsCents": 10000,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": 136667,
+        "closingCents": 146667
+      },
+      "Dirk Proef": {
+        "openingCents": 0,
+        "depositsCents": 20000,
+        "withdrawalsCents": -70000,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": 136666,
+        "closingCents": 86666
+      },
+      "Els Proef": {
+        "openingCents": 0,
+        "depositsCents": 108900,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": -5000,
+        "otherCents": 0,
+        "profitShareCents": 136667,
+        "closingCents": 240567
+      }
+    }
+  },
+  "2025": {
+    "revenue": {},
+    "expenses": {
+      "4500": 10001
+    },
+    "resultCents": -10001,
+    "assets": {
+      "1000": 463899
+    },
+    "assetsCents": 463899,
+    "proposal": {
+      "Carla Proef": -3334,
+      "Dirk Proef": -3333,
+      "Els Proef": -3334
+    },
+    "distribution": {
+      "Carla Proef": -3334,
+      "Dirk Proef": -3333,
+      "Els Proef": -3334
+    },
+    "capital": {
+      "Carla Proef": {
+        "openingCents": 146667,
+        "depositsCents": 0,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": -3334,
+        "closingCents": 143333
+      },
+      "Dirk Proef": {
+        "openingCents": 86666,
+        "depositsCents": 0,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": -3333,
+        "closingCents": 83333
+      },
+      "Els Proef": {
+        "openingCents": 240567,
+        "depositsCents": 0,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": -3334,
+        "closingCents": 237233
+      }
+    }
+  }
+}

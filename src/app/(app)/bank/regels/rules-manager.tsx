@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { Field, FormError } from '@/components/form-bits';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,8 @@ interface Props {
   vatCodes: { id: string; code: string; name: string }[];
   privateLabel: string;
   canBookPrivate: boolean;
+  /** The partners of a vof or maatschap; a private rule names one. Empty elsewhere. */
+  partners: { id: string; name: string }[];
   withVat: boolean;
 }
 
@@ -39,12 +42,18 @@ const EMPTY: RuleValues = {
   action: 'book',
   ledgerAccountId: null,
   vatCodeId: null,
+  partnerId: null,
   isActive: true,
 };
 
-export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, canBookPrivate, withVat }: Props) {
+export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, canBookPrivate, partners, withVat }: Props) {
   const actionLabels: Record<BookingRule['action'], string> = { book: 'Boeken op rekening', private: privateLabel };
   const router = useRouter();
+  const may = useCan();
+  const canCreate = may('booking_rule.create');
+  const canUpdate = may('booking_rule.update');
+  const canDelete = may('booking_rule.delete');
+  const canManage = canUpdate || canDelete;
   const [editing, setEditing] = useState<string | null>(null);
   const [values, setValues] = useState<RuleValues>(EMPTY);
   const [error, setError] = useState<string | null>(null);
@@ -57,13 +66,15 @@ export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, ca
   };
 
   const condition = (r: BookingRule) => `${DIRECTION_LABELS[r.direction]}: ${FIELD_LABELS[r.matchField].toLowerCase()} ${OPERATOR_LABELS[r.matchOperator]} "${r.matchValue}"`;
+  const partnerName = (id: string | undefined) => partners.find((p) => p.id === id)?.name;
+  const privateOutcome = (r: BookingRule) => (r.partnerId ? `${privateLabel} van ${partnerName(r.partnerId) ?? 'een vennoot'}` : privateLabel);
   const outcome = (r: BookingRule) =>
-    `${r.action === 'private' ? privateLabel : accountName(r.ledgerAccountId) || 'Boeken'}${r.vatCodeId ? ` (${vatCodes.find((v) => v.id === r.vatCodeId)?.code ?? 'btw'})` : ''}`;
+    `${r.action === 'private' ? privateOutcome(r) : accountName(r.ledgerAccountId) || 'Boeken'}${r.vatCodeId ? ` (${vatCodes.find((v) => v.id === r.vatCodeId)?.code ?? 'btw'})` : ''}`;
 
   function startEdit(r: BookingRule) {
     setEditing(r.id);
     setError(null);
-    setValues({ name: r.name, priority: r.priority, matchField: r.matchField, matchOperator: r.matchOperator, matchValue: r.matchValue, direction: r.direction, action: r.action, ledgerAccountId: r.ledgerAccountId, vatCodeId: r.vatCodeId, isActive: r.isActive });
+    setValues({ name: r.name, priority: r.priority, matchField: r.matchField, matchOperator: r.matchOperator, matchValue: r.matchValue, direction: r.direction, action: r.action, ledgerAccountId: r.ledgerAccountId, vatCodeId: r.vatCodeId, partnerId: r.partnerId ?? null, isActive: r.isActive });
     document.getElementById('rule-name')?.focus();
   }
 
@@ -94,11 +105,11 @@ export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, ca
             <TableHead className="max-md:hidden">Voorwaarde</TableHead>
             <TableHead className="max-md:hidden">Actie</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead><span className="flex justify-end">Beheer</span></TableHead>
+            {canManage && <TableHead><span className="flex justify-end">Beheer</span></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rules.length === 0 && <TableRow><TableCell colSpan={6} className="text-muted-foreground">Nog geen boekingsregels.</TableCell></TableRow>}
+          {rules.length === 0 && <TableRow><TableCell colSpan={canManage ? 6 : 5} className="text-muted-foreground">Nog geen boekingsregels.</TableCell></TableRow>}
           {rules.map((r) => (
             <TableRow key={r.id} data-testid="rule-row">
               <TableCell className="tabular-nums max-md:hidden">{r.priority}</TableCell>
@@ -111,11 +122,11 @@ export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, ca
               </TableCell>
               <TableCell className="whitespace-normal max-md:hidden">{outcome(r)}</TableCell>
               <TableCell>{r.isActive ? <Badge variant="outline">Aan</Badge> : <Badge variant="secondary">Uit</Badge>}</TableCell>
-              <TableCell>
+              {canManage && <TableCell>
                 <div className="flex justify-end gap-x-4 max-md:flex-col max-md:items-end">
-                  <Button type="button" variant="link" className="px-0" disabled={pending} onClick={() => startEdit(r)}>Wijzigen</Button>
-                  <Button type="button" variant="link" className="px-0" disabled={pending} onClick={() => act(() => setRuleActive(r.id, !r.isActive))}>{r.isActive ? 'Uitzetten' : 'Aanzetten'}</Button>
-                  {deleting === r.id ? (
+                  {canUpdate && <Button type="button" variant="link" className="px-0" disabled={pending} onClick={() => startEdit(r)}>Wijzigen</Button>}
+                  {canUpdate && <Button type="button" variant="link" className="px-0" disabled={pending} onClick={() => act(() => setRuleActive(r.id, !r.isActive))}>{r.isActive ? 'Uitzetten' : 'Aanzetten'}</Button>}
+                  {!canDelete ? null : deleting === r.id ? (
                     <>
                       <Button type="button" variant="destructive" disabled={pending} onClick={() => act(() => removeRule(r.id), () => setDeleting(null))}>Ja, verwijderen</Button>
                       <Button type="button" variant="link" className="px-0" onClick={() => setDeleting(null)}>Annuleren</Button>
@@ -124,13 +135,13 @@ export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, ca
                     <Button type="button" variant="link" className="px-0 text-destructive" disabled={pending} onClick={() => setDeleting(r.id)}>Verwijderen</Button>
                   )}
                 </div>
-              </TableCell>
+              </TableCell>}
             </TableRow>
           ))}
         </TableBody>
       </Table>
 
-      <section className="flex flex-col gap-4 border-t border-rule pt-4" aria-labelledby="rule-form-heading">
+      {(editing ? canUpdate : canCreate) && <section className="flex flex-col gap-4 border-t border-rule pt-4" aria-labelledby="rule-form-heading">
           <h2 id="rule-form-heading" className="text-lg">{editing ? 'Regel wijzigen' : 'Nieuwe regel'}</h2>
         <form
           className="grid gap-4 @xl/main:grid-cols-2 @3xl/main:grid-cols-3"
@@ -165,6 +176,14 @@ export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, ca
               {(Object.keys(actionLabels) as BookingRule['action'][]).filter((a) => a !== 'private' || canBookPrivate).map((a) => <option key={a} value={a}>{actionLabels[a]}</option>)}
             </NativeSelect>
           </Field>
+          {values.action === 'private' && partners.length > 0 && (
+            <Field label="Vennoot" htmlFor="rule-partner">
+              <NativeSelect id="rule-partner" value={values.partnerId ?? ''} onChange={(e) => set('partnerId', e.target.value || null)} required>
+                <option value="">Kies een vennoot</option>
+                {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </NativeSelect>
+            </Field>
+          )}
           {values.action === 'book' && (
             <>
               <Field label="Grootboekrekening" htmlFor="rule-account">
@@ -192,7 +211,7 @@ export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, ca
           </div>
         </form>
         <FormError error={error} />
-      </section>
+      </section>}
     </div>
   );
 }

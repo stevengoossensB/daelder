@@ -4,7 +4,7 @@ import type { FormOutcome } from '@/components/action-form';
 import { type ActionResult, runAction } from '@/lib/action';
 import { optional, optionalCents, required, requiredCents, text } from '@/lib/form-values';
 import { parseFxRateE6 } from '@/lib/fx-rate';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, setCurrencyStatement } from '@/services/belgium/currency';
 import { ServiceError } from '@/services/context';
 
@@ -17,7 +17,7 @@ function rateOf(form: FormData): { rateE6: number; source: string } {
 }
 
 export async function createAccountAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const openingDate = optional(form, 'openingDate');
     await createCurrencyAccount(ctx, {
@@ -32,7 +32,7 @@ export async function createAccountAction(form: FormData): Result {
 }
 
 export async function createMovementAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const against = required(form, 'counterpart', 'Kies de tegenrekening.');
     const purchase = against.startsWith('purchase:');
@@ -51,7 +51,7 @@ export async function createMovementAction(form: FormData): Result {
 }
 
 export async function setStatementAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await setCurrencyStatement(ctx, { accountId: text(form, 'accountId'), date: required(form, 'date', 'Vul de datum in.'), foreignCents: requiredCents(form, 'balance', 'Saldo') });
     return { message: 'Bewaard.' };
@@ -59,7 +59,7 @@ export async function setStatementAction(form: FormData): Result {
 }
 
 export async function createValuationAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await createCurrencyValuation(ctx, { year: Number(text(form, 'year')), currency: text(form, 'currency'), rate: rateOf(form) });
     return { message: 'Er staan twee concepten klaar bij Memoriaal: op 31 december en op 1 januari.' };

@@ -56,10 +56,11 @@ export function lastEntryDate(today: string): string {
 
 /**
  * Refuses a date with a mistyped year: entries are never deleted. One in 0026 would block every closing, one in
- * 2062 is missing from the figures and can only be reversed in 2062.
+ * 2062 is missing from the figures and can only be reversed in 2062. A reversal cannot be dated before its
+ * original, so it may be as late as `originalDate`.
  */
-export function assertEntryDate(date: string, today: string): void {
-  if (date < `${FIRST_ENTRY_YEAR}-01-01` || date > lastEntryDate(today)) throw new EntryDateError(date);
+export function assertEntryDate(date: string, today: string, originalDate = ''): void {
+  if (date < `${FIRST_ENTRY_YEAR}-01-01` || (date > lastEntryDate(today) && date > originalDate)) throw new EntryDateError(date);
 }
 
 export class UnbalancedEntryError extends Error {

@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { assertEntryDate } from '@/core/journal';
 import { today } from '@/core/today';
 import { type VatComponent, type VatTag } from '@/core/vat';
@@ -62,10 +62,14 @@ export async function insertJournalEntry(
     lines: readonly StoredLineInput[];
   },
 ): Promise<{ id: string; entryNo: number }> {
-  // A reversal cannot be dated before its original, so one of an entry that is already far ahead has to be allowed.
-  const now = input.reversesEntryId ? '9998-12-31' : today();
-  assertEntryDate(input.date, now);
-  if (input.vatDate) assertEntryDate(input.vatDate, now);
+  const [original] = input.reversesEntryId
+    ? await tx
+        .select({ date: sql<string>`greatest(${journalEntries.date}, ${journalEntries.vatDate})::text` })
+        .from(journalEntries)
+        .where(and(eq(journalEntries.administrationId, administrationId), eq(journalEntries.id, input.reversesEntryId)))
+    : [];
+  assertEntryDate(input.date, today(), original?.date);
+  if (input.vatDate) assertEntryDate(input.vatDate, today(), original?.date);
   // Period guard first (shared), before any row lock, so booking and closing cannot deadlock.
   await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${administrationId}::uuid))`);
   const entryNo = await nextNumber(tx, administrationId, 'journal_entry', 'all');

@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Money } from '@/components/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { type SearchParams, uuidParam } from '@/lib/query-params';
-import { requireSessionCtx } from '@/lib/session';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { listManualEntries } from '@/services/manual-entries';
 
 export const metadata: Metadata = { title: 'Memoriaal' };
@@ -23,7 +23,7 @@ export default async function MemoriaalPage({ searchParams }: { searchParams: Pr
       <PageHeader
         title="Memoriaal"
         description="Handmatige boekingen voor correcties, ook van een bankboeking in een afgesloten periode. Een concept kun je vrij wijzigen; een definitieve boeking niet meer."
-        actions={<Button nativeButton={false} render={<Link href="/memoriaal/nieuw" />}>Nieuwe memoriaalboeking</Button>}
+        actions={(await sessionCan('manual_entry.create_draft')) && <Button nativeButton={false} render={<Link href="/memoriaal/nieuw" />}>Nieuwe memoriaalboeking</Button>}
       />
       <Table data-testid="manual-entry-list">
         <TableHeader>

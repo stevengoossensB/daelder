@@ -590,7 +590,15 @@ describe('dates before 2000 (B74)', () => {
        select id from e`,
       [t.administrationId, a['1190'], a['0500']],
     );
+    await expect(reverseJournalEntry(t.ctx, { entryId: old.rows[0]!.id, date: '2062-03-02' })).rejects.toThrow('meer dan een jaar in de toekomst');
     expect((await reverseJournalEntry(t.ctx, { entryId: old.rows[0]!.id, date: '2062-03-01' })).id).toBeTruthy();
+  });
+
+  it('a reversal more than a year ahead is refused when its original is not, and leaves the entry as it was', async () => {
+    const t = await createTenant('Tegenboeking BV');
+    const m = await manual(t, await accounts(t, ['1190', '0500']), '2026-03-01');
+    await expect(reverseManualEntry(t.ctx, { id: m.id, date: '2062-12-26' })).rejects.toThrow('26-12-2062 ligt meer dan een jaar in de toekomst');
+    expect((await reverseManualEntry(t.ctx, { id: m.id, date: '2026-12-26' })).reversedOn).toBe('2026-12-26');
   });
 
   it('a mistyped delivery date of an EU service is refused too', async () => {

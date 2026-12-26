@@ -23,7 +23,7 @@ async function update(i: Installation): Promise<void> {
   expect(await files()).toEqual(before);
 }
 
-for (const version of ['0.1.0', '0.2.0', '0.3.0']) {
+for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0']) {
   test(`${version}: the books, the passkey and the MCP connection survive the update, and there is a way back`, async () => {
     const fixture = JSON.parse(await readFile(path.join(RELEASES, version, 'fixture.json'), 'utf8')) as ReleaseFixture;
     const i = await installRelease(version, fixture);

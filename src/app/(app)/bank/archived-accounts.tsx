@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { FormError } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import type { BankAccount } from '@/services/bank';
@@ -10,6 +11,7 @@ import { archiveBankAccount } from './actions';
 /** Archived bank accounts, each with a button to bring it back. */
 export function ArchivedAccounts({ accounts }: { accounts: BankAccount[] }) {
   const router = useRouter();
+  const canRestore = useCan()('bank_account.update');
   const [error, setError] = useState<string | null>(null);
   const [pending, run] = useTransition();
   if (accounts.length === 0) return null;
@@ -22,7 +24,7 @@ export function ArchivedAccounts({ accounts }: { accounts: BankAccount[] }) {
             <span>{a.name}</span>
             <span className="text-muted-foreground tabular-nums">{a.iban}</span>
             <span className="text-muted-foreground">{a.transactionCount} transacties, {a.unprocessedCount} onverwerkt</span>
-            <Button
+            {canRestore && <Button
               type="button"
               variant="link"
               className="ml-auto px-0"
@@ -37,7 +39,7 @@ export function ArchivedAccounts({ accounts }: { accounts: BankAccount[] }) {
               }}
             >
               Terugzetten
-            </Button>
+            </Button>}
           </li>
         ))}
       </ul>

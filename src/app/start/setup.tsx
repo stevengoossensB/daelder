@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Field, FormError } from '@/components/form-bits';
+import { PartnerFields, type PartnerRow } from '@/components/partner-fields';
 import { Button } from '@/components/ui/button';
 import { Choice } from '@/components/ui/choice';
 import { Input } from '@/components/ui/input';
@@ -10,8 +11,10 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { BOOKKEEPING_COUNTRIES, type BookkeepingCountry, COUNTRY_NAMES } from '@/core/countries';
 import { BELGIAN_SUPPORTED_LEGAL_FORMS, isSupportedLegalForm, legalFormsOf, SUPPORTED_LEGAL_FORMS } from '@/core/legal-forms';
 import type { VatPeriod } from '@/core/vat-period';
+import { MIN_PARTNERS, validatePartners } from '@/core/partners';
 import type { ErrorDetail } from '@/lib/action';
 import { parseCompanyIdentifiers } from '@/lib/company-input';
+import { partnersFromRows } from '@/lib/partner-input';
 import { AUTH_TITLE, AuthColumn } from '../login/auth-column';
 import { completeSetup, type SetupValues } from './actions';
 
@@ -30,13 +33,16 @@ const VAT_CHOICES = [
   { value: 'none', label: 'Nee' },
 ] as const;
 
+type TextField = Exclude<keyof SetupValues, 'partners'>;
+
 export function Setup({ initial }: { initial: SetupValues }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
+  const [partners, setPartners] = useState<PartnerRow[]>(() => initial.partners.map((p, i) => ({ ...p, key: `row-${i}` })));
   const [step, setStep] = useState<Step>(1);
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
-  const [invalid, setInvalid] = useState<keyof SetupValues | null>(null);
+  const [invalid, setInvalid] = useState<TextField | null>(null);
   const [pending, setPending] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownStep = useRef<Step>(1);
@@ -55,13 +61,13 @@ export function Setup({ initial }: { initial: SetupValues }) {
     setStep(next);
   }
 
-  function refuse(field: keyof SetupValues, message: string) {
+  function refuse(field: TextField, message: string) {
     setError(message);
     setInvalid(field);
     document.getElementById(field)?.focus();
   }
 
-  const input = (name: keyof SetupValues) => ({
+  const input = (name: TextField) => ({
     id: name,
     name,
     value: v[name],
@@ -78,6 +84,11 @@ export function Setup({ initial }: { initial: SetupValues }) {
     if (v.name.trim() === '') return refuse('name', 'Vul een naam in.');
     const parsed = parseCompanyIdentifiers(v.vatPeriod === 'none' ? { ...v, vatId: '' } : v, v.country);
     if (!parsed.ok) return refuse(parsed.field, parsed.error);
+    const partnerErrors = v.legalForm === 'partnership' ? validatePartners(partnersFromRows(partners)) : [];
+    if (partnerErrors.length > 0) {
+      setInvalid(null);
+      return setError(partnerErrors.join(' '));
+    }
     goTo(3);
   }
 
@@ -90,7 +101,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
     setInvalid(null);
     setPending(true);
     try {
-      const r = await completeSetup(v);
+      const r = await completeSetup({ ...v, partners: partners.map(({ name, percentage }) => ({ name, percentage })) });
       if (!r.ok) {
         if (r.step) goTo(r.step);
         setError(r.error);
@@ -209,8 +220,19 @@ export function Setup({ initial }: { initial: SetupValues }) {
                     <p>Elke bv is een eigen administratie. Een holding en een werkmaatschappij zijn er dus twee.</p>
                   </div>
                 )}
+                {v.legalForm === 'partnership' && (
+                  <div className="flex flex-col gap-2 text-sm" data-testid="partnership-limits">
+                    <p className="font-semibold">Dit kan niet met een vof of maatschap in Daelder:</p>
+                    <ul className="list-disc pl-5">
+                      <li>een commanditaire vennootschap (cv)</li>
+                      <li>in- of uittreden van een vennoot tijdens het jaar</li>
+                    </ul>
+                    <p>De aangifte inkomstenbelasting per vennoot doe je buiten Daelder.</p>
+                    <p>Daelder berekent geen arbeidsbeloning of rente. Is die afgesproken, dan pas je bij de jaarafsluiting de verdeling aan.</p>
+                  </div>
+                )}
                 <p className="text-sm">
-                  Daelder werkt voor de eenmanszaak en de bv. De kleineondernemersregeling (KOR) wordt niet ondersteund; gebruik je die, dan is &quot;Nee&quot; daarvoor geen oplossing.
+                  Daelder werkt voor de eenmanszaak, de vof en maatschap, en de bv. De kleineondernemersregeling (KOR) wordt niet ondersteund; gebruik je die, dan is &quot;Nee&quot; daarvoor geen oplossing.
                 </p>
               </>
             )}
@@ -219,7 +241,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
 
         {step === 2 && (
           <>
-            <p className="text-sm">Deze gegevens komen op je facturen. Alles behalve de naam kan ook later, bij Instellingen.</p>
+            <p className="text-sm">Deze gegevens komen op je facturen. Alles behalve de naam{v.legalForm === 'partnership' && ' en de vennoten'} kan ook later, bij Instellingen.</p>
             <div className="flex flex-col gap-4 text-sm">
               <Field label="Naam" htmlFor="name"><Input {...input('name')} required maxLength={200} autoComplete="organization" /></Field>
               {belgian ? (
@@ -234,6 +256,13 @@ export function Setup({ initial }: { initial: SetupValues }) {
               <Field label="IBAN" htmlFor="iban"><Input {...input('iban')} /></Field>
               <Field label="E-mailadres" htmlFor="email"><Input {...input('email')} type="email" autoComplete="email" /></Field>
             </div>
+            {v.legalForm === 'partnership' && (
+              <section aria-labelledby="partners-heading" className="flex flex-col gap-3 border-t border-rule pt-4">
+                <h2 id="partners-heading" className="text-lg">Vennoten</h2>
+                <p className="text-sm">Twee tot negen vennoten met hun aandeel in het resultaat. Namen en percentages wijzig je later bij Instellingen.</p>
+                <PartnerFields rows={partners} onChange={setPartners} canRemove={() => partners.length > MIN_PARTNERS} />
+              </section>
+            )}
           </>
         )}
 

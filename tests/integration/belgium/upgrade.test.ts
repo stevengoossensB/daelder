@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dropDatabase, pendingMigrations, runMigrations } from '../../../src/db/admin';
 import { restoreBackup } from '../../../src/db/backup';
 import { LocalStorage } from '../../../src/lib/storage';
@@ -117,4 +118,91 @@ describe.each([
       { code: '610000', role: null, closes: true },
     ]);
   });
+});
+
+// BE46: a check of Daelder's own series does not know the Belgian values, and the first Belgian migration does not
+// know a legal form that came later. Neither may stop the update, or change what somebody chose.
+describe('an update with legal forms that only one of the two series knows (BE46)', () => {
+  const MIGRATIONS = path.resolve(import.meta.dirname, '../../../src/db');
+  const [VOF, UNFINISHED] = ['01a2b000-0000-7000-8000-000000000003', '01a2b000-0000-7000-8000-000000000004'];
+  let work: string;
+  let client: pg.Client;
+  const rows = async (text: string, values: unknown[] = []) => (await client.query(text, values)).rows as Record<string, unknown>[];
+  const forms = () => rows(`select legal_form as form, vat_period as period, onboarded_at is not null as done from administrations where id = any($1) order by id`, [[COMPANY, SOLE, VOF, UNFINISHED]]);
+  const schema = async (database: string) => {
+    const c = new pg.Client({ connectionString: inDatabase(testRoleUrls(), database).ownerUrl });
+    await c.connect();
+    try {
+      return (await c.query(`select conrelid::regclass::text as on_table, conname, pg_get_constraintdef(oid) as definition from pg_constraint where connamespace = 'public'::regnamespace order by 1, 2`)).rows;
+    } finally {
+      await c.end();
+    }
+  };
+
+  beforeEach(async () => {
+    ensurePgTools();
+    work = await mkdtemp(path.join(os.tmpdir(), 'daelder-belgium-'));
+    await dropDatabase(urls.superuserUrl, DATABASE);
+    // 0.4.0 has 0017, the last migration before the roles and the vof.
+    await restoreBackup({ from: path.join(FIXTURES, 'releases/0.4.0/backup'), urls, storage: new LocalStorage(path.join(work, 'storage')) });
+    client = new pg.Client({ connectionString: urls.ownerUrl });
+    await client.connect();
+  }, 120_000);
+  afterEach(async () => {
+    await client?.end();
+    await dropDatabase(urls.superuserUrl, DATABASE);
+    if (work) await rm(work, { recursive: true, force: true });
+  });
+
+  it('keeps a Belgian company with monthly returns, and its bookings', async () => {
+    // The Belgian migrations up to 0012, as they ran on 0017.
+    await client.query('create table drizzle.__belgium_migrations (id serial primary key, hash text not null, created_at bigint)');
+    for (const m of readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, 'migrations-belgium') }).slice(0, 13)) {
+      await client.query('begin');
+      for (const statement of m.sql) await client.query(statement);
+      await client.query('insert into drizzle.__belgium_migrations (hash, created_at) values ($1, $2)', [m.hash, m.folderMillis]);
+      await client.query('commit');
+    }
+    await client.query(`insert into administrations (id, name, country_code, bookkeeping_country, legal_form, vat_period, onboarded_at) values
+      ($1, 'Vennootschap', 'BE', 'BE', 'company', 'month', now()), ($2, 'Eenmanszaak', 'BE', 'BE', 'sole_proprietorship', 'month', now()), ($3, 'Nieuw', 'BE', 'BE', 'company', 'quarter', null)`, [COMPANY, SOLE, UNFINISHED]);
+    await client.query(`insert into ledger_accounts (administration_id, code, name, type, system_role, closes_at_year_end) values ($1, '140000', 'Overgedragen winst', 'equity', 'equity', false)`, [COMPANY]);
+    await client.query(`insert into ledger_accounts (administration_id, code, name, type, closes_at_year_end) values ($1, '610000', 'Kosten', 'expense', true), ($1, '550000', 'Bank', 'asset', false)`, [COMPANY]);
+    await client.query('begin');
+    await client.query(`insert into journal_entries (administration_id, entry_no, date, vat_date, description, source_type, created_via) values ($1, 1, '2026-02-01', '2026-02-01', 'Kosten', 'manual', 'system')`, [COMPANY]);
+    await client.query(`insert into journal_lines (administration_id, entry_id, line_no, ledger_account_id, amount_cents)
+      select a.administration_id, (select id from journal_entries where administration_id = $1), row_number() over (order by a.code desc), a.id, case a.type when 'expense' then 5000 else -5000 end from ledger_accounts a where a.administration_id = $1 and a.type <> 'equity'`, [COMPANY]);
+    await client.query('commit');
+    const books = () => rows(`select to_jsonb(l) as row from journal_lines l order by l.id`);
+    const [before, accounts] = [await books(), await rows('select id, code, system_role from ledger_accounts order by id')];
+
+    await runMigrations(urls.ownerUrl);
+    expect(await pendingMigrations(urls.ownerUrl)).toBeNull();
+    expect(await forms()).toEqual([
+      { form: 'company', period: 'month', done: true },
+      { form: 'sole_proprietorship', period: 'month', done: true },
+      { form: 'company', period: 'quarter', done: false },
+    ]);
+    expect(await books()).toEqual(before);
+    expect(await rows('select id, code, system_role from ledger_accounts order by id')).toEqual(accounts);
+    expect(await rows(`select to_regclass('app.parked_administrations')::text as t`)).toEqual([{ t: null }]);
+    // The same checks as in a database that had both series from the start.
+    expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
+  }, 120_000);
+
+  it('keeps a vof of an installation without the Belgian migrations', async () => {
+    // Another folder than that of the app: Daelder's own series alone.
+    await cp(path.join(MIGRATIONS, 'migrations'), path.join(work, 'migrations'), { recursive: true });
+    await runMigrations(urls.ownerUrl, path.join(work, 'migrations'));
+    expect(await rows(`select to_regclass('drizzle.__belgium_migrations')::text as t`)).toEqual([{ t: null }]);
+    await client.query('begin');
+    await client.query('alter table administrations disable trigger user');
+    await client.query(`insert into administrations (id, name, legal_form, vat_period, onboarded_at) values ($1, 'Vof', 'partnership', 'none', now())`, [VOF]);
+    await client.query('alter table administrations enable trigger user');
+    await client.query('commit');
+
+    await runMigrations(urls.ownerUrl);
+    expect(await forms()).toEqual([{ form: 'partnership', period: 'none', done: true }]);
+    expect(await rows(`select bookkeeping_country as country from administrations where id = $1`, [VOF])).toEqual([{ country: 'NL' }]);
+    expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
+  }, 120_000);
 });

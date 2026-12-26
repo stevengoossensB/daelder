@@ -35,7 +35,7 @@ function FindingItem({ f, year, n }: { f: Item; year: number; n: string }) {
           <p data-testid="explanation">
             Uitgelegd door {f.explanation.by ?? 'onbekend'} op {formatDateNl(f.explanation.at.slice(0, 10))}: {f.explanation.reason}
           </p>
-          <ActionForm action={withdrawAction} submit="Uitleg intrekken" variant="outline">
+          <ActionForm action={withdrawAction} needs="year_check.withdraw" submit="Uitleg intrekken" variant="outline">
             {hidden}
           </ActionForm>
         </div>
@@ -44,7 +44,7 @@ function FindingItem({ f, year, n }: { f: Item; year: number; n: string }) {
       {f.severity === 'check' && !f.explanation && (
         <details>
           <summary className="cursor-pointer underline underline-offset-4">Dit klopt</summary>
-          <ActionForm action={explainAction} submit="Uitleg bewaren" className="mt-3 flex max-w-xl flex-col gap-3" testId="explain-form">
+          <ActionForm action={explainAction} needs="year_check.explain" submit="Uitleg bewaren" className="mt-3 flex max-w-xl flex-col gap-3" testId="explain-form">
             {hidden}
             <Field label="Waarom klopt het?" htmlFor={`reason-${n}`} hint="Je naam en de datum komen erbij. Veranderen de cijfers, dan komt het punt terug.">
               <Input id={`reason-${n}`} name="reason" maxLength={1000} />

@@ -21,7 +21,7 @@ const percent = (bps: number) => `${String(bps / 100).replace('.', ',')}%`;
 function CarForm({ car, assets }: { car?: CarView; assets: { id: string; name: string }[] }) {
   const id = car?.id ?? 'new';
   return (
-    <ActionForm action={saveCarAction} submit={car ? 'Wijzigen' : 'Toevoegen'} testId={car ? undefined : 'car-form'} keepValues={!!car} variant={car ? 'outline' : 'default'} className="mt-3 flex max-w-2xl flex-col gap-5 text-sm">
+    <ActionForm action={saveCarAction} needs="car.save" submit={car ? 'Wijzigen' : 'Toevoegen'} testId={car ? undefined : 'car-form'} keepValues={!!car} variant={car ? 'outline' : 'default'} className="mt-3 flex max-w-2xl flex-col gap-5 text-sm">
       {car && <input type="hidden" name="id" value={car.id} />}
       <div className="grid gap-5 @2xl/main:grid-cols-2">
         <Field label="Naam" htmlFor={`${id}-name`} hint="Bijvoorbeeld merk en model."><Input id={`${id}-name`} name="name" maxLength={200} defaultValue={car?.name ?? ''} /></Field>
@@ -63,7 +63,7 @@ function Car({ c, year, assets }: { c: CarView; year: number; assets: { id: stri
       </Table>
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer underline underline-offset-4">Voordeel van alle aard {year}</summary>
-        <ActionForm key={year} action={setBenefitAction} submit="Bewaren" variant="outline" keepValues className="mt-3 flex max-w-xl flex-col gap-4">
+        <ActionForm key={year} action={setBenefitAction} needs="car.set_benefit" submit="Bewaren" variant="outline" keepValues className="mt-3 flex max-w-xl flex-col gap-4">
           <input type="hidden" name="year" value={year} /><input type="hidden" name="carId" value={c.id} />
           <Field label="Voordeel van het hele jaar" htmlFor={`${c.id}-benefit`} hint="Neem het over van de loonfiches van wie privé met de auto rijdt."><Input id={`${c.id}-benefit`} name="benefit" inputMode="decimal" defaultValue={r.benefitCents ? formatEuro(r.benefitCents).slice(4) : ''} className="max-w-56 text-right" /></Field>
           <label className="flex items-start gap-3"><input type="checkbox" name="privateFuel" defaultChecked={r.privateFuel} className="mt-1" /><span>De vennootschap betaalt ook de brandstof of stroom voor privéritten</span></label>
@@ -96,7 +96,7 @@ export default async function WagensPage({ searchParams }: { searchParams: Promi
         <section className="border-t border-rule py-5" data-testid="car-lines">
           <h2 className="mb-2 text-lg">Geboekte autokosten</h2>
           <p className="mb-3 text-sm text-muted-foreground">Is er maar één auto, dan horen de kosten daar vanzelf bij. Anders kies je de auto hieronder. Bij een plug-in hybride zeg je ook wat brandstof is.</p>
-          <ActionForm action={assignCostsAction} submit="Toewijzen" testId="car-lines-form">
+          <ActionForm action={assignCostsAction} needs="car.assign_costs" submit="Toewijzen" testId="car-lines-form">
             <Table>
               <TableHeader><TableRow><TableHead /><TableHead>Datum</TableHead><TableHead>Omschrijving</TableHead><TableHead>Rekening</TableHead><TableHead>Auto</TableHead><TableHead className="text-right">Bedrag</TableHead></TableRow></TableHeader>
               <TableBody>

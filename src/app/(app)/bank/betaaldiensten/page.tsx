@@ -66,7 +66,7 @@ export default async function BetaaldienstenPage({ searchParams }: { searchParam
         )}
         <details className="mt-4" open={v.stripe.payouts.length === 0}>
           <summary className={`${LINK} mb-3 cursor-pointer text-sm`}>Rapport inlezen</summary>
-          <ActionForm action={stripeAction} submit="Concepten klaarzetten" testId="stripe-form" className={FORM} keepValues>
+          <ActionForm action={stripeAction} needs="stripe_payout.create_drafts" submit="Concepten klaarzetten" testId="stripe-form" className={FORM} keepValues>
             <p>Staan deze verkopen al als factuur in Daelder? Lees het rapport dan niet in, want dan tellen ze dubbel. De app splitst alleen de btw af die je hier kiest. Zijn er verkopen met een ander tarief, pas die dan aan in het concept.</p>
             <Field label="Rapport van Stripe (csv)" htmlFor="stripe-file" hint="In Stripe: Reporting, Payout reconciliation, Itemized. De kolommen created_utc en reporting_category moeten erin zitten."><Input id="stripe-file" name="file" type="file" accept=".csv" /></Field>
             <div className="grid gap-5 @2xl/main:grid-cols-2">
@@ -96,7 +96,7 @@ export default async function BetaaldienstenPage({ searchParams }: { searchParam
           </Table>
         )}
         {v.pleo.length > 0 && (
-          <ActionForm action={receiptsAction} submit="Bonnen toevoegen" variant="outline" testId="pleo-form" className={`${FORM} mt-4`}>
+          <ActionForm action={receiptsAction} needs="pleo_receipt.attach" submit="Bonnen toevoegen" variant="outline" testId="pleo-form" className={`${FORM} mt-4`}>
             <Field label="Bonnen" htmlFor="pleo-files" hint="Kies de bestanden uit de download van Pleo, samen tot 20 MB. De naam begint met het bonnummer."><Input id="pleo-files" name="files" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic" /></Field>
           </ActionForm>
         )}

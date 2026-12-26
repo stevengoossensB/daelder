@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { Field, FormError } from '@/components/form-bits';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,10 @@ const TYPES = [
 const typeLabel = (t: string) => TYPES.find((x) => x.value === t)?.label ?? t;
 
 export function LedgerTable({ accounts }: { accounts: LedgerAccount[] }) {
+  const may = useCan();
+  const canCreate = may('ledger_account.create');
+  const canUpdate = may('ledger_account.update');
+  const canDelete = may('ledger_account.delete');
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -40,7 +45,7 @@ export function LedgerTable({ accounts }: { accounts: LedgerAccount[] }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-4 border-t border-rule pt-5">
+      {canCreate && <section className="flex flex-col gap-4 border-t border-rule pt-5">
         <h2 className="text-lg">Rekening toevoegen</h2>
         <form
           className="grid items-end gap-4 @2xl/main:grid-cols-[8rem_1fr_12rem_auto]"
@@ -58,7 +63,7 @@ export function LedgerTable({ accounts }: { accounts: LedgerAccount[] }) {
           </Field>
           <Button type="submit" disabled={pending}>Rekening toevoegen</Button>
         </form>
-      </section>
+      </section>}
       <FormError error={error} />
       <Table data-testid="ledger-accounts" className="@max-2xl/main:block">
         <TableHeader className="@max-2xl/main:hidden">
@@ -66,7 +71,7 @@ export function LedgerTable({ accounts }: { accounts: LedgerAccount[] }) {
             <TableHead>Code</TableHead>
             <TableHead>Naam</TableHead>
             <TableHead className="@max-2xl/main:hidden">Type</TableHead>
-            <TableHead><span className="sr-only">Acties</span></TableHead>
+            {(canUpdate || canDelete) && <TableHead><span className="sr-only">Acties</span></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody className="@max-2xl/main:block">
@@ -93,13 +98,14 @@ export function LedgerTable({ accounts }: { accounts: LedgerAccount[] }) {
                 )}
               </TableCell>
               <TableCell className="@max-2xl/main:hidden">{typeLabel(a.type)}</TableCell>
-              <TableCell className="@max-2xl/main:w-full @max-2xl/main:px-0 @max-2xl/main:py-0">
-                <div className="flex flex-wrap items-center gap-x-4 @2xl/main:flex-nowrap @2xl/main:justify-end">
-                  <Button variant="link" className="px-0" disabled={pending} onClick={() => { setEditing(a.id); setEditName(a.name); }}>Naam wijzigen</Button>
-                  <Button variant="link" className="px-0" disabled={pending} onClick={() => run(() => setAccountArchived(a.id, !a.archived))}>{a.archived ? 'Herstellen' : 'Archiveren'}</Button>
-                  <Button variant="link" className="px-0 text-destructive" disabled={pending} onClick={() => run(() => removeAccount(a.id))}>Verwijderen</Button>
-                </div>
-              </TableCell>
+              {(canUpdate || canDelete) && <TableCell className="@max-2xl/main:w-full @max-2xl/main:px-0 @max-2xl/main:py-0">
+                {/* The accounts of a partner follow the partner and stay. */}
+                {!a.partnerId && <div className="flex flex-wrap items-center gap-x-4 @2xl/main:flex-nowrap @2xl/main:justify-end">
+                  {canUpdate && <Button variant="link" className="px-0" disabled={pending} onClick={() => { setEditing(a.id); setEditName(a.name); }}>Naam wijzigen</Button>}
+                  {canUpdate && <Button variant="link" className="px-0" disabled={pending} onClick={() => run(() => setAccountArchived(a.id, !a.archived))}>{a.archived ? 'Herstellen' : 'Archiveren'}</Button>}
+                  {canDelete && <Button variant="link" className="px-0 text-destructive" disabled={pending} onClick={() => run(() => removeAccount(a.id))}>Verwijderen</Button>}
+                </div>}
+              </TableCell>}
             </TableRow>
           ))}
         </TableBody>

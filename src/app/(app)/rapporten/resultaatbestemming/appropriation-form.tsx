@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { Field, FormError } from '@/components/form-bits';
+import { READY_FOR_BOOKKEEPER } from '@/components/role-notice';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,6 +22,7 @@ interface Props {
 type Created = { id: string; warnings: { code: string; message: string }[] };
 
 export function AppropriationForm({ year, resultCents, reserves, draftId, today }: Props) {
+  const canPost = useCan()('manual_entry.post');
   const [date, setDate] = useState(today);
   const [dividendWithTax, setDividendWithTax] = useState('');
   const [dividendWithoutTax, setDividendWithoutTax] = useState('');
@@ -41,7 +44,7 @@ export function AppropriationForm({ year, resultCents, reserves, draftId, today 
         <h2 ref={done} tabIndex={-1} className="text-lg outline-none">
           Concept klaargezet
         </h2>
-        <p className="text-sm">Er is nog niets geboekt. Controleer het memoriaalconcept en maak het daar definitief.</p>
+        <p className="text-sm">Er is nog niets geboekt. {canPost ? 'Controleer het memoriaalconcept en maak het daar definitief.' : READY_FOR_BOOKKEEPER}</p>
         {created.warnings.length > 0 && (
           <Alert data-testid="appropriation-warnings">
             <AlertDescription>
@@ -63,7 +66,7 @@ export function AppropriationForm({ year, resultCents, reserves, draftId, today 
   if (draftId) {
     return (
       <p data-testid="appropriation-draft">
-        Er staat al een memoriaalconcept dat op Onverdeeld resultaat boekt. Maak dat definitief of verwijder het eerst.{' '}
+        Er staat al een memoriaalconcept dat op Onverdeeld resultaat boekt.{canPost && ' Maak dat definitief of verwijder het eerst.'}{' '}
         <Link className="underline underline-offset-4" href={`/memoriaal/${draftId}`}>
           Naar het concept
         </Link>

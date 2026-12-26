@@ -13,6 +13,7 @@ import { withUser } from '@/db/tenant';
 import { type Ctx, notFound, ServiceError } from './context';
 import { countryOf, getBookkeepingCountry } from './country';
 import { applyLegalForm, hasBookings } from './legal-form';
+import { applyPartners, newPartnersInput } from './partners';
 import { mutate, parseInput, read } from './run';
 import { changeVatPeriod } from './vat-period';
 
@@ -156,7 +157,14 @@ const COUNTRY_DEFAULTS = {
   BE: { ...BELGIAN_DEFAULTS, vatPeriod: 'quarter' },
 } as const;
 
-export const completeOnboardingInput = updateAdministrationInput.extend({ country: z.enum(BOOKKEEPING_COUNTRIES).optional(), legalForm: z.enum(LEGAL_FORM_IDS) }).strict();
+export const completeOnboardingInput = updateAdministrationInput
+  .extend({
+    country: z.enum(BOOKKEEPING_COUNTRIES).optional(),
+    legalForm: z.enum(LEGAL_FORM_IDS),
+    /** Required for a vof or maatschap, refused for another legal form. */
+    partners: newPartnersInput.optional(),
+  })
+  .strict();
 
 /**
  * Saves the first setup, once per administration: the legal form with its equity accounts, and the company
@@ -164,10 +172,10 @@ export const completeOnboardingInput = updateAdministrationInput.extend({ countr
  * Another country than the administration was created with replaces the standard accounts and VAT codes.
  */
 export async function completeOnboarding(ctx: Ctx, input: z.input<typeof completeOnboardingInput>): Promise<Administration> {
-  const { country: chosen, ...data } = parseInput(completeOnboardingInput, input);
+  const { country: chosen, partners, ...data } = parseInput(completeOnboardingInput, input);
   const country = chosen ?? (await getBookkeepingCountry(ctx));
   if (!isSupportedLegalForm(data.legalForm, country)) throw new ServiceError('validation', 'Deze rechtsvorm wordt nog niet ondersteund.', [{ path: ['legalForm'], message: 'Deze rechtsvorm wordt nog niet ondersteund.' }]);
-  return mutate(ctx, { action: 'administration.onboard', entityType: 'administration', input: { country, ...data } }, async (tx) => {
+  return mutate(ctx, { action: 'administration.onboard', entityType: 'administration', input: { country, ...data, partners } }, async (tx) => {
     // No booking until commit: whether something is booked decides what may still change.
     await tx.execute(sql`select app.lock_periods_for_closing()`);
     const [current] = await tx.select({ country: administrations.bookkeepingCountry, legalForm: administrations.legalForm, onboardedAt: administrations.onboardedAt }).from(administrations).where(eq(administrations.id, ctx.administrationId)).for('update');
@@ -187,7 +195,8 @@ export async function completeOnboarding(ctx: Ctx, input: z.input<typeof complet
     // Another country, and another legal form in Belgium, get a new chart: the database removes the standard
     // accounts and VAT codes of the earlier choice (migrations-belgium/0000_belgium.sql).
     const newChart = otherCountry || (country === 'BE' && data.legalForm !== current.legalForm);
-    const accounts = newChart ? null : await applyLegalForm(tx, ctx.administrationId, legalFormProfile(data.legalForm, country), legalFormProfile(current.legalForm, country));
+    const profile = legalFormProfile(data.legalForm, country);
+    const accounts = newChart ? null : await applyLegalForm(tx, ctx.administrationId, profile, legalFormProfile(current.legalForm, country));
     const [row] = await tx
       .update(administrations)
       .set({ ...(otherCountry ? COUNTRY_DEFAULTS[country] : {}), ...data, onboardedAt: new Date() })
@@ -195,7 +204,9 @@ export async function completeOnboarding(ctx: Ctx, input: z.input<typeof complet
       .returning(columns);
     if (!row) throw notFound('Administratie');
     if (newChart) await seedStandardSchema(tx, ctx.administrationId, data.legalForm);
-    return { result: row, entityId: row.id, summary: { fields: Object.keys(data), ...(accounts ? { accountsAdded: accounts.added.map((a) => a.code), accountsArchived: accounts.archived } : { country }) } };
+    // After the chart: a new chart would take the accounts of the partners away.
+    const ofPartners = await applyPartners(tx, ctx.administrationId, profile.hasPartners, partners);
+    return { result: row, entityId: row.id, summary: { fields: Object.keys(data), ...(accounts ? { accountsAdded: [...accounts.added.map((a) => a.code), ...ofPartners], accountsArchived: accounts.archived } : { country, ...(ofPartners.length > 0 ? { accountsAdded: ofPartners } : {}) }) } };
   });
 }
 

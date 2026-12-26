@@ -4,11 +4,11 @@ import type { FormOutcome } from '@/components/action-form';
 import type { AdjustmentCode, InvestmentCategory } from '@/core/belgium/corporate-tax';
 import { type ActionResult, runAction } from '@/lib/action';
 import { optionalCents, requiredCents, text } from '@/lib/form-values';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { saveCorporateTax } from '@/services/belgium/corporate-tax';
 
 export async function saveCorporateTaxAction(form: FormData): Promise<ActionResult<FormOutcome>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const choice = (name: string) => ({ yes: true, no: false })[text(form, name)] ?? null;
     const euro = (name: string, label: string) => optionalCents(form, name, label) ?? null;

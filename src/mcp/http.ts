@@ -1,6 +1,6 @@
 import { requireMcpAuth } from '@better-auth/mcp';
 import { createMcpHandler, type McpHttpHandler } from '@modelcontextprotocol/server';
-import { DEFAULT_LEGAL_FORM, type LegalFormWords, legalFormProfile } from '@/core/legal-form-profiles';
+import { DEFAULT_LEGAL_FORM, type LegalFormProfile, legalFormProfile } from '@/core/legal-form-profiles';
 import { env } from '@/env';
 import { BusyError, inRequestTurn } from '@/db/turns';
 import { ADMINISTRATION_CLAIM, getAuth } from '@/lib/auth';
@@ -17,12 +17,12 @@ export const MAX_MCP_BODY_BYTES = 10 * 1024 * 1024;
 
 const rpcError = (code: number, message: string) => ({ jsonrpc: '2.0', error: { code, message }, id: null });
 
-/** Only for the descriptions of the tools. Without access the default will do: every tool then refuses by itself. */
-async function toolWords(ctx: Ctx): Promise<LegalFormWords> {
+/** For the descriptions of the tools and whether they know partners. Without access the default will do: every tool then refuses by itself. */
+async function toolProfile(ctx: Ctx): Promise<LegalFormProfile> {
   try {
-    return (await getLegalFormProfile(ctx)).words;
+    return await getLegalFormProfile(ctx);
   } catch (e) {
-    if (e instanceof ServiceError) return legalFormProfile(DEFAULT_LEGAL_FORM).words;
+    if (e instanceof ServiceError) return legalFormProfile(DEFAULT_LEGAL_FORM);
     throw e;
   }
 }
@@ -43,7 +43,7 @@ function mcpHandler(): McpHttpHandler {
         scopes: authInfo?.scopes ?? [],
         requestId: extra.requestId ?? newRequestId(),
       };
-      return createMcpServer(ctx, await toolWords(ctx));
+      return createMcpServer(ctx, await toolProfile(ctx));
     },
     { legacy: 'stateless', responseMode: 'json', maxRequestBodySize: MAX_MCP_BODY_BYTES },
   );

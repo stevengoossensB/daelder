@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useCan } from '@/components/access-provider';
+import { ReadOnly } from '@/components/role-notice';
 import { useState, useTransition } from 'react';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
@@ -47,11 +49,13 @@ export function ContactForm({ contact, vatCodes, country, withVat }: { contact?:
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
   const [saved, setSaved] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const canSave = useCan()(contact ? 'contact.update' : 'contact.create');
   const set = (k: keyof ContactValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((p) => ({ ...p, [k]: e.target.value }));
   const salesCodes = vatCodes.filter((c) => c.direction === 'sales');
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!canSave) return;
     setError(null);
     setSaved(null);
     start(async () => {
@@ -75,6 +79,7 @@ export function ContactForm({ contact, vatCodes, country, withVat }: { contact?:
 
   return (
     <form onSubmit={submit} className="flex max-w-3xl flex-col gap-8">
+      <ReadOnly when={!canSave}>
       <Section title="Bedrijf">
         <Field label="Bedrijfsnaam" htmlFor="companyName" className="w-full max-w-md"><Input id="companyName" value={v.companyName} onChange={set('companyName')} required /></Field>
         <div className="flex w-full gap-6">
@@ -116,12 +121,13 @@ export function ContactForm({ contact, vatCodes, country, withVat }: { contact?:
           </Field>
         )}
       </Section>
+      </ReadOnly>
       <div className="flex flex-col gap-3 border-t border-rule pt-5">
         <FormError error={error} details={details} />
         <FormSuccess message={saved} />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <Button type="submit" disabled={pending}>{contact ? 'Contact opslaan' : 'Contact aanmaken'}</Button>
-          {contact && <Button type="button" variant="link" className="px-0" disabled={pending} onClick={toggleArchive}>{archived ? 'Herstellen' : 'Archiveren'}</Button>}
+          {canSave && <Button type="submit" disabled={pending}>{contact ? 'Contact opslaan' : 'Contact aanmaken'}</Button>}
+          {contact && canSave && <Button type="button" variant="link" className="px-0" disabled={pending} onClick={toggleArchive}>{archived ? 'Herstellen' : 'Archiveren'}</Button>}
           <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/contacten" />}>Terug naar contacten</Button>
         </div>
         {archived && <p className="text-sm text-muted-foreground">Dit contact is gearchiveerd.</p>}

@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { READY_FOR_BOOKKEEPER, ReadOnly, RoleNotice } from '@/components/role-notice';
 import { CloseIcon, PlusIcon } from '@/components/icons';
 import { Money } from '@/components/money';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -58,6 +60,10 @@ export function ReviewEditor({
   preview: React.ReactNode;
 }) {
   const router = useRouter();
+  const may = useCan();
+  const canEdit = may('purchase_document.update');
+  const canBook = may('purchase_document.book');
+  const canDelete = may('purchase_document.delete');
   const extracted = doc.extraction?.supplier ?? null;
   const [contacts, setContacts] = useState(initialContacts);
   const [contactId, setContactId] = useState(doc.contactId ?? '');
@@ -233,7 +239,7 @@ export function ReviewEditor({
   }
 
   function book(confirmDuplicate = false) {
-    if (pending) return;
+    if (pending || !canBook) return;
     reset();
     start(async () => done(await saveAndBook(doc.id, values(), confirmDuplicate), null));
   }
@@ -261,6 +267,7 @@ export function ReviewEditor({
 
   // Ctrl/Cmd+Enter books. The listener is renewed with the form state, so it always books what is on screen.
   useEffect(() => {
+    if (!canBook) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
@@ -277,7 +284,7 @@ export function ReviewEditor({
 
   return (
     <div className="flex max-w-7xl flex-col gap-5">
-      <TitleRow title="Inkoopstuk controleren" description="Controleer het voorstel uit het stuk. Er wordt niets geboekt voordat je op Boeken klikt.">
+      <TitleRow title="Inkoopstuk controleren" description={canBook ? 'Controleer het voorstel uit het stuk. Er wordt niets geboekt voordat je op Boeken klikt.' : canEdit ? 'Controleer het voorstel uit het stuk.' : 'Dit stuk is nog niet geboekt.'}>
         <PurchaseStatusBadge status="draft" paid={false} />
         <ExtractionBadge status={ext?.status ?? null} />
       </TitleRow>
@@ -293,19 +300,20 @@ export function ReviewEditor({
             <Alert data-testid="extraction-pending">
               <AlertDescription className="flex flex-wrap items-center gap-3">
                 <span>Het stuk is nog niet uitgelezen.</span>
-                <Button type="button" variant="outline" size="sm" onClick={retry} disabled={pending}>Opnieuw uitlezen</Button>
+                {may('purchase_document.extract') && <Button type="button" variant="outline" size="sm" onClick={retry} disabled={pending}>Opnieuw uitlezen</Button>}
               </AlertDescription>
             </Alert>
           )}
           {ext?.status === 'failed' && (
             <Alert variant="destructive" data-testid="extraction-failed">
-              <AlertDescription>Uitlezen is mislukt: {ext.error ?? 'onbekende fout'}. Vul het stuk zelf in, of verwijder het concept en upload het opnieuw.</AlertDescription>
+              <AlertDescription>Uitlezen is mislukt: {ext.error ?? 'onbekende fout'}.{canEdit && ' Vul het stuk zelf in, of verwijder het concept en upload het opnieuw.'}</AlertDescription>
             </Alert>
           )}
-          {ext?.status === 'succeeded' && <p className="text-sm text-muted-foreground" data-testid="extraction-succeeded">Voorstel uit het stuk ingevuld. Controleer alle velden.</p>}
+          {ext?.status === 'succeeded' && <p className="text-sm text-muted-foreground" data-testid="extraction-succeeded">Voorstel uit het stuk ingevuld.{canEdit && ' Controleer alle velden.'}</p>}
 
           <WarningList warnings={doc.warnings} />
 
+          <ReadOnly when={!canEdit}>
           <div className="flex flex-wrap items-start gap-x-5 gap-y-4 border-t border-rule pt-5">
             <div className="flex w-full flex-col gap-2" data-testid="supplier-block">
               {!creating ? (
@@ -316,7 +324,7 @@ export function ReviewEditor({
                       {contacts.map((c) => <option key={c.id} value={c.id}>{c.companyName}</option>)}
                     </NativeSelect>
                   </Field>
-                  <Button type="button" variant="link" className="px-0" onClick={() => setCreating(true)}>Leverancier aanmaken</Button>
+                  {canEdit && <Button type="button" variant="link" className="px-0" onClick={() => setCreating(true)}>Leverancier aanmaken</Button>}
                 </div>
               ) : (
                 <fieldset className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-4">
@@ -329,9 +337,11 @@ export function ReviewEditor({
                     <Field label="KVK-nummer leverancier" htmlFor="newKvk" className="flex-[1_1_11rem] @lg/form:max-w-48"><Input id="newKvk" value={newKvk} onChange={(e) => setNewKvk(e.target.value)} /></Field>
                   )}
                   <Field label="Land leverancier" htmlFor="newCountry" hint={`Landcode van twee letters, bijvoorbeeld ${country}.`} className="w-full @lg/form:max-w-72"><Input id="newCountry" className="w-20" value={newCountry} maxLength={2} onChange={(e) => setNewCountry(e.target.value.toUpperCase())} /></Field>
-                  <div>
-                    <Button type="button" variant="link" className="px-0" onClick={() => setCreating(false)}>Bestaande leverancier kiezen</Button>
-                  </div>
+                  {canEdit && (
+                    <div>
+                      <Button type="button" variant="link" className="px-0" onClick={() => setCreating(false)}>Bestaande leverancier kiezen</Button>
+                    </div>
+                  )}
                 </fieldset>
               )}
             </div>
@@ -410,7 +420,7 @@ export function ReviewEditor({
                         </TableCell>
                       )}
                       <TableCell className={`${cell} self-end @3xl/form:pr-0`}>
-                        <Button type="button" variant="ghost" size="icon" className="text-muted-foreground @3xl/form:w-full" aria-label={`Regel ${n} verwijderen`} onClick={() => editLines((p) => p.filter((_, j) => j !== i))}><CloseIcon className="size-4" /></Button>
+                        {canEdit && <Button type="button" variant="ghost" size="icon" className="text-muted-foreground @3xl/form:w-full" aria-label={`Regel ${n} verwijderen`} onClick={() => editLines((p) => p.filter((_, j) => j !== i))}><CloseIcon className="size-4" /></Button>}
                       </TableCell>
                     </TableRow>
                   );
@@ -418,7 +428,7 @@ export function ReviewEditor({
               </TableBody>
             </Table>
             <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
-              <Button type="button" variant="link" className="px-0 no-underline hover:underline" onClick={addLine}><PlusIcon /> Regel toevoegen</Button>
+              {canEdit && <Button type="button" variant="link" className="px-0 no-underline hover:underline" onClick={addLine}><PlusIcon /> Regel toevoegen</Button>}
               <Totals data-testid="purchase-totals">
                 {withVat && <TotalRow label="Subtotaal" testId="total-subtotal">{totals ? amountOf(totals.subtotalCents) : ''}</TotalRow>}
                 {withVat && <TotalRow label="Btw" testId="total-vat">{totals ? amountOf(totals.vatCents) : ''}</TotalRow>}
@@ -426,6 +436,7 @@ export function ReviewEditor({
               </Totals>
             </div>
           </section>
+          </ReadOnly>
 
           <FormError error={error} details={details} />
           <FormSuccess message={saved} />
@@ -457,12 +468,16 @@ export function ReviewEditor({
             </Alert>
           )}
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-5">
-            <Button type="button" size="lg" onClick={() => book()} disabled={pending}>Boeken</Button>
-            <Button type="button" variant="link" className="px-0" onClick={save} disabled={pending}>Opslaan</Button>
-            <span className="text-xs text-muted-foreground max-md:hidden">Ctrl/Cmd+Enter boekt</span>
-            <Button type="button" variant="link" className="ml-auto px-0 text-destructive" onClick={() => setConfirmingDelete(true)} disabled={pending}>Verwijderen</Button>
-          </div>
+          {canEdit && !canBook && totals && <RoleNotice>{READY_FOR_BOOKKEEPER}</RoleNotice>}
+
+          {(canEdit || canBook || canDelete) && (
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-5">
+              {canBook && <Button type="button" size="lg" onClick={() => book()} disabled={pending}>Boeken</Button>}
+              {canEdit && <Button type="button" variant="link" className="px-0" onClick={save} disabled={pending}>Opslaan</Button>}
+              {canBook && <span className="text-xs text-muted-foreground max-md:hidden">Ctrl/Cmd+Enter boekt</span>}
+              {canDelete && <Button type="button" variant="link" className="ml-auto px-0 text-destructive" onClick={() => setConfirmingDelete(true)} disabled={pending}>Verwijderen</Button>}
+            </div>
+          )}
         </div>
       </div>
     </div>

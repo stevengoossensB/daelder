@@ -16,6 +16,7 @@ export const ledgerAccountSchema = z.object({
   systemRole: z.string().nullable(),
   defaultVatCodeId: z.uuid().nullable(),
   archived: z.boolean(),
+  partnerId: z.uuid().optional().describe('Alleen bij de rekeningen van een vennoot (vof of maatschap).'),
 });
 export type LedgerAccount = z.infer<typeof ledgerAccountSchema>;
 
@@ -27,13 +28,17 @@ const columns = {
   systemRole: ledgerAccounts.systemRole,
   defaultVatCodeId: ledgerAccounts.defaultVatCodeId,
   archivedAt: ledgerAccounts.archivedAt,
+  partnerId: ledgerAccounts.partnerId,
 };
+
+/** Their names follow the partner, and the import of an auditfile finds them by name. */
+const PARTNER_ACCOUNT = 'Deze rekening hoort bij een vennoot. Pas de naam van de vennoot aan bij Instellingen; de rekening zelf blijft bestaan.';
 
 type VatDefaults = Awaited<ReturnType<typeof vatDefaults>>;
 
-function toDto(r: { archivedAt: Date | null; type: string } & Omit<LedgerAccount, 'archived' | 'type'>, vat: VatDefaults): LedgerAccount {
-  const { archivedAt, ...rest } = r;
-  return { ...rest, defaultVatCodeId: vat.stored ? rest.defaultVatCodeId : null, type: rest.type as LedgerAccount['type'], archived: archivedAt !== null };
+function toDto(r: { archivedAt: Date | null; type: string; partnerId: string | null } & Omit<LedgerAccount, 'archived' | 'type' | 'partnerId'>, vat: VatDefaults): LedgerAccount {
+  const { archivedAt, partnerId, ...rest } = r;
+  return { ...rest, defaultVatCodeId: vat.stored ? rest.defaultVatCodeId : null, type: rest.type as LedgerAccount['type'], archived: archivedAt !== null, ...(partnerId ? { partnerId } : {}) };
 }
 
 /** Ledger accounts ordered by code; `cursor` is the last code of the previous page. */
@@ -103,6 +108,7 @@ export async function updateLedgerAccount(ctx: Ctx, input: z.input<typeof update
       .where(and(eq(ledgerAccounts.administrationId, ctx.administrationId), eq(ledgerAccounts.id, id)))
       .returning(columns);
     if (!row) throw notFound('Grootboekrekening');
+    if (row.partnerId && (data.name !== undefined || archived)) throw new ServiceError('validation', PARTNER_ACCOUNT);
     return { result: toDto(row, await vatDefaults(tx, ctx.administrationId)), entityId: row.id, summary: { fields: Object.keys(data), archived } };
   });
 }

@@ -14,21 +14,22 @@ import { getStorage } from '@/lib/storage';
 import { createZip, type ZipEntry } from '@/lib/zip';
 import { annualAccountsFile, getAnnualAccounts } from './belgium/annual-accounts';
 import { intervatFile } from './belgium/intervat';
+import { auditfileName, buildAdministrationAuditfile } from './auditfile';
 import { type Ctx, ServiceError } from './context';
 import { documentWithUrlSchema, storeDocument } from './documents';
 import { getYearOverview, todayInNetherlands } from './reports';
-import { mutate, parseInput, read, requireOwner } from './run';
+import { mutate, parseInput, read, requirePermission } from './run';
 
 /**
- * Export (SPEC.md 9): every table of schema public as CSV, all documents as a zip, and the year
- * overview as PDF. The file is stored as a document of kind 'export' and returned with a download URL
+ * Export (SPEC.md 9): every table of schema public as CSV, all documents as a zip, the year
+ * overview as PDF, and the auditfile (XAF 4.0) of a fiscal year. The file is stored as a document of kind 'export' and returned with a download URL
  * that is valid for five minutes (PLAN.md 8). Everything is read as the app role inside the tenant
  * transaction, so RLS limits it to the active administration. A Belgian administration can also get the
  * files for Intervat (docs/beslissingen-belgie.md BE12) and the annual accounts for the National Bank (BE34), which the
  * user uploads there.
  */
 
-export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing', 'annual_accounts_xbrl', 'annual_accounts_pdf'] as const;
+export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'auditfile_xaf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing', 'annual_accounts_xbrl', 'annual_accounts_pdf'] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 /** Files for Intervat about one VAT period. */
@@ -48,13 +49,15 @@ export const requestExportInput = z
   })
   .strict()
   .refine((v) => v.kind !== 'year_overview_pdf' || v.year !== undefined, { message: 'Een jaaroverzicht heeft een jaar nodig.', path: ['year'] })
+  .refine((v) => v.kind !== 'auditfile_xaf' || v.year !== undefined, { message: 'Een auditfile heeft een boekjaar nodig.', path: ['year'] })
   .refine((v) => !v.kind.startsWith('intervat_') || v.year !== undefined, { message: 'Een bestand voor Intervat heeft een jaar nodig.', path: ['year'] })
   .refine((v) => !v.kind.startsWith('annual_accounts_') || v.year !== undefined, { message: 'Een jaarrekening heeft een jaar nodig.', path: ['year'] })
   .refine((v) => !PERIOD_KINDS.has(v.kind) || (v.quarter === undefined) !== (v.month === undefined), { message: 'Geef een kwartaal of een maand.', path: ['quarter'] });
 
 export const exportResultSchema = documentWithUrlSchema.extend({
   exportKind: z.enum(EXPORT_KINDS),
-  fileCount: z.number().int().describe('Aantal bestanden in de zip (1 bij een pdf of xml).'),
+  fileCount: z.number().int().describe('Aantal bestanden in de zip (1 bij een pdf, xml of auditfile).'),
+  notices: z.array(z.string()).optional().describe('Alleen bij auditfile_xaf: wat je over dit bestand moet weten, bijvoorbeeld dat het jaar nog niet is afgesloten.'),
 });
 export type ExportResult = z.infer<typeof exportResultSchema>;
 
@@ -67,6 +70,12 @@ const CSV_NOTE =
   'UTF-8 met BOM, komma, CRLF. Een leeg veld is NULL, "" is lege tekst. Bedragen (*_cents) in centen, positief is debet. ' +
   'Tekst die als formule zou beginnen (=, +, -, @, tab) en geen getal is, kreeg een apostrof ervoor.';
 
+/**
+ * Left out: the hash of an invitation link, and stored answers, which hold links that work for a few minutes for
+ * whoever has them. Neither is bookkeeping.
+ */
+const NOT_EXPORTED: Record<string, readonly string[]> = { invitations: ['token_hash'], idempotency_keys: ['response'] };
+
 /** One CSV per table, rows of the active administration only (RLS plus an explicit filter). */
 async function tablesCsv(tx: Tx): Promise<ZipEntry[]> {
   const counts: [string, number][] = [];
@@ -74,7 +83,7 @@ async function tablesCsv(tx: Tx): Promise<ZipEntry[]> {
   for (const table of EXPORT_TABLES) {
     const column = table === 'administrations' ? 'id' : 'administration_id';
     const r = await tx.execute(sql`select * from ${sql.identifier(table)} where ${sql.identifier(column)} = app.current_administration_id() order by 1, 2`);
-    const fields = (r as unknown as { fields: { name: string }[] }).fields.map((f) => f.name);
+    const fields = (r as unknown as { fields: { name: string }[] }).fields.map((f) => f.name).filter((f) => !NOT_EXPORTED[table]?.includes(f));
     files.push({ name: `${table}.csv`, data: Buffer.from(toCsv(fields, r.rows.map((row) => fields.map((f) => (row as Record<string, unknown>)[f]))), 'utf8') });
     counts.push([table, r.rows.length]);
   }
@@ -147,11 +156,11 @@ export async function renderYearOverviewPdf(ctx: Ctx, year: number): Promise<Uin
 
 /**
  * Makes an export, stores it as a document of kind 'export' and returns it with a download URL that
- * is valid for five minutes. Owner only; the request is in the audit log.
+ * is valid for five minutes. Every role may; the request is in the audit log.
  */
 export async function requestExport(ctx: Ctx, input: z.input<typeof requestExportInput>): Promise<ExportResult> {
   const { idempotencyKey: key, ...q } = parseInput(requestExportInput, input);
-  await requireOwner(ctx);
+  await requirePermission(ctx, 'export.request');
   const wait = consume('exportUser', ctx.userId);
   if (wait) throw new ServiceError('rate_limited', `Je hebt veel exports achter elkaar gemaakt. Probeer het over ${Math.ceil(wait / 60)} minuten opnieuw.`);
   const today = todayInNetherlands();
@@ -163,7 +172,7 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
   if (q.kind === 'annual_accounts_xbrl') prepared = { xml: await annualAccountsFile(ctx, q.year!) };
   if (q.kind === 'annual_accounts_pdf') prepared = { pdf: await renderPdf(renderAnnualAccountsHtml(await getAnnualAccounts(ctx, { year: q.year! }))) };
   const stored = await mutate(ctx, { action: 'export.request', entityType: 'document', input: q, idempotencyKey: key }, async (tx) => {
-    let file: { filename: string; mimeType: string; bytes: Uint8Array; count: number };
+    let file: { filename: string; mimeType: string; bytes: Uint8Array; count: number; notices?: string[] };
     if (q.kind === 'tables_csv') {
       const files = await tablesCsv(tx);
       file = { filename: `daelder-tabellen-${today}.zip`, mimeType: ZIP, bytes: createZip(files), count: files.length };
@@ -172,12 +181,15 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
       file = { filename: `daelder-documenten-${today}.zip`, mimeType: ZIP, bytes: createZip(files), count: files.length };
     } else if (prepared.xml) {
       file = { filename: prepared.xml.filename, mimeType: 'application/xml', bytes: Buffer.from(prepared.xml.xml, 'utf8'), count: 1 };
+    } else if (q.kind === 'auditfile_xaf') {
+      const { xml, notices } = await buildAdministrationAuditfile(tx, ctx, q.year!);
+      file = { filename: auditfileName(q.year!), mimeType: 'application/xml', bytes: Buffer.from(xml, 'utf8'), count: 1, notices };
     } else {
       file = { filename: q.kind === 'annual_accounts_pdf' ? `jaarrekening-${q.year}.pdf` : `daelder-jaaroverzicht-${q.year}.pdf`, mimeType: 'application/pdf', bytes: prepared.pdf!, count: 1 };
     }
     const doc = await storeDocument(tx, ctx, { kind: 'export', filename: file.filename, mimeType: file.mimeType, bytes: file.bytes });
-    return { result: { doc, count: file.count }, entityId: doc.id, summary: { exportKind: q.kind, year: q.year ?? null, ...(q.quarter !== undefined ? { quarter: q.quarter } : {}), ...(q.month !== undefined ? { month: q.month } : {}), sizeBytes: doc.sizeBytes, fileCount: file.count } };
+    return { result: { doc, count: file.count, ...(file.notices ? { notices: file.notices } : {}) }, entityId: doc.id, summary: { exportKind: q.kind, year: q.year ?? null, ...(q.quarter !== undefined ? { quarter: q.quarter } : {}), ...(q.month !== undefined ? { month: q.month } : {}), sizeBytes: doc.sizeBytes, fileCount: file.count } };
   });
   const signed = signDocumentUrl({ administrationId: ctx.administrationId, userId: ctx.userId, documentId: stored.doc.id, clientId: ctx.clientId });
-  return { ...stored.doc, downloadUrl: signed.url, downloadUrlExpiresAt: signed.expiresAt, exportKind: q.kind, fileCount: stored.count };
+  return { ...stored.doc, downloadUrl: signed.url, downloadUrlExpiresAt: signed.expiresAt, exportKind: q.kind, fileCount: stored.count, ...(stored.notices ? { notices: stored.notices } : {}) };
 }
