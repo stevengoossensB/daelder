@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { type Page, expect, test } from '@playwright/test';
 import { ublBytes } from '../helpers/ubl';
 import { addVirtualAuthenticator, createUserWithAdministration } from './helpers';
@@ -7,7 +8,7 @@ import { addVirtualAuthenticator, createUserWithAdministration } from './helpers
 
 const YEAR = new Date().getFullYear() - 1;
 
-async function belgianAdministration(page: Page): Promise<string> {
+async function belgianAdministration(page: Page, start = YEAR): Promise<string> {
   const { administration, registrationPath } = createUserWithAdministration();
   await addVirtualAuthenticator(page);
   await page.goto(registrationPath);
@@ -20,7 +21,7 @@ async function belgianAdministration(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Verder' }).click();
   await page.getByLabel('Ondernemingsnummer').fill('0999999922');
   await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByLabel('Startdatum').fill(`${YEAR}-01-01`);
+  await page.getByLabel('Startdatum').fill(`${start}-01-01`);
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
   return administration;
@@ -89,4 +90,72 @@ test('an asset, an invoice over two years and the yearly check', async ({ page }
   await expect(page.getByTestId('explanation')).toContainText('Beginbalans volgt nog', { timeout: 20_000 });
   await page.getByRole('button', { name: 'Uitleg intrekken' }).click();
   await expect(page.getByTestId('explanation')).toHaveCount(0, { timeout: 20_000 });
+});
+
+/** The tax rates are known for this year; the mocked reading of a document has a date in it. */
+const TAX_YEAR = 2026;
+
+test('the tax of a company, the pages around it, a second reading and an advice', async ({ page }) => {
+  test.slow();
+  await belgianAdministration(page, TAX_YEAR);
+  const open = async (path: string, heading: string) => {
+    await page.goto(`${path}?jaar=${TAX_YEAR}`);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(heading, { timeout: 20_000 });
+    await page.waitForLoadState('networkidle');
+  };
+
+  // Every page of the year works in an administration without any booking.
+  for (const [path, heading] of [
+    ['wagens', 'Wagenregister'],
+    ['fiches', 'Fiches 281.50'],
+    ['lonen', 'Lonen'],
+    ['eigen-ondernemingen', 'Tussen eigen ondernemingen'],
+    ['jaarrekening', 'Jaarrekening'],
+    ['vorige-jaarrekening', 'Vorige jaarrekening'],
+  ] as const) await open(`/rapporten/jaareinde/${path}`, heading);
+  await open('/bank/betaaldiensten', 'Stripe');
+
+  // An account in dollars.
+  await open('/rapporten/jaareinde/valuta', 'Vreemde valuta');
+  await page.getByLabel('Naam', { exact: true }).fill('Dollarrekening');
+  await page.getByLabel('Munt', { exact: true }).fill('USD');
+  await page.getByLabel('Grootboekrekening').selectOption({ label: '570000 Kas' });
+  await page.getByLabel('Datum', { exact: true }).fill(`${TAX_YEAR}-01-01`);
+  await page.getByLabel('Beginsaldo in de munt').fill('108,50');
+  await page.getByLabel('Waarde in euro in de boeken').fill('100,00');
+  await page.getByRole('button', { name: 'Toevoegen', exact: true }).click();
+  await expect(page.getByTestId('currency-balance')).toContainText('108,50 USD, in de boeken voor EUR 100,00', { timeout: 20_000 });
+
+  // A receipt, read by the mocked extraction, booked and then read again.
+  await page.goto('/inkoop');
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('upload-input').setInputFiles({ name: 'hosting.pdf', mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4\n% ${randomUUID()}\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n`) });
+  await expect(page).toHaveURL(/\/inkoop\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Kostenrekening regel 1').selectOption({ label: '612400 Hosting en domeinen' });
+  await page.getByRole('button', { name: 'Boeken', exact: true }).click();
+  await expect(page.getByTestId('journal-entry')).toBeVisible({ timeout: 20_000 });
+  await open('/rapporten/jaareinde/steekproef', 'Steekproef inkoop');
+  await page.getByRole('button', { name: 'Steekproef starten' }).click();
+  await expect(page.getByTestId('review')).toContainText('1 van 1 stukken, 1 in orde', { timeout: 20_000 });
+
+  // The calculation says what is still provisional; the advice stands next to its figures.
+  await open('/rapporten/jaareinde/vennootschapsbelasting', 'Vennootschapsbelasting');
+  await expect(page.getByTestId('tax-provisional')).toContainText('nog niet afgesloten');
+  await open('/rapporten/jaareinde/advies', 'Fiscaal advies');
+  await expect(page.getByTestId('advice-confirm')).toContainText('boekhouder');
+  await page.getByText('Zelf een advies schrijven').click();
+  await page.getByLabel('Samenvatting').fill('Betaal vooraf.');
+  await page.getByLabel('Aanbeveling 1').fill('Voorafbetaling');
+  await page.getByLabel('Uitleg').first().fill('<b>Vet</b> blijft gewone tekst.');
+  await page.getByLabel('Bedrag', { exact: true }).first().fill('1.000,00');
+  await page.getByLabel('Uiterste datum').first().fill(`${TAX_YEAR}-12-20`);
+  await page.getByRole('button', { name: 'Nieuwe versie bewaren' }).click();
+  // Without a legal basis it is refused, and what was typed stays.
+  await expect(page.getByTestId('advice-form').getByRole('alert')).toContainText('wettelijke basis', { timeout: 20_000 });
+  await expect(page.getByLabel('Aanbeveling 1')).toHaveValue('Voorafbetaling');
+  await page.getByLabel('Wettelijke basis').first().fill('Art. 218 WIB 92');
+  await page.getByRole('button', { name: 'Nieuwe versie bewaren' }).click();
+  await expect(page.getByTestId('advice')).toContainText('<b>Vet</b> blijft gewone tekst.', { timeout: 20_000 });
+  await expect(page.getByTestId('advice')).toContainText('EUR 1.000,00');
 });

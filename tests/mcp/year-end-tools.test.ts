@@ -1,11 +1,15 @@
 import '../helpers/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setExtractor } from '../../src/lib/extraction';
+import { importBankFile } from '../../src/services/bank';
 import { createContact } from '../../src/services/contacts';
-import { bookedPurchase, createBelgianTenant } from '../helpers/belgium';
-import { accountId, asOwner, createTenant } from '../helpers/db';
+import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
+import { belgianAnswer, bookedPurchase, createBelgianTenant } from '../helpers/belgium';
+import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { callTool as call, connectMcp, toolError } from '../helpers/mcp';
 import { filedBytes } from '../helpers/nbb';
+import { extractorAnswers, pdfBytes } from '../helpers/purchases';
 
 // PLAN.md 8, row 0: the tools for the end of the year with the real MCP client. The read tools also run in
 // belgium-tools.test.ts (another administration, a Dutch administration). A draft books nothing.
@@ -156,9 +160,6 @@ describe('fee slips (BE37)', () => {
     const accounts = { year: 2026, accounts: ['613000'], idempotency_key: 'fee-3' };
     await refusesOthers('set_fee_accounts', accounts);
     expect(await call(client, 'set_fee_accounts', accounts)).toMatchObject({ accounts: ['613000'] });
-    const gone = { contact_id: contact.id, idempotency_key: 'fee-4' };
-    await refusesOthers('delete_fee_beneficiary', gone);
-    expect(await call(client, 'delete_fee_beneficiary', gone)).toEqual({ contactId: contact.id });
     await client.close();
   });
 });
@@ -197,6 +198,58 @@ describe('foreign currency (BE39)', () => {
     await refusesOthers('create_currency_valuation_draft', valuation);
     await call(client, 'create_currency_valuation_draft', valuation);
     expect(await call(client, 'list_currency_accounts', { year: 2026 })).toMatchObject({ valuations: [{ status: 'draft', netCents: -1_000 }] });
+    await client.close();
+  });
+});
+
+describe('Stripe and Pleo (BE40, BE41)', () => {
+  const b64 = (text: string) => Buffer.from(text).toString('base64');
+
+  it('makes drafts of a payout and attaches a receipt', async () => {
+    const args = {
+      content_base64: b64('automatic_payout_id,automatic_payout_effective_at,balance_transaction_id,created_utc,currency,gross,fee,net,reporting_category\npo_M,2026-05-02,t1,2026-05-01,eur,10.00,1.00,9.00,charge\n'),
+      sales_account_id: await accountId(A.administrationId, '700000'),
+      sales_vat_code_id: await vatCodeId(A.administrationId, 'V21'),
+      fees_account_id: await accountId(A.administrationId, '657000'),
+      fees_vat_code_id: await vatCodeId(A.administrationId, 'IEUD'),
+      idempotency_key: 'stripe-1',
+    };
+    await refusesOthers('create_stripe_payout_drafts', args);
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'create_stripe_payout_drafts', args)).toMatchObject({ created: [{ payoutId: 'po_M', netCents: 900 }] });
+    await importBankFile(A.ctx, { filename: 'pleo.csv', bytes: new TextEncoder().encode('Date,Receipt,Text,Amount,Currency,Source description,Current balance\n02.05.2026,2000001,Papier,5.00,EUR,Winkel,95.00\n03.05.2026,2000002,Pen,1.00,EUR,Winkel,94.00') });
+    const receipts = { files: [{ filename: '2000001.pdf', content_base64: b64('%PDF-1.4\n% bon via MCP\n%%EOF\n') }], idempotency_key: 'pleo-1' };
+    await refusesOthers('attach_pleo_receipts', receipts);
+    expect(await call(client, 'attach_pleo_receipts', receipts)).toMatchObject({ attached: [{ name: '2000001.pdf' }], skipped: [] });
+    expect(await call(client, 'get_payment_services', { year: 2026 })).toMatchObject({ stripe: { payouts: [{ payoutId: 'po_M' }] }, pleo: [{ receiptNumber: '2000002' }, { receiptNumber: '2000001', purchaseStatus: 'draft' }] });
+    await client.close();
+  });
+});
+
+describe('sample of purchase documents (BE43)', () => {
+  it('reads a booked document again', async () => {
+    extractorAnswers(belgianAnswer());
+    const doc = await uploadPurchaseDocument(A.ctx, { filename: 'hosting.pdf', bytes: pdfBytes('via mcp') });
+    await updatePurchaseDocumentDraft(A.ctx, { id: doc.id, newSupplier: { companyName: 'Voorbeeld Hosting' }, lines: [{ description: 'Hosting', ledgerAccountId: await accountId(A.administrationId, '612400'), vatCodeId: await vatCodeId(A.administrationId, 'I21'), amountCents: 10_000 }] });
+    await bookPurchaseDocument(A.ctx, { id: doc.id });
+    extractorAnswers({ ...belgianAnswer({ invoice_date: '2026-03-20' }), buyer: { name: null, vat_id: null } });
+    const args = { year: 2026, sample_size: 1, idempotency_key: 'review-1' };
+    await refusesOthers('start_document_review', args);
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'start_document_review', args)).toMatchObject({ reviews: [{ items: [{ status: 'doubt', findings: [{ field: 'date' }] }] }] });
+    expect(await call(client, 'list_document_reviews', { year: 2026 })).toMatchObject({ universeSize: 1, reviews: [{ sampleSize: 1 }] });
+    await client.close();
+    setExtractor(null);
+  });
+});
+
+describe('tax advice (BE44)', () => {
+  it('gives the figures and keeps the text', async () => {
+    const args = { year: 2026, summary: 'Betaal vooraf.', recommendations: [{ title: 'Voorafbetalen', text: 'Voor het vierde kwartaal.', legal_basis: 'Art. 218 WIB 92', amount_cents: 100_000, deadline: '2026-12-20' }], idempotency_key: 'advice-1' };
+    await refusesOthers('save_tax_advice', args);
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'save_tax_advice', args)).toMatchObject({ advices: [{ summary: 'Betaal vooraf.', recommendations: [{ legalBasis: 'Art. 218 WIB 92', amountCents: 100_000 }] }] });
+    expect(await call(client, 'get_tax_advice', { year: 2026 })).toMatchObject({ year: 2026, advices: [{ assumptions: '' }] });
     await client.close();
   });
 });

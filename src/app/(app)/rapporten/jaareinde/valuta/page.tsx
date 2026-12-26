@@ -117,7 +117,7 @@ export default async function ValutaPage({ searchParams }: { searchParams: Promi
             <Field label="Soort" htmlFor="new-kind"><NativeSelect id="new-kind" name="kind" defaultValue="bank"><option value="bank">Bankrekening</option><option value="loan">Lening die je terugbetaalt</option></NativeSelect></Field>
             <Field label="Grootboekrekening" htmlFor="new-ledger" hint="Leeg: de app maakt een nieuwe rekening."><NativeSelect id="new-ledger" name="ledgerAccountId" defaultValue=""><option value="">Nieuwe rekening</option>{chart.filter((c) => !c.systemRole && (c.type === 'asset' || c.type === 'liability')).map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}</NativeSelect></Field>
           </div>
-          <p>Stond er al iets op, dat ook al in de boeken staat? Vul dan het beginsaldo in.</p>
+          <p>Stond er al iets op, dat ook al in de boeken staat? Kies dan die grootboekrekening en vul het beginsaldo in.</p>
           <div className={PAIR}><Text id="new" name="openingDate" label="Datum" type="date" /><Text id="new" name="openingForeign" label="Beginsaldo in de munt" amount /><Text id="new" name="openingEuro" label="Waarde in euro in de boeken" amount /></div>
         </ActionForm>
       </details>

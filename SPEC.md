@@ -121,11 +121,19 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Vennootschapsbelasting (vennootschap): van het resultaat naar de belasting, per code van de aangifte en van 275U, met een lijst van wat
   nog voorlopig is (BE36). Via de UI en via MCP. De gebruiker typt de cijfers over in BizTax; de app dient niets in.
 - Fiches 281.50: betaalde erelonen en commissies per begunstigde, wie een fiche nodig heeft en wat er ontbreekt (BE37). Via de UI en via
-  MCP, behalve het rijksregisternummer: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
+  MCP, behalve het rijksregisternummer en het verwijderen van persoonsgegevens: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
 - Lonen: de totalen van het sociaal secretariaat worden een conceptboeking; verschillen met de boeken en de bank krijgen een uitleg met
   naam (BE38). Geen gegevens per persoon. Via de UI en via MCP.
 - Vreemde valuta: bankrekeningen en leningen in een andere munt, met saldo in die munt, gerealiseerde en niet-gerealiseerde
   koersverschillen en de waardering aan het einde van het jaar (BE39). Bewegingen vul je in via de UI of MCP; bankbestanden blijven in euro.
+- Stripe en Pleo: het uitbetalingsrapport van Stripe wordt gesplitst in verkopen, terugbetalingen en kosten over een
+  tussenrekening; de export van Pleo komt bij Bank en de bonnen bij Inkoop (BE40, BE41). Wat niet zeker is, wordt gemeld en overgeslagen.
+- Tussen eigen ondernemingen: facturen, betalingen en saldi van twee eigen administraties naast elkaar (BE42). Alleen in de app:
+  niet via MCP, want een token leest een administratie. Er wordt niets geboekt.
+- Steekproef inkoop: AI leest willekeurige geboekte stukken opnieuw en de app toont wat afwijkt van de boeking (BE43). Alleen met een
+  sleutel voor een AI-aanbieder, met vooraf een schatting van de kosten. Er verandert geen boeking.
+- Fiscaal advies voor een vennootschap: de app geeft zelf alleen cijfers en signalen, en bewaart het advies dat de gebruiker of een
+  verbonden assistent schrijft, per versie en met een wettelijke basis, een bedrag en een datum per aanbeveling (BE44).
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat
