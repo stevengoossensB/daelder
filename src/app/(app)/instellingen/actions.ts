@@ -7,6 +7,7 @@ import { blank, parseCompanyIdentifiers } from '@/lib/company-input';
 import { requireSessionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import { updateAdministration } from '@/services/administration';
+import { setCarVat } from '@/services/belgium/car-vat';
 import { getBookkeepingCountry } from '@/services/country';
 import { removeLogo, uploadLogo } from '@/services/settings';
 import { setInvoiceNumbering } from '@/services/sales-invoices';
@@ -77,6 +78,16 @@ export async function saveNumbering(values: { format: string; nextValue: string;
     return { nextNumber: r.nextNumber };
   });
   if (result.ok) revalidatePath('/instellingen');
+  return result;
+}
+
+export async function saveCarVat(vatCodeId: string): Promise<ActionResult> {
+  const ctx = await requireSessionCtx();
+  const result = await runAction(async () => {
+    await setCarVat(ctx, { vatCodeId });
+    return undefined;
+  });
+  if (result.ok) revalidatePath('/', 'layout');
   return result;
 }
 

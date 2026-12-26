@@ -68,6 +68,7 @@ describe('standard VAT codes (docs/beslissingen-belgie.md BE1-BE4)', () => {
     ['I12', 'purchase', 1200, 'charged', 'IN', null, '59', 10000],
     ['I6', 'purchase', 600, 'charged', 'IN', null, '59', 10000],
     ['I21A50', 'purchase', 2100, 'charged', 'IN', null, '59', 5000],
+    ['I21A35', 'purchase', 2100, 'charged', 'IN', null, '59', 3500],
     ['INAFTR', 'purchase', 0, 'none', 'IN', null, null, 10000],
     ['I0', 'purchase', 0, 'none', 'IN', null, null, 10000],
     ['IGEEN', 'purchase', 0, 'none', null, null, null, 10000],
@@ -82,7 +83,7 @@ describe('standard VAT codes (docs/beslissingen-belgie.md BE1-BE4)', () => {
   });
 
   it('has exactly these codes', () => {
-    expect(BELGIAN_VAT_CODES).toHaveLength(23);
+    expect(BELGIAN_VAT_CODES).toHaveLength(24);
   });
 
   it('sales without VAT to a business need its VAT number and a mention on the invoice (BE9)', () => {
@@ -119,6 +120,12 @@ describe('splitDeductible (BE4)', () => {
     [2101, 5000, 1051, 1050], // 1050,5 -> 1051
     [-2101, 5000, -1051, -1050],
     [2100, 10000, 2100, 0],
+    // The flat rate of 35% for cars (BE27).
+    [2100, 3500, 735, 1365],
+    [10, 3500, 4, 6], // 3,5 -> 4
+    [-10, 3500, -4, -6],
+    [1, 3500, 0, 1], // 0,35 -> 0
+    [333, 3500, 117, 216], // 116,55 -> 117
     [2100, 0, 0, 2100],
   ])('%i at %i bps -> %i deductible, %i cost', (vat, bps, deductibleCents, nonDeductibleCents) => {
     expect(splitDeductible(vat, bps)).toEqual({ deductibleCents, nonDeductibleCents });

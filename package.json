@@ -76,6 +76,7 @@
     "esbuild": "0.28.2",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.4.6",
+    "libxml2-wasm": "^0.7.2",
     "shadcn": "^4.23.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",

@@ -9,8 +9,9 @@ import { readDocument } from '../../src/services/documents';
 import balans from '../fixtures/belgie/balans.json';
 import btwOverzicht from '../fixtures/belgie/btw-overzicht.json';
 import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../helpers/belgium';
-import { createTenant, ownerUrl } from '../helpers/db';
+import { accountId, createTenant, ownerUrl } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
+import { pdfBytes } from '../helpers/purchases';
 import { finalInvoice, germanCustomer } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
@@ -19,7 +20,7 @@ import { signAccessToken } from '../helpers/tokens';
 // tests/fixtures/belgie; a token of A never reads B.
 
 const READ_TOOLS = Object.entries(TOOL_MANIFEST)
-  .filter(([, t]) => t.phase === 0)
+  .filter(([, t]) => t.phase === 0 && t.access === 'read')
   .map(([n]) => n);
 
 const ARGS: Record<string, Record<string, unknown>> = {
@@ -144,6 +145,32 @@ describe('the tools for Belgium with the real MCP client', () => {
   it('a token of user A claiming administration B is refused', async () => {
     const client = await connect({ userId: A.userId, administrationId: B.administrationId });
     for (const name of READ_TOOLS) expect(await callError(client, name, ARGS[name]!), name).toMatch(/forbidden/);
+    await client.close();
+  });
+
+  it('create_vat_correction_draft prepares a memoriaal; a read token and another administration are refused', async () => {
+    const args = { grid: '62', date: '2026-05-04', amount_cents: 4200, ledger_account_id: await accountId(B.administrationId, '612300'), reason: 'Btw vergeten af te trekken', idempotency_key: 'correctie-1' };
+    const reader = await connect(B);
+    expect((await reader.callTool({ name: 'create_vat_correction_draft', arguments: args }).catch((e: unknown) => ({ isError: true, e }))).isError).toBe(true);
+    await reader.close();
+    const other = await connect(A, 'read write');
+    expect(await callError(other, 'create_vat_correction_draft', args)).toMatch(/tegenrekening/);
+    await other.close();
+
+    const client = await connect(B, 'read write');
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'create_vat_correction_draft');
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: true });
+    expect(JSON.stringify(tool!.inputSchema)).not.toMatch(/administration/);
+    const file = { filename: 'brief.pdf', content_base64: Buffer.from(pdfBytes()).toString('base64') };
+    const draft = await call<{ id: string; status: string; documentId: string; lines: { vatGrid?: string; amountCents: number }[] }>(client, 'create_vat_correction_draft', { ...args, ...file });
+    expect(draft).toMatchObject({ status: 'draft', description: 'Btw-regularisatie rooster 62: Btw vergeten af te trekken' });
+    expect(draft.lines.map((l) => [l.vatGrid, l.amountCents])).toEqual([['62', 4200], [undefined, -4200]]);
+    expect(await call(client, 'create_vat_correction_draft', { ...args, ...file })).toMatchObject({ id: draft.id });
+    expect(await call(client, 'get_manual_entry', { id: draft.id })).toMatchObject({ documentId: draft.documentId, status: 'draft' });
+    expect(await call(client, 'get_document', { id: draft.documentId })).toMatchObject({ kind: 'vat_correction' });
+    expect(await callError(client, 'create_vat_correction_draft', { ...args, idempotency_key: 'correctie-2', filename: 'brief.pdf' })).toMatch(/content_base64/);
+    // Nothing is booked until the user makes it final in the app.
+    expect(await call<{ grids: Record<string, number> }>(client, 'get_belgian_vat_report', { year: 2026, quarter: 2 })).toMatchObject({ grids: { '62': 0 } });
     await client.close();
   });
 });

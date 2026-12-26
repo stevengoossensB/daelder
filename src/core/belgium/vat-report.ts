@@ -37,8 +37,8 @@ export const GRID_LABELS: Record<Grid, string> = {
   '64': 'Terug te krijgen btw op uitgereikte creditnota’s',
 };
 
-/** 61 is on the form, but no booking of the app fills it. */
-export const UNSUPPORTED_GRIDS: readonly Grid[] = ['61'];
+/** Grids on the form that no booking of the app fills: none since a correction can be entered in 61 and 62 (BE28). */
+export const UNSUPPORTED_GRIDS: readonly Grid[] = [];
 
 export interface BelgianVatLine extends ReportLine {
   vatRubric: VatTag;

@@ -1,3 +1,4 @@
+import { isCorrectionGrid } from './belgium/vat-correction';
 import { type Cents } from './money';
 import { type VatComponent, type VatTag } from './vat';
 
@@ -29,7 +30,9 @@ export function validateJournalLines(lines: readonly JournalLineDraft[]): Journa
       return;
     }
     if (l.amountCents === 0) errors.push({ code: 'zero_amount', line: i });
-    if (l.vatRubric && (!l.vatComponent || !l.vatCode)) errors.push({ code: 'rubric_without_component_or_code', line: i });
+    // A Belgian VAT correction belongs to no invoice and has no VAT code (BE28).
+    const correction = l.vatComponent === 'vat' && isCorrectionGrid(l.vatRubric);
+    if (l.vatRubric && !correction && (!l.vatComponent || !l.vatCode)) errors.push({ code: 'rubric_without_component_or_code', line: i });
     if (l.vatComponent && !l.vatRubric) errors.push({ code: 'component_without_rubric', line: i });
     sum += BigInt(l.amountCents);
   });

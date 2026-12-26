@@ -301,7 +301,7 @@ export const journalLines = pgTable(
     ),
     check(
       'journal_lines_rubric_requires_component_and_code',
-      sql`(${t.vatRubric} is null and ${t.vatComponent} is null) or (${t.vatRubric} is not null and ${t.vatComponent} is not null and ${t.vatCodeId} is not null)`,
+      sql`(${t.vatRubric} is null and ${t.vatComponent} is null) or (${t.vatRubric} is not null and ${t.vatComponent} is not null and (${t.vatCodeId} is not null or (${t.vatComponent} = 'vat' and ${t.vatRubric} in ('61', '62'))))`,
     ),
   ],
 );
@@ -392,7 +392,7 @@ export const documents = pgTable(
     unique('documents_administration_id_sha256_key').on(t.administrationId, t.sha256),
     unique('documents_storage_key_key').on(t.storageKey),
     foreignKey({ name: 'documents_derived_from_fk', columns: [t.administrationId, t.derivedFromDocumentId], foreignColumns: [t.administrationId, t.id] }),
-    check('documents_kind_check', sql`${t.kind} in ('purchase', 'sales_pdf', 'bank_file', 'ledger_file', 'logo', 'export')`),
+    check('documents_kind_check', sql`${t.kind} in ('purchase', 'sales_pdf', 'bank_file', 'ledger_file', 'logo', 'export', 'vat_correction')`),
     check('documents_uploaded_via_check', sql`${t.uploadedVia} in ('ui', 'mcp', 'system')`),
     check('documents_size_check', sql`${t.sizeBytes} >= 0`),
     check('documents_sha256_check', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
@@ -811,6 +811,8 @@ export const manualEntries = pgTable(
     date: date('date').notNull(),
     description: text('description').notNull(),
     lines: jsonb('lines').notNull(),
+    /** What the entry is based on, such as a decision of the tax administration (Belgium, BE28). */
+    documentId: uuid('document_id'),
     postedAt: timestamp('posted_at', { withTimezone: true }),
     postedByUserId: text('posted_by_user_id'),
     createdByUserId: text('created_by_user_id'),
@@ -818,7 +820,10 @@ export const manualEntries = pgTable(
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique('manual_entries_administration_id_id_key').on(t.administrationId, t.id)],
+  (t) => [
+    unique('manual_entries_administration_id_id_key').on(t.administrationId, t.id),
+    foreignKey({ name: 'manual_entries_document_fk', columns: [t.administrationId, t.documentId], foreignColumns: [documents.administrationId, documents.id] }),
+  ],
 );
 
 export const ledgerImports = pgTable(

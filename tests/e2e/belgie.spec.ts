@@ -122,3 +122,60 @@ test('a Belgian company from the first setup to a closed month and its file for 
   await expect(page.getByTestId('bank-accounts')).toContainText('Kredietkaart Belfius 1234', { timeout: 20_000 });
   await expect(page.getByTestId('count-new')).toHaveText(['2']);
 });
+
+test('a VAT correction with its document, and the VAT code for cars', async ({ page }) => {
+  test.slow();
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await page.goto(registrationPath);
+  await page.getByRole('button', { name: /passkey/i }).click();
+  await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
+  await page.getByRole('button', { name: /passkey|inloggen/i }).click();
+  await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Land van je boekhouding').selectOption({ label: 'België' });
+  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByLabel('Ondernemingsnummer').fill('0999999922');
+  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByLabel('Startdatum').fill(`${YEAR}-01-01`);
+  await page.getByLabel('Btw-aangifte').selectOption({ label: 'Per maand' });
+  await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
+  await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
+
+  // A draft with its document, until the user makes it final.
+  await page.goto(`/rapporten/btw?jaar=${YEAR}&periode=m2`);
+  await page.getByRole('button', { name: 'Btw-regularisatie' }).click();
+  await expect(page).toHaveURL(/\/rapporten\/btw\/regularisatie$/, { timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Datum').fill(`${YEAR}-02-10`);
+  await page.getByLabel('Btw-bedrag').fill('12,34');
+  await page.getByLabel('Reden').fill('Vergissing in de vorige aangifte');
+  await page.getByLabel('Bewijsstuk (optioneel)').setInputFiles({ name: 'brief.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdfOf(['Voorbeeldbrief'])) });
+  await page.getByRole('button', { name: 'Concept maken' }).click();
+  // Without an account it is refused, and what was typed stays.
+  await expect(page.getByTestId('correction-form')).toContainText('Kies een tegenrekening', { timeout: 20_000 });
+  await expect(page.getByLabel('Reden')).toHaveValue('Vergissing in de vorige aangifte');
+  await page.getByLabel('Tegenrekening').selectOption({ label: '612300 - Software en abonnementen' });
+  await page.getByRole('button', { name: 'Concept maken' }).click();
+  await expect(page).toHaveURL(/\/memoriaal\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByLabel('Btw-code regel 1').locator('option:checked')).toContainText('Rooster 61');
+  const document = await page.request.get((await page.getByTestId('entry-document').getAttribute('href'))!);
+  expect([document.status(), document.headers()['content-type']]).toEqual([200, 'application/pdf']);
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page.getByTestId('entry-posted')).toBeVisible({ timeout: 20_000 });
+  await page.goto(`/rapporten/btw?jaar=${YEAR}&periode=m2`);
+  await expect(page.getByTestId('grid-61')).toHaveText('EUR 12,34');
+  await page.getByTestId('grid-61').press('Enter');
+  await expect(page.getByTestId('vat-drilldown').getByTestId('drill-line')).toContainText('Vergissing in de vorige aangifte');
+
+  // The flat rate for cars is the owner's choice.
+  await page.goto('/instellingen');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Btw-aftrek voor auto’s').selectOption({ label: 'I21A35 - Aankoop 21%, btw 35% aftrekbaar (auto, forfait)' });
+  await expect(page.getByTestId('car-vat-flat-rate')).toBeVisible();
+  await page.getByRole('button', { name: 'Btw-aftrek opslaan' }).click();
+  await expect(page.getByTestId('car-vat-form')).toContainText('opgeslagen', { timeout: 20_000 });
+  await page.reload();
+  await expect(page.getByLabel('Btw-aftrek voor auto’s').locator('option:checked')).toContainText('I21A35');
+});

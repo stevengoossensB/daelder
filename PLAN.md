@@ -589,7 +589,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 6 | `get_vat_report`, `get_profit_and_loss`, `get_balance_sheet`, `list_open_items`, `get_ledger_account_statement`, `list_journal_entries`, `get_dashboard`, `get_period_status`, `get_trial_balance`, `list_manual_entries`, `get_manual_entry`, `get_vat_quarter` | `create_manual_entry_draft`, `update_manual_entry_draft`, `request_export` |
 | 7 | | |
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing` | |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing` | `create_vat_correction_draft` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1206,8 +1206,15 @@ databases die ze als 0015 en 0016 hebben uitgevoerd. De Belgische rechtsvormen h
 aangepast omdat er een tweede land is: `private-limited.test.ts` (rechtsvormen per land), `turns.test.ts` (andere naam van de
 bankparser) en `legal-form-migration.test.ts` (de kolom met het land).
 
+**Intervat 0.9, auto-btw en btw-correcties (26-12-2026, BE26 tot BE28).** De bestanden voor Intervat worden in de testronde met de
+officiële schema's 0.9 gecontroleerd (`libxml2-wasm`, alleen voor de tests), waar dat eerst met 0.7 en alleen met een los programma kon.
+Nieuw zijn de btw-code `I21A35` met een keuze onder Instellingen, en correcties in rooster 61 en 62 via `/rapporten/btw/regularisatie`,
+de btw-keuze in het memoriaal en de tool `create_vat_correction_draft`. De Belgische migratie `0001` voegt de code toe aan bestaande
+Belgische administraties, laat 61 en 62 zonder btw-code toe en geeft een memoriaal een optioneel document. Geen nieuwe tabel. De tool
+is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belgium-tools.test.ts` test de leestools daarom apart.
+
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
-gecontroleerd met het schema van Intervat (0.7), niet op Intervat zelf (OE9).
+gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).
 
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 

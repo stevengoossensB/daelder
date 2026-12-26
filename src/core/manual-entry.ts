@@ -1,3 +1,4 @@
+import { type CorrectionGrid } from './belgium/vat-correction';
 import { type JournalLineDraft, validateJournalLines } from './journal';
 import { type Cents } from './money';
 import { type VatCodeDef } from './vat';
@@ -22,6 +23,8 @@ export interface ManualLineSpec {
   amountCents: Cents;
   description?: string | null;
   vatCode?: VatCodeDef | null;
+  /** Belgium: a VAT correction in this grid instead of a VAT code (BE28). */
+  vatGrid?: CorrectionGrid | null;
   salesInvoiceId?: string | null;
   purchaseDocumentId?: string | null;
 }
@@ -39,7 +42,10 @@ export type ManualEntryErrorCode =
   | 'purchase_code_needs_cost_account'
   | 'debtors_needs_sales_invoice'
   | 'creditors_needs_purchase_document'
-  | 'reference_on_wrong_account';
+  | 'reference_on_wrong_account'
+  | 'correction_on_wrong_account'
+  | 'correction_on_wrong_side'
+  | 'correction_with_vat_code';
 
 export class ManualEntryError extends Error {
   constructor(
@@ -66,7 +72,7 @@ export function isVatTransfer(lines: readonly { systemRole: string | null; hasVa
 
 /** Builds the journal lines of a memoriaal; throws ManualEntryError on the first invalid line. */
 export function buildManualEntryLines(specs: readonly ManualLineSpec[]): ManualJournalLine[] {
-  const transfer = isVatTransfer(specs.map((s) => ({ systemRole: s.account.systemRole, hasVat: !!s.vatCode })));
+  const transfer = isVatTransfer(specs.map((s) => ({ systemRole: s.account.systemRole, hasVat: !!s.vatCode || !!s.vatGrid })));
   const lines = specs.map((s, i): ManualJournalLine => {
     const role = s.account.systemRole;
     const fail = (code: ManualEntryErrorCode, message: string) => new ManualEntryError(code, i, message);
@@ -85,7 +91,13 @@ export function buildManualEntryLines(specs: readonly ManualLineSpec[]): ManualJ
     const code = s.vatCode ?? null;
     let vatRubric: JournalLineDraft['vatRubric'] = null;
     let vatComponent: JournalLineDraft['vatComponent'] = null;
-    if (transfer) {
+    if (s.vatGrid) {
+      if (code) throw fail('correction_with_vat_code', 'A VAT correction has no VAT code');
+      if (role !== (s.vatGrid === '61' ? 'vat_payable' : 'vat_receivable')) throw fail('correction_on_wrong_account', `A correction in grid ${s.vatGrid} is not on this account`);
+      if (s.vatGrid === '61' ? s.amountCents > 0 : s.amountCents < 0) throw fail('correction_on_wrong_side', `Grid ${s.vatGrid} would be negative`);
+      vatRubric = s.vatGrid;
+      vatComponent = 'vat';
+    } else if (transfer) {
       // Rubric-less on purpose: a transfer between the VAT accounts is no VAT posting.
     } else if (role === 'vat_payable' || role === 'vat_receivable') {
       if (!code) throw fail('vat_account_needs_vat_code', 'A line on a VAT account needs a VAT code');

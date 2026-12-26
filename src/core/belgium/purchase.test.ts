@@ -284,6 +284,12 @@ describe('the remembered category per supplier', () => {
     expect(entry.filter((l) => l.accountId === 'AUTO').reduce((s, l) => s + l.amountCents, 0)).toBe(11050);
   });
 
+  it('the code of the account decides, not the one of the last receipt: a new car method counts at once (BE27)', () => {
+    const p = proposePurchase({ extraction: parsed({}), remembered: { accountId: 'AUTO', vatCode: 'I21A50', accountVatCode: 'I21A35' }, codes, accounts: proposalAccounts, country: 'BE' });
+    expect(p.lines).toMatchObject([{ accountId: 'AUTO', vatCode: 'I21A35', amountCents: 10000, vatCents: 2100 }]);
+    expect(book(p.lines).filter((l) => l.accountId === 'BTW_TV').map((l) => l.amountCents)).toEqual([735]);
+  });
+
   it('a supplier once booked without VAT does not lose the deduction on a later invoice with VAT', () => {
     const p = proposePurchase({ extraction: parsed({}), remembered: { accountId: 'HOSTING', vatCode: 'IGEEN', accountVatCode: 'I21' }, codes, accounts: proposalAccounts, country: 'BE' });
     expect(p.lines).toMatchObject([{ accountId: 'HOSTING', vatCode: 'I21', amountCents: 10000, vatCents: 2100 }]);

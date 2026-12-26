@@ -8,6 +8,13 @@
       "when": 1794430500000,
       "tag": "0000_belgium",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798283700000,
+      "tag": "0001_car_code_and_vat_corrections",
+      "breakpoints": true
     }
   ]
 }

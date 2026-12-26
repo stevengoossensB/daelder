@@ -64,7 +64,7 @@ describe('fixed test administration equals tests/fixtures/verwacht', () => {
     const r = await getBelgianVatReport(seeded, { year: 2026, quarter: 1 });
     expect({ grids: r.grids, dueCents: r.dueCents, deductibleCents: r.deductibleCents, totalCents: r.totalCents }).toEqual(expected);
     expect(r.period).toEqual({ from: '2026-01-01', to: '2026-03-31' });
-    expect(r.unsupportedGrids).toEqual(['61']);
+    expect(r.unsupportedGrids).toEqual([]);
     // The same quarter given as dates.
     expect((await getBelgianVatReport(seeded, { from: '2026-01-01', to: '2026-03-31' })).grids).toEqual(expected.grids);
   });

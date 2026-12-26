@@ -1,4 +1,4 @@
-import { isValidEnterpriseNumber } from './identifiers';
+import { isValidEnterpriseNumber, vatIdCountry } from './identifiers';
 import { type ClientListing, type IntraListing, isIntraVatId } from './listings';
 import { type Cents, assertCents } from '../money';
 import { type VatPeriod } from './periods';
@@ -7,7 +7,7 @@ import { type Grid, type GridTotals, GRIDS, negativeGrids } from './grids';
 /**
  * The files for Intervat, the filing portal of the Belgian tax administration (BE12): the periodic
  * VAT return, the intra-Community listing and the annual customer listing. The structure follows the
- * published XSD schemas; the tests validate the output against its rules. The user uploads the file.
+ * published XSD schemas, version 0.9 (BE26); the tests validate the output against them. The user uploads the file.
  */
 
 export class IntervatError extends Error {}
@@ -43,13 +43,16 @@ function declarantXml(d: Declarant): string {
     const v = value?.trim();
     return v ? `<${name}>${esc(v.slice(0, max))}</${name}>` : '';
   };
-  // The schema only knows short top-level domains; an address it refuses is left out.
-  const email = d.email && /^[a-zA-Z0-9_\-.]+@[a-zA-Z0-9_\-.]+\.[a-zA-Z]{2,5}$/.test(d.email) ? d.email : null;
+  // An address the schema refuses is left out: it is optional, and the file is not about it.
+  const email = d.email && /^[^@\s]+@[^@.\s]+\.[^@\s]+$/.test(d.email.trim()) ? d.email : null;
   return (
     `<ns2:Declarant><VATNumber>${number}</VATNumber>${field('Name', d.name, 200)}${field('Street', d.addressLine1, 200)}` +
-    `${field('PostCode', d.postalCode, 10)}${field('City', d.city, 80)}<CountryCode>BE</CountryCode>${field('EmailAddress', email, 200)}</ns2:Declarant>`
+    `${field('PostCode', d.postalCode, 15)}${field('City', d.city, 184)}<CountryCode>BE</CountryCode>${field('EmailAddress', email, 254)}</ns2:Declarant>`
   );
 }
+
+/** The member state as the schema writes it: Greece is EL, also when the number was entered with GR. */
+const issuedBy = (vatId: string) => (vatIdCountry(vatId) === 'GR' ? 'EL' : vatId.slice(0, 2));
 
 const periodXml = (p: Pick<VatPeriod, 'kind' | 'year' | 'number'>) =>
   `<ns2:Period><ns2:${p.kind === 'month' ? 'Month' : 'Quarter'}>${p.number}</ns2:${p.kind === 'month' ? 'Month' : 'Quarter'}><ns2:Year>${p.year}</ns2:Year></ns2:Period>`;
@@ -99,7 +102,7 @@ export function intraListingXml(input: { declarant: Declarant; period: VatPeriod
       rows
         .map(
           (r, i) =>
-            `<ns2:IntraClient SequenceNumber="${i + 1}"><ns2:CompanyVATNumber issuedBy="${esc(r.vatId!.slice(0, 2))}">${esc(r.vatId!.slice(2))}</ns2:CompanyVATNumber>` +
+            `<ns2:IntraClient SequenceNumber="${i + 1}"><ns2:CompanyVATNumber issuedBy="${issuedBy(r.vatId!)}">${esc(r.vatId!.slice(2))}</ns2:CompanyVATNumber>` +
             `<ns2:Code>${r.code}</ns2:Code><ns2:Amount>${intervatAmount(r.amountCents)}</ns2:Amount></ns2:IntraClient>`,
         )
         .join('') +
