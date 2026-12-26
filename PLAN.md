@@ -1245,6 +1245,8 @@ is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belg
   elke beweging en elke waardering is een concept-memoriaalboeking. Bankbestanden in een andere munt worden nog geweigerd.
 - **Stripe en Pleo (BE40, BE41)**: het uitbetalingsrapport van Stripe wordt per uitbetaling een concept over 580100; de export van
   Pleo is een bankformaat en de bonnen worden inkoopconcepten (migratie `0010_payment_services`).
+- **Tussen eigen ondernemingen (BE42)**: vergelijkt twee eigen administraties, elk gelezen in haar eigen transactie. Geen tabel,
+  geen boeking en geen MCP-tool: een token hoort bij een administratie.
 
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).

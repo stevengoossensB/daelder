@@ -128,6 +128,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   koersverschillen en de waardering aan het einde van het jaar (BE39). Bewegingen vul je in via de UI of MCP; bankbestanden blijven in euro.
 - Stripe en Pleo: het uitbetalingsrapport van Stripe wordt gesplitst in verkopen, terugbetalingen en kosten over een
   tussenrekening; de export van Pleo komt bij Bank en de bonnen bij Inkoop (BE40, BE41). Wat niet zeker is, wordt gemeld en overgeslagen.
+- Tussen eigen ondernemingen: facturen, betalingen en saldi van twee eigen administraties naast elkaar (BE42). Alleen in de app:
+  niet via MCP, want een token leest een administratie. Er wordt niets geboekt.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat

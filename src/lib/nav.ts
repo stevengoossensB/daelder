@@ -64,6 +64,7 @@ export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/fiches', title: 'Fiches 281.50', text: 'Erelonen en commissies per begunstigde, en wie een fiche nodig heeft.' },
   { href: '/rapporten/jaareinde/lonen', title: 'Lonen', text: 'De totalen van het sociaal secretariaat naast de boeken en de betalingen.' },
   { href: '/rapporten/jaareinde/valuta', title: 'Vreemde valuta', text: 'Bankrekeningen en leningen in een andere munt, met koersverschillen en de waardering aan het einde van het jaar.' },
+  { href: '/rapporten/jaareinde/eigen-ondernemingen', title: 'Tussen eigen ondernemingen', text: 'Facturen, betalingen en saldi van twee eigen administraties naast elkaar.' },
   { href: '/rapporten/jaareinde/overlopend', title: 'Over twee jaren', text: 'Kosten en opbrengsten die deels bij het volgende of het vorige jaar horen.' },
 ];
 
