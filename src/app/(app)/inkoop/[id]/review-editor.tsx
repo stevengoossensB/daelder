@@ -25,6 +25,7 @@ import type { PurchaseDocument } from '@/services/purchases';
 import type { VatCode } from '@/services/vat-codes';
 import { TitleRow } from '../../verkoop/title-row';
 import { TotalRow, Totals } from '../../verkoop/totals';
+import { LOCAL_MODEL } from '@/core/document-reader';
 import { type PurchaseDraftValues, type PurchaseLineValues, type SaveResult, chooseSupplier, deleteDraft, retryExtraction, saveAndBook, saveDraft } from '../actions';
 import { ExtractionBadge, PurchaseStatusBadge } from '../status-badge';
 import { WarningList, WarningText } from '../warning-list';
@@ -309,7 +310,7 @@ export function ReviewEditor({
               <AlertDescription>Uitlezen is mislukt: {ext.error ?? 'onbekende fout'}.{canEdit && ' Vul het stuk zelf in, of verwijder het concept en upload het opnieuw.'}</AlertDescription>
             </Alert>
           )}
-          {ext?.status === 'succeeded' && <p className="text-sm text-muted-foreground" data-testid="extraction-succeeded">Voorstel uit het stuk ingevuld.{canEdit && ' Controleer alle velden.'}</p>}
+          {ext?.status === 'succeeded' && <p className="text-sm text-muted-foreground" data-testid="extraction-succeeded">Voorstel uit het stuk ingevuld{ext.model === LOCAL_MODEL && ', gelezen op deze computer zonder AI'}.{canEdit && ' Controleer alle velden.'}</p>}
 
           <WarningList warnings={doc.warnings} />
 
