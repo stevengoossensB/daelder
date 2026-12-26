@@ -1,12 +1,15 @@
 import '../helpers/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setExtractor } from '../../src/lib/extraction';
 import { importBankFile } from '../../src/services/bank';
 import { createContact } from '../../src/services/contacts';
-import { bookedPurchase, createBelgianTenant } from '../helpers/belgium';
+import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
+import { belgianAnswer, bookedPurchase, createBelgianTenant } from '../helpers/belgium';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { callTool as call, connectMcp, toolError } from '../helpers/mcp';
 import { filedBytes } from '../helpers/nbb';
+import { extractorAnswers, pdfBytes } from '../helpers/purchases';
 
 // PLAN.md 8, row 0: the tools for the end of the year with the real MCP client. The read tools also run in
 // belgium-tools.test.ts (another administration, a Dutch administration). A draft books nothing.
@@ -223,5 +226,22 @@ describe('Stripe and Pleo (BE40, BE41)', () => {
     expect(await call(client, 'attach_pleo_receipts', receipts)).toMatchObject({ attached: [{ name: '2000001.pdf' }], skipped: [] });
     expect(await call(client, 'get_payment_services', { year: 2026 })).toMatchObject({ stripe: { payouts: [{ payoutId: 'po_M' }] }, pleo: [{ receiptNumber: '2000002' }, { receiptNumber: '2000001', purchaseStatus: 'draft' }] });
     await client.close();
+  });
+});
+
+describe('sample of purchase documents (BE43)', () => {
+  it('reads a booked document again', async () => {
+    extractorAnswers(belgianAnswer());
+    const doc = await uploadPurchaseDocument(A.ctx, { filename: 'hosting.pdf', bytes: pdfBytes('via mcp') });
+    await updatePurchaseDocumentDraft(A.ctx, { id: doc.id, newSupplier: { companyName: 'Voorbeeld Hosting' }, lines: [{ description: 'Hosting', ledgerAccountId: await accountId(A.administrationId, '612400'), vatCodeId: await vatCodeId(A.administrationId, 'I21'), amountCents: 10_000 }] });
+    await bookPurchaseDocument(A.ctx, { id: doc.id });
+    extractorAnswers({ ...belgianAnswer({ invoice_date: '2026-03-20' }), buyer: { name: null, vat_id: null } });
+    const args = { year: 2026, sample_size: 1, idempotency_key: 'review-1' };
+    await refusesOthers('start_document_review', args);
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'start_document_review', args)).toMatchObject({ reviews: [{ items: [{ status: 'doubt', findings: [{ field: 'date' }] }] }] });
+    expect(await call(client, 'list_document_reviews', { year: 2026 })).toMatchObject({ universeSize: 1, reviews: [{ sampleSize: 1 }] });
+    await client.close();
+    setExtractor(null);
   });
 });

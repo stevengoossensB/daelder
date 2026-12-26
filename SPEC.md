@@ -130,6 +130,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   tussenrekening; de export van Pleo komt bij Bank en de bonnen bij Inkoop (BE40, BE41). Wat niet zeker is, wordt gemeld en overgeslagen.
 - Tussen eigen ondernemingen: facturen, betalingen en saldi van twee eigen administraties naast elkaar (BE42). Alleen in de app:
   niet via MCP, want een token leest een administratie. Er wordt niets geboekt.
+- Steekproef inkoop: AI leest willekeurige geboekte stukken opnieuw en de app toont wat afwijkt van de boeking (BE43). Alleen met een
+  sleutel voor een AI-aanbieder, met vooraf een schatting van de kosten. Er verandert geen boeking.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat

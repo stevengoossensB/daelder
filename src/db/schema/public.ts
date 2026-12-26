@@ -1135,6 +1135,45 @@ export const pleoReceipts = pgTable(
   ],
 );
 
+/** A random sample of booked purchase documents that was read again (Belgium, BE43). */
+export const documentReviews = pgTable(
+  'document_reviews',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    fiscalYear: integer('fiscal_year').notNull(),
+    model: text('model').notNull(),
+    promptVersion: text('prompt_version').notNull(),
+    seed: bigint('seed', { mode: 'number' }).notNull(),
+    universeSize: integer('universe_size').notNull(),
+    sampleSize: integer('sample_size').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('document_reviews_administration_id_id_key').on(t.administrationId, t.id)],
+);
+
+export const documentReviewItems = pgTable(
+  'document_review_items',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    documentReviewId: uuid('document_review_id').notNull(),
+    purchaseDocumentId: uuid('purchase_document_id').notNull(),
+    status: text('status').$type<'pending' | 'ok' | 'doubt' | 'unreadable'>().notNull().default('pending'),
+    findings: jsonb('findings').notNull().default([]),
+    error: text('error'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+  },
+  (t) => [
+    unique('document_review_items_administration_id_id_key').on(t.administrationId, t.id),
+    unique('document_review_items_document_key').on(t.administrationId, t.documentReviewId, t.purchaseDocumentId),
+    foreignKey({ name: 'document_review_items_review_fk', columns: [t.administrationId, t.documentReviewId], foreignColumns: [documentReviews.administrationId, documentReviews.id] }),
+    foreignKey({ name: 'document_review_items_purchase_fk', columns: [t.administrationId, t.purchaseDocumentId], foreignColumns: [purchaseDocuments.administrationId, purchaseDocuments.id] }),
+  ],
+);
+
 export const ledgerImports = pgTable(
   'ledger_imports',
   {

@@ -12,6 +12,7 @@ import { deleteFeeIdentity, feeYearSchema, listFeeSlips, saveFeeDecision, saveFe
 import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
+import { MAX_REVIEW_SAMPLE, documentReviewsSchema, listDocumentReviews, startDocumentReview } from '@/services/belgium/document-review';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -579,6 +580,34 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => attachPleoReceipts(ctx, { files: a.files.map((f) => ({ filename: f.filename, bytes: decode(f.content_base64) })), idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Sample of purchase documents (BE43) =====
+
+  server.registerTool(
+    'list_document_reviews',
+    {
+      title: 'Steekproeven van inkoopstukken (België)',
+      description:
+        'Alleen voor een Belgische administratie: de steekproeven van dit jaar waarin AI geboekte inkoopstukken opnieuw las, met wat afwijkt van de boeking, en een schatting van de kosten van een nieuwe steekproef. Een verschil is een twijfel, geen fout: laat de gebruiker het stuk bekijken.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: documentReviewsSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listDocumentReviews(ctx, a)),
+  );
+
+  server.registerTool(
+    'start_document_review',
+    {
+      title: 'Steekproef van inkoopstukken starten (België)',
+      description:
+        'Alleen voor een Belgische administratie: trekt willekeurig geboekte inkoopstukken en laat de ingestelde AI-aanbieder ze opnieuw lezen. Dat kost geld: haal eerst de schatting op met list_document_reviews en vraag de gebruiker om akkoord. Verandert geen boeking.',
+      inputSchema: z.object({ year, sample_size: z.number().int().min(1).max(MAX_REVIEW_SAMPLE), idempotency_key }).strict(),
+      outputSchema: documentReviewsSchema,
+      annotations: { ...write, openWorldHint: true },
+    },
+    (a) => change(() => startDocumentReview(ctx, { year: a.year, sampleSize: a.sample_size, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Over two years (BE31) =====

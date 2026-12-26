@@ -100,6 +100,8 @@ export const TOOL_MANIFEST = {
   get_payment_services: { phase: 0, access: 'read' },
   create_stripe_payout_drafts: { phase: 0, access: 'write' },
   attach_pleo_receipts: { phase: 0, access: 'write' },
+  list_document_reviews: { phase: 0, access: 'read' },
+  start_document_review: { phase: 0, access: 'write' },
   save_car: { phase: 0, access: 'write' },
   assign_car_costs: { phase: 0, access: 'write' },
   set_car_benefit: { phase: 0, access: 'write' },

@@ -65,6 +65,7 @@ export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/lonen', title: 'Lonen', text: 'De totalen van het sociaal secretariaat naast de boeken en de betalingen.' },
   { href: '/rapporten/jaareinde/valuta', title: 'Vreemde valuta', text: 'Bankrekeningen en leningen in een andere munt, met koersverschillen en de waardering aan het einde van het jaar.' },
   { href: '/rapporten/jaareinde/eigen-ondernemingen', title: 'Tussen eigen ondernemingen', text: 'Facturen, betalingen en saldi van twee eigen administraties naast elkaar.' },
+  { href: '/rapporten/jaareinde/steekproef', title: 'Steekproef inkoop', text: 'Laat AI enkele geboekte stukken opnieuw lezen en bekijk wat afwijkt van de boeking.' },
   { href: '/rapporten/jaareinde/overlopend', title: 'Over twee jaren', text: 'Kosten en opbrengsten die deels bij het volgende of het vorige jaar horen.' },
 ];
 

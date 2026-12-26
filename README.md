@@ -47,6 +47,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Foreign currency in Belgium**: bank accounts and loans in another currency beside the euro books, with realised and unrealised differences and the year-end valuation. Movements are entered by hand; bank files are still in euro only.
 - **Stripe and Pleo in Belgium**: a Stripe payout report split into sales, refunds and fees over a clearing account, and a Pleo export with its receipts. Anything uncertain is skipped and reported.
 - **Two companies of your own in Belgium**: invoices, payments and mirrored accounts of two administrations side by side, for a member of both.
+- **Second look at receipts in Belgium**: AI reads a random sample of booked documents again and the app lists what differs from the booking. It sends those files to your AI provider once more, after showing an estimated cost.
 - **Yearly check**: one page per year with what is missing per step, such as a month without bank data or a balance on a
   suspense account, each with a link to the screen that fixes it. Also through MCP.
 - **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. For a *bv*, a draft

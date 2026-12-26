@@ -61,6 +61,9 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   // Payouts of Stripe and receipts of Pleo; a deleted draft takes its row along (Belgium, BE40, BE41).
   stripe_payout_entries: ['INSERT', 'SELECT'],
   pleo_receipts: ['INSERT', 'SELECT'],
+  // A sample of purchase documents that was read again; each result comes in later (Belgium, BE43).
+  document_reviews: ['INSERT', 'SELECT'],
+  document_review_items: ['INSERT', 'SELECT', 'UPDATE'],
   // Personal data for the slips 281.50; it must be possible to delete it (Belgium, BE37).
   fee_beneficiaries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   // For both countries
