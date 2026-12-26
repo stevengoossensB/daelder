@@ -589,7 +589,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 6 | `get_vat_report`, `get_profit_and_loss`, `get_balance_sheet`, `list_open_items`, `get_ledger_account_statement`, `list_journal_entries`, `get_dashboard`, `get_period_status`, `get_trial_balance`, `list_manual_entries`, `get_manual_entry`, `get_vat_quarter` | `create_manual_entry_draft`, `update_manual_entry_draft`, `request_export` |
 | 7 | | |
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1234,6 +1234,8 @@ is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belg
 - **Wagenregister (BE35)**: tabellen `cars` en `car_costs` (migratie `0007_cars`), percentages in `src/core/belgium/cars.ts`. De kosten komen
   uit de journaalregels op 6141 en 6142 en de afschrijving uit het activaregister; er wordt niets geboekt. Het voordeel van alle aard per
   auto staat in `year_inputs`.
+- **Vennootschapsbelasting (BE36)**: `src/core/belgium/corporate-tax.ts` rekent van het resultaat naar de belasting per code van de aangifte
+  en van 275U; tarieven per boekjaar als data met bron (2025 en 2026). Keuzes en hun reden staan in `year_inputs`. Er wordt niets ingediend.
 
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).

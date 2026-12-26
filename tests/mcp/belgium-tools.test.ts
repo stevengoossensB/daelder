@@ -36,6 +36,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   list_filed_accounts: {},
   get_annual_accounts: { year: 2025 },
   list_cars: { year: 2025 },
+  get_corporate_tax: { year: 2025 },
 };
 
 let server: Awaited<ReturnType<typeof startAppServer>>;

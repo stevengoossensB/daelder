@@ -103,6 +103,8 @@ function balances(rows: readonly Row[]): AccountBalance[] {
 
 export interface BooksOfYear extends YearBooks {
   assetsAtStart: AccountBalance[];
+  /** 13 and 14 at the start; an earlier result that was not closed counts on 14. */
+  equityAtStart: AccountBalance[];
   assetLines: AssetLine[];
   hasEarlier: boolean;
 }
@@ -124,6 +126,7 @@ export async function loadBooks(tx: Tx, ctx: Ctx, year: number): Promise<BooksOf
     carriedInCents: 0 - openAtStart - atStart.filter((r) => r.code.startsWith('14')).reduce((n, r) => n + Number(r.amount), 0),
     movements: lines(real.filter((r) => touches14.has(r.entryId))),
     assetsAtStart: balances(atStart.filter((r) => /^2[1-8]/.test(r.code))),
+    equityAtStart: balances([...atStart.filter((r) => /^1[34]/.test(r.code)), ...(openAtStart !== 0 ? [{ code: '140000', amount: String(openAtStart) } as Row] : [])]),
     assetLines: real.filter((r) => /^2[1-8]/.test(r.code)).map((r) => ({ entryId: r.entryId, code: r.code, amountCents: Number(r.amount), purchase: r.source_type === 'purchase_document' || r.source_type === 'bank_transaction' })),
     hasEarlier: rows.some((r) => r.phase === 'before'),
   };

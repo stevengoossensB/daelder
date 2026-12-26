@@ -118,6 +118,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   Neerleggen gebeurt niet door de app.
 - Wagenregister (vennootschap): auto's met brandstof, CO2 en besteldatum, hun kosten en het aftrekbare en verworpen deel per jaar (BE35).
   Via de UI en via MCP. Er wordt niets geboekt.
+- Vennootschapsbelasting (vennootschap): van het resultaat naar de belasting, per code van de aangifte en van 275U, met een lijst van wat
+  nog voorlopig is (BE36). Via de UI en via MCP. De gebruiker typt de cijfers over in BizTax; de app dient niets in.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat

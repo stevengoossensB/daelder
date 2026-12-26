@@ -125,3 +125,16 @@ describe('cars (BE35)', () => {
     await client.close();
   });
 });
+
+describe('corporate tax (BE36)', () => {
+  it('saves the choices and gives the codes', async () => {
+    const args = { year: 2026, details: { smallCompany: true, smallReason: 'Onder elke grens' }, idempotency_key: 'tax-1' };
+    await refusesOthers('set_corporate_tax_details', args);
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'set_corporate_tax_details', args)).toMatchObject({ saved: true, input: { smallCompany: true } });
+    const v = await call<{ lines: { code: string }[]; provisional: string[] }>(client, 'get_corporate_tax', { year: 2026 });
+    expect(v.lines.map((l) => l.code)).toContain('1460');
+    expect(v.provisional.length).toBeGreaterThan(0);
+    await client.close();
+  });
+});

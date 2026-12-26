@@ -5,6 +5,7 @@ import { CAR_FUELS } from '@/core/belgium/cars';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
 import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
 import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } from '@/services/belgium/cars';
+import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -272,6 +273,34 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => setCarBenefit(ctx, { year: a.year, carId: a.car_id, benefitCents: a.benefit_cents, privateFuel: a.private_fuel, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Corporate tax (BE36) =====
+
+  server.registerTool(
+    'get_corporate_tax',
+    {
+      title: 'Vennootschapsbelasting (België)',
+      description:
+        'Alleen voor een Belgische vennootschap, boekjaren 2025 en 2026. Van het resultaat naar de belasting: lines met de bedragen per code van de aangifte en van 275U, de belasting, de vermeerdering en wat er te betalen is. provisional zegt welke cijfers voorlopig zijn en waarom; noem dat altijd erbij. De gebruiker typt de codes zelf over in BizTax.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: taxViewSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getCorporateTax(ctx, a)),
+  );
+
+  server.registerTool(
+    'set_corporate_tax_details',
+    {
+      title: 'Keuzes voor de vennootschapsbelasting (België)',
+      description:
+        'Alleen voor een Belgische vennootschap: bewaart wat de boekhouding niet weet, met de reden erbij: klein of niet, verlaagd tarief, voorafbetalingen, oude verliezen, aftrek per investering, correcties. Een veld dat je weglaat, blijft zoals het was; adjustments en investments vervangen de hele lijst. Verzin niets: vraag het aan de gebruiker. Boekt niets en dient niets in.',
+      inputSchema: z.object({ year, details: taxInputSchema.partial(), idempotency_key }).strict(),
+      outputSchema: taxViewSchema,
+      annotations: write,
+    },
+    (a) => change(() => saveCorporateTax(ctx, { year: a.year, details: a.details, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Over two years (BE31) =====

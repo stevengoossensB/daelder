@@ -81,6 +81,8 @@ export const TOOL_MANIFEST = {
   get_annual_accounts: { phase: 0, access: 'read' },
   set_annual_accounts_details: { phase: 0, access: 'write' },
   list_cars: { phase: 0, access: 'read' },
+  get_corporate_tax: { phase: 0, access: 'read' },
+  set_corporate_tax_details: { phase: 0, access: 'write' },
   save_car: { phase: 0, access: 'write' },
   assign_car_costs: { phase: 0, access: 'write' },
   set_car_benefit: { phase: 0, access: 'write' },
