@@ -1213,6 +1213,10 @@ de btw-keuze in het memoriaal en de tool `create_vat_correction_draft`. De Belgi
 Belgische administraties, laat 61 en 62 zonder btw-code toe en geeft een memoriaal een optioneel document. Geen nieuwe tabel. De tool
 is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belgium-tools.test.ts` test de leestools daarom apart.
 
+**Functies uit de vergelijking met Komptine (vanaf 26-12-2026).** De issues #10 tot #24 van de fork, elk met hun BE-nummer.
+- **E-facturen (BE29)**: `src/core/belgium/ubl.ts` leest UBL naar dezelfde vorm als de extractie; de upload, het concept en de
+  controle op dubbele stukken zijn die van Inkoop. Geen nieuwe tabel of tool: `upload_purchase_document` neemt het bestand aan.
+
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).
 

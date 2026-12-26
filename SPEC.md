@@ -101,6 +101,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - XML-bestanden voor Intervat (aangifte, opgave en klantenlisting). De gebruiker laadt ze zelf op.
 - Verkoopfacturen met de Belgische vermeldingen en een gestructureerde mededeling, die de bankimport herkent.
 - Lezen via MCP: Belgisch btw-overzicht, btw-periode, intracommunautaire opgave en klantenlisting.
+- Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29). Ophalen bij een
+  Peppol-aanbieder en zelf versturen horen er niet bij.
 - Btw op auto's: de eigenaar kiest welke btw-code de app voorstelt, 50% of het forfait van 35% (BE27). Dit is een instelling
   en staat dus niet in MCP.
 - Btw-correcties in rooster 61 en 62 met een verplichte reden en een optioneel bewijsstuk (BE28). Via de UI en via MCP als

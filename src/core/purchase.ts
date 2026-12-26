@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { vatIdCountry } from './belgium/identifiers';
+import type { UblLine } from './belgium/ubl';
 import { type BookkeepingCountry } from './countries';
 import { type Cents, assertCents, divRoundHalfAwayFromZero, formatEuro, sumCents } from './money';
 import { type PurchaseLine, StatedVatError, statedVatPerCode } from './postings';
@@ -124,6 +125,8 @@ export interface ParsedExtraction {
   /** null when unknown (no extraction). */
   customerDetailsOnDocument: boolean | null;
   description: string;
+  /** Only for an electronic invoice (BE29): the VAT per category, and the name of the buyer when that is someone else. */
+  ubl?: { lines: UblLine[]; roundingCents: Cents; otherBuyer: string | null };
 }
 
 export type ExtractionParseResult = { ok: true; value: ParsedExtraction } | { ok: false; error: string };
@@ -189,7 +192,7 @@ export function emptyExtraction(): ParsedExtraction {
 export type PurchaseLineDraft = PurchaseLine;
 
 export interface PurchaseWarning {
-  code: 'simplified_invoice_over_limit' | 'no_customer_details' | 'totals_mismatch'
+  code: 'simplified_invoice_over_limit' | 'no_customer_details' | 'totals_mismatch' | 'check_vat_category' | 'other_buyer'
   | 'replaces_filed_document' | 'separate_vat_return' | 'prepayment_settled' | 'foreign_vat' | 'foreign_currency' | 'unknown_rate' | 'vat_not_found' | 'import_of_goods' | 'duplicate_invoice_number' | 'duplicate_date_amount' | 'payment_booked_directly';
   message: string;
   /** The other document a duplicate warning is about. */
@@ -333,6 +336,20 @@ export function proposePurchase(input: {
     lines = [gross(e.totalCents, 0)];
     const w = separateReturnWarning({ countries: [e.supplier.countryCode], vatTreatment: e.vatTreatment, supplyType: e.supplyType });
     if (w) warnings.push(w);
+  } else if (e.ubl) {
+    for (const l of e.ubl.lines) {
+      if (l.note) warnings.push({ code: 'check_vat_category', message: l.note });
+      const standard = l.code ? codes.get(l.code) : undefined;
+      let code: string | null = null;
+      if (l.kind === 'charged') {
+        code = findCode(codes, `I${l.rateBps / 100}`, (c) => charged(c) && c.rateBps === l.rateBps);
+        if (!code) warnings.push({ code: 'unknown_rate', message: `Het tarief ${l.rateBps / 100}% is geen ${adjective} btw-tarief; het bedrag is zonder aftrek voorgesteld.` });
+      } else if (standard?.direction === 'purchase' && l.kind !== 'gross') code = standard.code;
+      if (!code) lines.push(gross(l.baseCents, l.vatCents));
+      else lines.push({ description, accountId, vatCode: code, amountCents: signed(l.baseCents), ...(l.kind === 'charged' ? { vatCents: signed(l.vatCents) } : {}) });
+    }
+    if (e.ubl.roundingCents !== 0) lines.push({ description: 'Afronding', accountId, vatCode: noVat, amountCents: sign * e.ubl.roundingCents });
+    if (e.ubl.otherBuyer) warnings.push({ code: 'other_buyer', message: `Deze e-factuur staat op naam van ${e.ubl.otherBuyer}, met een ander ondernemingsnummer dan het jouwe. Controleer of ze in deze administratie hoort.` });
   } else switch (e.vatTreatment) {
     case 'charged': {
       if (e.vatLines.length === 0) {

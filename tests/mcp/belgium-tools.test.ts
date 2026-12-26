@@ -12,6 +12,7 @@ import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../
 import { accountId, createTenant, ownerUrl } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { pdfBytes } from '../helpers/purchases';
+import { ublBytes } from '../helpers/ubl';
 import { finalInvoice, germanCustomer } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
@@ -171,6 +172,14 @@ describe('the tools for Belgium with the real MCP client', () => {
     expect(await callError(client, 'create_vat_correction_draft', { ...args, idempotency_key: 'correctie-2', filename: 'brief.pdf' })).toMatch(/content_base64/);
     // Nothing is booked until the user makes it final in the app.
     expect(await call<{ grids: Record<string, number> }>(client, 'get_belgian_vat_report', { year: 2026, quarter: 2 })).toMatchObject({ grids: { '62': 0 } });
+    await client.close();
+  });
+
+  it('upload_purchase_document reads an e-invoice in UBL without AI, and books nothing', async () => {
+    const client = await connect(B, 'read write');
+    const doc = await call<{ status: string; lines: { vatCode: string; amountCents: number }[]; extraction: { model: string } }>(client, 'upload_purchase_document', { filename: 'peppol.xml', content_base64: Buffer.from(ublBytes({ id: 'MCP-1' })).toString('base64'), idempotency_key: 'ubl-1' });
+    expect(doc).toMatchObject({ status: 'draft', extraction: { model: 'ubl' }, lines: [{ vatCode: 'I21', amountCents: 10000 }] });
+    expect(await callError(client, 'upload_purchase_document', { filename: 'x.xml', content_base64: Buffer.from('<x>geen factuur</x>').toString('base64'), idempotency_key: 'ubl-2' })).toMatch(/UBL/);
     await client.close();
   });
 });
