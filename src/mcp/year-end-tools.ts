@@ -1,8 +1,10 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { ACCRUAL_DIRECTIONS } from '@/core/belgium/accruals';
+import { CAR_FUELS } from '@/core/belgium/cars';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
 import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
+import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } from '@/services/belgium/cars';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -205,6 +207,71 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => saveAnnualAccounts(ctx, { year: a.year, details: a.details, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Cars (BE35) =====
+
+  server.registerTool(
+    'list_cars',
+    {
+      title: 'Wagenregister (België)',
+      description:
+        'Alleen voor een Belgische vennootschap. De auto’s met hun aftrekpercentage voor het jaar (volgens besteldatum, brandstof en CO2), hun kosten, het deel dat verworpen wordt (rejectedCents, code 1205) en het deel van het voordeel van alle aard (benefitRejectedCents, code 1206). lines zijn de geboekte autokosten; zonder carId moet er nog een auto gekozen worden. De btw-aftrek staat hier los van.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: carYearSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getCarYear(ctx, a)),
+  );
+
+  server.registerTool(
+    'save_car',
+    {
+      title: 'Auto toevoegen of wijzigen (België)',
+      description:
+        'Alleen voor een Belgische vennootschap: zet een auto in het wagenregister, of wijzigt een auto als je id geeft (dan vervangen alle velden de oude). ordered_on beslist over de aftrek: de datum van de bestelbon of van het leasecontract. Vraag die en de CO2-uitstoot aan de gebruiker. Boekt niets.',
+      inputSchema: z
+        .object({
+          id: z.uuid().optional().describe('Een bestaande auto (list_cars).'),
+          name: z.string().min(2).max(200),
+          van: z.boolean().optional().describe('Bestelwagen of lichte vracht volgens de fiscale regels: volledig aftrekbaar.'),
+          fuel: z.enum(CAR_FUELS).describe('petrol is ook lpg; cng is aardgas onder 12 fiscale pk; hybrid heeft geen stekker.'),
+          co2: z.number().int().min(0).max(1000).nullable().optional().describe('Gram per km volgens het gelijkvormigheidsattest. Bij een valse hybride die van het gewone model.'),
+          ordered_on: date,
+          in_use_from: date,
+          in_use_until: date.nullable().optional(),
+          fixed_asset_id: z.uuid().nullable().optional().describe('Het activum van een gekochte auto, zodat de afschrijving meetelt (list_fixed_assets).'),
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: z.object({ id: z.uuid() }),
+      annotations: write,
+    },
+    (a) => change(() => saveCar(ctx, { id: a.id, name: a.name, van: a.van, fuel: a.fuel, co2: a.co2, orderedOn: a.ordered_on, inUseFrom: a.in_use_from, inUseUntil: a.in_use_until, fixedAssetId: a.fixed_asset_id, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'assign_car_costs',
+    {
+      title: 'Kosten bij een auto zetten (België)',
+      description: 'Alleen voor een Belgische vennootschap: zegt bij welke auto geboekte autokosten horen (lines van list_cars), en of het brandstof is. Zonder car_id vervalt de keuze. De boeking zelf verandert niet.',
+      inputSchema: z.object({ line_ids: z.array(z.uuid()).min(1).max(200), car_id: z.uuid().nullable(), fuel: z.boolean().optional().describe('Benzine of diesel. Elektriciteit is geen brandstof.'), idempotency_key }).strict(),
+      outputSchema: z.object({ count: z.number().int() }),
+      annotations: write,
+    },
+    (a) => change(() => assignCarCosts(ctx, { journalLineIds: a.line_ids, carId: a.car_id, fuel: a.fuel, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'set_car_benefit',
+    {
+      title: 'Voordeel van alle aard van een auto (België)',
+      description: 'Alleen voor een Belgische vennootschap: het voordeel van alle aard van een auto voor een jaar, zoals het op de loonfiches staat. private_fuel: de vennootschap betaalt ook de brandstof voor privéritten (40% verworpen in plaats van 17%). Boekt niets.',
+      inputSchema: z.object({ year, car_id: z.uuid(), benefit_cents: cents('Voordeel voor het hele jaar'), private_fuel: z.boolean(), idempotency_key }).strict(),
+      outputSchema: z.object({ carId: z.uuid() }),
+      annotations: write,
+    },
+    (a) => change(() => setCarBenefit(ctx, { year: a.year, carId: a.car_id, benefitCents: a.benefit_cents, privateFuel: a.private_fuel, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Over two years (BE31) =====

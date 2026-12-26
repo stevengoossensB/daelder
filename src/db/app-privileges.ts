@@ -52,6 +52,9 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   filed_accounts: ['DELETE', 'INSERT', 'SELECT'],
   // What the user fills in per year for a filing (Belgium, BE34).
   year_inputs: ['INSERT', 'SELECT', 'UPDATE'],
+  // The cars of a company and the car a cost belongs to (Belgium, BE35).
+  cars: ['INSERT', 'SELECT', 'UPDATE'],
+  car_costs: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   // For both countries
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
 };

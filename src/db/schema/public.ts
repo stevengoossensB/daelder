@@ -16,6 +16,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { AccrualDirection } from '../../core/belgium/accruals';
+import type { CarFuel } from '../../core/belgium/cars';
 import type { CapitalModel } from '../../core/belgium/nbb-rubrics';
 import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
@@ -970,6 +971,50 @@ export const yearInputs = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique('year_inputs_administration_id_id_key').on(t.administrationId, t.id), unique('year_inputs_year_kind_key').on(t.administrationId, t.fiscalYear, t.kind)],
+);
+
+/** The cars of a company, for the deductible part of their costs (Belgium, BE35). */
+export const cars = pgTable(
+  'cars',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    name: text('name').notNull(),
+    van: boolean('van').notNull().default(false),
+    fuel: text('fuel').$type<CarFuel>().notNull(),
+    co2: integer('co2'),
+    orderedOn: date('ordered_on').notNull(),
+    inUseFrom: date('in_use_from').notNull(),
+    inUseUntil: date('in_use_until'),
+    fixedAssetId: uuid('fixed_asset_id'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('cars_administration_id_id_key').on(t.administrationId, t.id),
+    unique('cars_fixed_asset_key').on(t.administrationId, t.fixedAssetId),
+    foreignKey({ name: 'cars_fixed_asset_fk', columns: [t.administrationId, t.fixedAssetId], foreignColumns: [fixedAssets.administrationId, fixedAssets.id] }),
+  ],
+);
+
+/** The car the user chose for a booked cost. */
+export const carCosts = pgTable(
+  'car_costs',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    journalLineId: uuid('journal_line_id').notNull(),
+    carId: uuid('car_id').notNull(),
+    fuel: boolean('fuel').notNull().default(false),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('car_costs_administration_id_id_key').on(t.administrationId, t.id),
+    unique('car_costs_line_key').on(t.administrationId, t.journalLineId),
+    foreignKey({ name: 'car_costs_line_fk', columns: [t.administrationId, t.journalLineId], foreignColumns: [journalLines.administrationId, journalLines.id] }),
+    foreignKey({ name: 'car_costs_car_fk', columns: [t.administrationId, t.carId], foreignColumns: [cars.administrationId, cars.id] }),
+  ],
 );
 
 export const ledgerImports = pgTable(

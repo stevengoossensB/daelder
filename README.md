@@ -40,6 +40,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Last year's annual accounts**: reads the XBRL file filed with the National Bank and prepares the opening balance.
 - **Annual accounts for Belgium**: the micro and abridged models with last year's figures, a list of what is still missing, the
   XBRL file for the National Bank and a readable PDF. You file them yourself.
+- **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Yearly check**: one page per year with what is missing per step, such as a month without bank data or a balance on a
   suspense account, each with a link to the screen that fixes it. Also through MCP.
 - **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. For a *bv*, a draft

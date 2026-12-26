@@ -116,6 +116,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Jaarrekening (vennootschap): de cijfers in het micro- of verkort model, een lijst van wat nog ontbreekt, het XBRL-bestand voor de
   Nationale Bank en een leesbare pdf (BE34). De gegevens die de boekhouding niet weet, vult de gebruiker in, via de UI of via MCP.
   Neerleggen gebeurt niet door de app.
+- Wagenregister (vennootschap): auto's met brandstof, CO2 en besteldatum, hun kosten en het aftrekbare en verworpen deel per jaar (BE35).
+  Via de UI en via MCP. Er wordt niets geboekt.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat

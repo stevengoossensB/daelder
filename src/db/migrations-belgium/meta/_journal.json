@@ -50,6 +50,13 @@
       "when": 1798294000000,
       "tag": "0006_year_inputs",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798295000000,
+      "tag": "0007_cars",
+      "breakpoints": true
     }
   ]
 }

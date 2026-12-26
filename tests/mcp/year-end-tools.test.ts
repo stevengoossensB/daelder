@@ -105,3 +105,23 @@ describe('annual accounts for the National Bank (BE34)', () => {
     await client.close();
   });
 });
+
+describe('cars (BE35)', () => {
+  it('registers a car, its costs and its benefit in kind', async () => {
+    await bookedPurchase(A.ctx, { number: 'MCP-W1', date: '2026-02-01', accountCode: '614100', amountCents: 100_000, vatCode: 'IGEEN' });
+    const client = await connect(A, 'read write');
+    const args = { name: 'Diesel', fuel: 'diesel', co2: 100, ordered_on: '2022-01-01', in_use_from: '2022-01-01', idempotency_key: 'car-1' };
+    await refusesOthers('save_car', args);
+    const car = await call<{ id: string }>(client, 'save_car', args);
+    const v = await call<{ lines: { id: string }[] }>(client, 'list_cars', { year: 2026 });
+    expect(v).toMatchObject({ rejectedCents: 30_000, lines: [{ carId: car.id, chosen: false }] });
+    const assign = { line_ids: [v.lines[0]!.id], car_id: car.id, fuel: true, idempotency_key: 'car-2' };
+    await refusesOthers('assign_car_costs', assign);
+    expect(await call(client, 'assign_car_costs', assign)).toEqual({ count: 1 });
+    const benefit = { year: 2026, car_id: car.id, benefit_cents: 100_000, private_fuel: false, idempotency_key: 'car-3' };
+    await refusesOthers('set_car_benefit', benefit);
+    await call(client, 'set_car_benefit', benefit);
+    expect(await call(client, 'list_cars', { year: 2026 })).toMatchObject({ rejectedCents: 0, benefitRejectedCents: 17_000 });
+    await client.close();
+  });
+});
