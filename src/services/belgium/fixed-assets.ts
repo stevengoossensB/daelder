@@ -214,10 +214,41 @@ async function openDepreciation(tx: Tx, ctx: Ctx, assets: Loaded[], until: numbe
   return open;
 }
 
-/** What closing the year warns about (issue #11): depreciation the register expects and the books do not have. */
-export async function missingDepreciation(tx: Tx, ctx: Ctx, y: number): Promise<number> {
-  const open = await openDepreciation(tx, ctx, await loadAssets(tx, ctx), y);
-  return [...open.values()].reduce((a, b) => a + b, 0);
+/** Per ledger account at the end of the year: what the register says against what is booked. */
+async function compare(tx: Tx, ctx: Ctx, assets: Loaded[], rows: (typeof ledgerAccounts.$inferSelect)[], label: Map<string, string>, y: number): Promise<FixedAssets['comparison']> {
+  const end = `${y}-12-31`;
+
+  const register = new Map<string, number>();
+  const add = (id: string, n: number) => register.set(id, (register.get(id) ?? 0) + n);
+  for (const a of assets) {
+    const d = disposalOf(a);
+    if (a.row.inUseOn > end || (d?.status === 'posted' && d.date <= end)) continue;
+    add(a.row.assetAccountId, a.row.costCents);
+    add(a.row.depreciationAccountId, -depreciated(a, y));
+  }
+  const balances = await tx.execute<{ id: string; balance: string }>(sql`
+    select l.ledger_account_id as id, sum(l.amount_cents)::text as balance
+      from journal_entries e join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
+     where e.administration_id = ${ctx.administrationId} and e.date <= ${end}::date
+     group by 1`);
+  const ledger = new Map(balances.rows.map((b) => [b.id, Number(b.balance)]));
+  return rows
+    .filter((r) => register.has(r.id) || (/^2[0-7]/.test(r.code) && (ledger.get(r.id) ?? 0) !== 0))
+    .sort((x, y) => (x.code < y.code ? -1 : 1))
+    .map((r) => {
+      const registerCents = register.get(r.id) || 0;
+      const ledgerCents = ledger.get(r.id) ?? 0;
+      return { account: label.get(r.id)!, registerCents, ledgerCents, differenceCents: ledgerCents - registerCents };
+    });
+}
+
+/** For the yearly check: depreciation that is not booked, and where the register and the ledger differ. */
+export async function registerAgainstLedger(tx: Tx, ctx: Ctx, y: number): Promise<{ missingCents: number; differences: { account: string; differenceCents: number }[] }> {
+  const assets = await loadAssets(tx, ctx);
+  const { rows, label } = await accountLabels(tx, ctx);
+  const open = await openDepreciation(tx, ctx, assets, y);
+  const comparison = await compare(tx, ctx, assets, rows, label, y);
+  return { missingCents: [...open.values()].reduce((a, b) => a + b, 0), differences: comparison.filter((c) => c.differenceCents !== 0).map((c) => ({ account: c.account, differenceCents: c.differenceCents })) };
 }
 
 export const listFixedAssetsInput = z.object({ year }).strict();
@@ -230,30 +261,7 @@ export async function listFixedAssets(ctx: Ctx, input: z.input<typeof listFixedA
     const assets = await loadAssets(tx, ctx);
     const { rows, label } = await accountLabels(tx, ctx);
     const open = await openDepreciation(tx, ctx, assets, q.year);
-    const end = `${q.year}-12-31`;
-
-    const register = new Map<string, number>();
-    const add = (id: string, n: number) => register.set(id, (register.get(id) ?? 0) + n);
-    for (const a of assets) {
-      const d = disposalOf(a);
-      if (a.row.inUseOn > end || (d?.status === 'posted' && d.date <= end)) continue;
-      add(a.row.assetAccountId, a.row.costCents);
-      add(a.row.depreciationAccountId, -depreciated(a, q.year));
-    }
-    const balances = await tx.execute<{ id: string; balance: string }>(sql`
-      select l.ledger_account_id as id, sum(l.amount_cents)::text as balance
-        from journal_entries e join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
-       where e.administration_id = ${ctx.administrationId} and e.date <= ${end}::date
-       group by 1`);
-    const ledger = new Map(balances.rows.map((b) => [b.id, Number(b.balance)]));
-    const comparison = rows
-      .filter((r) => register.has(r.id) || (/^2[0-7]/.test(r.code) && (ledger.get(r.id) ?? 0) !== 0))
-      .sort((x, y) => (x.code < y.code ? -1 : 1))
-      .map((r) => {
-        const registerCents = register.get(r.id) || 0;
-        const ledgerCents = ledger.get(r.id) ?? 0;
-        return { account: label.get(r.id)!, registerCents, ledgerCents, differenceCents: ledgerCents - registerCents };
-      });
+    const comparison = await compare(tx, ctx, assets, rows, label, q.year);
     return {
       year: q.year,
       items: assets.map((a) => view(a, label)),
@@ -261,7 +269,7 @@ export async function listFixedAssets(ctx: Ctx, input: z.input<typeof listFixedA
       draftCents: assets.reduce((n, a) => n + (depreciationIn(a, q.year)?.status === 'draft' ? depreciationIn(a, q.year)!.amountCents : 0), 0),
       earlierYearsOpen: [...open].filter(([y]) => y < q.year).sort(([x], [y]) => x - y).map(([y, amountCents]) => ({ year: y, amountCents })),
       comparison,
-      yearClosed: await isLocked(tx, ctx, end, ['full']),
+      yearClosed: await isLocked(tx, ctx, `${q.year}-12-31`, ['full']),
     };
   });
 }

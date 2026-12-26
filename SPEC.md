@@ -112,6 +112,10 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
   via MCP als memoriaalconcept.
 
+Voor beide landen:
+- Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat
+  het oplost (BE32). Een punt uitleggen kan alleen in de app; lezen kan ook via MCP.
+
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
 Peppol/UBL, CODA, de jaarrekening voor de NBB, een gebroken boekjaar en de import van een oude boekhouding.
 

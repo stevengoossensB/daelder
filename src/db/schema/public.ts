@@ -912,6 +912,23 @@ export const accruals = pgTable(
   ],
 );
 
+/** Why a finding of the yearly check is right as it is, for both countries (BE32). */
+export const yearCheckExplanations = pgTable(
+  'year_check_explanations',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    year: integer('year').notNull(),
+    findingKey: text('finding_key').notNull(),
+    /** The facts of the finding at that moment: when they change, the explanation no longer counts. */
+    fingerprint: text('fingerprint').notNull(),
+    reason: text('reason').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('year_check_explanations_administration_id_id_key').on(t.administrationId, t.id), unique('year_check_explanations_finding_key').on(t.administrationId, t.year, t.findingKey)],
+);
+
 export const ledgerImports = pgTable(
   'ledger_imports',
   {

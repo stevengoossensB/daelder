@@ -5,10 +5,12 @@ import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from 
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { type Ctx, ServiceError } from '@/services/context';
 import { manualEntrySchema } from '@/services/manual-entries';
+import { getYearCheck, yearCheckSchema } from '@/services/year-check';
 import { readOnly, run } from './server';
 
 /**
- * The tools for the end of the year of a Belgian administration (PLAN.md 8, row 0). They read, keep registers and
+ * The tools for the end of the year (PLAN.md 8, row 0): the yearly check for both countries, the rest for a Belgian
+ * administration. They read, keep registers and
  * prepare memoriaal drafts; making a draft final and closing a year happen in the app.
  */
 
@@ -26,6 +28,21 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       if (!ctx.scopes?.includes('write')) throw new ServiceError('forbidden', 'insufficient_scope: deze tool vereist de scope write.');
       return fn();
     });
+
+  // ===== The yearly check (BE32), for both countries =====
+
+  server.registerTool(
+    'get_year_check',
+    {
+      title: 'Jaarcontrole',
+      description:
+        'Of de boekhouding van een jaar volledig is, voor een Nederlandse en een Belgische administratie. Per stap (bank, bonnen en facturen, tussenrekeningen, jaareinde, btw, afsluiten) de status en de punten: todo moet nog gebeuren, check kan kloppen en wordt opgelost of in de app uitgelegd. next is de eerste stap die nog iets vraagt. href is het scherm in de app dat het punt oplost. Alleen lezen.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: yearCheckSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getYearCheck(ctx, a)),
+  );
 
   // ===== Fixed assets (BE30) =====
 

@@ -41,6 +41,7 @@ export const REPORT_LINKS = [
   { href: '/rapporten/journaal', title: 'Journaal', text: 'Doorzoekbaar overzicht van alle journaalposten met hun regels.' },
   { href: '/rapporten/kolommenbalans', title: 'Kolommenbalans', text: 'Beginsaldo, debet, credit en eindsaldo per rekening.' },
   { href: '/rapporten/periodes', title: 'Periodes', text: 'Status per kwartaal: open, btw afgesloten of jaar afgesloten.' },
+  { href: '/rapporten/jaarcontrole', title: 'Jaarcontrole', text: 'Wat er voor een volledig boekjaar nog ontbreekt of niet klopt, per stap.' },
   { href: '/rapporten/export', title: 'Export', text: 'Alle tabellen als CSV, alle documenten als zip en het jaaroverzicht als pdf.' },
 ];
 

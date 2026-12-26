@@ -46,7 +46,7 @@ export type Accrual = z.infer<typeof accrualSchema>;
 const reversedSql = sql`(exists (select 1 from journal_entries r where r.administration_id = s.administration_id and r.reverses_entry_id = s.id)
   or (s.source_type = 'sales_invoice' and exists (select 1 from sales_invoices c where c.administration_id = s.administration_id and c.credited_invoice_id = s.sales_invoice_id and c.status = 'final')))`;
 
-async function load(tx: Tx, ctx: Ctx, filter: { year?: number; id?: string; sourceId?: string } = {}): Promise<Accrual[]> {
+export async function loadAccruals(tx: Tx, ctx: Ctx, filter: { year?: number; id?: string; sourceId?: string } = {}): Promise<Accrual[]> {
   const r = await tx.execute<Record<string, string> & { year: number; entry_no: string; source_reversed: boolean }>(sql`
     select x.id, x.direction, x.year, x.amount_cents::text as amount, a.code || ' ' || a.name as account, m.description, m.status,
            exists (select 1 from journal_entries o join journal_entries v on v.administration_id = o.administration_id and v.reverses_entry_id = o.id
@@ -85,7 +85,7 @@ export async function listAccruals(ctx: Ctx, input: { year: number }): Promise<{
   const q = parseInput(z.object({ year }).strict(), input);
   return read(ctx, async (tx) => {
     await requireCountry(tx, ctx, 'BE', ONLY);
-    return { year: q.year, items: await load(tx, ctx, { year: q.year }) };
+    return { year: q.year, items: await loadAccruals(tx, ctx, { year: q.year }) };
   });
 }
 
@@ -111,7 +111,7 @@ async function loadSource(tx: Tx, ctx: Ctx, id: string): Promise<AccrualSource> 
       from journal_lines l join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
      where l.administration_id = ${ctx.administrationId} and l.entry_id = ${id} and a.type in ('expense', 'revenue')
      group by a.id having sum(l.amount_cents) <> 0 order by a.code`);
-  const earlier = (await load(tx, ctx, { sourceId: id })).filter((x) => x.status !== 'reversed');
+  const earlier = (await loadAccruals(tx, ctx, { sourceId: id })).filter((x) => x.status !== 'reversed');
   return {
     journalEntryId: entry.id,
     entryNo: Number(entry.entry_no),
@@ -192,7 +192,7 @@ export async function createAccrualDraft(ctx: Ctx, input: z.input<typeof createA
       .insert(accruals)
       .values({ administrationId: ctx.administrationId, sourceEntryId: source.journalEntryId, ledgerAccountId: account.id, direction: data.direction, year: y, amountCents, firstManualEntryId: first.id, secondManualEntryId: second.id })
       .returning({ id: accruals.id });
-    return { result: (await load(tx, ctx, { id: row!.id }))[0]!, entityId: row!.id, summary: { year: y, direction: data.direction, amountCents } };
+    return { result: (await loadAccruals(tx, ctx, { id: row!.id }))[0]!, entityId: row!.id, summary: { year: y, direction: data.direction, amountCents } };
   });
 }
 
@@ -201,7 +201,7 @@ const idInput = z.object({ id: z.uuid(), idempotencyKey }).strict();
 /** Both memoriaal rows, locked in the order of their dates. */
 async function lockPair(tx: Tx, ctx: Ctx, id: string) {
   await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
-  const [a] = await load(tx, ctx, { id });
+  const [a] = await loadAccruals(tx, ctx, { id });
   if (!a) throw notFound('Verdeling');
   const rows = await tx.select().from(manualEntries).where(and(eq(manualEntries.administrationId, ctx.administrationId), inArray(manualEntries.id, [a.firstManualEntryId, a.secondManualEntryId]))).orderBy(asc(manualEntries.date)).for('update');
   return { a, rows };

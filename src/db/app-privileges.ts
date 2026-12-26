@@ -49,6 +49,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   fixed_assets: ['DELETE', 'INSERT', 'SELECT'],
   fixed_asset_bookings: APPEND_ONLY,
   accruals: ['DELETE', 'INSERT', 'SELECT'],
+  // For both countries
+  year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
 };
 
 /** Tables that may never get UPDATE or DELETE for the app role, whatever the spec above says. */

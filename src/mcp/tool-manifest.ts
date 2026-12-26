@@ -63,6 +63,8 @@ export const TOOL_MANIFEST = {
   // Phase 11, and the fixes before 0.4.0
   create_result_appropriation_draft: { phase: 11, access: 'write' },
   reverse_private_payment: { phase: 11, access: 'write' },
+  // For both countries, after the comparison with Komptine: also outside the numbered phases
+  get_year_check: { phase: 0, access: 'read' },
   // Belgium as a second country: outside the numbered phases, 0 in the table of PLAN.md 8
   get_belgian_vat_report: { phase: 0, access: 'read' },
   get_belgian_vat_period: { phase: 0, access: 'read' },

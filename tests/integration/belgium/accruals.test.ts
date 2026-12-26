@@ -5,7 +5,7 @@ import { closeVatPeriod } from '../../../src/services/belgium/closing';
 import { getBelgianVatReport } from '../../../src/services/belgium/reports';
 import { closeFiscalYear } from '../../../src/services/closing';
 import { deleteManualEntryDraft, getManualEntry, postManualEntry, reverseManualEntry, updateManualEntryDraft } from '../../../src/services/manual-entries';
-import { reversePurchaseDocument } from '../../../src/services/purchases';
+import { deletePurchaseDocumentDraft, reversePurchaseDocument } from '../../../src/services/purchases';
 import { belgianCustomer, bookedPurchase, completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
 import { asOwner, createTenant, inAppTransaction } from '../../helpers/db';
 import { finalInvoice } from '../../helpers/sales';
@@ -92,7 +92,8 @@ describe('an amount over two years', () => {
   it('warns when the source is reversed later, and does not make such a draft final', async () => {
     const doc = await bookedPurchase(A.ctx, { number: 'TV-1', date: '2025-11-01', accountCode: '612200', amountCents: 10_000 });
     const a = await createAccrualDraft(A.ctx, { journalEntryId: doc.journalEntryId!, direction: 'next', amountCents: 5_000 });
-    await reversePurchaseDocument(A.ctx, { id: doc.id, date: '2025-11-02' });
+    const replacement = await reversePurchaseDocument(A.ctx, { id: doc.id, date: '2025-11-02' });
+    await deletePurchaseDocumentDraft(A.ctx, { id: replacement.id });
     expect((await listAccruals(A.ctx, { year: 2025 })).items.find((x) => x.id === a.id)!.sourceReversed).toBe(true);
     await expect(postAccrual(A.ctx, { id: a.id })).rejects.toThrow('tegengeboekt of gecrediteerd');
     await expect(createAccrualDraft(A.ctx, { journalEntryId: doc.journalEntryId!, direction: 'next', amountCents: 1 })).rejects.toThrow('tegengeboekt of gecrediteerd');
