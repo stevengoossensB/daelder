@@ -15,9 +15,9 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { VatPeriodKind } from '../../core/belgium/periods';
 import type { BookkeepingCountry } from '../../core/countries';
 import type { LegalForm } from '../../core/legal-forms';
+import type { VatPeriod } from '../../core/vat-period';
 import { users } from './auth';
 
 // Conventions (PLAN.md 5): uuidv7 ids, administration_id on every table, money as bigint cents,
@@ -56,7 +56,7 @@ export const administrations = pgTable(
     invoiceNumberFormat: text('invoice_number_format').notNull().default('{jjjj}-{nnnn}'),
     defaultPaymentTermDays: integer('default_payment_term_days').notNull().default(14),
     invoiceFooter: text('invoice_footer'),
-    vatPeriod: text('vat_period').$type<VatPeriodKind>().notNull().default('quarter'),
+    vatPeriod: text('vat_period').$type<VatPeriod>().notNull().default('quarter'),
     korEnabled: boolean('kor_enabled').notNull().default(false),
     bookkeepingStartDate: date('bookkeeping_start_date'),
     legalForm: text('legal_form').$type<LegalForm>().notNull().default('sole_proprietorship'),
@@ -65,12 +65,13 @@ export const administrations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    check('administrations_vat_period_check', sql`${t.vatPeriod} = 'quarter' or (${t.vatPeriod} = 'month' and ${t.bookkeepingCountry} = 'BE')`),
+    // Belgium: per quarter or per month (docs/beslissingen-belgie.md BE5).
+    check('administrations_vat_period_check', sql`(${t.bookkeepingCountry} = 'NL' and ${t.vatPeriod} in ('quarter', 'none')) or (${t.bookkeepingCountry} = 'BE' and ${t.vatPeriod} in ('quarter', 'month'))`),
     // B22: KOR is not supported in v1.
     check('administrations_kor_check', sql`${t.korEnabled} = false`),
-    // Another legal form needs its own ledger schema and year closing first (B70).
+    // Another legal form needs its own ledger schema and year closing first (B70). The same list as SUPPORTED_LEGAL_FORMS.
     // Belgium has one for the company (BE7).
-    check('administrations_legal_form_check', sql`${t.legalForm} = 'sole_proprietorship' or (${t.legalForm} = 'company' and ${t.bookkeepingCountry} = 'BE')`),
+    check('administrations_legal_form_check', sql`(${t.bookkeepingCountry} = 'NL' and ${t.legalForm} in ('sole_proprietorship', 'private_limited')) or (${t.bookkeepingCountry} = 'BE' and ${t.legalForm} in ('sole_proprietorship', 'company'))`),
     check('administrations_bookkeeping_country_check', sql`${t.bookkeepingCountry} in ('NL', 'BE')`),
     check('administrations_enterprise_number_check', sql`${t.enterpriseNumber} is null or ${t.enterpriseNumber} ~ '^[01][0-9]{9}$'`),
     check('administrations_payment_term_check', sql`${t.defaultPaymentTermDays} between 0 and 365`),
@@ -155,6 +156,8 @@ export const ledgerAccounts = pgTable(
     name: text('name').notNull(),
     type: text('type').notNull(),
     systemRole: text('system_role'),
+    /** Whether closing a fiscal year brings the account to 0. Fixed once it has journal lines (0015). */
+    closesAtYearEnd: boolean('closes_at_year_end').notNull(),
     defaultVatCodeId: uuid('default_vat_code_id'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -171,7 +174,21 @@ export const ledgerAccounts = pgTable(
     check('ledger_accounts_type_check', sql`${t.type} in ('asset', 'liability', 'equity', 'revenue', 'expense')`),
     check(
       'ledger_accounts_system_role_check',
-      sql`${t.systemRole} is null or ${t.systemRole} in ('debtors','creditors','vat_receivable','vat_payable','vat_settlement','equity','private_deposits','private_withdrawals','transfers','suspense','payment_differences','fx_differences','vat_rounding')`,
+      sql`${t.systemRole} is null or ${t.systemRole} in ('debtors','creditors','vat_receivable','vat_payable','vat_settlement','equity','private_deposits','private_withdrawals','transfers','suspense','payment_differences','fx_differences','vat_rounding','other_reserves','shareholder_current_account','group_current_account','corporate_tax_payable','dividend_payable','dividend_tax_payable','corporate_income_tax')`,
+    ),
+    check(
+      'ledger_accounts_closes_at_year_end_check',
+      sql`case when ${t.type} in ('revenue', 'expense') then ${t.closesAtYearEnd}
+            when ${t.type} = 'equity' then ${t.systemRole} is distinct from 'equity' or not ${t.closesAtYearEnd}
+            else not ${t.closesAtYearEnd} end`,
+    ),
+    check('ledger_accounts_equity_role_check', sql`${t.type} = 'equity' or ${t.systemRole} is null or ${t.systemRole} not in ('equity', 'private_deposits', 'private_withdrawals')`),
+    check(
+      'ledger_accounts_private_limited_role_check',
+      sql`case when ${t.systemRole} = 'other_reserves' then ${t.type} = 'equity' and not ${t.closesAtYearEnd}
+            when ${t.systemRole} in ('shareholder_current_account','group_current_account','corporate_tax_payable','dividend_payable','dividend_tax_payable') then ${t.type} = 'liability'
+            when ${t.systemRole} = 'corporate_income_tax' then ${t.type} = 'expense'
+            else true end`,
     ),
     check('ledger_accounts_code_check', sql`${t.code} ~ '^[0-9A-Za-z.-]{1,10}$'`),
     check('ledger_accounts_system_role_not_archived', sql`${t.systemRole} is null or ${t.archivedAt} is null`),

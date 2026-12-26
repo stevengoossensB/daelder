@@ -1,0 +1,27 @@
+{
+  "_toelichting": {
+    "stukken": "Boekjaar 2025, verzonnen stukken, zie tests/helpers/without-vat.ts. Geen btw-aangifte, dus elk bedrag is inclusief btw.",
+    "omzet": "8000 = 3 x 50000 + 75000 - 25000 (creditfactuur) + 40000 = 240000.",
+    "kosten": "4200 = (5000 + 450) + (2000 + 420) = 7870. 4210 = 3000 (Ierland) + 1600 (USD 20,00 tegen 1,25) = 4600. 4220 = 10000 + 2100 - (1000 + 210) = 10890. 4400 = 800 + 168 = 968. 4520 = 990. 4700 = 50000 (btw verlegd) + 10500 (die btw, betaald op een losse aangifte: 21% van 50000) = 60500. 4800 = 20000 (memoriaal). Totaal 7870 + 4600 + 10890 + 968 + 990 + 60500 + 20000 = 105818.",
+    "resultaat": "240000 - 105818 = 134182.",
+    "bank": "200000 - 12100 + 150000 - 7870 - 119000 + 50000 - 3000 + 1210 - 30000 - 50000 - 10500 - 990 = 167750.",
+    "activa": "0100 = 100000 + 19000 Duitse btw = 119000, 0110 = -20000, bank 167750, debiteuren 40000 (factuur van december). Totaal 119000 - 20000 + 167750 + 40000 = 306750.",
+    "passiva": "Crediteuren 1600 (het stuk in dollars is niet betaald). Privestortingen 200000 + 968 (prive betaald) = 200968, prive-opnamen -30000. 200968 - 30000 + 134182 + 1600 = 306750.",
+    "na_afsluiting": "Eigen vermogen 200968 - 30000 + 134182 = 305150; met crediteuren 1600 weer 306750. privateCents is het saldo van de privérekeningen, debet positief: 30000 - 200968 = -170968."
+  },
+  "revenue": { "8000": 240000 },
+  "expenses": { "4200": 7870, "4210": 4600, "4220": 10890, "4400": 968, "4520": 990, "4700": 60500, "4800": 20000 },
+  "revenueTotalCents": 240000,
+  "expenseTotalCents": 105818,
+  "resultCents": 134182,
+  "balance": {
+    "assets": { "0100": 119000, "0110": -20000, "1000": 167750, "1100": 40000 },
+    "liabilities": { "1600": 1600 },
+    "privateDepositsCents": 200968,
+    "privateWithdrawalsCents": -30000,
+    "assetsCents": 306750,
+    "liabilitiesAndEquityCents": 306750
+  },
+  "equityAfterClosingCents": 305150,
+  "privateCents": -170968
+}

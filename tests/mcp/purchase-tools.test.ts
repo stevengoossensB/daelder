@@ -4,7 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { POST as uploadViaUrl } from '../../src/app/api/uploads/route';
 import { setExtractor } from '../../src/lib/extraction';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
+import { bookBankTransaction, importBankFile, listBankTransactions } from '../../src/services/bank';
 import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
+import { ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
@@ -139,6 +141,10 @@ describe('from upload to booked journal entry through MCP', () => {
     // Paid privately, then a fresh one reversed.
     const paid = await call<{ openCents: number; paid: boolean }>(client, 'register_private_payment', { id: draft.id, idempotency_key: 'mcp-private-1' });
     expect(paid).toMatchObject({ openCents: 0, paid: true });
+    // On the wrong document: taken back, and registered again.
+    const back = await call<{ openCents: number; paid: boolean }>(client, 'reverse_private_payment', { id: draft.id, date: '2026-12-01', idempotency_key: 'mcp-private-2' });
+    expect(back).toMatchObject({ openCents: 12100, paid: false });
+    expect(await call<{ paid: boolean }>(client, 'register_private_payment', { id: draft.id, idempotency_key: 'mcp-private-3' })).toMatchObject({ paid: true });
     // It has the same invoice number (B71): a warning, a refusal that names the other document, then a confirmed booking.
     expect(next.lines).toHaveLength(1);
     expect(next.warnings).toContainEqual(expect.objectContaining({ code: 'duplicate_invoice_number', purchaseDocumentId: draft.id }));
@@ -150,6 +156,21 @@ describe('from upload to booked journal entry through MCP', () => {
     const nextBooked = await call<{ id: string }>(client, 'book_purchase_document', { id: next.id, confirm_duplicate: true, idempotency_key: 'mcp-book-3' });
     const replacement = await call<{ status: string; replacesId: string }>(client, 'reverse_purchase_document', { id: nextBooked.id, date: '2026-12-01', idempotency_key: 'mcp-reverse-1' });
     expect(replacement).toMatchObject({ status: 'draft', replacesId: nextBooked.id });
+    await client.close();
+  });
+
+  it('a document whose payment is already booked as costs is refused with the bank transaction (B71)', async () => {
+    const C = await createTenant('MCP Inkoop betaald');
+    const client = await connect(C);
+    const { bankAccountId } = await importBankFile(C.ctx, { filename: 'a.csv', bytes: ingCsv('NL13TEST0123456789', [{ date: '2026-03-10', amountCents: -12100, name: 'Voorbeeld Hosting B.V.' }]) });
+    const [payment] = (await listBankTransactions(C.ctx, { bankAccountId, status: 'unprocessed' })).items;
+    await bookBankTransaction(C.ctx, { id: payment!.id, booking: { type: 'direct', ledgerAccountId: await accountId(C.administrationId, '4220'), vatCodeId: await vatCodeId(C.administrationId, 'I21') } });
+    const draft = await call<{ id: string; warnings: { code: string; bankTransactionId?: string }[] }>(client, 'upload_purchase_document', { filename: 'f.pdf', content_base64: b64(pdfBytes()), idempotency_key: 'paid-1' });
+    expect(draft.warnings).toContainEqual(expect.objectContaining({ code: 'payment_booked_directly', bankTransactionId: payment!.id }));
+    await updatePurchaseDocumentDraft(C.ctx, { id: draft.id, newSupplier: { companyName: 'Voorbeeld Hosting B.V.' } });
+    const refusal = await callError(client, 'book_purchase_document', { id: draft.id, idempotency_key: 'paid-2' });
+    expect(refusal).toContain(`banktransactie ${payment!.id}`);
+    expect(refusal).toMatch(/Vraag de gebruiker.*confirm_duplicate/);
     await client.close();
   });
 
@@ -201,6 +222,7 @@ describe('MCP tenant isolation: a token of A never reads or changes B', () => {
       ['update_purchase_document_draft', { id: b.draft, description: 'gekaapt', lines: [{ ledger_account_id: account, vat_code_id: vat, amount_cents: 1 }] }],
       ['book_purchase_document', { id: b.draft }],
       ['register_private_payment', { id: b.booked }],
+      ['reverse_private_payment', { id: b.booked, date: '2026-12-01' }],
       ['reverse_purchase_document', { id: b.booked, date: '2026-12-01' }],
     ] as const) {
       expect(await callError(client, name, { ...args, idempotency_key: `iso-${name}` })).toMatch(/not_found/);

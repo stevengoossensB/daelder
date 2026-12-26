@@ -2,12 +2,16 @@ import Link from 'next/link';
 import { Money } from '@/components/money';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ownerBooking } from '@/core/legal-form-profiles';
 import { formatEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
+import { today } from '@/core/today';
 import { allLedgerAccounts } from '@/lib/lookups';
 import type { Ctx } from '@/services/context';
 import { getJournalEntry } from '@/services/journal';
+import { getLegalFormProfile } from '@/services/legal-form';
 import type { PurchaseDocument } from '@/services/purchases';
+import { getVatPeriod } from '@/services/vat-period';
 import { ImportedBadge } from '@/components/imported-badge';
 import { isImportedPurchase } from '@/lib/imported';
 import { TitleRow } from '../../verkoop/title-row';
@@ -18,10 +22,15 @@ import { BookedActions } from './booked-actions';
 import { formatFxRateE6 } from '@/lib/fx-rate';
 
 export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: PurchaseDocument; preview: React.ReactNode }) {
-  const [entry, accounts] = await Promise.all([doc.journalEntryId ? getJournalEntry(ctx, doc.journalEntryId) : Promise.resolve(null), allLedgerAccounts(ctx, true)]);
+  const [entry, accounts, profile, vatPeriod] = await Promise.all([
+    doc.journalEntryId ? getJournalEntry(ctx, doc.journalEntryId) : Promise.resolve(null),
+    allLedgerAccounts(ctx, true),
+    getLegalFormProfile(ctx),
+    getVatPeriod(ctx),
+  ]);
+  const withVat = vatPeriod !== 'none';
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const foreign = doc.currency !== 'EUR';
-  const today = new Date().toISOString().slice(0, 10);
 
   return (
     <div className="flex max-w-7xl flex-col gap-5">
@@ -58,10 +67,10 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
               <TableRow>
                 <TableHead>Omschrijving</TableHead>
                 <TableHead className="max-md:hidden">Rekening</TableHead>
-                <TableHead className="max-md:hidden">Btw</TableHead>
+                {withVat && <TableHead className="max-md:hidden">Btw</TableHead>}
                 {foreign && <TableHead className="text-right">{doc.currency}</TableHead>}
-                <TableHead className="text-right">Bedrag (EUR)</TableHead>
-                <TableHead className="text-right">Btw (EUR)</TableHead>
+                <TableHead className="text-right">{withVat ? 'Bedrag' : 'Bedrag incl. btw'} (EUR)</TableHead>
+                {withVat && <TableHead className="text-right">Btw (EUR)</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -71,10 +80,10 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
                   <TableRow key={l.id} data-testid="purchase-line">
                     <TableCell className="whitespace-normal">{l.description}</TableCell>
                     <TableCell className="whitespace-normal max-md:hidden">{a ? `${a.code} ${a.name}` : ''}</TableCell>
-                    <TableCell className="max-md:hidden">{l.vatCode}</TableCell>
+                    {withVat && <TableCell className="max-md:hidden">{l.vatCode}</TableCell>}
                     {foreign && <TableCell className="text-right tabular-nums">{l.foreignAmountCents === null ? '' : formatEuro(l.foreignAmountCents).replace('EUR', doc.currency)}</TableCell>}
                     <TableCell className="text-right tabular-nums">{l.amountCents === null ? '' : <Money cents={l.amountCents} bare />}</TableCell>
-                    <TableCell className="text-right tabular-nums">{l.vatCents === null ? '' : <Money cents={l.vatCents} bare />}</TableCell>
+                    {withVat && <TableCell className="text-right tabular-nums">{l.vatCents === null ? '' : <Money cents={l.vatCents} bare />}</TableCell>}
                   </TableRow>
                 );
               })}
@@ -82,15 +91,15 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
           </Table>
 
           <Totals data-testid="purchase-totals">
-            <TotalRow label="Subtotaal">{doc.subtotalCents === null ? '' : <Money cents={doc.subtotalCents} bare />}</TotalRow>
-            <TotalRow label="Btw">{doc.vatCents === null ? '' : <Money cents={doc.vatCents} bare />}</TotalRow>
+            {withVat && <TotalRow label="Subtotaal">{doc.subtotalCents === null ? '' : <Money cents={doc.subtotalCents} bare />}</TotalRow>}
+            {withVat && <TotalRow label="Btw">{doc.vatCents === null ? '' : <Money cents={doc.vatCents} bare />}</TotalRow>}
             <TotalRow label="Totaal" total>{doc.totalCents === null ? '' : <Money cents={doc.totalCents} bare />}</TotalRow>
             <TotalRow label="Openstaand" testId="open-amount">{doc.paid ? 'Betaald' : <Money cents={doc.openCents ?? 0} bare />}</TotalRow>
           </Totals>
 
           <WarningList warnings={doc.warnings} />
 
-          <BookedActions id={doc.id} canPay={doc.status === 'booked' && (doc.openCents ?? 0) > 0} canReverse={doc.status === 'booked'} defaultDate={today} />
+          <BookedActions id={doc.id} canPay={ownerBooking(profile) !== null && doc.status === 'booked' && (doc.openCents ?? 0) > 0} privatePaidLabel={profile.words.privatePaid} canUndoPayment={doc.privatePaymentEntryIds.length > 0} canReverse={doc.status === 'booked'} defaultDate={today()} />
           <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href="/inkoop">Terug naar inkoop</Link></div>
         </div>
       </div>
@@ -105,7 +114,7 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
                 <TableHead>Rekening</TableHead>
                 <TableHead className="text-right">Debet (EUR)</TableHead>
                 <TableHead className="text-right">Credit (EUR)</TableHead>
-                <TableHead className="max-md:hidden">Rubriek</TableHead>
+                {withVat && <TableHead className="max-md:hidden">Rubriek</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -116,7 +125,7 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
                     <TableCell className="whitespace-normal">{a ? `${a.code} ${a.name}` : l.ledgerAccountId}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.amountCents > 0 ? <Money cents={l.amountCents} bare /> : ''}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.amountCents < 0 ? <Money cents={-l.amountCents} bare /> : ''}</TableCell>
-                    <TableCell className="max-md:hidden">{l.vatRubric ?? ''}</TableCell>
+                    {withVat && <TableCell className="max-md:hidden">{l.vatRubric ?? ''}</TableCell>}
                   </TableRow>
                 );
               })}

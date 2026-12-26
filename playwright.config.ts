@@ -5,6 +5,8 @@ import { defineConfig, devices } from '@playwright/test';
 // It never reuses a running server: that could be the production app with real bookkeeping data.
 const port = Number(process.env.E2E_PORT ?? 3200);
 const baseURL = `http://localhost:${port}`;
+/** The backup folder the e2e server reads; inside an ignored folder, so it never is the real one. */
+export const E2E_BACKUP_DIR = 'test-results/backups';
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -17,7 +19,7 @@ export default defineConfig({
   webServer: {
     command: `pnpm exec next dev -p ${port}`,
     url: `${baseURL}/login`,
-    env: { NEXT_DIST_DIR: '.next-e2e', EXTRACTION_MOCK: '1', APP_URL: baseURL },
+    env: { NEXT_DIST_DIR: '.next-e2e', EXTRACTION_MOCK: '1', APP_URL: baseURL, BACKUP_DIR: E2E_BACKUP_DIR },
     reuseExistingServer: false,
     timeout: 120_000,
   },

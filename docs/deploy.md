@@ -25,7 +25,7 @@ Met de hand komt het op hetzelfde neer:
 ```bash
 mkdir -p daelder/backups && cd daelder
 curl -fsSLO https://raw.githubusercontent.com/JelmerIJff/daelder/main/deploy/docker-compose.yml
-[ -s .env ] || docker run --rm ghcr.io/jelmerijff/daelder init > .env
+[ -s .env ] || (umask 077; docker run --rm ghcr.io/jelmerijff/daelder init > .env)
 docker compose up -d
 docker compose exec app daelder create-user --email jij@example.nl --name "Jouw Naam"
 ```
@@ -35,7 +35,7 @@ bewaar het bestand, ook bij je backups, en maak het niet opnieuw. Open de link v
 passkey. De app staat op http://localhost:3100. Een andere poort: `init http://localhost:3200`, of
 `DAELDER_URL=http://localhost:3200` bij het script.
 
-- **Bijwerken:** `docker compose pull && docker compose up -d`. Met `DAELDER_VERSION=0.2.0` in `.env` blijf je op één versie.
+- **Bijwerken:** `docker compose pull && docker compose up -d`. Met `DAELDER_VERSION=0.4.0` in `.env` blijf je op één versie.
 - **Op Linux** moet de map `backups` schrijfbaar zijn voor gebruiker 1000. Maakte Docker de map aan, dan is hij van root en
   meldt `docker compose logs backup` dat; los het op met `sudo chown 1000 backups`.
 - **De rest van deze pagina** geldt ook voor deze manier: lees `docker compose` waar `pnpm prod` staat, `.env` in plaats van
@@ -51,16 +51,58 @@ In zo'n installatie heten de instellingen `FRUGALBIRD_...` en de volumes `frugal
 De databaserollen, de database en het project `frugalbird-prod` hieronder houden de oude naam (B72 in
 [beslissingen.md](beslissingen.md)).
 
-### Vanaf andere apparaten
+### Teruggaan naar de vorige versie
 
-Passkeys werken alleen op `localhost` of via HTTPS, dus niet op `http://192.168.x.x`. Zet een reverse proxy met HTTPS op
-dezelfde computer die doorstuurt naar `127.0.0.1:3100`, en maak `.env` met het adres dat je in de browser opent:
+Vanaf versie 0.3.0 maakt de app vlak voor een databasewijziging zelf een backup in `backups/`, en alleen dan. Lukt dat niet,
+dan gaat de update door en toont het dashboard een waarschuwing. De laatste backup van voor een wijziging blijft altijd staan,
+hoeveel nieuwere er ook zijn. Zo ga je terug; alles wat je na de update hebt ingevoerd, ben je dan kwijt.
+
+Zoek de backup van voor de update. In het `manifest.json` staat `beforeMigration`:
 
 ```bash
-[ -s .env ] || docker run --rm ghcr.io/jelmerijff/daelder init https://boeken.example.nl > .env
+grep -l beforeMigration backups/*/manifest.json
 ```
 
-De proxy moet de oorspronkelijke `Host` doorgeven. Caddy doet dat vanzelf:
+Kopieer die map naar een andere schijf. Zet daarna in `.env` de versie die je had, bijvoorbeeld `DAELDER_VERSION=0.2.0`
+(`FRUGALBIRD_VERSION=0.1.0` bij een installatie als Frugalbird). Volg dan
+[Terugzetten na verlies van de database](#terugzetten-na-verlies-van-de-database) met die backup. Een oudere versie op een nieuwere
+database zetten zonder de backup terug te zetten kan niet.
+
+### Vanaf andere apparaten en op internet
+
+Passkeys werken alleen op `localhost` of via HTTPS, dus niet op `http://192.168.x.x`. Gebruik op internet versie 0.3.0 of
+nieuwer: eerdere versies zijn daar niet voor gemaakt. Lees eerst [wat je zelf moet doen](#wat-je-zelf-moet-doen).
+
+**Met de ingebouwde Caddy (nieuwe installatie).** Het domein moet al naar je server wijzen en poort 80 en 443 moeten open
+staan. Het certificaat komt vanzelf en wordt vanzelf verlengd.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/JelmerIJff/daelder/main/install.sh | DAELDER_DOMAIN=boeken.example.nl sh
+```
+
+Zonder `DAELDER_DOMAIN` vraagt het script of je de app alleen op deze computer of op een domein wilt gebruiken.
+
+**Met de ingebouwde Caddy (bestaande installatie).** Zet in `.env`:
+
+```
+APP_URL=https://boeken.example.nl
+COMPOSE_PROFILES=https
+DAELDER_DOMAIN=boeken.example.nl
+```
+
+Haal het nieuwe [docker-compose.yml](../deploy/docker-compose.yml) op en start met `docker compose up -d`. Heb je Daelder als
+Frugalbird geïnstalleerd, houd dan je eigen Compose-bestand en neem alleen `caddy`, de twee volumes `caddy_...` en
+`TRUSTED_PROXIES` over. Je adres verandert, dus je passkeys werken niet meer: zie hieronder.
+
+**Met je eigen reverse proxy.** Laat hem doorsturen naar `127.0.0.1:3100` en maak `.env` met het adres dat je in de browser
+opent:
+
+```bash
+[ -s .env ] || (umask 077; docker run --rm ghcr.io/jelmerijff/daelder init https://boeken.example.nl > .env)
+```
+
+De proxy moet de oorspronkelijke `Host` doorgeven en het adres van de bezoeker achteraan `X-Forwarded-For` zetten. Caddy doet
+dat vanzelf:
 
 ```
 boeken.example.nl {
@@ -68,11 +110,60 @@ boeken.example.nl {
 }
 ```
 
-Verander je het adres later (`APP_URL`), dan werken je passkeys niet meer. Draai dan `create-user` opnieuw met hetzelfde
-e-mailadres en zonder `--administration`; je krijgt een nieuwe registratielink voor dezelfde gebruiker.
+nginx doet het niet vanzelf: zonder deze regels geeft hij een `X-Forwarded-For` van de bezoeker ongewijzigd door, en kan die
+zich als elk adres voordoen.
 
-Houd de app bij voorkeur binnen je eigen netwerk of VPN. Inloggen, opslaan en de MCP-metadata zijn achter Caddy
-geprobeerd, maar de app is niet beoordeeld op gebruik op het open internet.
+```
+location / {
+  proxy_pass http://127.0.0.1:3100;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  client_max_body_size 25m;
+}
+```
+
+Vertel de app daarna in `.env` welke proxy hij mag geloven, en voer `docker compose up -d` uit:
+
+| De proxy draait | `TRUSTED_PROXIES` |
+|---|---|
+| op dezelfde computer, buiten Docker | `gateway` |
+| als container in hetzelfde netwerk | de naam van de container, bijvoorbeeld `caddy` |
+| op een andere computer | zijn IP-adres, of een reeks als `10.0.0.0/24` |
+
+Meer dan één mag, gescheiden door een komma. Zonder deze instelling werkt alles, maar lijken alle bezoekers van één adres te
+komen: ze delen dan de limieten hieronder, en één bezoeker die heel veel verzoeken stuurt kan het inloggen voor iedereen
+blokkeren. Stel dit dus in voordat je het adres aan anderen geeft. Het dashboard zegt welke waarde je nodig hebt. Zet er nooit een adres in dat geen
+proxy van jou is: die kan zich dan als iedere bezoeker voordoen.
+
+**Een ander adres.** Verander je `APP_URL`, dan werken je passkeys en MCP-koppelingen niet meer. Draai `create-user` opnieuw met
+hetzelfde e-mailadres en zonder `--administration`; je krijgt een nieuwe registratielink voor dezelfde gebruiker.
+
+#### Wat de app doet
+
+- Inloggen kan alleen met een passkey, en een nieuwe gebruiker maak je op de server. Er is geen openbare aanmelding.
+- Een sessie duurt hooguit 7 dagen. Voor het toevoegen of verwijderen van een passkey vraagt de app je passkey opnieuw als je
+  langer dan 10 minuten geleden inlogde, en ook als je een app via MCP koppelt. Onder **Mijn toegang** zie je je passkeys, sessies en gekoppelde apps en trek je ze in.
+- Er zijn limieten per bezoeker of gebruiker op inloggen, registratielinks, `/mcp`, uploaden en het uitlezen van bonnen
+  (300 per uur en 1000 per dag per administratie). Ze staan in het geheugen en beginnen na een herstart opnieuw.
+- Elk antwoord heeft beveiligingsheaders. Met https hoort daar HSTS bij: browsers openen dit adres dan een jaar lang alleen via
+  https. Subdomeinen vallen er niet onder.
+
+#### Wat je zelf moet doen
+
+- **Bijwerken.** Er is geen automatische update. Volg de releases op GitHub (Watch, Custom, Releases) en werk ook het
+  besturingssysteem en Docker bij.
+- **Firewall.** Laat alleen 80, 443 en je eigen toegang tot de server open. Docker zet poorten open buiten `ufw` om; daarom
+  luistert de app zelf alleen op `127.0.0.1`. Laat dat zo.
+- **Versleutelde schijf.** Daelder versleutelt de database, documenten en backups niet.
+- **Andere gebruikers van de computer.** Hebben anderen er een account, sluit dan de map af: `chmod 700` op de map waar
+  `.env` en `backups/` in staan.
+- **Een backup buiten de server.** Kopieer `backups/` en `.env` naar een andere plek, en zet er af en toe een terug om te
+  controleren of het werkt.
+- **Een limiet bij de AI-provider.** Laat je bonnen uitlezen, stel dan bij de provider een maximumbedrag per maand in.
+- **Toegang tot de server.** Wie daar in kan, kan bij alle boekingen en kan een registratielink maken.
+
+Heb je de app alleen zelf nodig, dan is een VPN zoals WireGuard of Tailscale veiliger dan een openbaar adres. Wat is
+nagekeken en door wie staat in [SECURITY.md](../SECURITY.md).
 
 ## Zelf bouwen
 
@@ -124,7 +215,8 @@ git pull
 pnpm prod up -d --build
 ```
 
-Nieuwe migraties draaien bij het starten van de app.
+Nieuwe migraties draaien bij het starten van de app, na een backup van de oude stand. Bij veel documenten duurt die eerste
+start langer. [Teruggaan](#teruggaan-naar-de-vorige-versie) kan ook.
 
 ## Stoppen en logs
 
@@ -146,7 +238,8 @@ Gebruik nooit `pnpm prod down -v`: `-v` verwijdert de database- en documentvolum
 | `frugalbird_backup` | `pg_dump` (alleen lezen, BYPASSRLS) | nee |
 
 Het startscript haalt de superuser-, owner- en backup-URL uit de omgeving voordat de server
-start. De server weigert te starten als de app-rol superuser is, BYPASSRLS heeft of eigenaar
+start. Dat voorkomt vergissingen, het is geen harde grens: ze staan wel in de instellingen van de container, en wie eigen code
+in de container kan uitvoeren kan ze vinden. De server weigert te starten als de app-rol superuser is, BYPASSRLS heeft of eigenaar
 is van een tabel.
 
 ## Environment-variabelen (`.env.prod`)
@@ -158,6 +251,8 @@ is van een tabel.
 | `POSTGRES_PASSWORD` | wachtwoord van de superuser in de `db`-container |
 | `DATABASE_SUPERUSER_URL`, `DATABASE_OWNER_URL`, `DATABASE_APP_URL`, `DATABASE_AUTH_URL`, `DATABASE_BACKUP_URL` | de vijf rollen; host `db` |
 | `BETTER_AUTH_SECRET` | sessies en tokens; wijzigen logt iedereen uit |
+| `TRUSTED_PROXIES` | proxy's waarvan de app het adres van de bezoeker gelooft; zie [hierboven](#vanaf-andere-apparaten-en-op-internet) |
+| `DAELDER_DOMAIN`, `COMPOSE_PROFILES=https` | alleen bij het kant-en-klare image: Caddy met een certificaat voor dit domein |
 | `BACKUP_EVERY_HOURS` | interval van de backupservice (standaard 24) |
 | `BACKUP_KEEP` | aantal backups dat blijft staan (standaard 30) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | bon-extractie (optioneel) |
@@ -171,7 +266,7 @@ app zichzelf bereikt voor de tokencontrole van MCP; `APP_URL` werkt binnen de co
 ## Backups
 
 De service `backup` maakt een backup bij de start en daarna elke `BACKUP_EVERY_HOURS` uur. Hij
-houdt de nieuwste `BACKUP_KEEP` backups. Een backup is een map
+houdt de nieuwste `BACKUP_KEEP` backups, en altijd de laatste van voor een update van de database. Een backup is een map
 `daelder-<datum>T<tijd>Z` (vóór versie 0.2.0 `frugalbird-<datum>T<tijd>Z`) met:
 
 - `database.dump`: `pg_dump --format=custom` onder de backup-rol;
@@ -179,7 +274,7 @@ houdt de nieuwste `BACKUP_KEEP` backups. Een backup is een map
 - `manifest.json`: datum en sha256 van de dump en van elk document, en onder `missing` de documenten die ontbreken.
 
 Een document dat niet te lezen is of niet bij zijn sha256 past, houdt de backup niet tegen: de rest wordt
-bewaard en het logboek noemt het document (`pnpm prod logs backup`). Zet het bestand terug in de opslag,
+bewaard, het dashboard toont een melding en het logboek noemt het document (`pnpm prod logs backup`). Zet het bestand terug in de opslag,
 bijvoorbeeld uit een oudere backup. De nieuwste backup waarin alle documenten zitten, blijft altijd staan.
 
 Dump en documentenlijst komen uit één snapshot. Een backup die halverwege stopt, krijgt nooit
@@ -279,7 +374,8 @@ claude mcp add --transport http daelder http://localhost:3100/mcp
 ```
 
 Connectors in claude.ai en de Claude-apps worden vanaf de servers van Anthropic aangeroepen en
-kunnen `localhost` niet bereiken. Daarvoor is een publiek HTTPS-adres nodig, en daarop is de app niet beoordeeld.
+kunnen `localhost` niet bereiken. Daarvoor is een [HTTPS-adres op internet](#vanaf-andere-apparaten-en-op-internet) nodig:
+de connector is dan `https://boeken.example.nl/mcp`.
 
 ## Image
 
@@ -289,6 +385,16 @@ pdf's, de Postgres 18-client voor `pg_dump` en `pg_restore`, en de gebundelde sc
 `fixtures/`, `tests/` en `.env*` gaan niet mee in de build-context (`.dockerignore`).
 
 ### Een versie uitbrengen
+
+Maak eerst de testinstallatie van de nieuwe versie, nadat je het versienummer in `package.json` hebt verhoogd:
+
+```bash
+pnpm release-fixture
+```
+
+Dat schrijft `tests/fixtures/releases/<versie>`: een verzonnen boekhouding, gemaakt met de code van die versie. Elke latere
+versie test daarmee haar update; zonder dit bestand faalt `pnpm test`. `pnpm test:docker` test de updates met de echte
+images en de installatie met HTTPS. De release notes noemen wat een gebruiker merkt.
 
 Een tag `v1.2.3` start [release.yml](../.github/workflows/release.yml). Die bouwt het image voor amd64 en arm64 en zet het
 op `ghcr.io/jelmerijff/daelder` als `1.2.3`, `1.2` en `latest`, en ook op `ghcr.io/jelmerijff/frugalbird` voor bestaande installaties. Na de allereerste keer moet het package op GitHub

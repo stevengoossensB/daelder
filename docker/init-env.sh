@@ -25,6 +25,9 @@ DATABASE_APP_URL=postgres://frugalbird_app:$app@db:5432/frugalbird
 DATABASE_AUTH_URL=postgres://frugalbird_auth:$auth@db:5432/frugalbird
 DATABASE_BACKUP_URL=postgres://frugalbird_backup:$backup@db:5432/frugalbird
 BETTER_AUTH_SECRET=$session
+# Is there a reverse proxy in front? Name its address here (or "gateway" for a proxy on this computer), so that
+# visitors are told apart. See docs/deploy.md.
+#TRUSTED_PROXIES=gateway
 BACKUP_KEEP=30
 BACKUP_EVERY_HOURS=24
 # Reading receipts (optional): each uploaded purchase document is then sent to this provider.

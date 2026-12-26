@@ -1,11 +1,5 @@
-import { getAuth } from '@/lib/auth';
+import { handleAuthRequest } from '@/lib/auth-http';
 
 export const dynamic = 'force-dynamic';
 
-export function GET(request: Request): Promise<Response> {
-  return getAuth().handler(request);
-}
-
-export function POST(request: Request): Promise<Response> {
-  return getAuth().handler(request);
-}
+export { handleAuthRequest as GET, handleAuthRequest as POST };

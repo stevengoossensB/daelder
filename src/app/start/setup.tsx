@@ -4,10 +4,12 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Field, FormError } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
+import { Choice } from '@/components/ui/choice';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { BOOKKEEPING_COUNTRIES, type BookkeepingCountry, COUNTRY_NAMES } from '@/core/countries';
 import { BELGIAN_SUPPORTED_LEGAL_FORMS, isSupportedLegalForm, legalFormsOf, SUPPORTED_LEGAL_FORMS } from '@/core/legal-forms';
+import type { VatPeriod } from '@/core/vat-period';
 import type { ErrorDetail } from '@/lib/action';
 import { parseCompanyIdentifiers } from '@/lib/company-input';
 import { AUTH_TITLE, AuthColumn } from '../login/auth-column';
@@ -22,6 +24,11 @@ const TITLES: Record<Step, string> = {
 };
 
 const PRIMARY = 'h-14 px-7 text-lg';
+
+const VAT_CHOICES = [
+  { value: 'quarter', label: 'Ja, per kwartaal' },
+  { value: 'none', label: 'Nee' },
+] as const;
 
 export function Setup({ initial }: { initial: SetupValues }) {
   const router = useRouter();
@@ -64,12 +71,12 @@ export function Setup({ initial }: { initial: SetupValues }) {
 
   /** The legal forms differ per country, so the choice starts again at the first that works there. */
   function chooseCountry(country: BookkeepingCountry) {
-    setV((p) => ({ ...p, country, legalForm: country === 'BE' ? BELGIAN_SUPPORTED_LEGAL_FORMS[0] : SUPPORTED_LEGAL_FORMS[0] }));
+    setV((p) => ({ ...p, country, vatPeriod: 'quarter', legalForm: country === 'BE' ? BELGIAN_SUPPORTED_LEGAL_FORMS[0] : SUPPORTED_LEGAL_FORMS[0] }));
   }
 
   function submitDetails() {
     if (v.name.trim() === '') return refuse('name', 'Vul een naam in.');
-    const parsed = parseCompanyIdentifiers(v, v.country);
+    const parsed = parseCompanyIdentifiers(v.vatPeriod === 'none' ? { ...v, vatId: '' } : v, v.country);
     if (!parsed.ok) return refuse(parsed.field, parsed.error);
     goTo(3);
   }
@@ -138,7 +145,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
                 const supported = isSupportedLegalForm(form.id, v.country);
                 return (
                   <label key={form.id} className="group flex items-start gap-3 border-b px-2 py-3 has-checked:bg-mark has-checked:text-mark-foreground has-enabled:cursor-pointer">
-                    <input
+                    <Choice
                       type="radio"
                       name="legalForm"
                       value={form.id}
@@ -165,7 +172,47 @@ export function Setup({ initial }: { initial: SetupValues }) {
             {belgian ? (
               <p className="text-sm">In België werkt Daelder voor een vennootschap en een eenmanszaak met een boekjaar dat gelijkloopt met het kalenderjaar. De vrijstellingsregeling voor kleine ondernemingen wordt niet ondersteund.</p>
             ) : (
-              <p className="text-sm">Daelder werkt nu voor de eenmanszaak met btw-aangifte per kwartaal. De kleineondernemersregeling (KOR) wordt niet ondersteund.</p>
+              <>
+                <fieldset className="w-full border-t border-rule dark:[color-scheme:dark]">
+                  <legend className="float-left w-full px-2 py-3 font-semibold">Doet deze onderneming btw-aangifte?</legend>
+                  {VAT_CHOICES.map((choice) => (
+                    <label key={choice.value} className="clear-left flex cursor-pointer items-center gap-3 border-b px-2 py-3 has-checked:bg-mark has-checked:text-mark-foreground">
+                      <Choice
+                        type="radio"
+                        name="vatPeriod"
+                        value={choice.value}
+                        checked={v.vatPeriod === choice.value}
+                        onChange={() => setV((p) => ({ ...p, vatPeriod: choice.value }))}
+                        aria-describedby={choice.value === 'none' && v.vatPeriod === 'none' ? 'without-vat-hint' : undefined}
+                        className="size-4 shrink-0 has-checked:accent-mark-foreground"
+                      />
+                      {choice.label}
+                    </label>
+                  ))}
+                </fieldset>
+                {v.vatPeriod === 'none' && (
+                  <p id="without-vat-hint" className="text-sm">
+                    Btw op je inkopen hoort dan bij de kosten en je facturen hebben geen btw. Deze keuze ligt vast na de eerste boeking. Daelder beoordeelt niet of je btw-plichtig bent.
+                  </p>
+                )}
+                {v.legalForm === 'private_limited' && (
+                  <div className="flex flex-col gap-2 text-sm" data-testid="private-limited-limits">
+                    <p className="font-semibold">Dit kan niet met een bv in Daelder:</p>
+                    <ul className="list-disc pl-5">
+                      <li>een fiscale eenheid voor de btw</li>
+                      <li>een gebroken of verlengd boekjaar; het boekjaar is het kalenderjaar</li>
+                      <li>btw-aangifte per maand</li>
+                    </ul>
+                    <p>
+                      Buiten Daelder doe je de salarisadministratie, de aangiften vennootschapsbelasting, dividendbelasting en loonheffingen, en het opstellen en deponeren van de jaarrekening.
+                    </p>
+                    <p>Elke bv is een eigen administratie. Een holding en een werkmaatschappij zijn er dus twee.</p>
+                  </div>
+                )}
+                <p className="text-sm">
+                  Daelder werkt voor de eenmanszaak en de bv. De kleineondernemersregeling (KOR) wordt niet ondersteund; gebruik je die, dan is &quot;Nee&quot; daarvoor geen oplossing.
+                </p>
+              </>
             )}
           </>
         )}
@@ -180,7 +227,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
               ) : (
                 <Field label="KVK-nummer" htmlFor="kvkNumber"><Input {...input('kvkNumber')} inputMode="numeric" /></Field>
               )}
-              <Field label={belgian ? 'Btw-nummer' : 'Btw-id'} htmlFor="vatId"><Input {...input('vatId')} /></Field>
+              {v.vatPeriod !== 'none' && <Field label={belgian ? 'Btw-nummer' : 'Btw-id'} htmlFor="vatId"><Input {...input('vatId')} /></Field>}
               <Field label="Adres" htmlFor="addressLine1"><Input {...input('addressLine1')} maxLength={200} autoComplete="street-address" /></Field>
               <Field label="Postcode" htmlFor="postalCode"><Input {...input('postalCode')} maxLength={20} autoComplete="postal-code" /></Field>
               <Field label="Plaats" htmlFor="city"><Input {...input('city')} maxLength={100} autoComplete="address-level2" /></Field>
@@ -192,7 +239,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
 
         {step === 3 && belgian && (
           <Field label="Btw-aangifte" htmlFor="vatPeriod" className="text-sm">
-            <NativeSelect id="vatPeriod" name="vatPeriod" value={v.vatPeriod} onChange={(e) => setV((p) => ({ ...p, vatPeriod: e.target.value }))} className="max-w-56">
+            <NativeSelect id="vatPeriod" name="vatPeriod" value={v.vatPeriod} onChange={(e) => setV((p) => ({ ...p, vatPeriod: e.target.value as VatPeriod }))} className="max-w-56">
               <option value="quarter">Per kwartaal</option>
               <option value="month">Per maand</option>
             </NativeSelect>

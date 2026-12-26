@@ -5,14 +5,16 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Money } from '@/components/money';
+import { type SearchParams, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
 import { listProducts } from '@/services/products';
 
 export const metadata: Metadata = { title: 'Producten' };
 
-export default async function ProductenPage() {
+export default async function ProductenPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const cursor = uuidParam(await searchParams);
   const ctx = await requireSessionCtx();
-  const { items } = await listProducts(ctx, { includeArchived: true });
+  const { items, nextCursor } = await listProducts(ctx, { includeArchived: true, cursor });
   return (
     <div className="flex max-w-4xl flex-col">
       <PageHeader title="Producten" description="Producten en diensten die je op facturen zet." actions={<Button nativeButton={false} render={<Link href="/producten/nieuw" />}>Nieuw product</Button>} />
@@ -35,6 +37,7 @@ export default async function ProductenPage() {
           ))}
         </TableBody>
       </Table>
+      {nextCursor && <div className="mt-4"><Button variant="outline" nativeButton={false} render={<Link href={`/producten?cursor=${nextCursor}`} />}>Volgende pagina</Button></div>}
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { type BookkeepingCountry } from '@/core/countries';
-import { formatEuro, parseEuro } from '@/core/money';
+import { formatEuro, parseEuro, sumCents } from '@/core/money';
 import { purchaseTotals, toEuroCents } from '@/core/purchase';
 import { vatCodeMap } from '@/core/vat';
 import type { ErrorDetail } from '@/lib/action';
@@ -45,6 +45,7 @@ export function ReviewEditor({
   contacts: initialContacts,
   accounts,
   vatCodes,
+  withVat,
   preview,
 }: {
   country: BookkeepingCountry;
@@ -52,6 +53,8 @@ export function ReviewEditor({
   contacts: ContactOption[];
   accounts: LedgerAccount[];
   vatCodes: VatCode[];
+  /** False without VAT returns: no VAT codes, and the line amounts include VAT. */
+  withVat: boolean;
   preview: React.ReactNode;
 }) {
   const router = useRouter();
@@ -111,6 +114,10 @@ export function ReviewEditor({
         const code = codeById.get(l.vatCodeId);
         const entered = parseEuro(l.amount);
         const euro = foreign ? (fxRateE6 ? toEuroCents(entered, fxRateE6) : null) : entered;
+        if (!withVat) {
+          if (euro === null) complete = false;
+          return euro;
+        }
         if (!code || euro === null) {
           complete = false;
           return null;
@@ -124,12 +131,16 @@ export function ReviewEditor({
       }
     });
     if (!complete) return { totals: null, lineAmounts: amounts };
+    if (!withVat) {
+      const total = sumCents(amounts.filter((a) => a !== null));
+      return { totals: { subtotalCents: total, vatCents: 0, totalCents: total }, lineAmounts: amounts };
+    }
     try {
       return { totals: purchaseTotals(priced, defs), lineAmounts: amounts };
     } catch {
       return { totals: null, lineAmounts: amounts };
     }
-  }, [lines, defs, codeById, foreign, fxRateE6]);
+  }, [lines, defs, codeById, foreign, fxRateE6, withVat]);
 
   const values = (): PurchaseDraftValues => ({
     contactId,
@@ -144,6 +155,12 @@ export function ReviewEditor({
     lines,
   });
   const setLine = (i: number, patch: Partial<PurchaseLineValues>) => editLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+
+  /** A code without VAT on the document disables the VAT field, so what was in it goes too. */
+  function pickVatCode(i: number, id: string) {
+    const code = codeById.get(id);
+    setLine(i, code && code.mechanism !== 'charged' ? { vatCodeId: id, vat: '' } : { vatCodeId: id });
+  }
 
   function addLine() {
     const last = lines.at(-1);
@@ -172,7 +189,7 @@ export function ReviewEditor({
         return;
       }
       if (!r.data.lines) return;
-      if (linesEdited.current) setSaved('Leverancier gekozen. Je eigen regels zijn behouden; controleer de kostenrekening en de btw-code.');
+      if (linesEdited.current) setSaved(`Leverancier gekozen. Je eigen regels zijn behouden; controleer de kostenrekening${withVat ? ' en de btw-code' : ''}.`);
       else setLines(r.data.lines);
     });
   }
@@ -256,6 +273,7 @@ export function ReviewEditor({
 
   const ext = doc.extraction;
   const amountOf = (cents: number) => <Money cents={cents} bare />;
+  const amountLabel = withVat ? 'Bedrag excl. btw' : 'Bedrag incl. btw';
 
   return (
     <div className="flex max-w-7xl flex-col gap-5">
@@ -337,16 +355,16 @@ export function ReviewEditor({
             <Table data-testid="purchase-lines" className="block @3xl/form:table @3xl/form:table-fixed">
               <TableHeader className="hidden @3xl/form:table-header-group">
                 <TableRow>
-                  <TableHead className="w-[27%] px-1">Omschrijving</TableHead>
-                  <TableHead className="w-[22%] px-1">Kostenrekening</TableHead>
-                  <TableHead className="w-[18%] px-1">Btw-code</TableHead>
-                  <TableHead className="w-[14%] px-1 text-end whitespace-normal">Bedrag excl. btw{foreign ? ` (${currency})` : ' (EUR)'}</TableHead>
-                  <TableHead className="w-[13%] px-1 text-end">Btw (EUR)</TableHead>
+                  <TableHead className={`px-1 ${withVat ? 'w-[27%]' : 'w-[42%]'}`}>Omschrijving</TableHead>
+                  <TableHead className={`px-1 ${withVat ? 'w-[22%]' : 'w-[34%]'}`}>Kostenrekening</TableHead>
+                  {withVat && <TableHead className="w-[18%] px-1">Btw-code</TableHead>}
+                  <TableHead className={`px-1 text-end whitespace-normal ${withVat ? 'w-[14%]' : 'w-[18%]'}`}>{amountLabel}{foreign ? ` (${currency})` : ' (EUR)'}</TableHead>
+                  {withVat && <TableHead className="w-[13%] px-1 text-end">Btw (EUR)</TableHead>}
                   <TableHead className="w-[6%] px-0"><span className="sr-only">Verwijderen</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody className="block @3xl/form:table-row-group">
-                {lines.length === 0 && <TableRow className="block @3xl/form:table-row"><TableCell colSpan={6} className={`${cell} py-3 text-muted-foreground`}>Nog geen regels.</TableCell></TableRow>}
+                {lines.length === 0 && <TableRow className="block @3xl/form:table-row"><TableCell colSpan={withVat ? 6 : 4} className={`${cell} py-3 text-muted-foreground`}>Nog geen regels.</TableCell></TableRow>}
                 {lines.map((l, i) => {
                   const n = i + 1;
                   const code = codeById.get(l.vatCodeId);
@@ -363,30 +381,34 @@ export function ReviewEditor({
                           {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
                         </NativeSelect>
                       </TableCell>
-                      <TableCell className={`${cell} col-span-3 @md/form:col-span-2`}>
-                        <Label htmlFor={`line-${i}-vat`} className={lineLabel}>Btw-code<span className="sr-only"> regel {n}</span></Label>
-                        <NativeSelect id={`line-${i}-vat`} className={hairline} value={l.vatCodeId} onChange={(e) => setLine(i, { vatCodeId: e.target.value })}>
-                          {!vatCodes.some((c) => c.id === l.vatCodeId) && <option value={l.vatCodeId}>Kies een btw-code</option>}
-                          {vatCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-                        </NativeSelect>
-                      </TableCell>
-                      <TableCell className={cell}>
-                        <Label htmlFor={`line-${i}-amount`} className={lineLabel}>Bedrag excl. btw<span className="sr-only"> regel {n}</span></Label>
+                      {withVat && (
+                        <TableCell className={`${cell} col-span-3 @md/form:col-span-2`}>
+                          <Label htmlFor={`line-${i}-vat`} className={lineLabel}>Btw-code<span className="sr-only"> regel {n}</span></Label>
+                          <NativeSelect id={`line-${i}-vat`} className={hairline} value={l.vatCodeId} onChange={(e) => pickVatCode(i, e.target.value)}>
+                            {!vatCodes.some((c) => c.id === l.vatCodeId) && <option value={l.vatCodeId}>Kies een btw-code</option>}
+                            {vatCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+                          </NativeSelect>
+                        </TableCell>
+                      )}
+                      <TableCell className={withVat ? cell : `${cell} col-span-2`}>
+                        <Label htmlFor={`line-${i}-amount`} className={lineLabel}>{amountLabel}<span className="sr-only"> regel {n}</span></Label>
                         <Input id={`line-${i}-amount`} value={l.amount} onChange={(e) => setLine(i, { amount: e.target.value })} inputMode="decimal" placeholder="0,00" className={`${hairline} text-right tabular-nums`} />
                         {foreign && lineAmounts[i] != null && <p className="mt-1 text-right text-xs text-muted-foreground tabular-nums">{formatEuro(lineAmounts[i])}</p>}
                       </TableCell>
-                      <TableCell className={cell}>
-                        <Label htmlFor={`line-${i}-vatamount`} className={lineLabel}>Btw-bedrag<span className="sr-only"> regel {n}</span></Label>
-                        <Input
-                          id={`line-${i}-vatamount`}
-                          value={l.vat}
-                          onChange={(e) => setLine(i, { vat: e.target.value })}
-                          inputMode="decimal"
-                          placeholder="berekend"
-                          disabled={!!code && code.mechanism !== 'charged'}
-                          className={`${hairline} text-right tabular-nums`}
-                        />
-                      </TableCell>
+                      {withVat && (
+                        <TableCell className={cell}>
+                          <Label htmlFor={`line-${i}-vatamount`} className={lineLabel}>Btw-bedrag<span className="sr-only"> regel {n}</span></Label>
+                          <Input
+                            id={`line-${i}-vatamount`}
+                            value={l.vat}
+                            onChange={(e) => setLine(i, { vat: e.target.value })}
+                            inputMode="decimal"
+                            placeholder="berekend"
+                            disabled={!!code && code.mechanism !== 'charged'}
+                            className={`${hairline} text-right tabular-nums`}
+                          />
+                        </TableCell>
+                      )}
                       <TableCell className={`${cell} self-end @3xl/form:pr-0`}>
                         <Button type="button" variant="ghost" size="icon" className="text-muted-foreground @3xl/form:w-full" aria-label={`Regel ${n} verwijderen`} onClick={() => editLines((p) => p.filter((_, j) => j !== i))}><CloseIcon className="size-4" /></Button>
                       </TableCell>
@@ -398,8 +420,8 @@ export function ReviewEditor({
             <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
               <Button type="button" variant="link" className="px-0 no-underline hover:underline" onClick={addLine}><PlusIcon /> Regel toevoegen</Button>
               <Totals data-testid="purchase-totals">
-                <TotalRow label="Subtotaal" testId="total-subtotal">{totals ? amountOf(totals.subtotalCents) : ''}</TotalRow>
-                <TotalRow label="Btw" testId="total-vat">{totals ? amountOf(totals.vatCents) : ''}</TotalRow>
+                {withVat && <TotalRow label="Subtotaal" testId="total-subtotal">{totals ? amountOf(totals.subtotalCents) : ''}</TotalRow>}
+                {withVat && <TotalRow label="Btw" testId="total-vat">{totals ? amountOf(totals.vatCents) : ''}</TotalRow>}
                 <TotalRow label="Totaal" total testId="total-total">{totals ? amountOf(totals.totalCents) : ''}</TotalRow>
               </Totals>
             </div>
@@ -413,8 +435,8 @@ export function ReviewEditor({
             <Alert data-testid="confirm-duplicate" role="alert">
               <AlertDescription className="flex flex-col gap-3">
                 <p className="font-semibold">Deze factuur lijkt al geboekt. Er is nu niets geboekt.</p>
-                {duplicate.warnings.map((w) => <WarningText key={w.purchaseDocumentId} warning={w} />)}
-                <p>Boek hem alleen als het echt een andere factuur is; anders tellen de kosten en de btw dubbel.</p>
+                {duplicate.warnings.map((w) => <WarningText key={w.purchaseDocumentId ?? w.bankTransactionId} warning={w} />)}
+                <p>Boek hem alleen als het echt iets anders is, of als hierboven staat dat je hem toch moet boeken; anders tellen de kosten{withVat ? ' en de btw' : ''} dubbel.</p>
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
                   <Button type="button" variant="outline" onClick={() => book(true)} disabled={pending}>Toch boeken</Button>
                   <Button type="button" variant="link" onClick={() => setDuplicate(null)}>Annuleren</Button>

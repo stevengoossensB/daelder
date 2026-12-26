@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { dateParam, numberParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
 import { listOpenItems } from '@/services/reports';
 import { DateInput, FilterField, FilterForm, Money, NextPageLink, ReportHeader, formatDateNl, param, qs } from '../shared';
@@ -12,14 +13,14 @@ export const metadata: Metadata = { title: 'Openstaande posten' };
 export default async function OpenItemsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
-  const datum = param(sp, 'datum');
+  const datum = dateParam(sp, 'datum');
   const soort = param(sp, 'soort');
   const kind = soort === 'debiteuren' ? 'receivable' : soort === 'crediteuren' ? 'payable' : 'all';
-  const cursor = param(sp, 'cursor');
+  const cursor = numberParam(sp);
   const r = await listOpenItems(ctx, {
     kind,
-    ...(datum && /^\d{4}-\d{2}-\d{2}$/.test(datum) ? { date: datum } : {}),
-    ...(cursor && /^\d+$/.test(cursor) ? { cursor } : {}),
+    ...(datum ? { date: datum } : {}),
+    ...(cursor ? { cursor } : {}),
   });
   const documentLink = (i: (typeof r.items)[number]) => (
     <Link className="underline-offset-4 hover:underline" href={i.kind === 'sales_invoice' ? `/verkoop/${i.documentId}` : `/inkoop/${i.documentId}`}>

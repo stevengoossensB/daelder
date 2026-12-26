@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { appPool } from './pools';
 import * as schema from './schema/public';
+import { withPlace } from './turns';
 import { type Tx } from './types';
 
 export type MembershipRole = 'owner' | 'viewer';
@@ -53,24 +54,28 @@ export async function withAdministration<T>(
 ): Promise<T> {
   await ensureSafeRole();
   if (!/^[0-9a-f-]{36}$/i.test(ctx.administrationId)) throw new NoMembershipError();
-  return db().transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('app.user_id', ${ctx.userId}, true), set_config('app.administration_id', ${ctx.administrationId}, true)`,
-    );
-    const m = await tx.execute<{ role: MembershipRole }>(
-      sql`select role from memberships where administration_id = app.current_administration_id() and user_id = app.current_user_id()`,
-    );
-    const role = m.rows[0]?.role;
-    if (!role) throw new NoMembershipError();
-    return fn(tx, { role });
-  });
+  return withPlace(ctx, () =>
+    db().transaction(async (tx) => {
+      await tx.execute(
+        sql`select set_config('app.user_id', ${ctx.userId}, true), set_config('app.administration_id', ${ctx.administrationId}, true)`,
+      );
+      const m = await tx.execute<{ role: MembershipRole }>(
+        sql`select role from memberships where administration_id = app.current_administration_id() and user_id = app.current_user_id()`,
+      );
+      const role = m.rows[0]?.role;
+      if (!role) throw new NoMembershipError();
+      return fn(tx, { role });
+    }),
+  );
 }
 
 /** A transaction with only the user set: for listing the user's own administrations. */
 export async function withUser<T>(userId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   await ensureSafeRole();
-  return db().transaction(async (tx) => {
-    await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
-    return fn(tx);
-  });
+  return withPlace({ userId }, () =>
+    db().transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+      return fn(tx);
+    }),
+  );
 }

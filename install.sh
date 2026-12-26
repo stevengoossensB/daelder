@@ -8,8 +8,10 @@
 # again and it only starts what is there. Optional settings, placed before `sh`:
 #
 #   DAELDER_DIR=~/books                   another folder
-#   DAELDER_URL=http://localhost:3200     another port, or https://... behind a reverse proxy
-#   DAELDER_VERSION=0.2.0                 stay on one version
+#   DAELDER_DOMAIN=books.example.com      on the internet with HTTPS: also starts Caddy, on ports 80 and 443
+#   DAELDER_URL=http://localhost:3200     another port, or https://... behind your own reverse proxy
+#   DAELDER_PORT=3200                     with https: another port on this computer than 3100
+#   DAELDER_VERSION=0.4.0                 stay on one version
 #   DAELDER_EMAIL=... DAELDER_NAME=...    do not ask for them
 set -eu
 
@@ -27,6 +29,31 @@ ask() {
   done
 }
 
+# Fails when something listens on port $1 (curl's exit code 7: nothing there).
+port_free() {
+  code=0
+  curl -s -o /dev/null --max-time 5 "http://127.0.0.1:$1/" || code=$?
+  [ "$code" = 7 ]
+}
+
+# On this computer only, or on a domain with HTTPS. Without a terminal: this computer.
+choose_domain() {
+  (: < /dev/tty) 2> /dev/null || return 0
+  {
+    printf '\nWhere do you want to use Daelder?\n'
+    printf '  1. Only on this computer\n'
+    printf '  2. From anywhere, on your own domain with HTTPS. The domain must already point to this computer,\n'
+    printf '     and ports 80 and 443 must be open.\n'
+    printf 'Choice [1]: '
+  } > /dev/tty
+  IFS= read -r choice < /dev/tty || fail 'Stopped.'
+  case "$choice" in
+    '' | 1) ;;
+    2) ask 'Domain, for example books.example.com' 'your domain' DAELDER_DOMAIN; domain=$answer ;;
+    *) fail 'Choose 1 or 2.' ;;
+  esac
+}
+
 create_user_hint() {
   say "  cd \"$dir\""
   say "  docker compose exec app $command create-user --email you@example.com --name \"Your Name\""
@@ -37,6 +64,8 @@ main() {
   image="ghcr.io/jelmerijff/daelder:${DAELDER_VERSION:-latest}"
   url="${DAELDER_URL:-http://localhost:3100}"
   url="${url%/}"
+  domain="${DAELDER_DOMAIN:-}"
+  [ -z "$domain" ] || [ -z "${DAELDER_URL:-}" ] || fail 'Set DAELDER_DOMAIN (Daelder takes care of HTTPS) or DAELDER_URL (you do), not both.'
 
   command -v curl > /dev/null || fail 'curl is not installed.'
   command -v docker > /dev/null || fail 'Docker is not installed. See https://docs.docker.com/get-started/get-docker/'
@@ -69,14 +98,27 @@ main() {
     if docker volume inspect "${project}_pgdata" > /dev/null 2>&1; then
       fail "There is a Daelder database on this computer already, but no .env in $dir. Run this in the folder of that installation (DAELDER_DIR), or put its .env back."
     fi
+    [ -n "$domain" ] || [ -n "${DAELDER_URL:-}" ] || choose_domain
+    if [ -n "$domain" ]; then
+      case "$domain" in
+        *[!A-Za-z0-9.-]* | .* | -* | *..* | *.) fail "This is not a domain: $domain. Give only the name, for example books.example.com" ;;
+        localhost | *.*[A-Za-z]*) ;;
+        *) fail "This is not a domain: $domain. Passkeys and certificates need a name, for example books.example.com" ;;
+      esac
+      domain=$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')
+      url="https://$domain"
+      # A compose file from before this choice existed has no Caddy.
+      if [ -s docker-compose.yml ] && ! grep -q '^  caddy:' docker-compose.yml; then
+        fail "The docker-compose.yml in $dir cannot do HTTPS yet. Move it away and run this again to get the new one."
+      fi
+      for p in 80 443; do port_free "$p" || fail "Port $p is in use, and HTTPS needs it. Is there a web server or proxy already? Then let that one forward to Daelder: DAELDER_URL=$url"; done
+    fi
     case "$url" in
-      http://localhost:*) port="${url#http://localhost:}" ;;
-      *) port=3100 ;;
+      http://localhost:*) port="${url#http://localhost:}"; other=DAELDER_URL=http://localhost:3200 ;;
+      *) port="${DAELDER_PORT:-3100}"; other=DAELDER_PORT=3200 ;;
     esac
-    # Exit code 7: nothing listens there.
-    code=0
-    curl -s -o /dev/null --max-time 5 "http://127.0.0.1:$port/" || code=$?
-    [ "$code" = 7 ] || fail "Port $port is in use. Choose another one, for example DAELDER_URL=http://localhost:3200"
+    case "$port" in *[!0-9]* | '') fail "This is not a port: $port" ;; esac
+    port_free "$port" || fail "Port $port is in use. Choose another one, for example $other"
     say ''
     email="${DAELDER_EMAIL:-}"
     if [ -z "$email" ]; then
@@ -103,6 +145,16 @@ main() {
     # Through a second file: a run that stops halfway must not leave a broken .env.
     (umask 077; docker run --rm "$image" init "$url" < /dev/null > .env.new) || { rm -f .env.new; fail 'Could not make the .env file.'; }
     [ -z "${DAELDER_VERSION:-}" ] || printf 'DAELDER_VERSION=%s\n' "$DAELDER_VERSION" >> .env.new
+    # The image may be older than this script: 0.2.0 and before were not made for the open internet.
+    if [ -n "$domain" ] && ! grep -q TRUSTED_PROXIES .env.new; then
+      rm -f .env.new
+      fail "This version of Daelder cannot be used on a domain with DAELDER_DOMAIN yet: that needs 0.3.0 or later."
+    fi
+    if [ "$port" != 3100 ]; then
+      (umask 077; sed "s/^DAELDER_PORT=.*/DAELDER_PORT=$port/" .env.new > .env.port)
+      mv .env.port .env.new
+    fi
+    [ -z "$domain" ] || printf '# HTTPS with Caddy, see docker-compose.yml.\nCOMPOSE_PROFILES=https\nDAELDER_DOMAIN=%s\n' "$domain" >> .env.new
     mv .env.new .env
   fi
 
@@ -124,6 +176,7 @@ main() {
     say ''
     say "Daelder was installed in $dir already and is running. For a new sign-in link:"
     create_user_hint
+    [ -z "$domain" ] || grep -qs '^DAELDER_DOMAIN=' .env || say 'Your settings are unchanged. How to add HTTPS to this installation is in docs/deploy.md.'
     return
   fi
 
@@ -139,6 +192,10 @@ main() {
   say "  $(printf '%s\n' "$link" | grep -o 'http[^ ]*')"
   say ''
   say "After that you sign in on $url"
+  [ -z "$domain" ] || say 'The certificate can take a minute. No page? Look in: docker compose logs caddy'
+  case "$domain$url" in
+    https://*) say 'Tell the app about your proxy: set TRUSTED_PROXIES in .env. How is in docs/deploy.md. Without it one visitor can block signing in for all.' ;;
+  esac
   say "Installed in $dir. Keep a copy of .env and backups/ on another disk,"
   say 'and never run `docker compose down -v`: -v deletes your books.'
 }

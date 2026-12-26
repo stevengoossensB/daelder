@@ -1,4 +1,5 @@
 import { type JournalLineDraft, validateJournalLines } from './journal';
+import { DEFAULT_LEGAL_FORM, type LegalFormProfile, equityCodes, otherCodes, legalFormProfile } from './legal-form-profiles';
 import { type Cents, formatEuro } from './money';
 import { type AccountType, type SystemRole } from './seed-data';
 import { type Rubric, type VatCodeDef, type VatTag as AnyVatTag, vatOnBase } from './vat';
@@ -132,6 +133,25 @@ export interface XafFile {
 const RGS_SHAPE = /^[BW][A-Z][a-z]{2}[A-Za-z]*$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Far more than an administration has. Every one of them is compared with the books and shown on the screen. */
+const MAX_ACCOUNTS = 5_000;
+const MAX_VAT_CODES = 500;
+const MAX_JOURNALS = 500;
+const MAX_RELATIONS = 50_000;
+const MAX_VAT_RATES = 500;
+const MAX_ID_LENGTH = 100;
+/** Per transaction: the database adds up a whole entry again for each of its lines. */
+const MAX_LINES = 5_000;
+/** Different VAT amounts in one transaction: per code and rubric. */
+const MAX_VAT_AMOUNTS = 50;
+/** Longer text is cut: names and descriptions come back with every open item and line. */
+const MAX_TEXT_LENGTH = 500;
+
+function atMost(elements: XmlElement[], max: number, what: string): XmlElement[] {
+  if (elements.length > max) throw new XafError(`De auditfile bevat meer dan ${max} ${what}`);
+  return elements;
+}
+
 function isDate(s: string): boolean {
   if (!ISO_DATE.test(s)) return false;
   const [y, m, d] = s.split('-').map(Number) as [number, number, number];
@@ -146,6 +166,8 @@ export function parseXafAmount(text: string | null, what: string): Cents {
   if (!m) throw new XafError(`${what}: ongeldig bedrag`);
   const frac = m[3] ?? '';
   if (/[1-9]/.test(frac.slice(2))) throw new XafError(`${what}: meer dan twee decimalen`);
+  // Turning millions of digits into a number takes minutes.
+  if (m[2]!.length > 100) throw new XafError(`${what}: bedrag te groot`);
   const cents = BigInt(m[2]!) * 100n + BigInt(frac.slice(0, 2).padEnd(2, '0'));
   const v = Number(m[1] ? -cents : cents);
   if (!Number.isSafeInteger(v)) throw new XafError(`${what}: bedrag te groot`);
@@ -174,6 +196,15 @@ function required(el: XmlElement | undefined, name: string, what: string): strin
   return v;
 }
 
+const shortText = (el: XmlElement | undefined, name: string) => textAt(el, name)?.slice(0, MAX_TEXT_LENGTH) ?? null;
+
+/** The id of an account, VAT code, relation, journal or transaction. The standard allows 35 characters; ids end up in many keys. */
+function idOf(el: XmlElement, name: string, what: string): string {
+  const v = required(el, name, what);
+  if (v.length > MAX_ID_LENGTH) throw new XafError(`${what}: ${name} is langer dan ${MAX_ID_LENGTH} tekens`);
+  return v;
+}
+
 function date(el: XmlElement | undefined, name: string, what: string): string {
   const v = required(el, name, what);
   if (!isDate(v)) throw new XafError(`${what}: ${name} is geen geldige datum`);
@@ -189,8 +220,8 @@ function optionalDate(el: XmlElement | undefined, name: string, what: string): s
 
 function address(el: XmlElement | undefined): XafAddress | null {
   if (!el) return null;
-  const street = [textAt(el, 'streetname'), textAt(el, 'number'), textAt(el, 'numberExtension')].filter(Boolean).join(' ') || null;
-  return { street, postalCode: textAt(el, 'postalCode'), city: textAt(el, 'city'), country: textAt(el, 'country') };
+  const street = [shortText(el, 'streetname'), shortText(el, 'number'), shortText(el, 'numberExtension')].filter(Boolean).join(' ') || null;
+  return { street, postalCode: shortText(el, 'postalCode'), city: shortText(el, 'city'), country: shortText(el, 'country') };
 }
 
 /** Decodes the bytes by the encoding in the XML declaration (UTF-8 or ISO-8859-1/Windows-1252). */
@@ -239,8 +270,8 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     endDate: date(h, 'endDate', 'header'),
     currency: required(h, 'curCode', 'header'),
     dateCreated: optionalDate(h, 'dateCreated', 'header'),
-    softwareDesc: textAt(h, 'softwareDesc'),
-    softwareVersion: textAt(h, 'softwareVersion'),
+    softwareDesc: shortText(h, 'softwareDesc'),
+    softwareVersion: shortText(h, 'softwareVersion'),
   };
   if (header.startDate > header.endDate) throw new XafError('header: startDate ligt na endDate');
   if (header.currency !== 'EUR') throw new XafError(`Alleen auditfiles in euro worden ondersteund (curCode ${header.currency})`);
@@ -248,24 +279,24 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   const c = child(root, 'company');
   if (!c) throw new XafError('Het onderdeel company ontbreekt');
   const company: XafCompany = {
-    name: textAt(c, 'companyName'),
-    kvkNumber: textAt(c, 'Commercenr') ?? textAt(c, 'companyIdent'),
-    vatId: textAt(c, 'taxRegIdent'),
+    name: shortText(c, 'companyName'),
+    kvkNumber: shortText(c, 'Commercenr') ?? shortText(c, 'companyIdent'),
+    vatId: shortText(c, 'taxRegIdent'),
     address: address(child(c, 'streetAddress')),
   };
 
   // ----- Ledger accounts -----
   const accounts: XafLedgerAccount[] = [];
   const accountIds = new Set<string>();
-  for (const a of children(child(c, 'generalLedger'), 'ledgerAccount')) {
-    const id = required(a, 'accID', 'grootboekrekening');
+  for (const a of atMost(children(child(c, 'generalLedger'), 'ledgerAccount'), MAX_ACCOUNTS, 'grootboekrekeningen')) {
+    const id = idOf(a, 'accID', 'grootboekrekening');
     if (accountIds.has(id)) throw new XafError(`Grootboekrekening ${id} komt twee keer voor`);
     accountIds.add(id);
     const tp = required(a, 'accTp', `grootboekrekening ${id}`);
     if (tp !== 'B' && tp !== 'P') throw new XafError(`Grootboekrekening ${id}: accTp moet B of P zijn`);
     // RGS: 4.0 has RGScode; 3.2 packages put it in leadCode or (Moneybird) leadReference.
     const rgsCode = ['RGScode', 'leadCode', 'leadReference'].map((n) => textAt(a, n)).find((v): v is string => v !== null && RGS_SHAPE.test(v)) ?? null;
-    accounts.push({ id, description: textAt(a, 'accDesc') ?? id, kind: tp === 'B' ? 'balance' : 'profit_loss', rgsCode });
+    accounts.push({ id, description: shortText(a, 'accDesc') ?? id, kind: tp === 'B' ? 'balance' : 'profit_loss', rgsCode });
   }
   if (accounts.length === 0) throw new XafError('De auditfile bevat geen grootboekrekeningen');
   const knownAccount = (id: string, what: string) => {
@@ -274,38 +305,40 @@ export function parseXaf(input: string | Uint8Array): XafFile {
 
   // ----- VAT codes -----
   const vatCodes: XafVatCode[] = [];
-  for (const v of children(child(c, 'vatCodes'), 'vatCode')) {
-    const id = required(v, 'vatID', 'btw-code');
-    if (vatCodes.some((x) => x.id === id)) throw new XafError(`Btw-code ${id} komt twee keer voor`);
+  const vatIds = new Set<string>();
+  for (const v of atMost(children(child(c, 'vatCodes'), 'vatCode'), MAX_VAT_CODES, 'btw-codes')) {
+    const id = idOf(v, 'vatID', 'btw-code');
+    if (vatIds.has(id)) throw new XafError(`Btw-code ${id} komt twee keer voor`);
+    vatIds.add(id);
     const payAccountId = textAt(v, 'vatToPayAccID');
     const claimAccountId = textAt(v, 'vatToClaimAccID');
     if (payAccountId) knownAccount(payAccountId, `btw-code ${id}`);
     if (claimAccountId) knownAccount(claimAccountId, `btw-code ${id}`);
     const description = textAt(v, 'vatDesc') ?? id;
-    vatCodes.push({ id, description, payAccountId, claimAccountId, rubrics: rubricsOf(description) });
+    vatCodes.push({ id, description: description.slice(0, MAX_TEXT_LENGTH), payAccountId, claimAccountId, rubrics: rubricsOf(description) });
   }
-  const vatIds = new Set(vatCodes.map((v) => v.id));
 
   // ----- Customers and suppliers -----
   const customersSuppliers: XafCustomerSupplier[] = [];
-  for (const cs of children(child(c, 'customersSuppliers'), 'customerSupplier')) {
-    const id = required(cs, 'custSupID', 'relatie');
-    if (customersSuppliers.some((x) => x.id === id)) throw new XafError(`Relatie ${id} komt twee keer voor`);
+  const custSupIds = new Set<string>();
+  for (const cs of atMost(children(child(c, 'customersSuppliers'), 'customerSupplier'), MAX_RELATIONS, 'relaties')) {
+    const id = idOf(cs, 'custSupID', 'relatie');
+    if (custSupIds.has(id)) throw new XafError(`Relatie ${id} komt twee keer voor`);
+    custSupIds.add(id);
     const tp = textAt(cs, 'custSupTp');
     customersSuppliers.push({
       id,
-      name: textAt(cs, 'custSupName') ?? `Relatie ${id}`,
-      contactPerson: textAt(cs, 'contact'),
-      phone: textAt(cs, 'telephone'),
-      email: textAt(cs, 'eMail'),
-      kvkNumber: textAt(cs, 'commerceNr'),
-      vatId: textAt(cs, 'taxRegIdent'),
-      taxCountry: textAt(cs, 'taxRegistrationCountry'),
+      name: shortText(cs, 'custSupName') ?? `Relatie ${id}`,
+      contactPerson: shortText(cs, 'contact'),
+      phone: shortText(cs, 'telephone'),
+      email: shortText(cs, 'eMail'),
+      kvkNumber: shortText(cs, 'commerceNr'),
+      vatId: shortText(cs, 'taxRegIdent'),
+      taxCountry: shortText(cs, 'taxRegistrationCountry'),
       type: tp === 'C' || tp === 'S' || tp === 'B' || tp === 'O' ? tp : null,
       address: address(child(cs, 'streetAddress') ?? child(cs, 'postalAddress')),
     });
   }
-  const custSupIds = new Set(customersSuppliers.map((x) => x.id));
 
   // ----- Opening balance -----
   let opening: XafFile['opening'] = null;
@@ -315,7 +348,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
       const what = `beginbalansregel ${i + 1}`;
       const accountId = required(l, 'accID', what);
       knownAccount(accountId, what);
-      return { nr: textAt(l, 'nr'), accountId, amountCents: signed(parseXafAmount(textAt(l, 'amnt'), what), textAt(l, 'amntTp'), what) };
+      return { nr: shortText(l, 'nr'), accountId, amountCents: signed(parseXafAmount(textAt(l, 'amnt'), what), textAt(l, 'amntTp'), what) };
     });
     checkTotals(ob, lines.map((l) => l.amountCents), 'beginbalans');
     const sum = lines.reduce((a, l) => a + BigInt(l.amountCents), 0n);
@@ -323,7 +356,7 @@ export function parseXaf(input: string | Uint8Array): XafFile {
     // The opening balance is booked on the first day of the year, unless the file names a day inside it.
     const opBalDate = optionalDate(ob, 'opBalDate', 'beginbalans');
     const inside = opBalDate !== null && opBalDate >= header.startDate && opBalDate <= header.endDate;
-    opening = { date: inside ? opBalDate : header.startDate, description: textAt(ob, 'opBalDesc'), lines };
+    opening = { date: inside ? opBalDate : header.startDate, description: shortText(ob, 'opBalDesc'), lines };
   }
 
   // ----- Transactions -----
@@ -331,18 +364,19 @@ export function parseXaf(input: string | Uint8Array): XafFile {
   const journals: XafJournal[] = [];
   const transactions: XafTransaction[] = [];
   const allAmounts: Cents[] = [];
-  for (const j of children(tr, 'journal')) {
-    const journalId = required(j, 'jrnID', 'dagboek');
+  const rates = new Set<number>();
+  for (const j of atMost(children(tr, 'journal'), MAX_JOURNALS, 'dagboeken')) {
+    const journalId = idOf(j, 'jrnID', 'dagboek');
     if (journals.some((x) => x.id === journalId)) throw new XafError(`Dagboek ${journalId} komt twee keer voor`);
-    journals.push({ id: journalId, description: textAt(j, 'desc'), type: textAt(j, 'jrnTp') });
+    journals.push({ id: journalId, description: shortText(j, 'desc'), type: shortText(j, 'jrnTp') });
     for (const t of children(j, 'transaction')) {
-      const nr = required(t, 'nr', `transactie in dagboek ${journalId}`);
+      const nr = idOf(t, 'nr', `transactie in dagboek ${journalId}`);
       const what = `transactie ${nr} in dagboek ${journalId}`;
       const trDate = date(t, 'trDt', what);
       if (trDate < header.startDate || trDate > header.endDate) throw new XafError(`${what}: datum valt buiten het boekjaar`);
       const periodText = textAt(t, 'periodNumber');
-      const lines: XafLine[] = children(t, 'trLine').map((l, i) => {
-        const lw = `${what}, regel ${textAt(l, 'nr') ?? i + 1}`;
+      const lines: XafLine[] = atMost(children(t, 'trLine'), MAX_LINES, `regels in ${what}`).map((l, i) => {
+        const lw = `${what}, regel ${shortText(l, 'nr') ?? i + 1}`;
         const accountId = required(l, 'accID', lw);
         knownAccount(accountId, lw);
         const custSupId = textAt(l, 'custSupID');
@@ -351,16 +385,19 @@ export function parseXaf(input: string | Uint8Array): XafFile {
           const vatId = required(v, 'vatID', lw);
           if (!vatIds.has(vatId)) throw new XafError(`${lw}: onbekende btw-code ${vatId}`);
           const amountText = textAt(v, 'vatAmnt');
-          return { vatId, rateBps: parsePercentBps(textAt(v, 'vatPerc')), amountCents: amountText === null ? null : signed(parseXafAmount(amountText, lw), textAt(v, 'vatAmntTp'), lw) };
+          const rateBps = parsePercentBps(textAt(v, 'vatPerc'));
+          if (rateBps !== null) rates.add(rateBps);
+          if (rates.size > MAX_VAT_RATES) throw new XafError(`De auditfile heeft meer dan ${MAX_VAT_RATES} verschillende btw-percentages`);
+          return { vatId, rateBps, amountCents: amountText === null ? null : signed(parseXafAmount(amountText, lw), textAt(v, 'vatAmntTp'), lw) };
         });
         const amountCents = signed(parseXafAmount(textAt(l, 'amnt'), lw), textAt(l, 'amntTp'), lw);
         allAmounts.push(amountCents);
-        return { nr: textAt(l, 'nr'), accountId, docRef: textAt(l, 'docRef'), effDate: optionalDate(l, 'effDate', lw), description: textAt(l, 'desc'), amountCents, custSupId, vat };
+        return { nr: shortText(l, 'nr'), accountId, docRef: shortText(l, 'docRef'), effDate: optionalDate(l, 'effDate', lw), description: shortText(l, 'desc'), amountCents, custSupId, vat };
       });
       if (lines.length === 0) throw new XafError(`${what} heeft geen regels`);
       const sum = lines.reduce((a, l) => a + BigInt(l.amountCents), 0n);
       if (sum !== 0n) throw new XafError(`${what} is niet in evenwicht (verschil ${sum} cent)`);
-      transactions.push({ index: transactions.length, journalId, nr, description: textAt(t, 'desc'), period: periodText && /^\d+$/.test(periodText) ? Number(periodText) : null, date: trDate, lines });
+      transactions.push({ index: transactions.length, journalId, nr, description: shortText(t, 'desc'), period: periodText && /^\d+$/.test(periodText) ? Number(periodText) : null, date: trDate, lines });
     }
   }
   if (tr) checkTotals(tr, allAmounts, 'transacties');
@@ -429,18 +466,23 @@ export function usedAccountIds(file: XafFile): Set<string> {
 
 /** VAT codes that appear on at least one line, with the number of lines and the rates used. */
 export function usedVatCodes(file: XafFile): Map<string, { lineCount: number; rates: number[] }> {
-  const out = new Map<string, { lineCount: number; rates: number[] }>();
+  const out = new Map<string, { lineCount: number; rates: Set<number> }>();
   for (const t of file.transactions) {
     for (const l of t.lines) {
       for (const v of l.vat) {
-        const u = out.get(v.vatId) ?? { lineCount: 0, rates: [] };
+        const u = out.get(v.vatId) ?? { lineCount: 0, rates: new Set() };
         u.lineCount++;
-        if (v.rateBps !== null && !u.rates.includes(v.rateBps)) u.rates.push(v.rateBps);
+        if (v.rateBps !== null) u.rates.add(v.rateBps);
         out.set(v.vatId, u);
       }
     }
   }
-  return out;
+  return new Map([...out].map(([id, u]) => [id, { lineCount: u.lineCount, rates: [...u.rates] }]));
+}
+
+/** Whether a line of the file has VAT on it: a VAT amount, or a VAT code with a rate. */
+export function hasVat(file: XafFile): boolean {
+  return file.transactions.some((t) => t.lines.some((l) => l.vat.some((v) => (v.amountCents ?? 0) !== 0 || (v.rateBps ?? 0) > 0)));
 }
 
 // ===== Mapping suggestions =====
@@ -457,7 +499,8 @@ export interface ChartAccount {
 export type AccountSuggestion = { kind: 'existing'; code: string } | { kind: 'new'; code: string; name: string; type: AccountType };
 
 /**
- * RGS prefixes (Referentie GrootboekSchema) to the standard chart (PLAN.md 6). Longest prefix wins.
+ * RGS prefixes (Referentie GrootboekSchema) to the shared chart (PLAN.md 6). Longest prefix wins. Those of
+ * the equity accounts are in the profile of the legal form.
  * Bank accounts (BLimBan) are handled separately: each gets its own ledger account.
  */
 const RGS_RULES: [string, string][] = [
@@ -466,12 +509,6 @@ const RGS_RULES: [string, string][] = [
   ['BMvaBeiCae', '0130'],
   ['BMvaBei', '0120'],
   ['BMva', '0100'],
-  ['BEivKapOnd', '0500'],
-  ['BEivKapPrsOps', '0510'],
-  ['BEivKapProOvp', '0520'],
-  ['BEivKapProPri', '0530'],
-  ['BEivKapPro', '0520'],
-  ['BEiv', '0500'],
   ['BLimKru', '1090'],
   ['BLimKruSto', '1990'],
   ['BVorDeb', '1100'],
@@ -500,7 +537,6 @@ const RGS_RULES: [string, string][] = [
 
 /** Name patterns for accounts without (usable) RGS code. */
 const NAME_RULES: [RegExp, string][] = [
-  [/resultaat (openstaande|vorige|voorgaande) boekja/i, '0500'],
   [/^debiteuren$/i, '1100'],
   [/^crediteuren$/i, '1600'],
   [/te vorderen btw|voorbelasting/i, '1400'],
@@ -512,9 +548,9 @@ const NAME_RULES: [RegExp, string][] = [
 const CODE_RE = /^[0-9A-Za-z.-]{1,10}$/;
 
 /** The most specific RGS rule whose target exists in the chart. */
-function ruleFor(rgs: string | null, exists: (code: string) => boolean): string | null {
+function ruleFor(rules: readonly (readonly [string, string])[], rgs: string | null, exists: (code: string) => boolean): string | null {
   if (!rgs) return null;
-  const fits = RGS_RULES.filter(([prefix, code]) => rgs.startsWith(prefix) && exists(code)).sort((a, b) => b[0].length - a[0].length);
+  const fits = rules.filter(([prefix, code]) => rgs.startsWith(prefix) && exists(code)).sort((a, b) => b[0].length - a[0].length);
   return fits[0]?.[1] ?? null;
 }
 
@@ -523,20 +559,32 @@ function ruleFor(rgs: string | null, exists: (code: string) => boolean): string 
  * each bank account its own ledger account (the first one 1000, the next new ones 1010, 1020, ...).
  * Anything else becomes a new account with the XAF code and description.
  */
-export function suggestAccountMapping(file: XafFile, chart: readonly ChartAccount[]): Map<string, AccountSuggestion> {
+export function suggestAccountMapping(file: XafFile, chart: readonly ChartAccount[], profile: LegalFormProfile = legalFormProfile(DEFAULT_LEGAL_FORM)): Map<string, AccountSuggestion> {
+  const equity = equityCodes(profile, chart);
+  const others = otherCodes(profile, chart);
+  // An equity account that is not in the chart gives no rule; a wider one may still fit.
+  const inChart = <T>(rules: readonly (readonly [T, string])[]) => rules.flatMap(([key, code]): [T, string][] => (equity.has(code) ? [[key, equity.get(code)!]] : []));
+  const otherInChart = <T>(rules: readonly (readonly [T, string])[]) => rules.flatMap(([key, code]): [T, string][] => (others.has(code) ? [[key, others.get(code)!]] : []));
+  const rgsRules = [...inChart(profile.xafEquity.rgs), ...otherInChart(profile.xafOther.rgs), ...RGS_RULES];
+  const isResult = (code: string) => ['revenue', 'expense'].includes(byCode.get(code)!.type);
+  const otherNames = otherInChart(profile.xafOther.names);
+  const liabilities = ['BSch', ...profile.xafOther.liabilities];
   const used = usedAccountIds(file);
   const balances = accountBalances(file);
   const byCode = new Map(chart.map((a) => [a.code, a]));
   const takenCodes = new Set(chart.map((a) => a.code));
   const out = new Map<string, AccountSuggestion>();
+  let free = 1;
   const newCode = (wanted: string) => {
     let code = CODE_RE.test(wanted) ? wanted : '';
-    for (let n = 1; !code || takenCodes.has(code); n++) code = `X${String(n).padStart(3, '0')}`;
+    // Codes are never given back, so the search goes on where it stopped.
+    while (!code || takenCodes.has(code)) code = `X${String(free++).padStart(3, '0')}`;
     takenCodes.add(code);
     return code;
   };
   let bankUsed = false;
   for (const a of file.accounts) {
+    const nameRules = [...inChart(profile.xafEquity.names), ...otherNames.filter(([, code]) => isResult(code) === (a.kind === 'profit_loss')), ...NAME_RULES];
     if (!used.has(a.id)) continue;
     if (a.rgsCode?.startsWith('BLimBan')) {
       const bank = byCode.get('1000');
@@ -553,7 +601,7 @@ export function suggestAccountMapping(file: XafFile, chart: readonly ChartAccoun
       continue;
     }
     // A specific name ("Kruisposten", "Te rubriceren ...") says more than a broad RGS group.
-    const target = NAME_RULES.find(([re, code]) => re.test(a.description) && byCode.has(code))?.[1] ?? ruleFor(a.rgsCode, (code) => byCode.has(code));
+    const target = nameRules.find(([re, code]) => re.test(a.description) && byCode.has(code))?.[1] ?? ruleFor(rgsRules, a.rgsCode, (code) => byCode.has(code));
     if (target) {
       out.set(a.id, { kind: 'existing', code: target });
       continue;
@@ -561,12 +609,12 @@ export function suggestAccountMapping(file: XafFile, chart: readonly ChartAccoun
     const closing = balances.get(a.id)!.closingCents;
     const type: AccountType =
       a.kind === 'profit_loss'
-        ? a.rgsCode?.startsWith('WOmz') || a.rgsCode?.startsWith('WOvb') || /omzet|opbrengst/i.test(a.description)
+        ? a.rgsCode?.startsWith('WOmz') || a.rgsCode?.startsWith('WOvb') || /omzet|opbrengst/i.test(a.description) || (profile.xafOther.creditIsRevenue && !a.rgsCode && closing < 0)
           ? 'revenue'
           : 'expense'
         : a.rgsCode?.startsWith('BEiv')
           ? 'equity'
-          : a.rgsCode?.startsWith('BSch') || (!a.rgsCode && closing < 0)
+          : liabilities.some((prefix) => a.rgsCode?.startsWith(prefix)) || (!a.rgsCode && closing < 0)
             ? 'liability'
             : 'asset';
     out.set(a.id, { kind: 'new', code: newCode(a.id), name: a.description.slice(0, 200), type });
@@ -673,7 +721,8 @@ export function validateMapping(file: XafFile, mapping: ImportMapping): MappingP
   problems.push(...kindProblems(file, mapping));
   if (problems.length) return problems;
   try {
-    for (const t of file.transactions) vatTags(file, t, mapping);
+    const codes = vatCodesById(file);
+    for (const t of file.transactions) vatTags(codes, t, mapping);
   } catch (e) {
     if (e instanceof XafMappingError) return [e.problem];
     throw e;
@@ -721,6 +770,9 @@ export class XafMappingError extends Error {
   }
 }
 
+type XafVatCodes = ReadonlyMap<string, XafVatCode>;
+const vatCodesById = (file: XafFile): XafVatCodes => new Map(file.vatCodes.map((c) => [c.id, c]));
+
 interface VatTag {
   vatCode: string;
   vatRubric: AnyVatTag | null;
@@ -749,20 +801,28 @@ interface VatTag {
  * 4. else the import is refused: the VAT is not in the transaction.
  * A line with more than one VAT code cannot be one journal line with one code, and is refused.
  */
-function vatTags(file: XafFile, t: XafTransaction, mapping: ImportMapping, notes?: string[]): Map<number, VatTag> {
+function vatTags(codes: XafVatCodes, t: XafTransaction, mapping: ImportMapping, notes?: string[]): Map<number, VatTag> {
   const tags = new Map<number, VatTag>();
   type Expected = { accountId: string; role: 'vat_payable' | 'vat_receivable'; def: VatCodeDef; rubric: AnyVatTag | null; amount: bigint; baseLines: number };
   const expected = new Map<string, Expected>();
   const what = `transactie ${t.nr} in dagboek ${t.journalId}`;
+  /** Lines that can hold VAT, per account, so that each expected amount only looks at its own account. */
+  const plainLines = new Map<string, number[]>();
   t.lines.forEach((l, i) => {
-    if (l.vat.length === 0) return;
+    if (l.vat.length === 0) {
+      if (l.amountCents === 0) return;
+      const list = plainLines.get(l.accountId);
+      if (list) list.push(i);
+      else plainLines.set(l.accountId, [i]);
+      return;
+    }
     if (new Set(l.vat.map((v) => v.vatId)).size > 1) {
       throw new XafMappingError({ code: 'vat_multiple_codes', message: `Een regel van ${what} heeft meer dan één btw-code; dat kan Daelder niet als één journaalregel overnemen.` });
     }
     const def = mapping.vatCodes.get(l.vat[0]!.vatId)!;
     tags.set(i, { vatCode: def.code, vatRubric: def.baseRubric, vatComponent: def.baseRubric ? 'base' : null, charged: false });
     for (const v of l.vat) {
-      const x = file.vatCodes.find((c) => c.id === v.vatId)!;
+      const x = codes.get(v.vatId)!;
       // Without vatAmnt: our rate over the base line, rounded half away from zero (B8), same sign as the base.
       const vatAmount = v.amountCents ?? vatOnBase(l.amountCents, def.rateBps);
       const add = (side: 'pay' | 'claim', amount: number, rubric: AnyVatTag | null) => {
@@ -788,6 +848,7 @@ function vatTags(file: XafFile, t: XafTransaction, mapping: ImportMapping, notes
     }
   });
   const open = [...expected.values()].filter((e) => e.amount !== 0n);
+  if (open.length > MAX_VAT_AMOUNTS) throw new XafMappingError({ code: 'vat_multiple_codes', message: `De ${what} heeft btw van te veel verschillende btw-codes.` });
   for (const e of open) {
     if (e.rubric && roleOf(mapping, e.accountId) !== e.role) {
       throw new XafMappingError({
@@ -797,11 +858,11 @@ function vatTags(file: XafFile, t: XafTransaction, mapping: ImportMapping, notes
     }
   }
   const tag = (i: number, e: Expected) => tags.set(i, { vatCode: e.def.code, vatRubric: e.rubric, vatComponent: e.rubric ? 'vat' : null, charged: e.def.mechanism === 'charged' });
-  const candidates = (e: Expected) =>
-    t.lines.flatMap((l, i) => (!tags.has(i) && l.accountId === e.accountId && l.vat.length === 0 && l.amountCents !== 0 && BigInt(l.amountCents) > 0n === e.amount > 0n ? [i] : []));
+  const candidates = (e: Expected) => (plainLines.get(e.accountId) ?? []).filter((i) => !tags.has(i) && t.lines[i]!.amountCents > 0 === e.amount > 0n);
   const abs = (n: bigint) => (n < 0n ? -n : n);
   // 1. Closest single lines, globally closest pairs first.
-  const pairs = open.flatMap((e, k) => candidates(e).map((i) => ({ k, i, diff: abs(BigInt(t.lines[i]!.amountCents) - e.amount) })).filter((p) => p.diff <= BigInt(e.baseLines)));
+  const near = nearestLines(t, plainLines, open.length);
+  const pairs = open.flatMap((e, k) => near(e).map(({ i, diff }) => ({ k, i, diff })));
   pairs.sort((x, y) => (x.diff === y.diff ? x.k - y.k || x.i - y.i : x.diff < y.diff ? -1 : 1));
   const done = new Set<number>();
   for (const p of pairs) {
@@ -836,10 +897,51 @@ function vatTags(file: XafFile, t: XafTransaction, mapping: ImportMapping, notes
   return tags;
 }
 
+/**
+ * The lines on the account of an expected amount with the same sign and at most `baseLines` cents away, closest
+ * first. Only the first `max`: the other expected amounts can take no more than `max - 1` of them.
+ */
+function nearestLines(t: XafTransaction, linesOf: ReadonlyMap<string, readonly number[]>, max: number) {
+  const perAccount = new Map<string, { amounts: number[]; at: Map<number, number[]> }>();
+  const sorted = (accountId: string) => {
+    const known = perAccount.get(accountId);
+    if (known) return known;
+    const at = new Map<number, number[]>();
+    for (const i of linesOf.get(accountId) ?? []) {
+      const amount = t.lines[i]!.amountCents;
+      const list = at.get(amount);
+      if (!list) at.set(amount, [i]);
+      else if (list.length < max) list.push(i);
+    }
+    const out = { amounts: [...at.keys()].sort((a, b) => a - b), at };
+    perAccount.set(accountId, out);
+    return out;
+  };
+  return (e: { accountId: string; amount: bigint; baseLines: number }) => {
+    const { amounts, at } = sorted(e.accountId);
+    const [from, to] = [e.amount - BigInt(e.baseLines), e.amount + BigInt(e.baseLines)];
+    let low = 0;
+    for (let high = amounts.length; low < high; ) {
+      const middle = (low + high) >> 1;
+      if (BigInt(amounts[middle]!) < from) low = middle + 1;
+      else high = middle;
+    }
+    const found: { i: number; diff: bigint }[] = [];
+    for (; low < amounts.length && BigInt(amounts[low]!) <= to; low++) {
+      const amount = amounts[low]!;
+      if (amount > 0 !== e.amount > 0n) continue;
+      const off = BigInt(amount) - e.amount;
+      for (const i of at.get(amount)!) found.push({ i, diff: off < 0n ? -off : off });
+    }
+    return found.sort((a, b) => (a.diff === b.diff ? a.i - b.i : a.diff < b.diff ? -1 : 1)).slice(0, max);
+  };
+}
+
 /** Notes about VAT lines that were matched on the only line of their account (step 3 above). */
 export function vatNotes(file: XafFile, mapping: ImportMapping): string[] {
   const notes: string[] = [];
-  for (const t of file.transactions) vatTags(file, t, mapping, notes);
+  const codes = vatCodesById(file);
+  for (const t of file.transactions) vatTags(codes, t, mapping, notes);
   return notes;
 }
 
@@ -894,6 +996,26 @@ interface Payment {
   left: bigint;
 }
 
+/** Documents per key, in the given order. `next` gives the first one that is not fully paid; paid ones never come back. */
+function queues(docs: readonly Doc[], keyOf: (d: Doc) => string): Map<string, { next: () => Doc | undefined }> {
+  const lists = new Map<string, Doc[]>();
+  for (const d of docs) {
+    const list = lists.get(keyOf(d));
+    if (list) list.push(d);
+    else lists.set(keyOf(d), [d]);
+  }
+  return new Map(
+    [...lists].map(([key, list]) => {
+      let at = 0;
+      const next = () => {
+        while (at < list.length && list[at]!.remaining === 0n) at++;
+        return list[at];
+      };
+      return [key, { next }];
+    }),
+  );
+}
+
 const byDate = (a: { date: string; order: number }, b: { date: string; order: number }) => (a.date === b.date ? a.order - b.order : a.date < b.date ? -1 : 1);
 
 /**
@@ -913,8 +1035,14 @@ const byDate = (a: { date: string; order: number }, b: { date: string; order: nu
 export function deriveOpenItems(file: XafFile, mapping: ImportMapping): OpenItemsResult {
   const items: XafOpenItem[] = [];
   const allocations = new Map<string, { ref: string; amountCents: Cents }[]>();
+  const allocate = (key: string, ref: string, amount: bigint) => {
+    const parts = allocations.get(key);
+    if (parts) parts.push({ ref, amountCents: Number(amount) });
+    else allocations.set(key, [{ ref, amountCents: Number(amount) }]);
+  };
   const unallocated: OpenItemsResult['unallocated'] = [];
-  const tagsByTx = new Map(file.transactions.map((t) => [t.index, vatTags(file, t, mapping)]));
+  const codes = vatCodesById(file);
+  const tagsByTx = new Map(file.transactions.map((t) => [t.index, vatTags(codes, t, mapping)]));
   for (const side of ['debtors', 'creditors'] as const) {
     const sign = side === 'debtors' ? 1n : -1n;
     const onSide = (accountId: string) => roleOf(mapping, accountId) === side;
@@ -925,6 +1053,8 @@ export function deriveOpenItems(file: XafFile, mapping: ImportMapping): OpenItem
     const docs: Doc[] = [];
     const payments: Payment[] = [];
     const where = new Map<string, { t: XafTransaction; j: number }>();
+    /** Lines on this side per transaction. */
+    const controlLines = new Map<number, number>();
     for (const t of file.transactions) {
       t.lines.forEach((l, j) => {
         if (l.amountCents === 0 || !onSide(l.accountId)) return;
@@ -932,6 +1062,7 @@ export function deriveOpenItems(file: XafFile, mapping: ImportMapping): OpenItem
         const amount = BigInt(l.amountCents) * sign;
         const order = t.index * 10000 + j;
         where.set(key, { t, j });
+        controlLines.set(t.index, (controlLines.get(t.index) ?? 0) + 1);
         if (amount > 0n) docs.push({ ref: key, contact: l.custSupId ?? '', date: t.date, order, remaining: amount, lineKeys: [{ key, amount: BigInt(l.amountCents) }], payments: [] });
         else payments.push({ key, contact: l.custSupId ?? '', date: t.date, order, left: -amount });
       });
@@ -944,36 +1075,38 @@ export function deriveOpenItems(file: XafFile, mapping: ImportMapping): OpenItem
       p.left -= amount;
       doc.payments.push({ lineKey: p.key, amount: -amount * sign });
     };
-    const days = (from: string, to: string) => Math.abs(Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000));
+    // Queues in date order, so that a file with many documents of one relation stays quick to read.
+    const exact = queues(docs, (d) => `${d.remaining} ${d.contact}`);
     // 1. Exact amounts: the oldest unpaid document on or before the payment; else the nearest later one.
+    // Both are the first unpaid one: when that is later than the payment, so are all others.
     for (const p of payments) {
-      const exact = docs.filter((d) => d.contact === p.contact && d.remaining === p.left && d.payments.length === 0);
-      const earlier = exact.find((d) => d.date <= p.date);
-      const later = exact.filter((d) => d.date > p.date).sort((a, b) => days(p.date, a.date) - days(p.date, b.date) || byDate(a, b))[0];
-      const doc = earlier ?? later;
+      const doc = exact.get(`${p.left} ${p.contact}`)?.next();
       if (doc) pay(p, doc, p.left);
     }
+    const open = queues(docs, (d) => d.contact);
+    /** Pays the unpaid documents of the relation, oldest first, up to and including `until`. */
+    const payOldest = (p: Payment, until?: string) => {
+      while (p.left > 0n) {
+        const d = open.get(p.contact)?.next();
+        if (!d || (until !== undefined && d.date > until)) return;
+        pay(p, d, p.left < d.remaining ? p.left : d.remaining);
+      }
+    };
     // 2. Earlier documents of the relation, then the opening balance.
     for (const p of payments) {
-      for (const d of docs) {
-        if (p.left === 0n) break;
-        if (d.contact === p.contact && d.date <= p.date && d.remaining > 0n) pay(p, d, p.left < d.remaining ? p.left : d.remaining);
-      }
+      payOldest(p, p.date);
       if (p.left > 0n && opening.remaining > 0n) pay(p, opening, p.left < opening.remaining ? p.left : opening.remaining);
     }
     // 3. Prepayments pay later documents.
     for (const p of payments) {
-      for (const d of docs) {
-        if (p.left === 0n) break;
-        if (d.contact === p.contact && d.remaining > 0n) pay(p, d, p.left < d.remaining ? p.left : d.remaining);
-      }
+      payOldest(p);
       if (p.left > 0n) unallocated.push({ side, contactRef: p.contact || null, amountCents: Number(-p.left * sign) });
     }
 
     for (const doc of [opening, ...docs]) {
       if (doc.remaining === 0n) continue;
-      for (const lk of doc.lineKeys) allocations.set(lk.key, [...(allocations.get(lk.key) ?? []), { ref: doc.ref, amountCents: Number(lk.amount) }]);
-      for (const p of doc.payments) allocations.set(p.lineKey, [...(allocations.get(p.lineKey) ?? []), { ref: doc.ref, amountCents: Number(p.amount) }]);
+      for (const lk of doc.lineKeys) allocate(lk.key, doc.ref, lk.amount);
+      for (const p of doc.payments) allocate(p.lineKey, doc.ref, p.amount);
       if (doc === opening) {
         items.push({ ref: doc.ref, side, contactRef: null, date: doc.date, number: `Beginbalans ${file.header.fiscalYear}`, journalId: null, transactionNr: null, originalCents: Number(openingTotal * sign), openCents: Number(doc.remaining * sign), vatCents: 0, subtotalCents: Number(openingTotal), vatByCode: [] });
         continue;
@@ -981,8 +1114,7 @@ export function deriveOpenItems(file: XafFile, mapping: ImportMapping): OpenItem
       const { t, j } = where.get(doc.ref)!;
       const line = t.lines[j]!;
       const total = BigInt(line.amountCents) * sign;
-      const controlLines = t.lines.filter((l) => l.amountCents !== 0 && onSide(l.accountId)).length;
-      const vatByCode = controlLines === 1 ? documentVat(t, tagsByTx.get(t.index)!, side) : [];
+      const vatByCode = controlLines.get(t.index) === 1 ? documentVat(t, tagsByTx.get(t.index)!, side) : [];
       const vat = vatByCode.reduce((a, v) => a + BigInt(v.vatCents), 0n);
       items.push({
         ref: doc.ref,
@@ -1083,8 +1215,10 @@ export function buildOpeningEntry(file: XafFile, mapping: ImportMapping, open: O
  */
 export function buildTransactionEntries(file: XafFile, mapping: ImportMapping, open: OpenItemsResult): ImportEntry[] {
   const entries: ImportEntry[] = [];
+  const codes = vatCodesById(file);
+  const journals = new Map(file.journals.map((j) => [j.id, j]));
   for (const t of file.transactions) {
-    const tags = vatTags(file, t, mapping);
+    const tags = vatTags(codes, t, mapping);
     const lines: ImportLine[] = [];
     t.lines.forEach((l, j) => {
       if (l.amountCents === 0) return;
@@ -1104,7 +1238,7 @@ export function buildTransactionEntries(file: XafFile, mapping: ImportMapping, o
     if (lines.length === 0) continue;
     const errors = validateJournalLines(lines);
     if (errors.length) throw new XafError(`Transactie ${t.nr} in dagboek ${t.journalId} is na koppeling geen geldige journaalpost: ${errors.map((e) => e.code).join(', ')}`);
-    const journal = file.journals.find((j) => j.id === t.journalId);
+    const journal = journals.get(t.journalId);
     entries.push({
       kind: 'transaction',
       date: t.date,

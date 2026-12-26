@@ -1,8 +1,10 @@
 import { type LegalForm } from '../legal-forms';
-import { type LedgerAccountDef, type TestDocument } from '../seed-data';
+import { type LedgerAccountDef } from '../ledger-chart';
+import { type TestDocument } from '../seed-data';
 import { type VatCodeDef } from '../vat';
 
-export interface BelgianAccountDef extends LedgerAccountDef {
+/** `closesAtYearEnd` depends on the legal form: see chartForLegalForm. */
+export interface BelgianAccountDef extends Omit<LedgerAccountDef, 'closesAtYearEnd'> {
   /** Set on an account that only this legal form uses; the other form gets it archived, without its role. */
   legalForm: LegalForm | null;
 }
@@ -42,7 +44,7 @@ export const BELGIAN_CHART: readonly BelgianAccountDef[] = [
   { code: '454000', name: 'Rijksdienst voor Sociale Zekerheid', type: 'liability', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '455000', name: 'Bezoldigingen', type: 'liability', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '489000', name: 'Andere diverse schulden', type: 'liability', systemRole: null, defaultVatCode: null, legalForm: null },
-  { code: '489100', name: 'Rekening-courant bestuurder', type: 'liability', systemRole: 'private_deposits', defaultVatCode: null, legalForm: 'company' },
+  { code: '489100', name: 'Rekening-courant bestuurder', type: 'liability', systemRole: 'shareholder_current_account', defaultVatCode: null, legalForm: 'company' },
   { code: '490000', name: 'Over te dragen kosten', type: 'asset', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '492000', name: 'Toe te rekenen kosten', type: 'liability', systemRole: null, defaultVatCode: null, legalForm: null },
   { code: '493000', name: 'Over te dragen opbrengsten', type: 'liability', systemRole: null, defaultVatCode: null, legalForm: null },
@@ -91,12 +93,14 @@ export const BELGIAN_CHART: readonly BelgianAccountDef[] = [
 ];
 
 /** The standard chart for one legal form: which accounts are in use and what role they have. */
-export function chartForLegalForm(form: LegalForm): (Omit<LedgerAccountDef, 'legalForm'> & { archived: boolean })[] {
+export function chartForLegalForm(form: LegalForm): (LedgerAccountDef & { archived: boolean })[] {
   return BELGIAN_CHART.map(({ legalForm, ...a }) => {
     const archived = legalForm !== null && legalForm !== form;
     // The result of a sole proprietorship ends up in the capital itself.
     const systemRole = archived ? null : a.code === '100000' && form === 'sole_proprietorship' ? 'equity' : a.systemRole;
-    return { ...a, systemRole, archived };
+    // A company keeps its capital and reserves (BE7); a sole proprietorship closes its private accounts.
+    const closesAtYearEnd = a.type === 'revenue' || a.type === 'expense' || (a.type === 'equity' && form === 'sole_proprietorship' && systemRole !== 'equity');
+    return { ...a, systemRole, closesAtYearEnd, archived };
   });
 }
 

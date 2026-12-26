@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Money } from '@/components/money';
 import { formatDateNl, signedAmount } from '@/core/sales-invoice';
+import { type SearchParams, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
 import { todayInNetherlands } from '@/services/reports';
 import { listSalesInvoices } from '@/services/sales-invoices';
@@ -14,10 +15,10 @@ import { StatusBadge } from './status-badge';
 
 export const metadata: Metadata = { title: 'Verkoop' };
 
-export default async function VerkoopPage({ searchParams }: { searchParams: Promise<{ cursor?: string }> }) {
-  const { cursor } = await searchParams;
+export default async function VerkoopPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const cursor = uuidParam(await searchParams);
   const ctx = await requireSessionCtx();
-  const { items, nextCursor } = await listSalesInvoices(ctx, { cursor: cursor || undefined });
+  const { items, nextCursor } = await listSalesInvoices(ctx, { cursor });
   const today = todayInNetherlands();
   return (
     <div className="flex max-w-5xl flex-col">

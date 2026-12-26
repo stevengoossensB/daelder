@@ -1,0 +1,63 @@
+# Daelder for your own books, from the published image. You do not need the source code.
+# install.sh in this repository does all of this for you. By hand:
+#
+#   mkdir -p daelder/backups && cd daelder
+#   curl -fsSLO https://raw.githubusercontent.com/JelmerIJff/daelder/main/deploy/docker-compose.yml
+#   [ -s .env ] || docker run --rm ghcr.io/jelmerijff/daelder init > .env
+#   docker compose up -d
+#   docker compose exec app daelder create-user --email you@example.com --name "Your Name"
+#
+# .env holds the database passwords: keep it, and keep a copy with your backups.
+# Never run `docker compose down -v`: -v deletes your books.
+# Did you install this as Frugalbird? Then keep your own docker-compose.yml: it gets the same updates, and
+# this file would start with an empty database next to yours.
+name: daelder-selfhost
+
+services:
+  app:
+    image: ghcr.io/jelmerijff/daelder:${DAELDER_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Only on this computer. To use it from other devices, put a reverse proxy with HTTPS in front.
+      - "127.0.0.1:${DAELDER_PORT:?this .env was made for Frugalbird, keep using the docker-compose.yml that belongs to it}:3000"
+    volumes:
+      - storage:/data/storage
+      - ${DAELDER_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create .env first, see the top of this file}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # A backup at start and then every BACKUP_EVERY_HOURS hours; keeps the newest BACKUP_KEEP.
+  backup:
+    image: ghcr.io/jelmerijff/daelder:${DAELDER_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    command: ["backup", "--every", "${BACKUP_EVERY_HOURS:-24}"]
+    healthcheck:
+      disable: true
+    volumes:
+      - storage:/data/storage
+      - ${DAELDER_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  storage:

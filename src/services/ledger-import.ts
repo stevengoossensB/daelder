@@ -1,9 +1,11 @@
 import { and, asc, eq, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { closesAtYearEnd } from '@/core/legal-form-profiles';
 import { formatEuro } from '@/core/money';
 import { addDays } from '@/core/sales-invoice';
 import { type AccountType, type SystemRole } from '@/core/seed-data';
 import { type VatCodeDef } from '@/core/vat';
+import { VAT_ACCOUNT_ROLES, belongsInVatReturn } from '@/core/vat-period';
 import {
   type ImportEntry,
   type ImportMapping,
@@ -24,6 +26,7 @@ import {
   usedAccountIds,
   usedVatCodes,
   validateMapping,
+  hasVat,
   vatNotes,
 } from '@/core/xaf';
 import { insertJournalEntry } from '@/db/journal-store';
@@ -33,8 +36,11 @@ import { getStorage } from '@/lib/storage';
 import { type Ctx, ServiceError, notFound } from './context';
 import { requireCountry } from './country';
 import { storeDocument } from './documents';
+import { loadProfile } from './legal-form';
 import { todayInNetherlands } from './reports';
-import { mutate, parseInput, read } from './run';
+import { mutate, parseInput, read, requireOwner } from './run';
+import { loadVatPeriod, noVatCode } from './vat-period';
+import { inUploadTurn, limitUploads } from './upload-limit';
 
 /**
  * Import of a Moneybird (or other) auditfile, XAF 3.2 or 4.0 (PLAN.md 5.6, fase 6). Three steps:
@@ -235,16 +241,23 @@ const normalizeName = (s: string) =>
 const normalizeVatId = (s: string | null) => (s ? s.replace(/[\s.]/g, '').toUpperCase() : null);
 const externalRef = (xafId: string) => `xaf:${xafId}`.slice(0, 100);
 
-/** An existing contact for a relation: same external reference, VAT id, KVK number or name. */
-function matchContact(r: XafCustomerSupplier, existing: Books['relations']) {
-  const vat = normalizeVatId(r.vatId);
-  const kvk = r.kvkNumber && /^\d{8}$/.test(r.kvkNumber) ? r.kvkNumber : null;
-  return (
-    existing.find((c) => c.externalRef === externalRef(r.id)) ??
-    (vat ? existing.find((c) => normalizeVatId(c.vatId) === vat) : undefined) ??
-    (kvk ? existing.find((c) => c.kvkNumber === kvk) : undefined) ??
-    existing.find((c) => normalizeName(c.companyName) !== '' && normalizeName(c.companyName) === normalizeName(r.name))
-  );
+/** Finds the existing contact for a relation: same external reference, VAT id, KVK number or name. */
+function contactMatcher(existing: Books['relations']) {
+  /** The first contact per value. */
+  const index = (valueOf: (c: Books['relations'][number]) => string | null) => {
+    const map = new Map<string, Books['relations'][number]>();
+    for (const c of existing) {
+      const v = valueOf(c);
+      if (v && !map.has(v)) map.set(v, c);
+    }
+    return (v: string | null) => (v ? map.get(v) : undefined);
+  };
+  const byRef = index((c) => c.externalRef);
+  const byVatId = index((c) => normalizeVatId(c.vatId));
+  const byKvk = index((c) => c.kvkNumber);
+  const byName = index((c) => normalizeName(c.companyName));
+  return (r: XafCustomerSupplier) =>
+    byRef(externalRef(r.id)) ?? byVatId(normalizeVatId(r.vatId)) ?? byKvk(r.kvkNumber && /^\d{8}$/.test(r.kvkNumber) ? r.kvkNumber : null) ?? byName(normalizeName(r.name));
 }
 
 /** Which relations appear on debtors and on creditors, with the given roles. */
@@ -277,6 +290,12 @@ function unallocatedWarning(u: { side: 'debtors' | 'creditors'; amountCents: num
 }
 
 /** Said in the preview and after the import: the imported year will show no result (B79). */
+const MAX_MESSAGES = 500;
+/** Thousands of messages help nobody and make the answer very large: the first ones, and how many there are more. */
+function firstOf(messages: string[]): string[] {
+  return messages.length <= MAX_MESSAGES ? messages : [...messages.slice(0, MAX_MESSAGES), `En nog ${messages.length - MAX_MESSAGES} meldingen zoals deze.`];
+}
+
 function closingWarnings(file: XafFile): string[] {
   if (!hasYearEndClosing(file)) return [];
   return [
@@ -299,6 +318,9 @@ async function blockersFor(tx: Tx, ctx: Ctx, file: XafFile): Promise<{ code: 'co
     .from(journalEntries)
     .where(and(eq(journalEntries.administrationId, ctx.administrationId), or(lte(journalEntries.date, file.header.endDate), lte(journalEntries.vatDate, file.header.endDate))))
     .limit(1);
+  if (hasVat(file) && (await loadVatPeriod(tx, ctx.administrationId)) === 'none') {
+    out.push({ code: 'validation', message: 'Deze auditfile heeft boekingen met btw, en deze administratie doet geen btw-aangifte. Zo\'n jaar kan Daelder hier niet overnemen.' });
+  }
   if (entry) out.push({ code: 'validation', message: `Er staan al boekingen op of voor ${file.header.endDate}. Een auditfile kan alleen worden geïmporteerd vóór de eerste eigen boeking in of na dat jaar.` });
   // The imported period is read-only for good, so it may not hold days that still need bookings (B76).
   if (file.header.endDate >= todayInNetherlands()) {
@@ -332,8 +354,12 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
   const accountByCode = new Map(activeAccounts.map((a) => [a.code, a]));
   const activeCodes = books.codes.filter((c) => !c.archivedAt);
   const codeByCode = new Map(activeCodes.map((c) => [c.code, c]));
-  const suggestion = suggestAccountMapping(file, chart);
-  const vatSuggestion = suggestVatCodeMapping(file, activeCodes.map(toDef));
+  const suggestion = suggestAccountMapping(file, chart, await loadProfile(tx, ctx.administrationId));
+  // Without VAT returns every code of the file becomes the code without VAT; a line with VAT is refused after that.
+  const withoutVat = (await loadVatPeriod(tx, ctx.administrationId)) === 'none' ? noVatCode(activeCodes, 'purchase').code : null;
+  const vatSuggestion = withoutVat ? new Map([...usedVatCodes(file).keys()].map((id) => [id, withoutVat])) : suggestVatCodeMapping(file, activeCodes.map(toDef));
+  // The VAT accounts are not used then (B115): which account it must be is up to the user.
+  if (withoutVat) for (const [id, s] of suggestion) if (VAT_ACCOUNT_ROLES.has(accountByCode.get(s.code)?.systemRole ?? null)) suggestion.delete(id);
   const balances = accountBalances(file);
   const used = usedAccountIds(file);
   const usedVat = usedVatCodes(file);
@@ -355,14 +381,14 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
   const mapping: ImportMapping = { accounts, targetRoles, targetTypes, vatCodes: vatDefs };
   const roleOf = (xafAccountId: string) => targetRoles.get(accounts.get(xafAccountId) ?? '') ?? null;
   const problems = validateMapping(file, mapping);
-  for (const p of problems) warnings.push(`Voorstel: ${p.message}`);
+  warnings.push(...firstOf(problems.map((p) => `Voorstel: ${p.message}`)));
   let openItems: LedgerImportPreview['openItems'] = [];
   if (problems.length === 0) {
-    warnings.push(...vatNotes(file, mapping));
+    warnings.push(...firstOf(vatNotes(file, mapping)));
     const open = deriveOpenItems(file, mapping);
     const names = new Map(file.customersSuppliers.map((r) => [r.id, r.name]));
     openItems = open.items.map((i) => ({ side: i.side, relationXafId: i.contactRef, relationName: i.contactRef ? (names.get(i.contactRef) ?? null) : null, number: i.number, date: i.date, openCents: i.openCents }));
-    for (const u of open.unallocated) warnings.push(unallocatedWarning(u));
+    warnings.push(...firstOf(open.unallocated.map(unallocatedWarning)));
   }
   for (const [id, u] of usedVat) {
     const code = vatSuggestion.get(id);
@@ -370,6 +396,7 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
     if (def && u.rates.some((r) => r !== def.rateBps && !(def.mechanism === 'none' && r === 0))) warnings.push(`Btw-code ${id} gebruikt een ander tarief dan ${def.code}.`);
   }
   const usage = relationUse(file, roleOf);
+  const matchContact = contactMatcher(books.relations);
   const blockers = (await blockersFor(tx, ctx, file)).map((b) => b.message);
   const lineCount = file.transactions.reduce((a, t) => a + t.lines.length, 0);
   return ledgerImportPreviewSchema.parse({
@@ -425,7 +452,7 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
         suggestedVatCode: code,
       };
     }),
-    relations: file.customersSuppliers.map((r) => ({ xafId: r.id, name: r.name, existingContactId: matchContact(r, books.relations)?.id ?? null, ...usage(r) })),
+    relations: file.customersSuppliers.map((r) => ({ xafId: r.id, name: r.name, existingContactId: matchContact(r)?.id ?? null, ...usage(r) })),
     openItems,
     blockers,
     warnings,
@@ -438,14 +465,20 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
  */
 export async function uploadLedgerFile(ctx: Ctx, input: z.input<typeof uploadLedgerFileInput>): Promise<LedgerImportPreview> {
   const { idempotencyKey: key, ...data } = parseInput(uploadLedgerFileInput, input);
+  limitUploads(ctx);
+  const documentId = await inUploadTurn(ctx, () => storeLedgerFile(ctx, data, key));
+  return previewLedgerImport(ctx, { documentId });
+}
+
+async function storeLedgerFile(ctx: Ctx, data: Omit<z.output<typeof uploadLedgerFileInput>, 'idempotencyKey'>, key: string | undefined): Promise<string> {
+  await requireOwner(ctx);
   const file = parseFile(data.bytes);
-  const documentId = await mutate(ctx, { action: 'ledger_file.upload', entityType: 'document', input: { filename: data.filename, size: data.bytes.byteLength, fiscalYear: file.header.fiscalYear }, idempotencyKey: key }, async (tx) => {
+  return mutate(ctx, { action: 'ledger_file.upload', entityType: 'document', input: { filename: data.filename, size: data.bytes.byteLength, fiscalYear: file.header.fiscalYear }, idempotencyKey: key }, async (tx) => {
     await requireCountry(tx, ctx, 'NL', 'De import van een auditfile (XAF)');
     const doc = await storeDocument(tx, ctx, { kind: 'ledger_file', filename: data.filename, mimeType: 'application/xml', bytes: data.bytes });
     if (doc.kind !== 'ledger_file') throw new ServiceError('validation', 'Dit bestand is al als ander soort document opgeslagen.');
     return { result: doc.id, entityId: doc.id, summary: { fiscalYear: file.header.fiscalYear, format: formatOf(file) } };
   });
-  return previewLedgerImport(ctx, { documentId });
 }
 
 /** Summary of the stored auditfile, suggested mapping, open items, and what blocks the import. */
@@ -496,16 +529,26 @@ async function resolveMapping(tx: Tx, ctx: Ctx, file: XafFile, books: Books, inp
     }
   }
   const codeById = new Map(books.codes.map((c) => [c.id, c]));
+  const vatPeriod = await loadVatPeriod(tx, ctx.administrationId);
+  if (vatPeriod === 'none') {
+    for (const id of usedAccountIds(file)) {
+      const t = input.accountMapping[id];
+      const a = t?.kind === 'existing' ? byId.get(t.ledgerAccountId) : undefined;
+      if (a && VAT_ACCOUNT_ROLES.has(a.systemRole)) problems.push(`Deze administratie doet geen btw-aangifte, dus ${id} kan niet aan ${a.code} ${a.name} worden gekoppeld. Kies een andere balansrekening. Staat daar btw op die bij de kosten hoort, boek die na de import met een memoriaalboeking naar de kosten.`);
+    }
+  }
   for (const [id, vatCodeId] of Object.entries(input.vatCodeMapping)) {
     const c = codeById.get(vatCodeId);
     if (!c) problems.push(`De btw-code voor ${id} bestaat niet in deze administratie.`);
     else if (c.archivedAt) problems.push(`De btw-code ${c.code} voor ${id} is gearchiveerd.`);
+    else if (vatPeriod === 'none' && belongsInVatReturn(c)) problems.push(`Deze administratie doet geen btw-aangifte, dus ${id} kan niet aan btw-code ${c.code} worden gekoppeld.`);
   }
   if (problems.length) throw new ServiceError('validation', problems.join(' '), problems);
 
   const newIds = new Map<string, string>();
+  const profile = await loadProfile(tx, ctx.administrationId);
   for (const [code, a] of newAccounts) {
-    const [row] = await tx.insert(ledgerAccounts).values({ administrationId: ctx.administrationId, code, name: a.name, type: a.type }).returning({ id: ledgerAccounts.id });
+    const [row] = await tx.insert(ledgerAccounts).values({ administrationId: ctx.administrationId, code, name: a.name, type: a.type, closesAtYearEnd: closesAtYearEnd(profile, a.type) }).returning({ id: ledgerAccounts.id });
     newIds.set(code, row!.id);
   }
   const accountIds: Record<string, string> = {};
@@ -531,11 +574,12 @@ const text = (s: string | null | undefined, max: number) => {
 /** Imports the relations as contacts (or matches existing ones); returns XAF id to contact id. */
 async function importContacts(tx: Tx, ctx: Ctx, file: XafFile, books: Books, roleOf: (xafAccountId: string) => SystemRole | null) {
   const usage = relationUse(file, roleOf);
+  const matchContact = contactMatcher(books.relations);
   const ids = new Map<string, string>();
   let created = 0;
   let matched = 0;
   for (const r of file.customersSuppliers) {
-    const found = matchContact(r, books.relations);
+    const found = matchContact(r);
     if (found) {
       ids.set(r.id, found.id);
       matched++;
@@ -603,6 +647,8 @@ async function importOpenItems(
     return row!.id;
   };
   const existingNumbers = new Set((await tx.select({ number: salesInvoices.number }).from(salesInvoices).where(eq(salesInvoices.administrationId, ctx.administrationId))).map((r) => r.number));
+  /** Per number: the last suffix given, so that thousands of equal numbers do not all count from 2. */
+  const suffixes = new Map<string, number>();
   let sales = 0;
   let purchases = 0;
   for (const item of items) {
@@ -610,7 +656,12 @@ async function importOpenItems(
     const total = item.subtotalCents + item.vatCents;
     if (item.side === 'debtors') {
       let number = item.number.slice(0, 100) || `XAF-${file.header.fiscalYear}-${sales + 1}`;
-      for (let n = 2; existingNumbers.has(number); n++) number = `${item.number.slice(0, 90)} (${n})`;
+      const base = item.number.slice(0, 90);
+      while (existingNumbers.has(number)) {
+        const n = (suffixes.get(base) ?? 1) + 1;
+        suffixes.set(base, n);
+        number = `${base} (${n})`;
+      }
       existingNumbers.add(number);
       const [contact] = await tx.select().from(contacts).where(and(eq(contacts.administrationId, ctx.administrationId), eq(contacts.id, contactId)));
       const [row] = await tx
@@ -701,6 +752,7 @@ async function importOpenItems(
  */
 export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confirmLedgerImportInput>): Promise<LedgerImportResult> {
   const { idempotencyKey: key, ...data } = parseInput(confirmLedgerImportInput, input);
+  limitUploads(ctx);
   return mutate(ctx, { action: 'ledger_import.confirm', entityType: 'ledger_import', input: data, idempotencyKey: key }, async (tx) => {
     await requireCountry(tx, ctx, 'NL', 'De import van een auditfile (XAF)');
     // Exclusive period guard first, as closing does, so no booking runs during the import.
@@ -810,8 +862,8 @@ export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confir
 
     const warnings = [
       ...closingWarnings(file),
-      ...vatNotes(file, mapping),
-      ...open.unallocated.map(unallocatedWarning),
+      ...firstOf(vatNotes(file, mapping)),
+      ...firstOf(open.unallocated.map(unallocatedWarning)),
       ...skippedBanks,
     ];
     const result: LedgerImportResult = {

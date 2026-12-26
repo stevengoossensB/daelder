@@ -1,11 +1,11 @@
 import { type BookkeepingCountry } from './countries';
 
 /**
- * The legal forms the onboarding shows. Only the sole proprietorship works: the standard ledger schema,
- * private bookings and the year closing are made for it. The others are listed so that people know
- * before they start; the database refuses them too (administrations_legal_form_check).
+ * The legal forms the onboarding shows. A form is supported when it has a profile in legal-form-profiles.ts
+ * and everything of its phase works. The others are listed so that people know before they start; the
+ * database refuses them too (administrations_legal_form_check).
  */
-export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship'] as const;
+export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship', 'private_limited'] as const;
 
 /**
  * In Belgium a company works too: it has its own equity accounts in the Belgian chart and keeps its

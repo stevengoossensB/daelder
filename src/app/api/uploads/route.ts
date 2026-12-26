@@ -1,4 +1,8 @@
-import { verifyUploadUrl } from '@/lib/upload-url';
+import { BusyError, inRequestTurn } from '@/db/turns';
+import { hasMcpConsent } from '@/lib/auth-memberships';
+import { consumeForAddress, tooManyRequests } from '@/lib/rate-limit';
+import { readBody, tooLarge } from '@/lib/read-body';
+import { type UploadClaims, verifyUploadUrl } from '@/lib/upload-url';
 import { newRequestId, ServiceError } from '@/services/context';
 import { MAX_UPLOAD_BYTES, uploadPurchaseDocument } from '@/services/purchases';
 
@@ -9,13 +13,24 @@ export const dynamic = 'force-dynamic';
  * checked again. The nonce is the idempotency key, so the URL accepts one file.
  */
 export async function POST(request: Request): Promise<Response> {
+  const wait = consumeForAddress('uploadAddress');
+  if (wait) return tooManyRequests(wait);
   const params = new URL(request.url).searchParams;
   const claims = verifyUploadUrl(params);
   if (!claims) return Response.json({ error: 'Link ongeldig of verlopen' }, { status: 403 });
-  const length = Number(request.headers.get('content-length') ?? 0);
-  if (length > MAX_UPLOAD_BYTES) return Response.json({ error: 'Het bestand is groter dan 20 MB.' }, { status: 413 });
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) return Response.json({ error: 'Het bestand is groter dan 20 MB.' }, { status: 413 });
+  // Disconnecting a client also ends the links it still has.
+  if (claims.clientId && !(await hasMcpConsent(claims.clientId, claims.userId, claims.administrationId))) return Response.json({ error: 'Link ongeldig of verlopen' }, { status: 403 });
+  try {
+    return await inRequestTurn(claims.userId, { length: request.headers.get('content-length'), chunked: !request.headers.has('content-length') }, () => store(request, params, claims));
+  } catch (e) {
+    if (e instanceof BusyError) return tooManyRequests(5, { error: e.message });
+    throw e;
+  }
+}
+
+async function store(request: Request, params: URLSearchParams, claims: UploadClaims): Promise<Response> {
+  const bytes = await readBody(request, MAX_UPLOAD_BYTES);
+  if (!bytes) return tooLarge({ error: 'Het bestand is groter dan 20 MB.' });
   const filename = (params.get('filename') ?? 'upload').slice(0, 255) || 'upload';
   try {
     const doc = await uploadPurchaseDocument(
@@ -25,7 +40,7 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json(doc, { status: doc.duplicate ? 200 : 201 });
   } catch (e) {
     if (e instanceof ServiceError) {
-      const status = e.code === 'validation' ? 400 : e.code === 'conflict' ? 409 : e.code === 'not_found' ? 404 : 403;
+      const status = e.code === 'validation' ? 400 : e.code === 'conflict' ? 409 : e.code === 'not_found' ? 404 : e.code === 'rate_limited' ? 429 : 403;
       return Response.json({ error: e.message }, { status });
     }
     throw e;

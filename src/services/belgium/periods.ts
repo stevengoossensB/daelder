@@ -12,7 +12,7 @@ export async function loadVatPeriods(tx: Tx, ctx: Ctx, y: number): Promise<VatPe
     .select({ start: vatReturns.periodStart, end: vatReturns.periodEnd })
     .from(vatReturns)
     .where(and(eq(vatReturns.administrationId, ctx.administrationId), isNull(vatReturns.reopenedAt), gte(vatReturns.periodStart, `${y}-01-01`), lte(vatReturns.periodStart, `${y}-12-31`)));
-  return vatPeriodsWithClosed(y, adm.kind, closed);
+  return vatPeriodsWithClosed(y, adm.kind === 'month' ? 'month' : 'quarter', closed);
 }
 
 /** The VAT period that holds `date`: as it was closed, else by the current setting. */

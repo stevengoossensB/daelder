@@ -42,13 +42,21 @@ export const FIRST_ENTRY_YEAR = 2000;
 
 export class EntryDateError extends Error {
   constructor(public readonly date: string) {
-    super(`Entry date ${date} is before ${FIRST_ENTRY_YEAR}`);
+    super(`Entry date ${date} is before ${FIRST_ENTRY_YEAR} or more than a year ahead`);
   }
 }
 
-/** Refuses a date with a mistyped year (0026): entries are never deleted, so it would block every closing. */
-export function assertEntryDate(date: string): void {
-  if (date < `${FIRST_ENTRY_YEAR}-01-01`) throw new EntryDateError(date);
+/** The last day an entry can have: a year from now, so that 2062 is refused but booking ahead is not (B121). */
+export function lastEntryDate(today: string): string {
+  return `${String(Number(today.slice(0, 4)) + 1).padStart(4, '0')}${today.slice(4)}`;
+}
+
+/**
+ * Refuses a date with a mistyped year: entries are never deleted. One in 0026 would block every closing, one in
+ * 2062 is missing from the figures and can only be reversed in 2062.
+ */
+export function assertEntryDate(date: string, today: string): void {
+  if (date < `${FIRST_ENTRY_YEAR}-01-01` || date > lastEntryDate(today)) throw new EntryDateError(date);
 }
 
 export class UnbalancedEntryError extends Error {

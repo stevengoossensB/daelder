@@ -11,7 +11,7 @@ const coreBans = [
 const outsideCore = { group: ['../../*'], message: 'src/core may only import from src/core.' };
 
 export default tseslint.config(
-  { ignores: ['.claude/**', 'node_modules/**', '.next/**', '.next-e2e/**', 'fixtures/**', 'coverage/**', 'playwright-report/**', 'test-results/**', 'next-env.d.ts', 'drizzle/**', 'dist/**', 'src/db/migrations/**'] },
+  { ignores: ['.claude/**', 'node_modules/**', '.next/**', '.next-e2e/**', 'fixtures/**', 'coverage/**', 'playwright-report/**', 'test-results/**', 'next-env.d.ts', 'drizzle/**', 'dist/**', 'src/db/migrations/**', 'src/db/migrations-belgium/**'] },
   ...nextVitals,
   js.configs.recommended,
   ...tseslint.configs.recommended,

@@ -4,13 +4,16 @@ import { vatPeriodName, vatPeriodsToClose } from '@/core/belgium/periods';
 import { FIRST_ENTRY_YEAR } from '@/core/journal';
 import { RUBRICS } from '@/core/vat';
 import { VatClosingError, buildVatClosing, buildYearClosing, quarterOf, quarterRange, quartersToClose, shiftDate } from '@/core/vat-closing';
+import { today } from '@/core/today';
 import { insertJournalEntry } from '@/db/journal-store';
-import { administrations, fiscalYearClosings, journalEntries, ledgerAccounts, periodLocks, vatReturns } from '@/db/schema/public';
+import { fiscalYearClosings, journalEntries, ledgerAccounts, periodLocks, vatReturns } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { loadVatPeriods } from './belgium/periods';
 import { type Ctx, ServiceError } from './context';
 import { countryOf, requireCountry } from './country';
+import { loadProfile, missingAccount } from './legal-form';
 import { mutate, parseInput, read } from './run';
+import { loadVatPeriod, requireVatReturns } from './vat-period';
 
 /**
  * Closing a VAT quarter and a fiscal year (PLAN.md 5.6, SPEC 11; B9, B30, B32). Not available via
@@ -96,18 +99,13 @@ export type FiscalYearClosing = z.infer<typeof fiscalYearClosingSchema>;
 
 // ===== Helpers =====
 
-/** Today in the Netherlands. */
-export function today(): string {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(new Date());
-}
-
 export async function lockPeriods(tx: Tx): Promise<void> {
   await tx.execute(sql`select app.lock_periods_for_closing()`);
 }
 
 export async function systemAccount(tx: Tx, ctx: Ctx, role: string, name: string): Promise<string> {
   const [a] = await tx.select({ id: ledgerAccounts.id }).from(ledgerAccounts).where(and(eq(ledgerAccounts.administrationId, ctx.administrationId), eq(ledgerAccounts.systemRole, role)));
-  if (!a) throw new ServiceError('validation', `De rekening ${name} ontbreekt in het grootboekschema.`);
+  if (!a) throw missingAccount(name, role !== 'equity');
   return a.id;
 }
 
@@ -304,6 +302,7 @@ export async function getVatQuarter(ctx: Ctx, input: z.input<typeof vatQuarterIn
   const q = parseInput(vatQuarterInput, input);
   return read(ctx, async (tx) => {
     await requireCountry(tx, ctx, 'NL', ONLY);
+    await requireVatReturns(tx, ctx.administrationId);
     const { start, end } = quarterRange(q.year, q.quarter);
     const [closed] = await tx.select().from(vatReturns).where(and(eq(vatReturns.administrationId, ctx.administrationId), eq(vatReturns.periodStart, start), isNull(vatReturns.reopenedAt)));
     if (closed) return closedView(tx, ctx, closed);
@@ -356,10 +355,10 @@ export async function listFiscalYearClosings(ctx: Ctx): Promise<{ items: FiscalY
 }
 
 async function yearView(tx: Tx, ctx: Ctx, c: typeof fiscalYearClosings.$inferSelect, entryId: string | null): Promise<FiscalYearClosing> {
-  // Result and private amounts from the closing entry itself: what went to Eigen vermogen.
+  // Result and private amounts from the closing entry itself: what went to the account with the role equity.
   const r = await tx.execute<{ result: string; priv: string }>(sql`
     select coalesce(sum(case when a.type in ('revenue', 'expense') then l.amount_cents end), 0)::text as result,
-           coalesce(sum(case when a.type = 'equity' and a.system_role is distinct from 'equity' then -l.amount_cents end), 0)::text as priv
+           coalesce(sum(case when a.type = 'equity' and a.closes_at_year_end then -l.amount_cents end), 0)::text as priv
       from journal_lines l join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
      where l.administration_id = ${ctx.administrationId} and l.entry_id = ${entryId ?? '00000000-0000-0000-0000-000000000000'}::uuid`);
   const norm = (s: string | undefined) => {
@@ -407,6 +406,7 @@ export async function closeVatQuarter(ctx: Ctx, input: z.input<typeof closeVatQu
     await requireCountry(tx, ctx, 'NL', ONLY);
     // First, before any booking or row lock: no booking of this administration runs until commit.
     await lockPeriods(tx);
+    await requireVatReturns(tx, ctx.administrationId);
     const { start, end } = quarterRange(data.year, data.quarter);
     const [existing] = await tx.select({ id: vatReturns.id }).from(vatReturns).where(and(eq(vatReturns.administrationId, ctx.administrationId), eq(vatReturns.periodStart, start), isNull(vatReturns.reopenedAt)));
     if (existing || (await isLocked(tx, ctx, start, ['vat', 'full'])) || (await isLocked(tx, ctx, end, ['vat', 'full']))) {
@@ -458,7 +458,7 @@ export const closeFiscalYearInput = z.object({ year, idempotencyKey }).strict();
 
 /**
  * Closes a fiscal year (PLAN.md 5.6, B32): the closing entry per 31-12 brings revenue, expenses and
- * the private accounts to Eigen vermogen, then a full lock. Requires the VAT locks of every quarter of
+ * every equity account that closes at year end to the account with the role equity, then a full lock. Requires the VAT locks of every quarter of
  * the year (from the quarter of the bookkeeping start date) and a closed previous year. A Belgian
  * administration needs its own VAT periods closed; a Belgian company keeps its equity accounts (BE7).
  */
@@ -485,6 +485,7 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
     if (start !== null && prevEnd >= start && !(await isLocked(tx, ctx, prevEnd, ['full']))) throw new ServiceError('validation', `Sluit eerst boekjaar ${data.year - 1} af.`);
 
     const country = await countryOf(tx, ctx.administrationId);
+    // Without VAT returns there are no quarters to close first (B82).
     const open: string[] = [];
     if (country === 'BE') {
       for (const p of vatPeriodsToClose(await loadVatPeriods(tx, ctx, data.year), start)) {
@@ -492,25 +493,26 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
       }
       if (open.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-perioden af: ${open.join(', ')} ${data.year}.`, { openPeriods: open });
     }
-    for (const q of country === 'NL' ? quartersToClose(data.year, start) : []) {
+    const quarters = country === 'BE' || (await loadVatPeriod(tx, ctx.administrationId)) === 'none' ? [] : quartersToClose(data.year, start);
+    for (const q of quarters) {
       if (!(await isCovered(tx, ctx, q.start, q.end, start))) open.push(`Q${q.quarter}`);
     }
     if (open.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-kwartalen af: ${open.join(', ')} ${data.year}.`, { openQuarters: open });
 
     const balancesOn = async (date: string) => {
-      const r = await tx.execute<{ id: string; type: string; system_role: string | null; balance: string }>(sql`
-        select a.id, a.type, a.system_role, sum(l.amount_cents)::text as balance
+      const r = await tx.execute<{ id: string; type: string; system_role: string | null; closes: boolean; balance: string }>(sql`
+        select a.id, a.type, a.system_role, a.closes_at_year_end as closes, sum(l.amount_cents)::text as balance
           from journal_entries e
           join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
           join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
          where e.administration_id = ${ctx.administrationId} and e.date <= ${date}::date
-         group by a.id, a.type, a.system_role, a.code
+         group by a.id, a.type, a.system_role, a.closes_at_year_end, a.code
          order by a.code`);
-      return r.rows.map((b) => ({ accountId: b.id, type: b.type, systemRole: b.system_role, balanceCents: Number(b.balance) }));
+      return r.rows.map((b) => ({ accountId: b.id, type: b.type, systemRole: b.system_role, closesAtYearEnd: b.closes, balanceCents: Number(b.balance) }));
     };
-    const [adm] = await tx.select({ legalForm: administrations.legalForm }).from(administrations).where(eq(administrations.id, ctx.administrationId));
-    const equity = await systemAccount(tx, ctx, 'equity', 'Eigen vermogen');
-    const closing = buildYearClosing({ balances: await balancesOn(last), equityAccountId: equity, legalForm: adm!.legalForm });
+    const { words } = await loadProfile(tx, ctx.administrationId);
+    const equity = await systemAccount(tx, ctx, 'equity', words.equity);
+    const closing = buildYearClosing({ balances: await balancesOn(last), equityAccountId: equity, closingLine: words.closingLine });
     const priorYearsResultCents = await openingResult(tx, ctx, data.year);
     const resultCents = closing.resultCents - priorYearsResultCents;
 

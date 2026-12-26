@@ -59,7 +59,7 @@ describe('MCP endpoint with the real client', () => {
   it('the manifest matches the tool table of PLAN.md 8 for every phase it covers', () => {
     const plan = readFileSync(path.resolve(import.meta.dirname, '../../PLAN.md'), 'utf8');
     const planned = new Map<string, { phase: number; access: 'read' | 'write' }>();
-    for (const row of plan.matchAll(/^\|\s*(\d)\s*\|([^|]*)\|([^|]*)\|\s*$/gm)) {
+    for (const row of plan.matchAll(/^\|\s*(\d+)\s*\|([^|]*)\|([^|]*)\|\s*$/gm)) {
       const phase = Number(row[1]);
       for (const [column, access] of [[row[2], 'read'], [row[3], 'write']] as const) {
         for (const m of (column ?? '').matchAll(/`([a-z_]+)`/g)) planned.set(m[1]!, { phase, access });

@@ -1,10 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
+import { appropriatesResult } from '@/core/legal-form-profiles';
 import { requireSessionCtx } from '@/lib/session';
 import { getAdministration } from '@/services/administration';
 import { type ClosingBlockers, getVatQuarter, listFiscalYearClosings } from '@/services/closing';
+import { getLegalFormProfile } from '@/services/legal-form';
 import { getPeriodStatus } from '@/services/reports';
+import { getVatPeriod } from '@/services/vat-period';
 import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, parseYear, qs } from '../shared';
 import { BelgianPeriods } from './belgian-periods';
 import { CloseQuarterButton, CloseYearButton, SetFiledOnButton } from './close-buttons';
@@ -95,9 +98,13 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
   const year = parseYear(sp);
-  const { bookkeepingCountry, legalForm } = await getAdministration(ctx);
-  if (bookkeepingCountry === 'BE') return <BelgianPeriods ctx={ctx} year={year} legalForm={legalForm} />;
-  const status = await getPeriodStatus(ctx, { year });
+  if ((await getAdministration(ctx)).bookkeepingCountry === 'BE') return <BelgianPeriods ctx={ctx} year={year} />;
+  const [status, profile, vatPeriod] = await Promise.all([getPeriodStatus(ctx, { year }), getLegalFormProfile(ctx), getVatPeriod(ctx)]);
+  const { words } = profile;
+  const appropriates = appropriatesResult(profile);
+  const terms = status.annualAccounts;
+  // Without VAT returns there are no quarters, only the year.
+  const withVat = vatPeriod !== 'none';
   const details = await Promise.all(status.quarters.map((q) => getVatQuarter(ctx, { year, quarter: q.quarter })));
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
@@ -105,68 +112,70 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="max-w-5xl">
-      <ReportHeader title={`Periodes, ${year}`} description="Een kwartaal sluit je af na de btw-aangifte, het jaar daarna. Afsluiten kan in de app niet ongedaan worden gemaakt; correcties gaan in de eerstvolgende open periode.">
+      <ReportHeader title={`Periodes, ${year}`} description={`${withVat ? 'Een kwartaal sluit je af na de btw-aangifte, het jaar daarna.' : 'Een jaar sluit je af als het voorbij is en alles is verwerkt.'} Afsluiten kan in de app niet ongedaan worden gemaakt; correcties gaan in de eerstvolgende open periode.`}>
         <FilterForm>
           <YearSelect year={year} />
         </FilterForm>
       </ReportHeader>
-      <div className="grid gap-x-10 @3xl/main:grid-cols-2" data-testid="period-quarters">
-        {status.quarters.map((q) => {
-          const d = details[q.quarter - 1]!;
-          const label = q.fullLocked ? 'Jaar afgesloten' : q.vatLocked ? 'Btw afgesloten' : 'Open';
-          return (
-            <section key={q.quarter} className="flex flex-col gap-3 border-t border-rule pt-4 pb-8" data-testid={`quarter-${q.quarter}`} aria-label={`Kwartaal ${q.quarter}`}>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg">
-                  Kwartaal {q.quarter} <span className="text-sm font-normal text-muted-foreground">({formatDateNl(q.from)} - {formatDateNl(q.to)})</span>
-                </h2>
-                <Badge variant={q.vatLocked || q.fullLocked ? 'secondary' : 'outline'} data-testid={`quarter-status-${q.quarter}`}>
-                  {label}
-                </Badge>
-              </div>
-              {d.vatReturn && (
-                <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-                  <dt>Verschuldigd (5a)</dt>
-                  <dd className="text-right"><Money cents={d.vatReturn.due5a.roundedCents} /></dd>
-                  <dt>Voorbelasting (5b)</dt>
-                  <dd className="text-right"><Money cents={d.vatReturn.input5b.roundedCents} /></dd>
-                  <dt className="font-medium">{(d.payableCents ?? 0) < 0 ? 'Terug te vragen' : 'Te betalen'} (afgerond)</dt>
-                  <dd className="text-right font-medium" data-testid={`quarter-payable-${q.quarter}`}><Money cents={Math.abs(d.payableCents ?? 0)} /></dd>
-                  {d.roundingCents !== null && d.roundingCents !== 0 && (
-                    <>
-                      <dt className="text-muted-foreground">Afrondingsverschil</dt>
-                      <dd className="text-right"><Money cents={d.roundingCents} /></dd>
-                    </>
-                  )}
-                </dl>
-              )}
-              {d.closed && d.closedAt && (
-                <p className="text-sm text-muted-foreground">
-                  Afgesloten op {formatDateNl(d.closedAt.slice(0, 10))}
-                  {d.filedOn ? `; aangifte gedaan op ${formatDateNl(d.filedOn)}` : ''}.
-                </p>
-              )}
-              {d.closed && !d.filedOn && d.vatReturnId && <SetFiledOnButton vatReturnId={d.vatReturnId} quarter={q.quarter} />}
-              {!d.closed && !q.vatLocked && (
-                <>
-                  <p className="text-sm text-muted-foreground">Uiterste aangiftedatum: {formatDateNl(q.returnDueDate)}.</p>
-                  {d.blockers && <Blockers b={d.blockers} year={year} quarter={q.quarter} />}
-                  <CloseQuarterButton
-                    year={year}
-                    quarter={q.quarter}
-                    canClose={d.canClose}
-                    payableLabel={`${(d.payableCents ?? 0) < 0 ? 'terug te vragen' : 'te betalen'}: ${new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(Math.abs(d.payableCents ?? 0) / 100)}`}
-                  />
-                </>
-              )}
-              <Reopenings items={status.reopenings.filter((r) => r.quarter === q.quarter)} />
-              <Link className="inline-flex min-h-10 items-center self-start text-sm underline underline-offset-4" href={`/rapporten/btw${qs({ jaar: year, kwartaal: q.quarter })}`}>
-                Btw-overzicht bekijken
-              </Link>
-            </section>
-          );
-        })}
-      </div>
+      {withVat && (
+        <div className="grid gap-x-10 @3xl/main:grid-cols-2" data-testid="period-quarters">
+          {status.quarters.map((q) => {
+            const d = details[q.quarter - 1]!;
+            const label = q.fullLocked ? 'Jaar afgesloten' : q.vatLocked ? 'Btw afgesloten' : 'Open';
+            return (
+              <section key={q.quarter} className="flex flex-col gap-3 border-t border-rule pt-4 pb-8" data-testid={`quarter-${q.quarter}`} aria-label={`Kwartaal ${q.quarter}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-lg">
+                    Kwartaal {q.quarter} <span className="text-sm font-normal text-muted-foreground">({formatDateNl(q.from)} - {formatDateNl(q.to)})</span>
+                  </h2>
+                  <Badge variant={q.vatLocked || q.fullLocked ? 'secondary' : 'outline'} data-testid={`quarter-status-${q.quarter}`}>
+                    {label}
+                  </Badge>
+                </div>
+                {d.vatReturn && (
+                  <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+                    <dt>Verschuldigd (5a)</dt>
+                    <dd className="text-right"><Money cents={d.vatReturn.due5a.roundedCents} /></dd>
+                    <dt>Voorbelasting (5b)</dt>
+                    <dd className="text-right"><Money cents={d.vatReturn.input5b.roundedCents} /></dd>
+                    <dt className="font-medium">{(d.payableCents ?? 0) < 0 ? 'Terug te vragen' : 'Te betalen'} (afgerond)</dt>
+                    <dd className="text-right font-medium" data-testid={`quarter-payable-${q.quarter}`}><Money cents={Math.abs(d.payableCents ?? 0)} /></dd>
+                    {d.roundingCents !== null && d.roundingCents !== 0 && (
+                      <>
+                        <dt className="text-muted-foreground">Afrondingsverschil</dt>
+                        <dd className="text-right"><Money cents={d.roundingCents} /></dd>
+                      </>
+                    )}
+                  </dl>
+                )}
+                {d.closed && d.closedAt && (
+                  <p className="text-sm text-muted-foreground">
+                    Afgesloten op {formatDateNl(d.closedAt.slice(0, 10))}
+                    {d.filedOn ? `; aangifte gedaan op ${formatDateNl(d.filedOn)}` : ''}.
+                  </p>
+                )}
+                {d.closed && !d.filedOn && d.vatReturnId && <SetFiledOnButton vatReturnId={d.vatReturnId} quarter={q.quarter} />}
+                {!d.closed && !q.vatLocked && (
+                  <>
+                    <p className="text-sm text-muted-foreground">Uiterste aangiftedatum: {formatDateNl(q.returnDueDate)}.</p>
+                    {d.blockers && <Blockers b={d.blockers} year={year} quarter={q.quarter} />}
+                    <CloseQuarterButton
+                      year={year}
+                      quarter={q.quarter}
+                      canClose={d.canClose}
+                      payableLabel={`${(d.payableCents ?? 0) < 0 ? 'terug te vragen' : 'te betalen'}: ${new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(Math.abs(d.payableCents ?? 0) / 100)}`}
+                    />
+                  </>
+                )}
+                <Reopenings items={status.reopenings.filter((r) => r.quarter === q.quarter)} />
+                <Link className="inline-flex min-h-10 items-center self-start text-sm underline underline-offset-4" href={`/rapporten/btw${qs({ jaar: year, kwartaal: q.quarter })}`}>
+                  Btw-overzicht bekijken
+                </Link>
+              </section>
+            );
+          })}
+        </div>
+      )}
       <section className="flex max-w-2xl flex-col gap-3 border-t border-rule pt-4" data-testid="year-status">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg">Boekjaar {year}</h2>
@@ -174,17 +183,44 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
         </div>
         {yearClosing && (
           <p className="text-sm text-muted-foreground">
-            Afgesloten op {formatDateNl(yearClosing.closedAt.slice(0, 10))}. Resultaat: <Money cents={yearClosing.resultCents} />
-            {yearClosing.priorYearsResultCents !== 0 && <>; resultaat eerdere jaren: <Money cents={yearClosing.priorYearsResultCents} /></>}; privé: <Money cents={yearClosing.privateCents} />.
+            Afgesloten op {formatDateNl(yearClosing.closedAt.slice(0, 10))}. {appropriates ? 'Resultaat na belasting' : 'Resultaat'}: <Money cents={yearClosing.resultCents} />
+            {appropriates && ', geboekt naar onverdeeld resultaat'}
+            {yearClosing.priorYearsResultCents !== 0 && <>; resultaat eerdere jaren: <Money cents={yearClosing.priorYearsResultCents} /></>}
+            {!appropriates && <>; {words.privateInline}: <Money cents={yearClosing.privateCents} /></>}.
           </p>
+        )}
+        {appropriates && status.yearClosed && (
+          <Link className="inline-flex min-h-10 items-center self-start font-semibold underline underline-offset-4" href={`/rapporten/resultaatbestemming${qs({ jaar: year })}`}>
+            Resultaat bestemmen
+          </Link>
         )}
         {!status.yearClosed && (
           <>
             {!allVatLocked && <p className="text-sm text-muted-foreground">Het jaar sluit pas als alle kwartalen vanaf de start van de boekhouding zijn afgesloten.</p>}
-            <CloseYearButton year={year} disabled={false} />
+            <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />
           </>
         )}
         <Reopenings items={status.reopenings.filter((r) => r.kind === 'year')} />
+        {terms && (
+          <div className="mt-3 flex flex-col gap-2 text-sm" data-testid="annual-accounts-terms">
+            <h3 className="font-semibold">Termijnen jaarrekening</h3>
+            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+              <dt>Opmaken door het bestuur</dt>
+              <dd className="text-right">{formatDateNl(terms.prepareBy)}</dd>
+              <dt>Vaststellen door de aandeelhouders</dt>
+              <dd className="text-right">{formatDateNl(terms.adoptBy)}</dd>
+              <dt>Deponeren bij KVK, bij vaststelling op die laatste dag</dt>
+              <dd className="text-right">{formatDateNl(terms.fileBy)}</dd>
+              <dt>Deponeren met uitstel, als alle aandeelhouders ook bestuurder zijn</dt>
+              <dd className="text-right">{formatDateNl(terms.fileByAllDirectors)}</dd>
+              <dt>Deponeren met uitstel, in andere gevallen</dt>
+              <dd className="text-right">{formatDateNl(terms.latestFileBy)}</dd>
+            </dl>
+            <p className="text-muted-foreground">
+              De eerste drie data gelden zonder uitstel. Dit is een signaal, geen advies; je statuten kunnen anders bepalen. Opstellen en deponeren doe je buiten Daelder.
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );

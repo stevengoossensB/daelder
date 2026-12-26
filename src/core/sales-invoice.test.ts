@@ -198,6 +198,11 @@ describe('finalization checks', () => {
     ['other customer', { sameContact: false }, false],
     ['credits more than the original', { alreadyCreditedCents: 1 }, false],
     ['the rest after a partial credit that was rounded up', { totalCents: 3025, alreadyCreditedCents: 1513, creditedBefore: [{ vatCode: 'V21', rateBps: 2100, baseCents: 1250, vatCents: 263 }] }, true],
+    ['within the invoiced base of the code (B77)', { invoiced: [{ vatCode: 'V21', baseCents: 10000 }] }, true],
+    ['VAT on an invoice without VAT (B77)', { invoiced: [{ vatCode: 'V0', baseCents: 12100 }] }, false],
+    ['more at a code than was invoiced at it (B77)', { totalCents: 50000, invoiced: [{ vatCode: 'V21', baseCents: 9999 }, { vatCode: 'V9', baseCents: 30000 }] }, false],
+    ['more at a code together with an earlier credit note (B77)', { totalCents: 50000, alreadyCreditedCents: 121, creditedBefore: [{ vatCode: 'V21', rateBps: 2100, baseCents: 100, vatCents: 21 }], invoiced: [{ vatCode: 'V21', baseCents: 10000 }, { vatCode: 'V9', baseCents: 30000 }] }, false],
+    ['the lines of an imported invoice are not known (B77)', { invoiced: null }, true],
   ])('credit note: %s', (name, over, ok) => {
     const errs = validateFinalization(base({ kind: 'credit_note', credited: { ...credited, ...over }, ...(name.startsWith('the rest') ? { lines: [line(1250, 'V21')] } : {}) }));
     expect(errs.length === 0).toBe(ok);

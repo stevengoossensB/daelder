@@ -2,33 +2,36 @@ import type { Metadata } from 'next';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { dateParam, numberParam, searchParam, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
+import { getLegalFormProfile } from '@/services/legal-form';
 import { SOURCE_TYPES, searchJournalEntries } from '@/services/reports';
-import { DateInput, FilterField, FilterForm, Money, NextPageLink, ReportHeader, SOURCE_LABELS, SourceLink, formatDateNl, param, qs, sourceLabel } from '../shared';
+import { getVatPeriod } from '@/services/vat-period';
+import { DateInput, FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, formatDateNl, param, qs, sourceLabel } from '../shared';
 
 export const metadata: Metadata = { title: 'Journaal' };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default async function JournalPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
-  const van = param(sp, 'van');
-  const tot = param(sp, 'tot');
+  // A period that ends before it starts is ignored as a whole.
+  const [from, to] = [dateParam(sp, 'van'), dateParam(sp, 'tot')];
+  const [van, tot] = from && to && from > to ? [undefined, undefined] : [from, to];
   const bron = param(sp, 'bron');
-  const rekening = param(sp, 'rekening');
-  const q = param(sp, 'q');
-  const cursor = param(sp, 'cursor');
-  const { items: accounts } = await listLedgerAccounts(ctx, { includeArchived: true });
+  const rekening = uuidParam(sp, 'rekening');
+  const q = searchParam(sp);
+  const cursor = numberParam(sp, 'cursor', 15);
+  const [{ items: accounts }, { words }, vatPeriod] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), getLegalFormProfile(ctx), getVatPeriod(ctx)]);
+  const withVat = vatPeriod !== 'none';
+  const sources = SOURCE_TYPES.filter((s) => withVat || s !== 'vat_return');
   const r = await searchJournalEntries(ctx, {
-    ...(van && DATE.test(van) ? { from: van } : {}),
-    ...(tot && DATE.test(tot) ? { to: tot } : {}),
+    ...(van ? { from: van } : {}),
+    ...(tot ? { to: tot } : {}),
     ...(bron && (SOURCE_TYPES as readonly string[]).includes(bron) ? { sourceType: bron as (typeof SOURCE_TYPES)[number] } : {}),
-    ...(rekening && UUID.test(rekening) ? { ledgerAccountId: rekening } : {}),
+    ...(rekening ? { ledgerAccountId: rekening } : {}),
     ...(q ? { search: q } : {}),
-    ...(cursor && /^\d+$/.test(cursor) ? { cursor } : {}),
+    ...(cursor ? { cursor } : {}),
   });
   return (
     <div className="max-w-6xl">
@@ -43,9 +46,9 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
           <FilterField label="Bron" htmlFor="bron">
             <NativeSelect id="bron" name="bron" defaultValue={bron ?? ''} className="w-44">
               <option value="">Alle bronnen</option>
-              {SOURCE_TYPES.map((s) => (
+              {sources.map((s) => (
                 <option key={s} value={s}>
-                  {SOURCE_LABELS[s] ?? s}
+                  {sourceLabel(s, words.privatePayment)}
                 </option>
               ))}
             </NativeSelect>
@@ -72,9 +75,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
                 <span className="ml-3 font-semibold">{e.description}</span>
               </div>
               <div className="text-muted-foreground">
-                <SourceLink sourceType={e.sourceType} sourceId={e.salesInvoiceId ?? e.purchaseDocumentId ?? e.bankTransactionId}>
-                  {sourceLabel(e.sourceType)}
-                </SourceLink>
+                <SourceLink sourceType={e.sourceType} sourceId={e.salesInvoiceId ?? e.purchaseDocumentId ?? e.bankTransactionId} privatePayment={words.privatePayment} />
                 {e.reversedByEntryId && <span className="ml-2">(teruggedraaid)</span>}
               </div>
             </div>
@@ -83,7 +84,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
                 <TableRow>
                   <TableHead>Rekening</TableHead>
                   <TableHead className="@max-2xl/main:hidden">Omschrijving</TableHead>
-                  <TableHead className="w-20 @max-2xl/main:hidden">Btw</TableHead>
+                  {withVat && <TableHead className="w-20 @max-2xl/main:hidden">Btw</TableHead>}
                   <TableHead className="w-28 text-right @max-xl/main:w-24">Debet</TableHead>
                   <TableHead className="w-28 text-right @max-xl/main:w-24">Credit</TableHead>
                 </TableRow>
@@ -95,7 +96,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
                       {l.ledgerAccountCode} {l.ledgerAccountName}
                     </TableCell>
                     <TableCell className="whitespace-normal @max-2xl/main:hidden">{l.description}</TableCell>
-                    <TableCell className="@max-2xl/main:hidden">{l.vatCode}</TableCell>
+                    {withVat && <TableCell className="@max-2xl/main:hidden">{l.vatCode}</TableCell>}
                     <TableCell className="text-right">{l.amountCents > 0 ? <Money cents={l.amountCents} bare /> : ''}</TableCell>
                     <TableCell className="text-right">{l.amountCents < 0 ? <Money cents={-l.amountCents} bare /> : ''}</TableCell>
                   </TableRow>

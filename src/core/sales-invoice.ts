@@ -5,6 +5,7 @@ import { type JournalLineDraft, assertValidJournalLines } from './journal';
 import { type Cents, assertCents, divRoundHalfAwayFromZero } from './money';
 import { type DocumentKind, buildSalesEntry } from './postings';
 import { type VatCodeDef, type VatTotal, documentVatTotals, vatOnBase } from './vat';
+import { type VatPeriod, belongsInVatReturn } from './vat-period';
 
 /** Sales invoices and credit notes: totals, numbering, finalization checks and the journal entry. */
 
@@ -165,6 +166,8 @@ export interface FinalizationInput {
   buyer: PartyForInvoice;
   lines: readonly Pick<InvoiceLineInput, 'description' | 'quantityMilli' | 'unitPriceCents' | 'vatCode'>[];
   codes: ReadonlyMap<string, VatCodeDef>;
+  /** `none`: the seller files no VAT returns, so the invoice has no VAT and needs no VAT id (B110). */
+  vatPeriod?: VatPeriod;
   /** For a credit note: the invoice it credits. */
   credited?: {
     kind: DocumentKind;
@@ -175,6 +178,8 @@ export interface FinalizationInput {
     alreadyCreditedCents: Cents;
     /** The VAT per code of those credit notes. */
     creditedBefore?: readonly CreditedVat[];
+    /** The base per code of that invoice; null when unknown (an imported open item without its lines). */
+    invoiced?: readonly Pick<CreditedVat, 'vatCode' | 'baseCents'>[] | null;
   } | null;
 }
 
@@ -205,8 +210,9 @@ export function validateFinalization(input: FinalizationInput): FinalizationErro
     if (blank(seller.enterpriseNumber ?? null)) add('seller_enterprise_number', 'Vul bij Instellingen het ondernemingsnummer in.');
     else if (!isValidEnterpriseNumber(seller.enterpriseNumber!)) add('seller_enterprise_number', 'Het ondernemingsnummer bij Instellingen klopt niet.');
   } else {
-    if (blank(seller.vatId)) add('seller_vat_id', 'Vul bij Instellingen het btw-id in.');
-    else if (!/^NL\d{9}B\d{2}$/.test(seller.vatId!)) add('seller_vat_id', 'Het btw-id heeft de vorm NL123456789B01.');
+    if (blank(seller.vatId)) {
+      if (input.vatPeriod !== 'none') add('seller_vat_id', 'Vul bij Instellingen het btw-id in.');
+    } else if (!/^NL\d{9}B\d{2}$/.test(seller.vatId!)) add('seller_vat_id', 'Het btw-id heeft de vorm NL123456789B01.');
     if (blank(seller.kvkNumber)) add('seller_kvk', 'Vul bij Instellingen het KVK-nummer in.');
   }
 
@@ -222,6 +228,7 @@ export function validateFinalization(input: FinalizationInput): FinalizationErro
   const usedCodes = [...new Set(input.lines.map((l) => l.vatCode))].map((c) => input.codes.get(c));
   if (usedCodes.some((c) => !c)) add('vat_code', 'Een regel heeft een onbekende btw-code.');
   const defs = usedCodes.filter((c): c is VatCodeDef => !!c);
+  if (input.vatPeriod === 'none' && defs.some(belongsInVatReturn)) add('vat_code', 'Deze administratie doet geen btw-aangifte, dus de factuur kan geen btw hebben. Sla het concept opnieuw op.');
   if (defs.some((d) => d.direction !== 'sales')) add('vat_code', 'Gebruik op een verkoopfactuur alleen verkoopcodes.');
   if (defs.some((d) => d.requiresCustomerVatId) && blank(buyer.vatId)) {
     add('buyer_vat_id', 'Bij btw verlegd moet het btw-id van de klant op de factuur. Vul het in bij het contact.');
@@ -254,6 +261,14 @@ export function validateFinalization(input: FinalizationInput): FinalizationErro
         if (c.kind !== 'invoice' || c.status !== 'final') add('credited', 'Alleen een definitieve factuur kan worden gecrediteerd.');
         if (!c.sameContact) add('credited', 'De creditfactuur moet aan dezelfde klant zijn als de oorspronkelijke factuur.');
         if (totals.totalCents + c.alreadyCreditedCents > c.totalCents) add('credited', 'Er wordt meer gecrediteerd dan de oorspronkelijke factuur.');
+        // The total alone would let VAT be credited that was never invoiced (B77).
+        const base = (rows: readonly Pick<CreditedVat, 'vatCode' | 'baseCents'>[], code: string) => rows.filter((r) => r.vatCode === code).reduce((a, r) => a + r.baseCents, 0);
+        for (const t of c.invoiced ? totals.perCode : []) {
+          if (input.codes.get(t.vatCode)?.mechanism !== 'charged') continue;
+          if (t.baseCents + base(c.creditedBefore ?? [], t.vatCode) > base(c.invoiced!, t.vatCode)) {
+            add('credited', `Met btw-code ${t.vatCode} wordt meer gecrediteerd dan er met die code is gefactureerd.`);
+          }
+        }
       }
     }
   }

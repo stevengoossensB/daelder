@@ -6,6 +6,7 @@ import { ServiceError } from '@/services/context';
 import { getBookkeepingCountry } from '@/services/country';
 import { getDocument } from '@/services/documents';
 import { getPurchaseDocument } from '@/services/purchases';
+import { getVatPeriod } from '@/services/vat-period';
 import { FinalView } from './final-view';
 import { Preview } from './preview';
 import { ReviewEditor } from './review-editor';
@@ -25,7 +26,7 @@ export default async function InkoopstukPage({ params }: { params: Promise<{ id:
 
   if (doc.status !== 'draft') return <FinalView ctx={ctx} doc={doc} preview={preview} />;
 
-  const [contacts, accounts, vatCodes, country] = await Promise.all([allContacts(ctx), allLedgerAccounts(ctx), allVatCodes(ctx), getBookkeepingCountry(ctx)]);
+  const [contacts, accounts, vatCodes, country, vatPeriod] = await Promise.all([allContacts(ctx), allLedgerAccounts(ctx), allVatCodes(ctx), getBookkeepingCountry(ctx), getVatPeriod(ctx)]);
   // The Belgian chart has its fixed assets in class 2 and 416000 as its counterpart of 1190.
   const fixedAssets = country === 'BE' ? '2' : '0';
   const otherReceivable = country === 'BE' ? '416000' : '1190';
@@ -39,6 +40,7 @@ export default async function InkoopstukPage({ params }: { params: Promise<{ id:
       contacts={contacts.map((c) => ({ id: c.id, companyName: c.companyName }))}
       accounts={categoryAccounts}
       vatCodes={purchaseCodes}
+      withVat={vatPeriod !== 'none'}
       preview={preview}
     />
   );

@@ -1,0 +1,100 @@
+# Daelder for your own books, from the published image. You do not need the source code.
+# install.sh in this repository does all of this for you. By hand:
+#
+#   mkdir -p daelder/backups && cd daelder
+#   curl -fsSLO https://raw.githubusercontent.com/JelmerIJff/daelder/main/deploy/docker-compose.yml
+#   [ -s .env ] || (umask 077; docker run --rm ghcr.io/jelmerijff/daelder init > .env)
+#   docker compose up -d
+#   docker compose exec app daelder create-user --email you@example.com --name "Your Name"
+#
+# .env holds the database passwords: keep it, and keep a copy with your backups.
+# Never run `docker compose down -v`: -v deletes your books.
+# Did you install this as Frugalbird? Then keep your own docker-compose.yml: it gets the same updates, and
+# this file would start with an empty database next to yours.
+name: daelder-selfhost
+
+# Docker keeps every line a container writes; this keeps the last 50 MB of each.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  app:
+    image: ghcr.io/jelmerijff/daelder:${DAELDER_VERSION:-latest}
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    environment:
+      # Whose word to take for a visitor's address: by default only the service caddy below.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-caddy}
+    ports:
+      # Only on this computer. To use it from other devices, turn on the service caddy below, or put your own
+      # reverse proxy with HTTPS in front.
+      - "127.0.0.1:${DAELDER_PORT:?this .env was made for Frugalbird, keep using the docker-compose.yml that belongs to it}:3000"
+    volumes:
+      - storage:/data/storage
+      - ${DAELDER_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create .env first, see the top of this file}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # A backup at start and then every BACKUP_EVERY_HOURS hours; keeps the newest BACKUP_KEEP.
+  backup:
+    image: ghcr.io/jelmerijff/daelder:${DAELDER_VERSION:-latest}
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    command: ["backup", "--every", "${BACKUP_EVERY_HOURS:-24}"]
+    healthcheck:
+      disable: true
+    volumes:
+      - storage:/data/storage
+      - ${DAELDER_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      app:
+        condition: service_healthy
+
+  # HTTPS on your own domain, with a certificate that renews itself. Off unless .env has these two lines
+  # (install.sh can add them), next to APP_URL=https://books.example.com:
+  #   COMPOSE_PROFILES=https
+  #   DAELDER_DOMAIN=books.example.com
+  # The domain must point to this computer, and ports 80 and 443 must be reachable from the internet.
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    logging: *logging
+    command: ["caddy", "reverse-proxy", "--from", "${DAELDER_DOMAIN:-localhost}", "--to", "app:3000"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  storage:
+  caddy_data:
+  caddy_config:

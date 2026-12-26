@@ -1,0 +1,48 @@
+{
+  "_toelichting": {
+    "stukken": "Verzonnen holding zonder btw-aangifte, boekjaren 2024 en 2025, houdt 75% van de werkmaatschappij; zie tests/helpers/private-limited.ts. Btw op inkopen zit in de kosten.",
+    "2024_verlies": "Kosten: notaris 500 + 105 btw = 605, bankkosten 95. Verlies 700. Geen Vpb ingevuld.",
+    "2024_bank": "100 kapitaal + 5000 van de aandeelhouder - 3750 deelneming (75% van 5000) - 95 = 1255.",
+    "2024_balans": "Activa 3750 + 1255 = 5005. Schuld aan de aandeelhouder 5000 + 605 (bon zelf betaald) = 5605. Eigen vermogen 100 - 700 = -600. 5605 - 600 = 5005.",
+    "2025_bestemming": "Besluit 15-05-2025: verlies 700 ten laste van overige reserves, die daarmee -700 worden.",
+    "2025_winst": "Ontvangen dividend 3000 + rente 40 - bankkosten 95 = 2945. Geen Vpb ingevuld.",
+    "2025_bank": "1255 + 3000 dividend - 2000 naar de werkmaatschappij - 1000 naar de aandeelhouder + 40 rente - 95 = 1200.",
+    "2025_balans": "Activa 3750 + 2000 vordering op de werkmaatschappij + 1200 = 6950. Schuld aan de aandeelhouder 5605 - 1000 = 4605. Eigen vermogen 100 - 700 + 2945 = 2345. 4605 + 2345 = 6950.",
+    "2026_bestemming": "Besluit 20-05-2026: dividend 1000 met 15% inhouding: 150 dividendbelasting, 850 te betalen. Rest 1945 naar overige reserves: -700 + 1945 = 1245. Schulden 4605 + 850 + 150 = 5605, eigen vermogen 100 + 1245 = 1345, samen 6950."
+  },
+  "2024": {
+    "revenue": {},
+    "expenses": { "4500": 60500, "4520": 9500 },
+    "revenueTotalCents": 0,
+    "expenseTotalCents": 70000,
+    "resultBeforeTaxCents": -70000,
+    "corporateIncomeTaxCents": 0,
+    "resultCents": -70000,
+    "assets": { "0300": 375000, "1000": 125500 },
+    "liabilities": { "1200": 560500 },
+    "equityBeforeClosing": { "0600": 10000 },
+    "equityAfterClosing": { "0600": 10000, "0660": -70000 },
+    "assetsCents": 500500
+  },
+  "2025": {
+    "revenue": { "8700": 300000, "8800": 4000 },
+    "expenses": { "4520": 9500 },
+    "revenueTotalCents": 304000,
+    "expenseTotalCents": 9500,
+    "resultBeforeTaxCents": 294500,
+    "corporateIncomeTaxCents": 0,
+    "resultCents": 294500,
+    "assets": { "0300": 375000, "1000": 120000, "1210": 200000 },
+    "liabilities": { "1200": 460500 },
+    "equityBeforeClosing": { "0600": 10000, "0650": -70000 },
+    "equityAfterClosing": { "0600": 10000, "0650": -70000, "0660": 294500 },
+    "assetsCents": 695000
+  },
+  "afterLastAppropriation": {
+    "date": "2026-05-20",
+    "assets": { "0300": 375000, "1000": 120000, "1210": 200000 },
+    "liabilities": { "1200": 460500, "1730": 85000, "1740": 15000 },
+    "equity": { "0600": 10000, "0650": 124500 },
+    "assetsCents": 695000
+  }
+}

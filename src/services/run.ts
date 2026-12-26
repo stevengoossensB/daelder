@@ -3,10 +3,18 @@ import { and, eq } from 'drizzle-orm';
 import { EntryDateError, FIRST_ENTRY_YEAR } from '@/core/journal';
 import { auditLog, idempotencyKeys } from '@/db/schema/public';
 import { NoMembershipError, withAdministration } from '@/db/tenant';
+import { BusyError } from '@/db/turns';
 import { type Tx } from '@/db/types';
-import { type Ctx, type ResolvedCtx, ServiceError } from './context';
+import { type Ctx, NOT_SET_UP, type ResolvedCtx, ServiceError } from './context';
 
 const TRIGGER_MESSAGES: [RegExp, string][] = [
+  // Phase 10 (0016_no_vat_return.sql); before the generic patterns below.
+  [/files no VAT returns/, 'Deze administratie doet geen btw-aangifte: een boeking kan geen btw-rubriek hebben en niet op een btw-rekening staan, en er zijn geen btw-kwartalen. Btw hoort bij de kosten.'],
+  [/choice for VAT returns of administration .* is fixed/, 'Er is al geboekt of een btw-kwartaal afgesloten, dus de keuze voor wel of geen btw-aangifte ligt vast.'],
+  // Phase 9 (0015_legal_form_profiles.sql); before the generic patterns below.
+  [/is not set up: it has no equity accounts/, NOT_SET_UP],
+  [/legal form of administration .* is fixed|setup of administration .* is done/, 'De rechtsvorm ligt vast. Voor een andere rechtsvorm maak je een nieuwe administratie.'],
+  [/closes at year end cannot change/, 'Of deze rekening bij de jaarafsluiting naar 0 gaat kan niet meer veranderen.'],
   // Phase 6 XAF import (0007_ledger_import.sql) and review fixes (0008); before the generic patterns.
   [/holds imported ledger history|Imported entries cannot be reversed/, 'Geïmporteerde historie is alleen-lezen; corrigeer met een memoriaalboeking in een open periode.'],
   [/only created by (that|their ledger) import|Ledger import .* has .* entries|imported (sales invoice|purchase document) of ledger import/, 'Geïmporteerde boekingen en stukken worden alleen door de import zelf gemaakt.'],
@@ -22,7 +30,7 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/can only be reversed by reopening/, 'Een afsluitboeking kan niet worden tegengeboekt; de periode is afgesloten.'],
   [/can only be made in the transaction of its/, 'Een afsluitboeking of -slot kan alleen bij het afsluiten zelf worden gemaakt.'],
   [/VAT return .*|VAT accounts are not 0/, 'De btw-afsluiting is niet volledig of past niet bij de aangifte.'],
-  [/year closing|Fiscal year closing/, 'De jaarafsluiting is niet volledig of brengt niet alle resultaat- en privérekeningen naar 0.'],
+  [/year closing|Fiscal year closing/, 'De jaarafsluiting is niet volledig of brengt niet precies de rekeningen naar 0 die bij het afsluiten naar 0 gaan.'],
   [/There already is a VAT return that overlaps/, 'Er is al een btw-aangifte voor (een deel van) deze periode.'],
   [/VAT period of .* is closed/, 'De btw-periode van deze boeking is afgesloten.'],
   [/lies before a closed fiscal year/, 'Deze datum ligt voor een afgesloten boekjaar. Boek in een open periode na dat jaar.'],
@@ -47,7 +55,7 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
 export function mapDbError(e: unknown): unknown {
   if (e instanceof EntryDateError) {
     const [y, m, d] = e.date.split('-');
-    return new ServiceError('validation', `De datum ${d}-${m}-${y} ligt voor ${FIRST_ENTRY_YEAR}. Controleer het jaartal.`);
+    return new ServiceError('validation', `De datum ${d}-${m}-${y} ligt ${e.date < String(FIRST_ENTRY_YEAR) ? `voor ${FIRST_ENTRY_YEAR}` : 'meer dan een jaar in de toekomst'}. Controleer het jaartal.`);
   }
   const err = (e as { cause?: unknown })?.cause ?? e;
   const code = (err as { code?: string })?.code;
@@ -65,11 +73,14 @@ export function mapDbError(e: unknown): unknown {
   return e;
 }
 
+const NOT_OWNER = 'Alleen een eigenaar mag wijzigen.';
+
 async function inTenant<T>(ctx: Ctx, fn: (tx: Tx, rctx: ResolvedCtx) => Promise<T>): Promise<T> {
   try {
     return await withAdministration(ctx, (tx, m) => fn(tx, { ...ctx, role: m.role }));
   } catch (e) {
     if (e instanceof NoMembershipError) throw new ServiceError('forbidden', e.message);
+    if (e instanceof BusyError) throw new ServiceError('rate_limited', e.message);
     throw mapDbError(e);
   }
 }
@@ -111,7 +122,7 @@ export function mutate<T>(
   fn: (tx: Tx, rctx: ResolvedCtx) => Promise<MutationResult<T>>,
 ): Promise<T> {
   return inTenant(ctx, async (tx, rctx) => {
-    if (rctx.role !== 'owner') throw new ServiceError('forbidden', 'Alleen een eigenaar mag wijzigen.');
+    if (rctx.role !== 'owner') throw new ServiceError('forbidden', NOT_OWNER);
     const requestHash = createHash('sha256').update(stableStringify(opts.input)).digest('hex');
     if (opts.idempotencyKey) {
       const [prev] = await tx
@@ -151,6 +162,13 @@ export function mutate<T>(
       });
     }
     return out.result;
+  });
+}
+
+/** For work that costs time or money before `mutate` starts: refuses somebody who may not change anything. */
+export function requireOwner(ctx: Ctx): Promise<void> {
+  return inTenant(ctx, async (_tx, rctx) => {
+    if (rctx.role !== 'owner') throw new ServiceError('forbidden', NOT_OWNER);
   });
 }
 

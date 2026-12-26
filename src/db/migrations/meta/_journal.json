@@ -111,14 +111,21 @@
       "idx": 15,
       "version": "7",
       "when": 1794430489000,
-      "tag": "0015_belgium",
+      "tag": "0015_legal_form_profiles",
       "breakpoints": true
     },
     {
       "idx": 16,
       "version": "7",
       "when": 1794430490000,
-      "tag": "0016_belgian_bank_files",
+      "tag": "0016_no_vat_return",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794430491000,
+      "tag": "0017_private_limited",
       "breakpoints": true
     }
   ]

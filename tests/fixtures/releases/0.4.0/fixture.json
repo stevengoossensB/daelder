@@ -1,0 +1,1211 @@
+{
+  "version": "0.4.0",
+  "migration": "0017_private_limited",
+  "appUrl": "http://localhost:3100",
+  "authSecret": "invented-secret-of-the-release-fixtures-0123456789",
+  "userId": "usr_a42966ee-efca-432f-8000-4bca2c1e0dd8",
+  "administrationId": "01a2afde-315d-73ab-a3ad-9f746bb6689a",
+  "passkey": {
+    "id": "ye_Qkq3Ubcagayw2q9zQ-WgetBvYJD5jNNAvAmVvGrg",
+    "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgj0ZWyi4XAgRHCPifIo8yahDqSVKZJiYjZ6LlQfUBv5OhRANCAASlb8238z7KaPuE0DaijReXl0UUG57PjS78FDntZbkg3z_a3rv9XarsqPogtFhXPFCObGQ8Vqt-RHxhhgsE-kgK"
+  },
+  "mcp": {
+    "clientId": "https://client.example.test/release-fixture.json",
+    "refreshToken": "IZdqACgvVnoExGUwCNoskeexnhuVQoyE"
+  },
+  "expected": {
+    "vatReturns": {
+      "items": [
+        {
+          "year": 2026,
+          "quarter": 1,
+          "periodStart": "2026-01-01",
+          "periodEnd": "2026-03-31",
+          "vatReturnId": "01a2afde-365d-773c-a20a-b643cb1a083f",
+          "closed": true,
+          "vatReturn": {
+            "rubrics": {
+              "1a": {
+                "exact": {
+                  "baseCents": 123450,
+                  "vatCents": 25925
+                },
+                "rounded": {
+                  "baseCents": 123400,
+                  "vatCents": 25900
+                }
+              },
+              "1b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1d": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1e": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "2a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "5b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              }
+            },
+            "due5a": {
+              "exactCents": 25925,
+              "roundedCents": 25900
+            },
+            "input5b": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "total": {
+              "exactCents": 25925,
+              "roundedCents": 25900
+            }
+          },
+          "payableCents": 25900,
+          "roundingCents": -25,
+          "journalEntryId": "01a2afde-365e-7770-8781-dda804b4b159",
+          "filedOn": null,
+          "closedAt": "2026-12-26T01:01:45.432Z",
+          "blockers": null,
+          "canClose": false,
+          "bookkeepingStart": "2025-03-10"
+        },
+        {
+          "year": 2025,
+          "quarter": 4,
+          "periodStart": "2025-10-01",
+          "periodEnd": "2025-12-31",
+          "vatReturnId": "01a2afde-3648-7f1a-bc76-396347691907",
+          "closed": true,
+          "vatReturn": {
+            "rubrics": {
+              "1a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1d": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1e": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "2a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "5b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              }
+            },
+            "due5a": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "input5b": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "total": {
+              "exactCents": 0,
+              "roundedCents": 0
+            }
+          },
+          "payableCents": 0,
+          "roundingCents": 0,
+          "journalEntryId": null,
+          "filedOn": null,
+          "closedAt": "2026-12-26T01:01:45.410Z",
+          "blockers": null,
+          "canClose": false,
+          "bookkeepingStart": "2025-03-10"
+        },
+        {
+          "year": 2025,
+          "quarter": 3,
+          "periodStart": "2025-07-01",
+          "periodEnd": "2025-09-30",
+          "vatReturnId": "01a2afde-363d-7330-9a4a-e9896b0f8e62",
+          "closed": true,
+          "vatReturn": {
+            "rubrics": {
+              "1a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1d": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1e": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "2a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "5b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              }
+            },
+            "due5a": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "input5b": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "total": {
+              "exactCents": 0,
+              "roundedCents": 0
+            }
+          },
+          "payableCents": 0,
+          "roundingCents": 0,
+          "journalEntryId": null,
+          "filedOn": null,
+          "closedAt": "2026-12-26T01:01:45.399Z",
+          "blockers": null,
+          "canClose": false,
+          "bookkeepingStart": "2025-03-10"
+        },
+        {
+          "year": 2025,
+          "quarter": 2,
+          "periodStart": "2025-04-01",
+          "periodEnd": "2025-06-30",
+          "vatReturnId": "01a2afde-3632-786f-8cc0-7aa8dcd66f09",
+          "closed": true,
+          "vatReturn": {
+            "rubrics": {
+              "1a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1d": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1e": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "2a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "5b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              }
+            },
+            "due5a": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "input5b": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "total": {
+              "exactCents": 0,
+              "roundedCents": 0
+            }
+          },
+          "payableCents": 0,
+          "roundingCents": 0,
+          "journalEntryId": null,
+          "filedOn": null,
+          "closedAt": "2026-12-26T01:01:45.388Z",
+          "blockers": null,
+          "canClose": false,
+          "bookkeepingStart": "2025-03-10"
+        },
+        {
+          "year": 2025,
+          "quarter": 1,
+          "periodStart": "2025-01-01",
+          "periodEnd": "2025-03-31",
+          "vatReturnId": "01a2afde-3622-7055-a947-7fd602037ca8",
+          "closed": true,
+          "vatReturn": {
+            "rubrics": {
+              "1a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1d": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "1e": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "2a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "3c": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4a": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "4b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              },
+              "5b": {
+                "exact": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                },
+                "rounded": {
+                  "baseCents": 0,
+                  "vatCents": 0
+                }
+              }
+            },
+            "due5a": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "input5b": {
+              "exactCents": 0,
+              "roundedCents": 0
+            },
+            "total": {
+              "exactCents": 0,
+              "roundedCents": 0
+            }
+          },
+          "payableCents": 0,
+          "roundingCents": 0,
+          "journalEntryId": null,
+          "filedOn": null,
+          "closedAt": "2026-12-26T01:01:45.370Z",
+          "blockers": null,
+          "canClose": false,
+          "bookkeepingStart": "2025-03-10"
+        }
+      ]
+    },
+    "closings": {
+      "items": [
+        {
+          "id": "01a2afde-3652-7984-a474-c0abcc096dba",
+          "year": 2025,
+          "resultCents": 123456,
+          "priorYearsResultCents": 0,
+          "privateCents": -376544,
+          "journalEntryId": "01a2afde-3653-7d38-af98-23d97a1b8257",
+          "closedAt": "2026-12-26T01:01:45.420Z"
+        }
+      ]
+    },
+    "locks": {
+      "items": [
+        {
+          "kind": "full",
+          "startDate": "2025-01-01",
+          "endDate": "2025-12-31",
+          "vatReturnId": null,
+          "closedAt": "2026-12-26T01:01:45.420Z"
+        },
+        {
+          "kind": "vat",
+          "startDate": "2025-01-01",
+          "endDate": "2025-03-31",
+          "vatReturnId": "01a2afde-3622-7055-a947-7fd602037ca8",
+          "closedAt": "2026-12-26T01:01:45.370Z"
+        },
+        {
+          "kind": "vat",
+          "startDate": "2025-04-01",
+          "endDate": "2025-06-30",
+          "vatReturnId": "01a2afde-3632-786f-8cc0-7aa8dcd66f09",
+          "closedAt": "2026-12-26T01:01:45.388Z"
+        },
+        {
+          "kind": "vat",
+          "startDate": "2025-07-01",
+          "endDate": "2025-09-30",
+          "vatReturnId": "01a2afde-363d-7330-9a4a-e9896b0f8e62",
+          "closedAt": "2026-12-26T01:01:45.399Z"
+        },
+        {
+          "kind": "vat",
+          "startDate": "2025-10-01",
+          "endDate": "2025-12-31",
+          "vatReturnId": "01a2afde-3648-7f1a-bc76-396347691907",
+          "closedAt": "2026-12-26T01:01:45.410Z"
+        },
+        {
+          "kind": "vat",
+          "startDate": "2026-01-01",
+          "endDate": "2026-03-31",
+          "vatReturnId": "01a2afde-365d-773c-a20a-b643cb1a083f",
+          "closedAt": "2026-12-26T01:01:45.432Z"
+        }
+      ]
+    },
+    "vat 2025": {
+      "period": {
+        "from": "2025-01-01",
+        "to": "2025-12-31"
+      },
+      "rubrics": {
+        "1a": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "1b": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "1c": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "1d": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "1e": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "2a": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "3a": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "3b": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "3c": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "4a": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "4b": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "5b": {
+          "baseCents": 0,
+          "vatCents": 0
+        }
+      },
+      "due5aCents": 0,
+      "input5bCents": 0,
+      "totalCents": 0,
+      "labels": {
+        "1a": "Leveringen/diensten belast met hoog tarief",
+        "1b": "Leveringen/diensten belast met laag tarief",
+        "1c": "Leveringen/diensten belast met overige tarieven, behalve 0%",
+        "1d": "Privégebruik",
+        "1e": "Leveringen/diensten belast met 0% of niet bij u belast",
+        "2a": "Leveringen/diensten waarbij de omzetbelasting naar u is verlegd",
+        "3a": "Leveringen naar landen buiten de EU (uitvoer)",
+        "3b": "Leveringen naar of diensten in landen binnen de EU",
+        "3c": "Installatie/afstandsverkopen binnen de EU",
+        "4a": "Leveringen/diensten uit landen buiten de EU",
+        "4b": "Leveringen/diensten uit landen binnen de EU",
+        "5a": "Verschuldigde omzetbelasting",
+        "5b": "Voorbelasting",
+        "total": "Totaal te betalen of terug te vragen"
+      },
+      "unsupportedRubrics": [
+        "1c",
+        "1d",
+        "3a",
+        "3c"
+      ],
+      "notices": [
+        {
+          "code": "year_end_corrections",
+          "message": "Privégebruik (1d) en de jaarlijkse correcties zitten niet in de app (O7). Controleer ze bij de aangifte over het laatste tijdvak van het jaar."
+        }
+      ],
+      "icp": {
+        "period": {
+          "from": "2025-01-01",
+          "to": "2025-12-31"
+        },
+        "items": [],
+        "totalCents": 0,
+        "missingVatIdCents": 0
+      },
+      "drillDown": null
+    },
+    "balance 2025": {
+      "date": "2025-12-31",
+      "assets": [
+        {
+          "accountId": "01a2afde-3163-71a6-8dee-8eec4559f117",
+          "code": "0100",
+          "name": "Computers en apparatuur",
+          "amountCents": 500000
+        }
+      ],
+      "liabilities": [],
+      "equity": [
+        {
+          "accountId": "01a2afde-3163-75d0-8674-721b010695e7",
+          "code": "0500",
+          "name": "Eigen vermogen",
+          "amountCents": 500000
+        }
+      ],
+      "balances": {
+        "0100": 500000,
+        "0500": -500000
+      },
+      "assetsCents": 500000,
+      "liabilitiesCents": 0,
+      "equityCents": 500000,
+      "resultCents": 0,
+      "currentYearResultCents": 0,
+      "priorYearsResultCents": 0,
+      "liabilitiesAndEquityCents": 500000,
+      "balanced": true
+    },
+    "result 2025": {
+      "period": {
+        "from": "2025-01-01",
+        "to": "2025-12-31"
+      },
+      "revenue": [
+        {
+          "accountId": "01a2afde-3163-7901-9033-13a4a6f59b1b",
+          "code": "8000",
+          "name": "Omzet",
+          "amountCents": 123456
+        }
+      ],
+      "expenses": [],
+      "revenueTotalCents": 123456,
+      "expenseTotalCents": 0,
+      "resultCents": 123456
+    },
+    "vat 2026": {
+      "period": {
+        "from": "2026-01-01",
+        "to": "2026-12-31"
+      },
+      "rubrics": {
+        "1a": {
+          "baseCents": 133449,
+          "vatCents": 28025
+        },
+        "1b": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "1c": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "1d": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "1e": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "2a": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "3a": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "3b": {
+          "baseCents": 80000,
+          "vatCents": 0
+        },
+        "3c": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "4a": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "4b": {
+          "baseCents": 0,
+          "vatCents": 0
+        },
+        "5b": {
+          "baseCents": 0,
+          "vatCents": 2100
+        }
+      },
+      "due5aCents": 28025,
+      "input5bCents": 2100,
+      "totalCents": 25925,
+      "labels": {
+        "1a": "Leveringen/diensten belast met hoog tarief",
+        "1b": "Leveringen/diensten belast met laag tarief",
+        "1c": "Leveringen/diensten belast met overige tarieven, behalve 0%",
+        "1d": "Privégebruik",
+        "1e": "Leveringen/diensten belast met 0% of niet bij u belast",
+        "2a": "Leveringen/diensten waarbij de omzetbelasting naar u is verlegd",
+        "3a": "Leveringen naar landen buiten de EU (uitvoer)",
+        "3b": "Leveringen naar of diensten in landen binnen de EU",
+        "3c": "Installatie/afstandsverkopen binnen de EU",
+        "4a": "Leveringen/diensten uit landen buiten de EU",
+        "4b": "Leveringen/diensten uit landen binnen de EU",
+        "5a": "Verschuldigde omzetbelasting",
+        "5b": "Voorbelasting",
+        "total": "Totaal te betalen of terug te vragen"
+      },
+      "unsupportedRubrics": [
+        "1c",
+        "1d",
+        "3a",
+        "3c"
+      ],
+      "notices": [
+        {
+          "code": "year_end_corrections",
+          "message": "Privégebruik (1d) en de jaarlijkse correcties zitten niet in de app (O7). Controleer ze bij de aangifte over het laatste tijdvak van het jaar."
+        }
+      ],
+      "icp": {
+        "period": {
+          "from": "2026-01-01",
+          "to": "2026-12-31"
+        },
+        "items": [
+          {
+            "vatId": "DE123456789",
+            "countryCode": "DE",
+            "name": "Kunde GmbH",
+            "contactId": "01a2afde-34b2-7d21-9c9b-9a13976851e1",
+            "servicesCents": 80000
+          }
+        ],
+        "totalCents": 80000,
+        "missingVatIdCents": 0
+      },
+      "drillDown": null
+    },
+    "balance 2026": {
+      "date": "2026-12-31",
+      "assets": [
+        {
+          "accountId": "01a2afde-3163-71a6-8dee-8eec4559f117",
+          "code": "0100",
+          "name": "Computers en apparatuur",
+          "amountCents": 500000
+        },
+        {
+          "accountId": "01a2afde-3163-7640-a69f-5078e83e3705",
+          "code": "1000",
+          "name": "Bank",
+          "amountCents": -2500
+        },
+        {
+          "accountId": "01a2afde-3163-7671-8d1c-8bbc6b6c23e1",
+          "code": "1100",
+          "name": "Debiteuren",
+          "amountCents": 241474
+        },
+        {
+          "accountId": "01a2afde-3163-76a0-9379-03633cea5202",
+          "code": "1400",
+          "name": "Te vorderen btw",
+          "amountCents": 2100
+        }
+      ],
+      "liabilities": [
+        {
+          "accountId": "01a2afde-3163-76b8-8f11-a9d8bf2f2fcd",
+          "code": "1500",
+          "name": "Te betalen btw",
+          "amountCents": 2100
+        },
+        {
+          "accountId": "01a2afde-3163-76d2-a74b-ffa92c68fc04",
+          "code": "1550",
+          "name": "Btw-afdracht",
+          "amountCents": 25900
+        },
+        {
+          "accountId": "01a2afde-3163-76ec-ba99-e3190872de6a",
+          "code": "1600",
+          "name": "Crediteuren",
+          "amountCents": 12100
+        }
+      ],
+      "equity": [
+        {
+          "accountId": "01a2afde-3163-75d0-8674-721b010695e7",
+          "code": "0500",
+          "name": "Eigen vermogen",
+          "amountCents": 500000
+        }
+      ],
+      "balances": {
+        "1000": -2500,
+        "1100": 241474,
+        "1400": 2100,
+        "1500": -2100,
+        "1550": -25900,
+        "1600": -12100,
+        "0100": 500000,
+        "0500": -500000
+      },
+      "assetsCents": 741074,
+      "liabilitiesCents": 40100,
+      "equityCents": 500000,
+      "resultCents": 200974,
+      "currentYearResultCents": 200974,
+      "priorYearsResultCents": 0,
+      "liabilitiesAndEquityCents": 741074,
+      "balanced": true
+    },
+    "result 2026": {
+      "period": {
+        "from": "2026-01-01",
+        "to": "2026-12-31"
+      },
+      "revenue": [
+        {
+          "accountId": "01a2afde-3163-7901-9033-13a4a6f59b1b",
+          "code": "8000",
+          "name": "Omzet",
+          "amountCents": 133449
+        },
+        {
+          "accountId": "01a2afde-3163-7917-ae0d-608c79af0ac6",
+          "code": "8100",
+          "name": "Omzet EU (btw verlegd)",
+          "amountCents": 80000
+        }
+      ],
+      "expenses": [
+        {
+          "accountId": "01a2afde-3163-7843-8289-5059650b4f9f",
+          "code": "4520",
+          "name": "Bankkosten",
+          "amountCents": 2500
+        },
+        {
+          "accountId": "01a2afde-3163-789a-b81d-e8aee94a7ce5",
+          "code": "4900",
+          "name": "Overige kosten",
+          "amountCents": 10000
+        },
+        {
+          "accountId": "01a2afde-3163-78e5-a31f-88f13d0480f5",
+          "code": "4930",
+          "name": "Afrondingsverschillen btw-aangifte",
+          "amountCents": -25
+        }
+      ],
+      "revenueTotalCents": 213449,
+      "expenseTotalCents": 12475,
+      "resultCents": 200974
+    }
+  }
+}

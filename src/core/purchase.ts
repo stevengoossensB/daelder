@@ -4,7 +4,8 @@ import { type BookkeepingCountry } from './countries';
 import { type Cents, assertCents, divRoundHalfAwayFromZero, formatEuro, sumCents } from './money';
 import { type PurchaseLine, StatedVatError, statedVatPerCode } from './postings';
 import { isIsoDate } from './sales-invoice';
-import { type VatCodeDef, documentVatTotals } from './vat';
+import { type VatCodeDef, documentVatTotals, vatOnBase } from './vat';
+import { type VatPeriod } from './vat-period';
 
 /**
  * Purchase documents (receipts and purchase invoices): the schema of the AI extraction, the
@@ -189,10 +190,12 @@ export type PurchaseLineDraft = PurchaseLine;
 
 export interface PurchaseWarning {
   code: 'simplified_invoice_over_limit' | 'no_customer_details' | 'totals_mismatch'
-  | 'replaces_filed_document' | 'prepayment_settled' | 'foreign_vat' | 'foreign_currency' | 'unknown_rate' | 'vat_not_found' | 'import_of_goods' | 'duplicate_invoice_number' | 'duplicate_date_amount';
+  | 'replaces_filed_document' | 'separate_vat_return' | 'prepayment_settled' | 'foreign_vat' | 'foreign_currency' | 'unknown_rate' | 'vat_not_found' | 'import_of_goods' | 'duplicate_invoice_number' | 'duplicate_date_amount' | 'payment_booked_directly';
   message: string;
   /** The other document a duplicate warning is about. */
   purchaseDocumentId?: string;
+  /** The bank transaction that already booked these costs. */
+  bankTransactionId?: string;
 }
 
 export const EU_COUNTRIES: ReadonlySet<string> = new Set([
@@ -222,6 +225,36 @@ export function purchaseWarnings(input: { totalCents: Cents; customerDetailsOnDo
     ];
   }
   return [];
+}
+
+/** What a purchase from abroad or with reverse-charged VAT may ask of someone who files no VAT returns (B83, B109). */
+const SEPARATE_RETURN_TEXT = {
+  eu:
+    'Deze inkoop komt uit een ander EU-land. Ook zonder gewone btw-aangifte kan een losse btw-aangifte nodig zijn. Voor goederen is dat zo als je er dit jaar of vorig jaar ' +
+    'voor meer dan EUR 10.000 (zonder btw) van kocht in andere EU-landen samen: vanaf de inkoop waarmee je over die grens gaat tot het einde van het volgende jaar. Voor accijnsgoederen en nieuwe vervoermiddelen moet het altijd. ' +
+    'Voor diensten geldt geen grens: een ondernemer geeft de btw die naar hem is verlegd altijd aan, een andere rechtspersoon als die een btw-id heeft.',
+  outside_eu:
+    'Deze leverancier zit buiten de EU. Neem je een dienst af, dan is de btw meestal naar jou verlegd. Ook zonder gewone btw-aangifte kan daarvoor een losse btw-aangifte nodig zijn: een ondernemer geeft die btw altijd aan, een andere rechtspersoon als die een btw-id heeft.',
+  domestic: 'Op dit stuk is de btw naar jou verlegd. Ook zonder gewone btw-aangifte moet een ondernemer die btw aangeven, met een losse btw-aangifte. Klopt het niet dat de btw is verlegd, vraag de leverancier dan om een factuur met btw.',
+  unknown:
+    'Op dit stuk is de btw naar jou verlegd. Vul het land van de leverancier in: daar hangt van af welke regels gelden. Ook zonder gewone btw-aangifte moet een ondernemer verlegde btw aangeven, met een losse btw-aangifte. ' +
+    'Voor goederen uit andere EU-landen is dat zo boven EUR 10.000 per jaar.',
+} as const;
+const SEPARATE_RETURN_END = ' Daelder maakt deze aangifte niet: vraag haar aan bij je belastingkantoor. De btw die je zo betaalt is niet aftrekbaar en hoort bij de kosten.';
+
+/**
+ * The warning for a purchase in an administration without VAT returns (B83): from another EU country, with
+ * reverse-charged VAT, or a service from outside the EU. `countries` are those of the contact and of the supplier
+ * as read from the document: one of them abroad is enough, because a new contact starts as Dutch.
+ */
+export function separateReturnWarning(input: { countries: readonly (string | null | undefined)[]; vatTreatment: VatTreatment | null; supplyType: ExtractionAnswer['supply_type'] }): PurchaseWarning | null {
+  const known = input.countries.filter((c): c is string => !!c);
+  const reverse = input.vatTreatment === 'reverse_charge';
+  const warning = (kind: keyof typeof SEPARATE_RETURN_TEXT): PurchaseWarning => ({ code: 'separate_vat_return', message: SEPARATE_RETURN_TEXT[kind] + SEPARATE_RETURN_END });
+  if (input.vatTreatment === 'intra_community' || known.some((c) => c !== 'NL' && EU_COUNTRIES.has(c))) return warning('eu');
+  if (reverse && known.length === 0) return warning('unknown');
+  if (known.some((c) => !EU_COUNTRIES.has(c)) && (reverse || input.supplyType !== 'goods')) return warning('outside_eu');
+  return reverse ? warning('domestic') : null;
 }
 
 /** The code with this mechanism, direction purchase and (for charged) rate, preferring the standard code. */
@@ -262,7 +295,8 @@ function belgianReverseChargeCode(e: ParsedExtraction, codes: ReadonlyMap<string
 /**
  * The proposed lines for an extraction: one line per VAT rate, VAT code from the treatment and the
  * supplier's country, account from the remembered category or the fallback. Amounts are in the
- * document currency; a credit note gets negative lines.
+ * document currency; a credit note gets negative lines. Without VAT returns (`vatPeriod` none) it is one line
+ * with the total including VAT, whatever the document says about VAT.
  */
 export function proposePurchase(input: {
   extraction: ParsedExtraction;
@@ -275,6 +309,7 @@ export function proposePurchase(input: {
   accounts: { fallbackExpense: string; prepayment: string };
   /** The country whose VAT rules apply; the Netherlands when absent. */
   country?: BookkeepingCountry;
+  vatPeriod?: VatPeriod;
 }): { currency: string; lines: PurchaseLineDraft[]; warnings: PurchaseWarning[] } {
   const { extraction: e, codes } = input;
   const warnings: PurchaseWarning[] = [];
@@ -293,7 +328,12 @@ export function proposePurchase(input: {
   let lines: PurchaseLineDraft[] = [];
   const vatBase = e.vatLines.length ? sumCents(e.vatLines.map((l) => l.baseCents)) : e.totalCents;
 
-  switch (e.vatTreatment) {
+  const withoutReturns = input.vatPeriod === 'none';
+  if (withoutReturns) {
+    lines = [gross(e.totalCents, 0)];
+    const w = separateReturnWarning({ countries: [e.supplier.countryCode], vatTreatment: e.vatTreatment, supplyType: e.supplyType });
+    if (w) warnings.push(w);
+  } else switch (e.vatTreatment) {
     case 'charged': {
       if (e.vatLines.length === 0) {
         if (e.totalCents === 0) {
@@ -387,7 +427,7 @@ export function proposePurchase(input: {
       message: `De bedragen staan in ${e.currency}. Vul de koers in: de ECB-koers of de laatst bekende verkoopkoers op de btw-datum (B24).`,
     });
   }
-  warnings.push(...purchaseWarnings({ totalCents: e.totalCents, customerDetailsOnDocument: e.customerDetailsOnDocument }, country));
+  if (!withoutReturns) warnings.push(...purchaseWarnings({ totalCents: e.totalCents, customerDetailsOnDocument: e.customerDetailsOnDocument }, country));
   return { currency: e.currency, lines, warnings };
 }
 
@@ -492,4 +532,27 @@ export function matchSupplier(
     if (c) return { contactId: c.id, matchedOn: 'name' };
   }
   return null;
+}
+
+/**
+ * The amounts of draft lines with their VAT included, for a draft from before the choice for no VAT returns. VAT is
+ * rounded per code and document (B8), so the largest line takes the difference and the total stays the same.
+ */
+export function purchaseLinesWithVatIncluded(lines: readonly { amountCents: Cents; vatCode: string; vatCents: Cents | null }[], codes: ReadonlyMap<string, VatCodeDef>): Cents[] {
+  const out = lines.map((l) => {
+    const def = codes.get(l.vatCode);
+    if (!def) throw new Error(`Unknown VAT code ${l.vatCode}`);
+    return l.amountCents + (def.mechanism === 'charged' ? (l.vatCents ?? vatOnBase(l.amountCents, def.rateBps)) : 0);
+  });
+  // Stated VAT is taken as it is; only computed VAT has a rounding per code.
+  for (const code of new Set(lines.map((l) => l.vatCode))) {
+    const def = codes.get(code)!;
+    const own = lines.flatMap((l, i) => (l.vatCode === code && l.vatCents === null ? [i] : []));
+    if (def.mechanism !== 'charged' || own.length < 2) continue;
+    const base = own.reduce((a, i) => a + lines[i]!.amountCents, 0);
+    const difference = base + vatOnBase(base, def.rateBps) - own.reduce((a, i) => a + out[i]!, 0);
+    const largest = own.reduce((a, i) => (Math.abs(out[i]!) > Math.abs(out[a]!) ? i : a), own[0]!);
+    out[largest] = out[largest]! + difference;
+  }
+  return out;
 }

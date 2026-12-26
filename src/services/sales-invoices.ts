@@ -14,7 +14,9 @@ import {
   validateNumberFormat,
 } from '@/core/sales-invoice';
 import { type BookkeepingCountry } from '@/core/countries';
+import { directReceiptMessage, directReceiptWindow, findDirectReceipt } from '@/core/purchase-duplicates';
 import { type VatCodeDef, vatCodeMap } from '@/core/vat';
+import { today } from '@/core/today';
 import { insertJournalEntry, nextNumber } from '@/db/journal-store';
 import {
   administrations,
@@ -35,8 +37,10 @@ import { renderPdf } from '@/lib/pdf/render';
 import { getStorage } from '@/lib/storage';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
+import { closedPeriods, directlyBooked, ibansOf } from './direct-payments';
 import { storeDocument } from './documents';
 import { mutate, parseInput, read } from './run';
+import { checkCodeFits, loadVatPeriod, noVatCode } from './vat-period';
 
 // ===== Schemas =====
 
@@ -136,10 +140,6 @@ export const updateSalesInvoiceDraftInput = z
 
 // ===== Helpers =====
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 type VatRow = typeof vatCodes.$inferSelect;
 
 function toDef(c: VatRow): VatCodeDef {
@@ -178,6 +178,7 @@ async function loadContact(tx: Tx, administrationId: string, id: string) {
 async function resolveLines(tx: Tx, administrationId: string, contact: typeof contacts.$inferSelect, inputs: z.output<typeof invoiceLineInput>[]) {
   if (inputs.length === 0) return [];
   const codes = await loadVatCodes(tx, administrationId);
+  const vatPeriod = await loadVatPeriod(tx, administrationId);
   const accounts = await tx.select().from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, administrationId)).orderBy(asc(ledgerAccounts.code));
   const productIds = [...new Set(inputs.flatMap((l) => (l.productId ? [l.productId] : [])))];
   const prods = productIds.length ? await tx.select().from(products).where(and(eq(products.administrationId, administrationId), inArray(products.id, productIds))) : [];
@@ -185,11 +186,13 @@ async function resolveLines(tx: Tx, administrationId: string, contact: typeof co
     const product = l.productId ? prods.find((p) => p.id === l.productId) : undefined;
     if (l.productId && !product) throw new ServiceError('validation', `Regel ${i + 1}: het product bestaat niet in deze administratie.`);
     const explicitAccount = l.revenueAccountId ?? product?.revenueAccountId;
+    // Without VAT returns every line has the code without VAT; the stored defaults do not count.
     const vatCodeId =
-      l.vatCodeId ?? product?.vatCodeId ?? contact.defaultSalesVatCodeId ?? accounts.find((a) => a.id === explicitAccount)?.defaultVatCodeId ?? codes.find((c) => c.code === 'V21')?.id;
+      vatPeriod === 'none' ? (l.vatCodeId ?? noVatCode(codes, 'sales').id) : l.vatCodeId ?? product?.vatCodeId ?? contact.defaultSalesVatCodeId ?? accounts.find((a) => a.id === explicitAccount)?.defaultVatCodeId ?? codes.find((c) => c.code === 'V21')?.id;
     const code = codes.find((c) => c.id === vatCodeId);
     if (!code) throw new ServiceError('validation', `Regel ${i + 1}: kies een btw-code.`);
     if (code.direction !== 'sales') throw new ServiceError('validation', `Regel ${i + 1}: kies een btw-code voor verkoop.`);
+    checkCodeFits(vatPeriod, code, `Regel ${i + 1}: `);
     const revenue = accounts.filter((a) => a.type === 'revenue' && !a.archivedAt);
     const revenueAccountId = explicitAccount ?? revenue.find((a) => a.defaultVatCodeId === code.id)?.id ?? revenue[0]?.id;
     const account = accounts.find((a) => a.id === revenueAccountId);
@@ -220,6 +223,13 @@ async function loadCreditedBefore(tx: Tx, administrationId: string, creditedInvo
     .from(salesInvoices)
     .where(and(eq(salesInvoices.administrationId, administrationId), eq(salesInvoices.creditedInvoiceId, creditedInvoiceId), eq(salesInvoices.status, 'final')));
   return rows.flatMap((r) => (r.vatSnapshot as VatSnapshot).perCode.map((c) => ({ vatCode: c.code, rateBps: c.rateBps, baseCents: c.baseCents, vatCents: c.vatCents })));
+}
+
+/** The base per VAT code of a final invoice. An imported open item may not have its lines: null. */
+function invoicedPerCode(inv: { isImported: boolean; vatSnapshot: unknown }): { vatCode: string; baseCents: number }[] | null {
+  const { perCode } = inv.vatSnapshot as VatSnapshot;
+  if (inv.isImported && perCode.length === 0) return null;
+  return perCode.map((c) => ({ vatCode: c.code, baseCents: c.baseCents }));
 }
 
 function totalsOf(lines: { quantityMilli: number; unitPriceCents: number; vatCode: VatRow }[], creditedBefore: readonly CreditedVat[]) {
@@ -505,13 +515,24 @@ export async function createCreditNoteDraft(ctx: Ctx, input: z.input<typeof crea
 
 export class FinalizationRefused extends ServiceError {}
 
+/** Refused because a receipt of this customer for this amount is already booked as revenue; `confirmDirectReceipt` goes on. */
+export class DirectReceiptError extends ServiceError {
+  constructor(
+    message: string,
+    public readonly bankTransactionId: string,
+  ) {
+    super('conflict', message, { bankTransactionId });
+  }
+}
+
 /**
  * Gives the draft its number, freezes the seller and buyer data and books the journal entry, all
- * in one transaction. A failure (closed period, missing data) rolls back the number too: no gaps.
+ * in one transaction. A failure (closed period, missing data) rolls back the number too: no gaps. A receipt that
+ * is already booked as revenue would count twice, so that is refused until `confirmDirectReceipt` is given (B123).
  */
-export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expectedVersion?: string }): Promise<SalesInvoice> {
-  const { id, expectedVersion } = parseInput(z.object({ id: z.uuid(), expectedVersion: z.string().max(50).optional() }).strict(), input);
-  return mutate(ctx, { action: 'sales_invoice.finalize', entityType: 'sales_invoice', input: { id } }, async (tx) => {
+export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expectedVersion?: string; confirmDirectReceipt?: boolean }): Promise<SalesInvoice> {
+  const { id, expectedVersion, confirmDirectReceipt } = parseInput(z.object({ id: z.uuid(), expectedVersion: z.string().max(50).optional(), confirmDirectReceipt: z.boolean().optional() }).strict(), input);
+  return mutate(ctx, { action: 'sales_invoice.finalize', entityType: 'sales_invoice', input: { id, confirmDirectReceipt: confirmDirectReceipt || undefined } }, async (tx) => {
     // Same lock order as every booking: the shared period guard before any row lock.
     await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const inv = await lockDraft(tx, ctx, id, expectedVersion);
@@ -559,6 +580,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
         totalCents: orig.totalCents ?? 0,
         alreadyCreditedCents: Number(prev?.sum ?? 0),
         creditedBefore,
+        invoiced: invoicedPerCode(orig),
       };
       originalOpenCents = (await openAmounts(tx, ctx.administrationId, [orig.id])).get(orig.id) ?? 0;
       if (orig.number) creditedRef = { number: orig.number, invoiceDate: orig.invoiceDate };
@@ -601,22 +623,37 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       buyer: { ...buyer, name: buyer.companyName },
       lines: coreLines,
       codes: defs,
+      vatPeriod: adm.vatPeriod,
       credited,
     });
     if (errors.length > 0) throw new FinalizationRefused('validation', errors.map((e) => e.message).join(' '), errors);
 
     const totals = invoiceTotals(coreLines, defs, creditedBefore);
+    const dueDate = inv.kind === 'credit_note' ? inv.invoiceDate : addDays(inv.invoiceDate, contact.paymentTermDays ?? adm.defaultPaymentTermDays);
+    let receiptId: string | null = null;
+    if (inv.kind === 'invoice') {
+      const { from, to } = directReceiptWindow({ invoiceDate: inv.invoiceDate, dueDate });
+      const receipt = findDirectReceipt(
+        { invoiceDate: inv.invoiceDate, dueDate, totalCents: totals.totalCents, customerName: contact.companyName, customerIbans: await ibansOf(tx, ctx, contact.id) },
+        await directlyBooked(tx, ctx, 'revenue', from, to),
+      );
+      if (receipt && !confirmDirectReceipt) {
+        const periodClosed = (await closedPeriods(tx, ctx)).isClosed(receipt.bookingDate, receipt.hasVat);
+        throw new DirectReceiptError(directReceiptMessage(receipt, { periodClosed, withVat: adm.vatPeriod !== 'none' }), receipt.id);
+      }
+      receiptId = receipt?.id ?? null;
+    }
     const vatSnapshot: VatSnapshot = {
       perCode: totals.perCode.map((t) => {
         const d = defs.get(t.vatCode)!;
         return { code: d.code, name: d.name, rateBps: d.rateBps, mechanism: d.mechanism, baseCents: t.baseCents, vatCents: t.chargedVatCents, note: d.invoiceNote };
       }),
       credited: creditedRef,
+      ...(adm.vatPeriod === 'none' ? { withoutVat: true as const } : {}),
     };
     const format = adm.invoiceNumberFormat;
     const value = await nextNumber(tx, ctx.administrationId, 'sales_invoice', invoiceSeriesKey(format, inv.invoiceDate));
     const number = formatInvoiceNumber(format, inv.invoiceDate, value);
-    const dueDate = inv.kind === 'credit_note' ? inv.invoiceDate : addDays(inv.invoiceDate, contact.paymentTermDays ?? adm.defaultPaymentTermDays);
 
     await tx
       .update(salesInvoices)
@@ -656,7 +693,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
         salesInvoiceId: l.openItem === 'self' ? id : l.openItem === 'original' ? inv.creditedInvoiceId : null,
       })),
     });
-    return { result: await loadInvoice(tx, ctx, id), entityId: id, summary: { number, totalCents: totals.totalCents, entryNo: entry.entryNo } };
+    return { result: await loadInvoice(tx, ctx, id), entityId: id, summary: { number, totalCents: totals.totalCents, entryNo: entry.entryNo, ...(receiptId ? { confirmedReceiptBookedDirectly: receiptId } : {}) } };
   });
 }
 
@@ -787,6 +824,7 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
         return { code: d.code, name: d.name, rateBps: d.rateBps, mechanism: d.mechanism, baseCents: t.baseCents, vatCents: t.chargedVatCents, note: d.invoiceNote };
       }),
       credited,
+      ...(adm.vatPeriod === 'none' ? { withoutVat: true as const } : {}),
     };
   }
   return {

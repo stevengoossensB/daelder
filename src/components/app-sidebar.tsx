@@ -1,6 +1,6 @@
 'use client';
 
-import { LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from 'lucide-react';
+import { KeyRoundIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
@@ -18,6 +18,7 @@ import {
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { type BookkeepingCountry } from '@/core/countries';
 import { authClient } from '@/lib/auth-client';
+import type { VatPeriod } from '@/core/vat-period';
 import { NAV_GROUPS, type NavItem, SETTINGS_ITEM, isActive, reportLinks } from '@/lib/nav';
 
 export type MenuCounts = Record<NonNullable<NavItem['count']>, number>;
@@ -28,7 +29,7 @@ const collapsedHidden = 'group-data-[collapsible=icon]:hidden';
 // A collapsed link shows only its icon, but keeps its name for screen readers.
 const collapsedName = 'group-data-[collapsible=icon]:sr-only';
 
-function NavLink({ item, count = 0, country = 'NL' }: { item: NavItem; count?: number; country?: BookkeepingCountry }) {
+function NavLink({ item, count = 0, vatPeriod = 'quarter', country = 'NL' }: { item: NavItem; count?: number; vatPeriod?: VatPeriod; country?: BookkeepingCountry }) {
   const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
   const active = isActive(item, pathname);
@@ -59,7 +60,7 @@ function NavLink({ item, count = 0, country = 'NL' }: { item: NavItem; count?: n
       </SidebarMenuButton>
       {reports && (
         <ul className={collapsedHidden}>
-          {reportLinks(country).map((r) => {
+          {reportLinks(vatPeriod, country).map((r) => {
             const here = isActive(r, pathname);
             return (
               <li key={r.href}>
@@ -80,10 +81,10 @@ function NavLink({ item, count = 0, country = 'NL' }: { item: NavItem; count?: n
   );
 }
 
-/** The administration at the bottom of the menu: switch, theme and sign out. */
+/** The administration at the bottom of the menu: switch, personal access, theme and sign out. */
 function AccountMenu({ administrationName, userName }: { administrationName: string; userName: string }) {
   const router = useRouter();
-  const { isMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const { theme = 'system', setTheme } = useTheme();
 
   async function signOut() {
@@ -100,6 +101,7 @@ function AccountMenu({ administrationName, userName }: { administrationName: str
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="min-w-56">
         <DropdownMenuItem render={<Link href="/administratie-kiezen" />}><SwitchIcon className="size-4" /> Administratie wisselen</DropdownMenuItem>
+        <DropdownMenuItem render={<Link href="/toegang" onClick={() => setOpenMobile(false)} />}><KeyRoundIcon className="size-4" /> Mijn toegang</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuRadioGroup value={theme} onValueChange={setTheme} aria-label="Thema">
           <DropdownMenuRadioItem value="light"><SunIcon /> Licht</DropdownMenuRadioItem>
@@ -113,7 +115,7 @@ function AccountMenu({ administrationName, userName }: { administrationName: str
   );
 }
 
-export function AppSidebar({ administrationName, country, userName, counts }: { administrationName: string; country: BookkeepingCountry; userName: string; counts: MenuCounts }) {
+export function AppSidebar({ administrationName, country, userName, counts, vatPeriod }: { administrationName: string; country: BookkeepingCountry; userName: string; counts: MenuCounts; vatPeriod: VatPeriod }) {
   const { isMobile, setOpenMobile } = useSidebar();
   return (
     <Sidebar collapsible="icon">
@@ -131,7 +133,7 @@ export function AppSidebar({ administrationName, country, userName, counts }: { 
       <SidebarContent render={<nav aria-label="Hoofdmenu" />} className="gap-3 py-2 md:px-3 group-data-[collapsible=icon]:px-2">
         {NAV_GROUPS.map((group) => (
           <SidebarMenu key={group[0]!.href} className="max-md:border-b max-md:pb-2 max-md:last:border-b-0">
-            {group.map((item) => <NavLink key={item.href} item={item} count={item.count ? counts[item.count] : 0} country={country} />)}
+            {group.map((item) => <NavLink key={item.href} item={item} count={item.count ? counts[item.count] : 0} vatPeriod={vatPeriod} country={country} />)}
           </SidebarMenu>
         ))}
       </SidebarContent>
@@ -157,7 +159,7 @@ export function MobileHeader() {
     <header className="sticky top-0 z-10 flex items-center border-b-2 border-rule bg-background py-1.5 pr-2 pl-4 md:hidden">
       <Link href="/" className="flex h-11 flex-1 items-center gap-2 text-[1.0625rem] font-bold">
         <HeronMark className="size-7" />
-        {!item || item.href === '/' ? 'Daelder' : item.title}
+        {pathname === '/toegang' ? 'Mijn toegang' : !item || item.href === '/' ? 'Daelder' : item.title}
       </Link>
       <Button variant="ghost" size="icon-lg" aria-label="Menu openen" onClick={() => setOpenMobile(true)}><MenuIcon className="size-5.5" /></Button>
     </header>

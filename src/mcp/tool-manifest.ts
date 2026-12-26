@@ -60,11 +60,14 @@ export const TOOL_MANIFEST = {
   create_manual_entry_draft: { phase: 6, access: 'write' },
   update_manual_entry_draft: { phase: 6, access: 'write' },
   request_export: { phase: 6, access: 'write' },
-  // Phase 8 (Belgium)
-  get_belgian_vat_report: { phase: 8, access: 'read' },
-  get_belgian_vat_period: { phase: 8, access: 'read' },
-  get_intra_listing: { phase: 8, access: 'read' },
-  get_client_listing: { phase: 8, access: 'read' },
+  // Phase 11, and the fixes before 0.4.0
+  create_result_appropriation_draft: { phase: 11, access: 'write' },
+  reverse_private_payment: { phase: 11, access: 'write' },
+  // Belgium as a second country: outside the numbered phases, 0 in the table of PLAN.md 8
+  get_belgian_vat_report: { phase: 0, access: 'read' },
+  get_belgian_vat_period: { phase: 0, access: 'read' },
+  get_intra_listing: { phase: 0, access: 'read' },
+  get_client_listing: { phase: 0, access: 'read' },
 } as const satisfies Record<string, { phase: number; access: ToolAccess }>;
 
 export type ToolName = keyof typeof TOOL_MANIFEST;

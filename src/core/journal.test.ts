@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type JournalLineDraft, UnbalancedEntryError, assertValidJournalLines, mergeLines, reverseLines, validateJournalLines } from './journal';
+import { EntryDateError, type JournalLineDraft, UnbalancedEntryError, assertEntryDate, assertValidJournalLines, lastEntryDate, mergeLines, reverseLines, validateJournalLines } from './journal';
 
 const l = (accountId: string, amountCents: number, extra: Partial<JournalLineDraft> = {}): JournalLineDraft => ({ accountId, amountCents, ...extra });
 
@@ -42,5 +42,15 @@ describe('reverseLines', () => {
 describe('mergeLines', () => {
   it('merges equal keys and drops zero lines', () => {
     expect(mergeLines([l('a', 1), l('a', 2), l('b', 5), l('b', -5), l('c', -3)])).toEqual([l('a', 3), l('c', -3)]);
+  });
+});
+
+describe('the date of an entry', () => {
+  it('is refused before 2000 and more than a year ahead', () => {
+    for (const d of ['0026-03-01', '1999-12-31', '2027-12-27', '2062-03-01']) expect(() => assertEntryDate(d, '2026-12-26'), d).toThrow(EntryDateError);
+    for (const d of ['2000-01-01', '2026-12-26', '2027-12-26']) expect(() => assertEntryDate(d, '2026-12-26'), d).not.toThrow();
+    expect(lastEntryDate('2028-02-29')).toBe('2029-02-29');
+    expect(() => assertEntryDate('2029-02-28', '2028-02-29')).not.toThrow();
+    expect(() => assertEntryDate('2029-03-01', '2028-02-29')).toThrow(EntryDateError);
   });
 });

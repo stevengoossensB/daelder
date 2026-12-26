@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isBalanced } from '../journal';
+import { legalFormProfile } from '../legal-form-profiles';
 import { VatClosingError, buildYearClosing } from '../vat-closing';
 import { type BelgianVatClosingLine, buildBelgianVatClosing } from './vat-closing';
 
@@ -88,12 +89,14 @@ describe('buildBelgianVatClosing (BE5): exact to the cent, no rounding', () => {
 });
 
 describe('buildYearClosing (BE7)', () => {
-  const acc = (accountId: string, type: string, balanceCents: number, systemRole: string | null = null) => ({ accountId, type, systemRole, balanceCents });
+  /** As in the Belgian chart: a sole proprietorship closes its private accounts, a company keeps all its equity. */
+  const closes = (type: string, accountId: string) => ['revenue', 'expense'].includes(type) || accountId.startsWith('P');
+  const acc = (accountId: string, type: string, balanceCents: number, systemRole: string | null = null) => ({ accountId, type, systemRole, closesAtYearEnd: closes(type, accountId), balanceCents });
 
   it('sole proprietorship: a profit and private withdrawals go to the capital; balance sheet accounts stay', () => {
     const r = buildYearClosing({
-      legalForm: 'sole_proprietorship',
       equityAccountId: 'E0500',
+      closingLine: legalFormProfile('sole_proprietorship', 'BE').words.closingLine,
       balances: [
         acc('B1000', 'asset', 500000),
         acc('L1550', 'liability', -16700),
@@ -118,32 +121,31 @@ describe('buildYearClosing (BE7)', () => {
       { accountId: 'P0510', amountCents: 50000, description: 'Afsluiting boekjaar' },
       { accountId: 'P0520', amountCents: -300000, description: 'Afsluiting boekjaar' },
       { accountId: 'P0530', amountCents: -80000, description: 'Afsluiting boekjaar' },
-      { accountId: 'E0500', amountCents: -950120, description: 'Resultaat en privé naar eigen vermogen' },
+      { accountId: 'E0500', amountCents: -950120, description: 'Resultaat en privé naar kapitaal' },
     ]);
     expect(isBalanced(r.lines)).toBe(true);
   });
 
   it('a loss debits equity', () => {
-    const r = buildYearClosing({ legalForm: 'sole_proprietorship', equityAccountId: 'E', balances: [acc('R', 'revenue', -10000), acc('K', 'expense', 25000)] });
+    const r = buildYearClosing({ equityAccountId: 'E', balances: [acc('R', 'revenue', -10000), acc('K', 'expense', 25000)] });
     expect(r.resultCents).toBe(-15000);
     expect(r.lines.at(-1)).toMatchObject({ accountId: 'E', amountCents: 15000 });
   });
 
   it('a result of exactly 0 with balances still closes the accounts', () => {
-    const r = buildYearClosing({ legalForm: 'sole_proprietorship', equityAccountId: 'E', balances: [acc('R', 'revenue', -10000), acc('K', 'expense', 10000)] });
+    const r = buildYearClosing({ equityAccountId: 'E', balances: [acc('R', 'revenue', -10000), acc('K', 'expense', 10000)] });
     expect(r.lines.map((l) => l.accountId)).toEqual(['R', 'K']);
     expect(isBalanced(r.lines)).toBe(true);
   });
 
   it('nothing to close gives no entry', () => {
-    expect(buildYearClosing({ legalForm: 'sole_proprietorship', equityAccountId: 'E', balances: [acc('B', 'asset', 100), acc('L', 'liability', -100)] }).lines).toEqual([]);
+    expect(buildYearClosing({ equityAccountId: 'E', balances: [acc('B', 'asset', 100), acc('L', 'liability', -100)] }).lines).toEqual([]);
   });
 
   it('company: only the result moves; capital and reserves stay (BE7)', () => {
     const r = buildYearClosing({
-      legalForm: 'company',
       equityAccountId: 'E140',
-      balances: [acc('E100', 'equity', -1860000), acc('E130', 'equity', -10000), acc('E140', 'equity', -500000, 'equity'), acc('L4891', 'liability', -7500, 'private_deposits'), acc('R700', 'revenue', -100000), acc('K61', 'expense', 40000)],
+      balances: [acc('E100', 'equity', -1860000), acc('E130', 'equity', -10000), acc('E140', 'equity', -500000, 'equity'), acc('L4891', 'liability', -7500, 'shareholder_current_account'), acc('R700', 'revenue', -100000), acc('K61', 'expense', 40000)],
     });
     expect(r.lines.map((l) => [l.accountId, l.amountCents])).toEqual([['R700', 100000], ['K61', -40000], ['E140', -60000]]);
     expect(r).toMatchObject({ resultCents: 60000, privateCents: 0 });

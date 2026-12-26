@@ -65,7 +65,7 @@ describe('a company (BE7)', () => {
   });
 
   it('the legal form is fixed once there are entries (database)', async () => {
-    await expect(asOwner(`update administrations set legal_form = 'sole_proprietorship' where id = $1`, [T.administrationId])).rejects.toThrow(/legal form cannot change/);
+    await expect(asOwner(`update administrations set legal_form = 'sole_proprietorship' where id = $1`, [T.administrationId])).rejects.toThrow(/legal form of administration .* is fixed/);
   });
 
   it('the choice at the start decides which accounts are in use', async () => {
@@ -203,7 +203,7 @@ describe('two countries next to each other (BE1)', () => {
     expect((await listVatCodes(S.ctx, {})).items.every((c) => c.baseRubric === null || !isDutchRubric(c.baseRubric))).toBe(true);
     await completeBelgianSeller(S.ctx);
     await finalInvoice(S.ctx, (await belgianCustomer(S.ctx)).id, { invoiceDate: '2025-01-10' });
-    await expect(asOwner(`update administrations set bookkeeping_country = 'NL', legal_form = 'sole_proprietorship' where id = $1`, [S.administrationId])).rejects.toThrow(/country and legal form cannot change/);
+    await expect(asOwner(`update administrations set bookkeeping_country = 'NL', legal_form = 'sole_proprietorship' where id = $1`, [S.administrationId])).rejects.toThrow(/legal form of administration .* is fixed/);
   });
 
   it('what is only for one country is refused for the other', async () => {

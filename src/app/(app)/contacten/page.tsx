@@ -6,25 +6,29 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { type SearchParams, param, searchParam, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
 import { listContacts } from '@/services/contacts';
 
 export const metadata: Metadata = { title: 'Contacten' };
 
-export default async function ContactenPage({ searchParams }: { searchParams: Promise<{ q?: string; archief?: string }> }) {
-  const { q, archief } = await searchParams;
+export default async function ContactenPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const sp = await searchParams;
+  const q = searchParam(sp);
+  const archief = param(sp, 'archief') === '1';
   const ctx = await requireSessionCtx();
-  const { items } = await listContacts(ctx, { search: q || undefined, includeArchived: archief === '1' });
+  const { items, nextCursor } = await listContacts(ctx, { search: q, includeArchived: archief, cursor: uuidParam(sp) });
+  const next = new URLSearchParams({ ...(q ? { q } : {}), ...(archief ? { archief: '1' } : {}), ...(nextCursor ? { cursor: nextCursor } : {}) });
   return (
     <div className="flex max-w-5xl flex-col">
       <PageHeader title="Contacten" description="Klanten en leveranciers." actions={<Button nativeButton={false} render={<Link href="/contacten/nieuw" />}>Nieuw contact</Button>} />
-      <form className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3" action="/contacten">
+      <form key={`${q ?? ''}|${archief}`} className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3" action="/contacten">
         <div className="flex w-72 max-w-full flex-col gap-1.5">
           <Label htmlFor="q">Zoeken</Label>
           <Input id="q" name="q" defaultValue={q ?? ''} placeholder="Naam, plaats, e-mail of btw-id" />
         </div>
         <label className="flex min-h-10 items-center gap-2 text-sm" htmlFor="archief">
-          <input id="archief" name="archief" value="1" type="checkbox" className="size-4" defaultChecked={archief === '1'} /> Toon gearchiveerd
+          <input id="archief" name="archief" value="1" type="checkbox" className="size-4" defaultChecked={archief} /> Toon gearchiveerd
         </label>
         <Button type="submit" variant="outline">Zoeken</Button>
       </form>
@@ -51,6 +55,7 @@ export default async function ContactenPage({ searchParams }: { searchParams: Pr
           ))}
         </TableBody>
       </Table>
+      {nextCursor && <div className="mt-4"><Button variant="outline" nativeButton={false} render={<Link href={`/contacten?${next}`} />}>Volgende pagina</Button></div>}
     </div>
   );
 }

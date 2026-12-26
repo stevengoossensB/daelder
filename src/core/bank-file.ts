@@ -1,4 +1,4 @@
-import { BankFileError, type ParsedStatement, decodeBankFile, detectBankFormat } from './bank-statement';
+import { BankFileError, type ParsedStatement, type ParsedTransaction, decodeBankFile, detectBankFormat } from './bank-statement';
 import { parseArgentaXlsx } from './belgium/argenta-xlsx';
 import { isBelfiusCardStatement, parseBelfiusCardStatement } from './belgium/belfius-card-pdf';
 import { isBelfiusCsv, parseBelfiusCsv } from './belgium/belfius-csv';
@@ -11,7 +11,25 @@ import { parseIngCsv } from './ing-csv';
 export function parseBankFile(bytes: Uint8Array): ParsedStatement {
   if (bytes.length === 0) throw new BankFileError('Het bestand is leeg.');
   const text = decodeBankFile(bytes);
-  return detectBankFormat(text) === 'camt053' ? parseCamt053(text) : parseIngCsv(text);
+  const statement = detectBankFormat(text) === 'camt053' ? parseCamt053(text) : parseIngCsv(text);
+  return { ...statement, transactions: statement.transactions.map(withShortText) };
+}
+
+const cut = (s: string | null, max: number) => s?.slice(0, max) ?? null;
+
+/** Text that is searched and shown again later has a limit; the whole text stays in `raw`. References have 35 characters in SEPA. */
+function withShortText(t: ParsedTransaction): ParsedTransaction {
+  return {
+    ...t,
+    counterpartyName: cut(t.counterpartyName, 500),
+    counterpartyIban: cut(t.counterpartyIban, 100),
+    description: cut(t.description, 2000),
+    paymentReference: cut(t.paymentReference, 500),
+    endToEndId: cut(t.endToEndId, 500),
+    mandateId: cut(t.mandateId, 500),
+    bankReference: cut(t.bankReference, 500),
+    transactionCode: cut(t.transactionCode, 500),
+  };
 }
 
 export const isPdf = (bytes: Uint8Array) => bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;

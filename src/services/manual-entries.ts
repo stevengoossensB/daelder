@@ -10,6 +10,8 @@ import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { bookReversal } from './journal';
 import { mutate, parseInput, read } from './run';
+import { appropriationWarning } from './unappropriated-result';
+import { checkAccountFits, checkCodeIdsFit, loadVatPeriod } from './vat-period';
 
 /**
  * Memoriaal (manual entries, PLAN.md 5.4, B31): a draft that the user edits freely, then posts as a
@@ -40,6 +42,8 @@ export const manualEntryLineInput = z
 export type ManualEntryLineInput = z.input<typeof manualEntryLineInput>;
 
 const lines = z.array(manualEntryLineInput).max(100);
+/** The version of the draft the caller read; a change since then refuses the write. */
+const expectedVersion = z.string().max(50).optional();
 
 export const createManualEntryDraftInput = z
   .object({
@@ -56,6 +60,7 @@ export const updateManualEntryDraftInput = z
     date: z.iso.date().optional(),
     description: z.string().trim().min(1).max(500).optional(),
     lines: lines.optional(),
+    expectedVersion,
     idempotencyKey,
   })
   .strict();
@@ -90,11 +95,16 @@ export const manualEntrySchema = z.object({
   postedAt: z.string().nullable(),
   createdVia: z.string(),
   createdAt: z.string(),
+  /** Changes with every write; send it back as expectedVersion to refuse a save based on an older version. */
+  version: z.string(),
   warnings: z.array(warningSchema),
 });
 export type ManualEntry = z.infer<typeof manualEntrySchema>;
 
 type Row = typeof manualEntries.$inferSelect;
+
+/** Every write of a draft sets updatedAt. */
+const versionOf = (row: Row) => row.updatedAt.toISOString();
 
 function normalizeLines(input: readonly z.output<typeof manualEntryLineInput>[]): ManualEntryLine[] {
   return input.map((l) => ({
@@ -107,7 +117,7 @@ function normalizeLines(input: readonly z.output<typeof manualEntryLineInput>[])
   }));
 }
 
-async function view(tx: Tx, ctx: Ctx, row: Row, warnings: { code: string; message: string }[] = []): Promise<ManualEntry> {
+export async function manualEntryView(tx: Tx, ctx: Ctx, row: Row, warnings: { code: string; message: string }[] = []): Promise<ManualEntry> {
   const ls = z.array(manualEntryLineSchema).parse(row.lines);
   const [entry] = await tx
     .select({ id: journalEntries.id, entryNo: journalEntries.entryNo })
@@ -136,6 +146,7 @@ async function view(tx: Tx, ctx: Ctx, row: Row, warnings: { code: string; messag
     postedAt: row.postedAt?.toISOString() ?? null,
     createdVia: row.createdVia,
     createdAt: row.createdAt.toISOString(),
+    version: versionOf(row),
     warnings,
   };
 }
@@ -147,9 +158,13 @@ async function load(tx: Tx, ctx: Ctx, id: string, forUpdate = false): Promise<Ro
   return row;
 }
 
-async function lockDraft(tx: Tx, ctx: Ctx, id: string): Promise<Row> {
+/** Locks a draft for a change. With `version` it refuses when the draft changed since that version was read. */
+async function lockDraft(tx: Tx, ctx: Ctx, id: string, version?: string): Promise<Row> {
   const row = await load(tx, ctx, id, true);
   if (row.status !== 'draft') throw new ServiceError('conflict', 'Deze memoriaalboeking is al definitief en kan niet meer worden gewijzigd.');
+  if (version !== undefined && versionOf(row) !== version) {
+    throw new ServiceError('conflict', 'Dit concept is intussen ergens anders gewijzigd. Je wijzigingen zijn niet opgeslagen. Laad de nieuwste versie en voer ze opnieuw in.');
+  }
   return row;
 }
 
@@ -172,6 +187,9 @@ async function loadRefs(tx: Tx, ctx: Ctx, ls: readonly ManualEntryLine[]) {
   const bankLedgers = new Set((await tx.select({ id: bankAccounts.ledgerAccountId }).from(bankAccounts).where(eq(bankAccounts.administrationId, adm))).map((r) => r.id));
   for (const id of accountIds) if (!accounts.some((a) => a.id === id)) throw new ServiceError('validation', 'Een grootboekrekening van de memoriaalboeking bestaat niet in deze administratie.');
   for (const id of codeIds) if (!codes.some((c) => c.id === id)) throw new ServiceError('validation', 'Een btw-code van de memoriaalboeking bestaat niet in deze administratie.');
+  await checkCodeIdsFit(tx, adm, codeIds);
+  const vatPeriod = await loadVatPeriod(tx, adm);
+  for (const a of accounts) checkAccountFits(vatPeriod, a);
   for (const id of salesIds) if (!sales.some((s) => s.id === id)) throw new ServiceError('validation', 'Een verkoopfactuur van de memoriaalboeking bestaat niet in deze administratie.');
   for (const id of purchaseIds) if (!purchases.some((p) => p.id === id)) throw new ServiceError('validation', 'Een inkoopstuk van de memoriaalboeking bestaat niet in deze administratie.');
   for (const id of accountIds) if (bankLedgers.has(id)) throw new ServiceError('validation', 'De grootboekrekening van een bankrekening wordt alleen via de banktransacties geboekt, niet met een memoriaalboeking.');
@@ -215,8 +233,16 @@ export async function getManualEntry(ctx: Ctx, id: string): Promise<ManualEntry>
   const mid = parseInput(uuid, id);
   return read(ctx, async (tx) => {
     const row = await load(tx, ctx, mid);
-    return view(tx, ctx, row, await suppletionWarnings(tx, ctx, row));
+    const warnings = await suppletionWarnings(tx, ctx, row);
+    if (row.status === 'draft') warnings.push(...(await resultWarnings(tx, ctx, row)));
+    return manualEntryView(tx, ctx, row, warnings);
   });
+}
+
+/** For a bv: whether the entry takes from Onverdeeld resultaat what is there (B117). */
+async function resultWarnings(tx: Tx, ctx: Ctx, row: Row): Promise<{ code: string; message: string }[]> {
+  const w = await appropriationWarning(tx, ctx, row.date, z.array(manualEntryLineSchema).parse(row.lines));
+  return w ? [w] : [];
 }
 
 export const listManualEntriesInput = z
@@ -240,7 +266,7 @@ export async function listManualEntries(ctx: Ctx, input: z.input<typeof listManu
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
     const items: ManualEntry[] = [];
-    for (const r of page) items.push(await view(tx, ctx, r));
+    for (const r of page) items.push(await manualEntryView(tx, ctx, r));
     return { items, nextCursor: rows.length > q.limit ? (page.at(-1)?.id ?? null) : null };
   });
 }
@@ -257,15 +283,15 @@ export async function createManualEntryDraft(ctx: Ctx, input: z.input<typeof cre
       .values({ administrationId: ctx.administrationId, date: data.date, description: data.description, lines: ls, createdByUserId: ctx.userId, createdVia: ctx.source })
       .returning();
     if (!row) throw new Error('manual entry insert returned nothing');
-    return { result: await view(tx, ctx, row), entityId: row.id, summary: { lines: ls.length } };
+    return { result: await manualEntryView(tx, ctx, row), entityId: row.id, summary: { lines: ls.length } };
   });
 }
 
 export async function updateManualEntryDraft(ctx: Ctx, input: z.input<typeof updateManualEntryDraftInput>): Promise<ManualEntry> {
-  const { idempotencyKey: key, id, ...data } = parseInput(updateManualEntryDraftInput, input);
+  const { idempotencyKey: key, id, expectedVersion: version, ...data } = parseInput(updateManualEntryDraftInput, input);
   const ls = data.lines ? normalizeLines(data.lines) : undefined;
-  return mutate(ctx, { action: 'manual_entry.update_draft', entityType: 'manual_entry', input: { id, ...data, lines: ls }, idempotencyKey: key }, async (tx) => {
-    await lockDraft(tx, ctx, id);
+  return mutate(ctx, { action: 'manual_entry.update_draft', entityType: 'manual_entry', input: { id, ...data, lines: ls, expectedVersion: version }, idempotencyKey: key }, async (tx) => {
+    await lockDraft(tx, ctx, id, version);
     if (ls) await loadRefs(tx, ctx, ls);
     const [row] = await tx
       .update(manualEntries)
@@ -273,7 +299,7 @@ export async function updateManualEntryDraft(ctx: Ctx, input: z.input<typeof upd
       .where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, id)))
       .returning();
     if (!row) throw notFound('Memoriaalboeking');
-    return { result: await view(tx, ctx, row), entityId: id, summary: { lines: ls?.length ?? null } };
+    return { result: await manualEntryView(tx, ctx, row), entityId: id, summary: { lines: ls?.length ?? null } };
   });
 }
 
@@ -288,7 +314,7 @@ export async function deleteManualEntryDraft(ctx: Ctx, input: { id: string }): P
 
 // ===== Post =====
 
-export const postManualEntryInput = z.object({ id: uuid, idempotencyKey }).strict();
+export const postManualEntryInput = z.object({ id: uuid, expectedVersion, idempotencyKey }).strict();
 
 /**
  * Posts a draft: validates the lines (B31) and books them as one journal entry on the memoriaal date
@@ -297,11 +323,11 @@ export const postManualEntryInput = z.object({ id: uuid, idempotencyKey }).stric
  * overpaid.
  */
 export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManualEntryInput>): Promise<ManualEntry> {
-  const { id, idempotencyKey: key } = parseInput(postManualEntryInput, input);
-  return mutate(ctx, { action: 'manual_entry.post', entityType: 'manual_entry', input: { id }, idempotencyKey: key }, async (tx) => {
+  const { id, expectedVersion: version, idempotencyKey: key } = parseInput(postManualEntryInput, input);
+  return mutate(ctx, { action: 'manual_entry.post', entityType: 'manual_entry', input: { id, expectedVersion: version }, idempotencyKey: key }, async (tx) => {
     // Period guard before any row lock, as everywhere else, so posting and closing cannot deadlock.
     await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
-    const row = await lockDraft(tx, ctx, id);
+    const row = await lockDraft(tx, ctx, id, version);
     const ls = z.array(manualEntryLineSchema).parse(row.lines);
     const refs = await loadRefs(tx, ctx, ls);
     for (const s of refs.sales) if (s.status !== 'final') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een definitieve verkoopfactuur.');
@@ -328,6 +354,8 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
       }
       throw e;
     }
+    // Before the booking: what is on the account now, against what this takes from it.
+    const resultWarning = await resultWarnings(tx, ctx, row);
     const entry = await insertJournalEntry(tx, ctx.administrationId, {
       date: row.date,
       vatDate: row.date,
@@ -354,8 +382,8 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
       .where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, row.id)))
       .returning();
     const warnings = await overpaidWarnings(tx, ctx, refs);
-    warnings.push(...(await suppletionWarnings(tx, ctx, posted!)));
-    return { result: await view(tx, ctx, posted!, warnings), entityId: row.id, summary: { entryNo: entry.entryNo, lines: built.length } };
+    warnings.push(...(await suppletionWarnings(tx, ctx, posted!)), ...resultWarning);
+    return { result: await manualEntryView(tx, ctx, posted!, warnings), entityId: row.id, summary: { entryNo: entry.entryNo, lines: built.length } };
   });
 }
 
@@ -427,7 +455,7 @@ export async function reverseManualEntry(ctx: Ctx, input: z.input<typeof reverse
       .where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.manualEntryId, row.id), sql`${journalEntries.reversesEntryId} is null`));
     if (!original) throw new Error(`posted manual entry ${row.id} has no journal entry`);
     const entry = await bookReversal(tx, ctx, original, data.date, `Tegenboeking memoriaal: ${row.description}`.slice(0, 500));
-    return { result: await view(tx, ctx, row, await suppletionWarnings(tx, ctx, row)), entityId: row.id, summary: { reverses: original.entryNo, entryNo: entry.entryNo } };
+    return { result: await manualEntryView(tx, ctx, row, await suppletionWarnings(tx, ctx, row)), entityId: row.id, summary: { reverses: original.entryNo, entryNo: entry.entryNo } };
   });
 }
 

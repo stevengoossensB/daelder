@@ -1,6 +1,8 @@
 import { type AppIcon, BankIcon, ContactsIcon, DashboardIcon, JournalIcon, LedgerIcon, ProductsIcon, PurchaseIcon, ReportsIcon, SalesIcon, SettingsIcon } from '@/components/icons';
 import { type BookkeepingCountry } from '@/core/countries';
 
+import type { VatPeriod } from '@/core/vat-period';
+
 export interface NavItem {
   href: string;
   title: string;
@@ -49,12 +51,16 @@ const BELGIAN_REPORT_TEXTS: Record<string, string> = {
 };
 const CLIENT_LISTING_LINK = { href: '/rapporten/klantenlisting', title: 'Klantenlisting', text: 'Omzet en btw per Belgische btw-plichtige klant over een jaar, met het bestand voor Intervat.' };
 
-export function reportLinks(country: BookkeepingCountry): typeof REPORT_LINKS {
-  if (country !== 'BE') return REPORT_LINKS;
-  return REPORT_LINKS.flatMap((r) => {
-    const link = { ...r, text: BELGIAN_REPORT_TEXTS[r.href] ?? r.text };
-    return r.href === '/rapporten/btw' ? [link, CLIENT_LISTING_LINK] : [link];
-  });
+/** The reports of an administration; without VAT returns there is no VAT report and there are no quarters to close. */
+export function reportLinks(vatPeriod: VatPeriod, country: BookkeepingCountry = 'NL'): typeof REPORT_LINKS {
+  if (country === 'BE') {
+    return REPORT_LINKS.flatMap((r) => {
+      const link = { ...r, text: BELGIAN_REPORT_TEXTS[r.href] ?? r.text };
+      return r.href === '/rapporten/btw' ? [link, CLIENT_LISTING_LINK] : [link];
+    });
+  }
+  if (vatPeriod !== 'none') return REPORT_LINKS;
+  return REPORT_LINKS.filter((r) => r.href !== '/rapporten/btw').map((r) => (r.href === '/rapporten/periodes' ? { ...r, text: 'Status per boekjaar: open of afgesloten.' } : r));
 }
 
 export function isActive(item: Pick<NavItem, 'href'>, pathname: string): boolean {

@@ -1,0 +1,50 @@
+{
+  "_toelichting": {
+    "stukken": "Verzonnen bv met btw-aangifte per kwartaal, boekjaren 2024 en 2025, zie tests/helpers/private-limited.ts. Bedragen hieronder in hele euro's of met cijfers achter de komma; de velden zijn in centen. Aandeelhouders: een holding (75%) en een persoon (25%). De balansen zijn van na de vier btw-aangiften van het jaar; daarvoor staat de btw nog aan beide kanten.",
+    "2024_winst": "Omzet 20000. Kosten: hosting 100, lonen 6000, sociale lasten 1100, rente 200, afschrijving 200 = 7600. Voor belasting 20000 - 7600 = 12400. Vpb 2356 (een verzonnen, ingevuld bedrag). Na belasting 10044.",
+    "2024_bank": "1000 kapitaal + 4000 agio + 2500 van de aandeelhouder - 1210 laptop + 24200 klant + 231 btw terug - 4500 nettoloon - 4200 btw - 2600 loonheffing + 10000 lening - 200 rente = 29221.",
+    "2024_rekening_courant": "2500 gestort + 121 bon zelf betaald = 2621 schuld aan de aandeelhouder.",
+    "2024_balans": "Activa 1000 - 200 + 29221 = 30021. Schulden 10000 lening + 2621 + 2356 Vpb = 14977. Eigen vermogen 1000 + 4000 + resultaat 10044 = 15044. 14977 + 15044 = 30021.",
+    "2025_bestemming": "Besluit 15-05-2025 over 10044: dividend 3000 zonder inhouding (holding) en 1000 met 15% inhouding (150). Te betalen dividend 3000 + 850 = 3850. Statutaire reserve 500. Rest naar overige reserves 10044 - 4000 - 500 = 5544.",
+    "2025_verlies": "Opbrengsten 3000 omzet + 50 rente = 3050. Kosten 8000 uitbesteed + 200 rente + 200 afschrijving = 8400. Voor belasting -5350. Vpb terug 1016,50 (ook verzonnen). Na belasting -4333,50.",
+    "2025_bank": "29221 + 3630 klant - 9680 leverancier + 1050 btw terug - 3850 dividend - 150 dividendbelasting - 2356 Vpb 2024 - 5000 aandeelhouder + 2000 van de holding - 1000 aflossing - 200 rente = 13665.",
+    "2025_rekening_courant": "-2621 + 5000 opgenomen + 50 rente = 2429 vordering op de aandeelhouder. De bv heeft 2000 schuld aan de holding.",
+    "2025_balans": "Activa 1000 - 400 + 13665 + 2429 + 1016,50 Vpb te vorderen = 17710,50. Schulden 9000 lening + 2000 groep = 11000. Eigen vermogen 1000 + 4000 + 500 + 5544 - 4333,50 = 6710,50. 11000 + 6710,50 = 17710,50.",
+    "2026_bestemming": "Besluit 20-05-2026: het verlies gaat ten laste van overige reserves, 5544 - 4333,50 = 1210,50."
+  },
+  "2024": {
+    "revenue": { "8000": 2000000 },
+    "expenses": { "4000": 600000, "4010": 110000, "4220": 10000, "4530": 20000, "4800": 20000 },
+    "revenueTotalCents": 2000000,
+    "expenseTotalCents": 760000,
+    "resultBeforeTaxCents": 1240000,
+    "corporateIncomeTaxCents": 235600,
+    "resultCents": 1004400,
+    "assets": { "0100": 100000, "0110": -20000, "1000": 2922100 },
+    "liabilities": { "0700": 1000000, "1200": 262100, "1700": 235600 },
+    "equityBeforeClosing": { "0600": 100000, "0610": 400000 },
+    "equityAfterClosing": { "0600": 100000, "0610": 400000, "0660": 1004400 },
+    "assetsCents": 3002100
+  },
+  "2025": {
+    "revenue": { "8000": 300000, "8800": 5000 },
+    "expenses": { "4530": 20000, "4700": 800000, "4800": 20000 },
+    "revenueTotalCents": 305000,
+    "expenseTotalCents": 840000,
+    "resultBeforeTaxCents": -535000,
+    "corporateIncomeTaxCents": -101650,
+    "resultCents": -433350,
+    "assets": { "0100": 100000, "0110": -40000, "1000": 1366500, "1200": 242900, "1700": 101650 },
+    "liabilities": { "0700": 900000, "1210": 200000 },
+    "equityBeforeClosing": { "0600": 100000, "0610": 400000, "0640": 50000, "0650": 554400 },
+    "equityAfterClosing": { "0600": 100000, "0610": 400000, "0640": 50000, "0650": 554400, "0660": -433350 },
+    "assetsCents": 1771050
+  },
+  "afterLastAppropriation": {
+    "date": "2026-05-20",
+    "assets": { "0100": 100000, "0110": -40000, "1000": 1366500, "1200": 242900, "1700": 101650 },
+    "liabilities": { "0700": 900000, "1210": 200000 },
+    "equity": { "0600": 100000, "0610": 400000, "0640": 50000, "0650": 121050 },
+    "assetsCents": 1771050
+  }
+}

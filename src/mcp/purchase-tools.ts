@@ -1,5 +1,6 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { type LegalFormWords } from '@/core/legal-form-profiles';
 import { type Ctx, ServiceError } from '@/services/context';
 import {
   DuplicatePurchaseError,
@@ -10,6 +11,7 @@ import {
   purchaseDocumentSummarySchema,
   registerPrivatePayment,
   requestDocumentUpload,
+  reversePrivatePayment,
   reversePurchaseDocument,
   updatePurchaseDocumentDraft,
   uploadPurchaseDocument,
@@ -39,14 +41,14 @@ const lineInput = z
   .object({
     description: z.string().max(2000).optional(),
     ledger_account_id: uuid.describe('Kosten- of activarekening (list_ledger_accounts).'),
-    vat_code_id: uuid.describe('Btw-code voor inkoop (list_vat_codes, direction purchase).'),
-    amount_cents: z.number().int().optional().describe('Bedrag exclusief btw in eurocent. Verplicht bij valuta EUR.'),
-    foreign_amount_cents: z.number().int().optional().describe('Bedrag exclusief btw in centen van de valuta van het stuk (alleen bij vreemde valuta).'),
+    vat_code_id: uuid.optional().describe('Btw-code voor inkoop (list_vat_codes, direction purchase). Verplicht, behalve in een administratie zonder btw-aangifte: laat hem daar weg en geef bedragen inclusief btw.'),
+    amount_cents: z.number().int().optional().describe('Bedrag exclusief btw in eurocent (zonder btw-aangifte: inclusief btw). Verplicht bij valuta EUR.'),
+    foreign_amount_cents: z.number().int().optional().describe('Bedrag exclusief btw in centen van de valuta van het stuk, alleen bij vreemde valuta (zonder btw-aangifte: inclusief btw).'),
     vat_cents: z.number().int().nullable().optional().describe('Btw zoals op het stuk in eurocent; weglaten om te berekenen. Alleen bij berekende btw.'),
   })
   .strict();
 
-export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
+export function registerPurchaseTools(server: McpServer, ctx: Ctx, words: LegalFormWords): void {
   // ===== Read =====
   server.registerTool(
     'list_purchase_documents',
@@ -186,14 +188,14 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
     'book_purchase_document',
     {
       title: 'Inkoopstuk boeken',
-      description: 'Boekt een gecontroleerd concept: journaalpost op kosten, btw en crediteuren. De leverancier onthoudt de kostenrekening en btw-code. Corrigeren kan daarna alleen met reverse_purchase_document. Is hetzelfde factuurnummer van deze leverancier al geboekt, dan weigert de tool met een verwijzing naar dat stuk: leg dat eerst voor aan de gebruiker.',
+      description: 'Boekt een gecontroleerd concept: journaalpost op kosten, btw en crediteuren. De leverancier onthoudt de kostenrekening en btw-code. Corrigeren kan daarna alleen met reverse_purchase_document. Is hetzelfde factuurnummer van deze leverancier al geboekt, of is de bankbetaling al rechtstreeks als kosten geboekt, dan weigert de tool met een verwijzing naar dat stuk of die transactie: leg dat eerst voor aan de gebruiker.',
       inputSchema: z
         .object({
           id: uuid,
           confirm_duplicate: z
             .boolean()
             .optional()
-            .describe('Alleen true na een weigering wegens een dubbel factuurnummer, en alleen als de gebruiker heeft bevestigd dat het echt een ander stuk is. Wordt vastgelegd in het auditlog.'),
+            .describe('Alleen true na een weigering wegens een dubbel factuurnummer of een al geboekte betaling, en alleen als de gebruiker heeft bevestigd dat het echt iets anders is of dat het stuk volgens de melding toch geboekt moet worden. Wordt vastgelegd in het auditlog.'),
           idempotency_key: idempotencyKey,
         })
         .strict(),
@@ -205,8 +207,8 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
         requireWrite(ctx);
         return bookPurchaseDocument(ctx, { id: a.id, confirmDuplicate: a.confirm_duplicate, idempotencyKey: a.idempotency_key }).catch((e: unknown) => {
           if (!(e instanceof DuplicatePurchaseError)) throw e;
-          const ids = e.duplicates.map((w) => w.purchaseDocumentId).join(', ');
-          throw new ServiceError(e.code, `${e.message} Niet geboekt. Al geboekt als: ${ids}. Vraag de gebruiker of dit een ander stuk is; boek het alleen na bevestiging met confirm_duplicate: true.`);
+          const ids = e.duplicates.map((w) => w.purchaseDocumentId ?? `banktransactie ${w.bankTransactionId}`).join(', ');
+          throw new ServiceError(e.code, `${e.message} Niet geboekt. Al geboekt als: ${ids}. Vraag de gebruiker of dit iets anders is, of dat het stuk volgens deze melding toch geboekt moet worden; boek het alleen na bevestiging met confirm_duplicate: true.`);
         });
       }),
   );
@@ -214,8 +216,8 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
   server.registerTool(
     'register_private_payment',
     {
-      title: 'Privé betaald',
-      description: 'Legt vast dat een geboekt inkoopstuk met privégeld is betaald: het openstaande bedrag gaat van crediteuren naar privéstortingen, of bij een Belgische vennootschap naar de rekening-courant van de bestuurder.',
+      title: words.privatePaid,
+      description: words.mcp.privatePayment,
       inputSchema: z.object({ id: uuid, date: z.iso.date().optional().describe('Betaaldatum, standaard de datum van het stuk.'), idempotency_key: idempotencyKey }).strict(),
       outputSchema: purchaseDocumentSchema,
       annotations: write,
@@ -224,6 +226,22 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx): void {
       run(() => {
         requireWrite(ctx);
         return registerPrivatePayment(ctx, { id: a.id, date: a.date, idempotencyKey: a.idempotency_key });
+      }),
+  );
+
+  server.registerTool(
+    'reverse_private_payment',
+    {
+      title: `${words.privatePaid} terugdraaien`,
+      description: `Boekt '${words.privatePaid}' van een inkoopstuk tegen op de opgegeven datum (in een open periode), bijvoorbeeld als het bij het verkeerde stuk is geklikt. Het stuk staat daarna weer open.`,
+      inputSchema: z.object({ id: uuid, date: z.iso.date(), idempotency_key: idempotencyKey }).strict(),
+      outputSchema: purchaseDocumentSchema,
+      annotations: write,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return reversePrivatePayment(ctx, { id: a.id, date: a.date, idempotencyKey: a.idempotency_key });
       }),
   );
 

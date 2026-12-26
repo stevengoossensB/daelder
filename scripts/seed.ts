@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { ownerDb } from '../src/db/admin';
-import { administrations } from '../src/db/schema/public';
+import { administrations, ledgerAccounts } from '../src/db/schema/public';
 import { TEST_ADMINISTRATION_ID, bookTestAdministration, createAdministration, seedStandardSchema } from '../src/db/seed';
 import { required } from './env';
 
@@ -15,8 +15,10 @@ try {
       await bookTestAdministration(tx, TEST_ADMINISTRATION_ID);
       console.log('Created the test administration with its bookings.');
     }
-    for (const a of await tx.select({ id: administrations.id }).from(administrations)) {
-      await seedStandardSchema(tx, a.id);
+    const withEquity = new Set((await tx.select({ id: ledgerAccounts.administrationId }).from(ledgerAccounts).where(eq(ledgerAccounts.systemRole, 'equity'))).map((r) => r.id));
+    for (const a of await tx.select({ id: administrations.id, legalForm: administrations.legalForm, onboardedAt: administrations.onboardedAt }).from(administrations)) {
+      // Not set up yet: the onboarding adds the equity accounts of the legal form that is chosen there.
+      await seedStandardSchema(tx, a.id, a.onboardedAt || withEquity.has(a.id) ? a.legalForm : null);
     }
   });
   console.log('Seed done.');

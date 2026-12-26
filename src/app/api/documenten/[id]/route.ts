@@ -1,3 +1,5 @@
+import { hasMcpConsent } from '@/lib/auth-memberships';
+import { contentDisposition } from '@/lib/content-disposition';
 import { verifyDocumentUrl } from '@/lib/signed-url';
 import { newRequestId, ServiceError } from '@/services/context';
 import { readDocument } from '@/services/documents';
@@ -9,12 +11,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const claims = verifyDocumentUrl(id, new URL(request.url).searchParams);
   if (!claims) return new Response('Link ongeldig of verlopen', { status: 403 });
+  if (claims.clientId && !(await hasMcpConsent(claims.clientId, claims.userId, claims.administrationId))) return new Response('Link ongeldig of verlopen', { status: 403 });
   try {
-    const { meta, bytes } = await readDocument({ userId: claims.userId, administrationId: claims.administrationId, source: 'mcp', requestId: newRequestId() }, id);
+    const { meta, bytes } = await readDocument({ userId: claims.userId, administrationId: claims.administrationId, source: 'mcp', clientId: claims.clientId, requestId: newRequestId() }, id);
     return new Response(Buffer.from(bytes), {
       headers: {
         'content-type': meta.mimeType,
-        'content-disposition': `attachment; filename="${meta.originalFilename.replace(/["\\\r\n]/g, '_')}"`,
+        'content-disposition': contentDisposition('attachment', meta.originalFilename),
         'cache-control': 'private, no-store',
         'x-content-type-options': 'nosniff',
       },

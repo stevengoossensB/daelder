@@ -1,0 +1,60 @@
+# Frugalbird for your own books, from the published image. You do not need the source code.
+#
+#   mkdir -p frugalbird/backups && cd frugalbird
+#   curl -fsSLO https://raw.githubusercontent.com/JelmerIJff/frugalbird/main/deploy/docker-compose.yml
+#   [ -e .env ] || docker run --rm ghcr.io/jelmerijff/frugalbird init > .env
+#   docker compose up -d
+#   docker compose exec app frugalbird create-user --email you@example.com --name "Your Name"
+#
+# .env holds the database passwords: keep it, and keep a copy with your backups.
+# Never run `docker compose down -v`: -v deletes your books.
+name: frugalbird-selfhost
+
+services:
+  app:
+    image: ghcr.io/jelmerijff/frugalbird:${FRUGALBIRD_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Only on this computer. To use it from other devices, put a reverse proxy with HTTPS in front.
+      - "127.0.0.1:${FRUGALBIRD_PORT:-3100}:3000"
+    volumes:
+      - storage:/data/storage
+      - ${FRUGALBIRD_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create .env first, see the top of this file}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # A backup at start and then every BACKUP_EVERY_HOURS hours; keeps the newest BACKUP_KEEP.
+  backup:
+    image: ghcr.io/jelmerijff/frugalbird:${FRUGALBIRD_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    command: ["backup", "--every", "${BACKUP_EVERY_HOURS:-24}"]
+    healthcheck:
+      disable: true
+    volumes:
+      - storage:/data/storage
+      - ${FRUGALBIRD_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  storage:

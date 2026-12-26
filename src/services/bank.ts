@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne
 import { z } from 'zod';
 import { BankBookingError, type BankBookingSpec, type DifferenceHandling, allocatePayment, bankBookingWarnings, buildBankBookingEntry } from '@/core/bank-booking';
 import { isPdf, isZip, parseBankStatements } from '@/core/bank-file';
-import { type OpenItem, suggestMatches } from '@/core/bank-matching';
+import { type OpenItem, matcher, suggestMatches } from '@/core/bank-matching';
 import {
   BANK_FORMATS,
   BankFileError,
@@ -14,17 +14,20 @@ import {
   continuityWarning,
   dedupeKeyMaterial,
   normalizeIban,
+  pairWithStored,
   statementWarnings,
   storedCheckWindow,
   storedPeriodWarning,
   withoutTransactionsBefore,
 } from '@/core/bank-statement';
 import { isWorkbookPart } from '@/core/belgium/xlsx';
-import { type BookingRuleDef, findBookingRule, sortRules, validateBookingRule } from '@/core/booking-rules';
+import { type BookingRuleDef, ruleFinder, sortRules, validateBookingRule } from '@/core/booking-rules';
+import { type LegalFormProfile, ownerBooking } from '@/core/legal-form-profiles';
 import { UnbalancedEntryError } from '@/core/journal';
 import { formatEuro } from '@/core/money';
 import { shiftDate } from '@/core/vat-closing';
 import { type VatCodeDef, vatCodeMap } from '@/core/vat';
+import { type VatPeriod } from '@/core/vat-period';
 import { insertJournalEntry } from '@/db/journal-store';
 import {
   administrations,
@@ -47,7 +50,10 @@ import { unzipText } from '@/lib/unzip';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { storeDocument } from './documents';
-import { mutate, parseInput, read } from './run';
+import { loadProfile, missingAccount } from './legal-form';
+import { checkAccountFits, checkCodeFits, loadVatPeriod } from './vat-period';
+import { mutate, parseInput, read, requireOwner } from './run';
+import { inUploadTurn, inUserTurn, limitUploads } from './upload-limit';
 
 /**
  * Bank (PLAN.md fase 5): bank accounts, importing statements with deduplication and balance checks,
@@ -216,9 +222,8 @@ async function loadBooks(tx: Tx, administrationId: string) {
   const accountRows = await tx.select().from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, administrationId));
   const role = (r: string) => accountRows.find((a) => a.systemRole === r)?.id;
   const bankLedgers = new Set((await tx.select({ id: bankAccounts.ledgerAccountId }).from(bankAccounts).where(eq(bankAccounts.administrationId, administrationId))).map((r) => r.id));
-  const [adm] = await tx.select({ legalForm: administrations.legalForm }).from(administrations).where(eq(administrations.id, administrationId));
   return {
-    legalForm: adm?.legalForm,
+    vatPeriod: await loadVatPeriod(tx, administrationId),
     codeById: new Map(codeRows.map((c) => [c.id, c])),
     codeIdByCode: new Map(codeRows.map((c) => [c.code, c.id])),
     defs: vatCodeMap(codeRows.map(toDef)),
@@ -231,8 +236,17 @@ type Books = Awaited<ReturnType<typeof loadBooks>>;
 
 function requireRole(books: Books, role: string, name: string): string {
   const id = books.role(role);
-  if (!id) throw new ServiceError('validation', `De rekening ${name} ontbreekt in het grootboekschema.`);
+  if (!id) throw missingAccount(name, !!books.role('equity'));
   return id;
+}
+
+/** Where a private booking goes, from the profile of the legal form. */
+async function privateAccounts(tx: Tx, ctx: Ctx, books: Books) {
+  const profile = await loadProfile(tx, ctx.administrationId);
+  const { words } = profile;
+  const privateBooking = ownerBooking(profile);
+  if (!privateBooking) throw new ServiceError('validation', 'Deze rechtsvorm heeft geen privérekeningen.');
+  return { privateDeposits: requireRole(books, privateBooking.deposits, `voor ${words.privateInline} (storting)`), privateWithdrawals: requireRole(books, privateBooking.withdrawals, `voor ${words.privateInline} (opname)`) };
 }
 
 const dedupeHash = (material: string) => createHash('sha256').update(material).digest('hex');
@@ -257,22 +271,25 @@ async function withDedupeKeys(tx: Tx, ctx: Ctx, bankAccountId: string, accountIb
   const storedAccounts = new Map<string, (string | null)[]>();
   for (const r of stored) {
     const k = dedupeKeyMaterial(accountIban, r);
-    storedAccounts.set(k, [...(storedAccounts.get(k) ?? []), r.counterpartyIban]);
+    const list = storedAccounts.get(k);
+    if (list) list.push(r.counterpartyIban);
+    else storedAccounts.set(k, [r.counterpartyIban]);
   }
   const keys = transactions.map((t) => dedupeKeyMaterial(accountIban, t));
   const counts = new Map([...storedAccounts].map(([k, list]) => [k, list.length]));
-  // The same counter account first, then one that is missing on either side (CAMT), then any other.
+  const wanted = new Map<string, number[]>();
+  keys.forEach((k, i) => {
+    const list = wanted.get(k);
+    if (list) list.push(i);
+    else wanted.set(k, [i]);
+  });
+  // Per transaction of the file that is stored: the stored counter account.
   const pairs = new Map<number, string | null>();
-  const fits = [
-    (a: string | null, b: string | null) => a === b,
-    (a: string | null, b: string | null) => !a || !b,
-    () => true,
-  ];
-  for (const fit of fits) {
-    transactions.forEach((t, i) => {
-      const left = storedAccounts.get(keys[i]!);
-      const at = pairs.has(i) || !left ? -1 : left.findIndex((a) => fit(a, t.counterpartyIban));
-      if (at >= 0) pairs.set(i, left!.splice(at, 1)[0]!);
+  for (const [k, indexes] of wanted) {
+    const accounts = storedAccounts.get(k);
+    if (!accounts) continue;
+    pairWithStored(accounts, indexes.map((i) => transactions[i]!.counterpartyIban)).forEach((at, n) => {
+      if (at >= 0) pairs.set(indexes[n]!, accounts[at]!);
     });
   }
   const next = new Map<string, number>();
@@ -290,31 +307,42 @@ function ruleDef(r: typeof bookingRules.$inferSelect): BookingRuleDef {
   return { ...r, matchField: r.matchField as BookingRuleDef['matchField'], matchOperator: r.matchOperator as BookingRuleDef['matchOperator'], direction: r.direction as BookingRuleDef['direction'], action: r.action as BookingRuleDef['action'] };
 }
 
-async function activeRules(tx: Tx, administrationId: string): Promise<BookingRuleDef[]> {
-  const rows = await tx.select().from(bookingRules).where(and(eq(bookingRules.administrationId, administrationId), eq(bookingRules.isActive, true)));
-  return rows.map(ruleDef);
+/** A rule as it counts now: without VAT returns its stored VAT code does not (vatDefaults in vat-period.ts). */
+function ruleView(r: typeof bookingRules.$inferSelect, vatPeriod: VatPeriod): BookingRuleDef {
+  return { ...ruleDef(r), ...(vatPeriod === 'none' ? { vatCodeId: null } : {}) };
 }
 
-function proposalFor(t: TxRow, rules: readonly BookingRuleDef[]) {
+async function activeRules(tx: Tx, administrationId: string): Promise<RuleFinder> {
+  const rows = await tx.select().from(bookingRules).where(and(eq(bookingRules.administrationId, administrationId), eq(bookingRules.isActive, true)));
+  const vatPeriod = await loadVatPeriod(tx, administrationId);
+  return ruleFinder(rows.map((r) => ruleView(r, vatPeriod)));
+}
+
+type RuleFinder = (t: TxRow) => BookingRuleDef | null;
+
+function proposalFor(t: TxRow, ruleOf: RuleFinder) {
   if (t.journalEntryId) return null;
-  const r = findBookingRule(t, rules);
+  const r = ruleOf(t);
   return r ? { ruleId: r.id, ruleName: r.name, action: r.action, ledgerAccountId: r.ledgerAccountId, vatCodeId: r.vatCodeId } : null;
 }
 
-function summaryOf(t: TxRow, rules: readonly BookingRuleDef[]): BankTransactionSummary {
+/** Text of transactions imported before there was a limit (bank-file.ts). */
+const cut = (s: string | null) => s?.slice(0, 500) ?? null;
+
+function summaryOf(t: TxRow, ruleOf: RuleFinder): BankTransactionSummary {
   return {
     id: t.id,
     bankAccountId: t.bankAccountId,
     bookingDate: t.bookingDate,
     valueDate: t.valueDate,
     amountCents: t.amountCents,
-    counterpartyName: t.counterpartyName,
-    counterpartyIban: t.counterpartyIban,
-    description: t.description,
-    paymentReference: t.paymentReference,
+    counterpartyName: cut(t.counterpartyName),
+    counterpartyIban: cut(t.counterpartyIban),
+    description: t.description?.slice(0, 2000) ?? null,
+    paymentReference: cut(t.paymentReference),
     status: t.journalEntryId ? 'processed' : 'unprocessed',
     journalEntryId: t.journalEntryId,
-    ruleProposal: proposalFor(t, rules),
+    ruleProposal: proposalFor(t, ruleOf),
   };
 }
 
@@ -365,7 +393,7 @@ async function loadView(tx: Tx, ctx: Ctx, id: string, warnings: { code: string; 
     .where(and(eq(bankTransactions.administrationId, ctx.administrationId), eq(bankTransactions.id, id)));
   if (!row) throw notFound('Banktransactie');
   const t = row.t;
-  const rules = await activeRules(tx, ctx.administrationId);
+  const ruleOf = await activeRules(tx, ctx.administrationId);
   let suggestions: BankTransaction['suggestions'] = [];
   if (!t.journalEntryId) {
     const items = await openItems(tx, ctx.administrationId);
@@ -409,12 +437,12 @@ async function loadView(tx: Tx, ctx: Ctx, id: string, warnings: { code: string; 
     .from(journalEntries)
     .where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.bankTransactionId, t.id), isNotNull(journalEntries.reversesEntryId)))) as [{ n: number }];
   return bankTransactionSchema.parse({
-    ...summaryOf(t, rules),
+    ...summaryOf(t, ruleOf),
     bankAccountName: row.accountName,
-    endToEndId: t.endToEndId,
-    mandateId: t.mandateId,
-    bankReference: t.bankReference,
-    transactionCode: t.transactionCode,
+    endToEndId: cut(t.endToEndId),
+    mandateId: cut(t.mandateId),
+    bankReference: cut(t.bankReference),
+    transactionCode: cut(t.transactionCode),
     balanceAfterCents: t.balanceAfterCents,
     suggestions,
     booking,
@@ -472,7 +500,7 @@ async function ledgerForNewBankAccount(tx: Tx, ctx: Ctx, name: string): Promise<
     if (codes.has(String(n))) continue;
     const [row] = await tx
       .insert(ledgerAccounts)
-      .values({ administrationId: ctx.administrationId, code: String(n), name: `Bank ${name}`.slice(0, 100), type: 'asset' })
+      .values({ administrationId: ctx.administrationId, code: String(n), name: `Bank ${name}`.slice(0, 100), type: 'asset', closesAtYearEnd: false })
       .returning({ id: ledgerAccounts.id });
     return row!.id;
   }
@@ -581,6 +609,12 @@ export const importBankFileInput = z
  */
 export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankFileInput>): Promise<BankImportResult> {
   const { idempotencyKey: key, ...data } = parseInput(importBankFileInput, input);
+  limitUploads(ctx);
+  return inUploadTurn(ctx, () => storeBankFile(ctx, data, key));
+}
+
+async function storeBankFile(ctx: Ctx, data: Omit<z.output<typeof importBankFileInput>, 'idempotencyKey'>, key: string | undefined): Promise<BankImportResult> {
+  await requireOwner(ctx);
   let statements: ParsedStatement[];
   try {
     statements = parseBankStatements(data.bytes, {
@@ -626,7 +660,7 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
       const locked = afterStart.transactions.filter((t) => t.bookingDate <= lockedThrough && t.amountCents !== 0);
       if (locked.length > 0) {
         const wanted = await withDedupeKeys(tx, ctx, account.id, afterStart.accountIban, locked);
-        doubtful.push(...wanted.filter((w) => w.otherAccount));
+        for (const w of wanted) if (w.otherAccount) doubtful.push(w);
         const missing = wanted.filter((w) => !w.isStored).map((w) => w.t.bookingDate).sort();
         if (missing.length > 0) {
           const nl = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
@@ -644,7 +678,7 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
     const skipped = beforeStart + inLocked;
     const rows = (await withDedupeKeys(tx, ctx, account.id, s.accountIban, s.transactions)).filter((r) => r.t.amountCents !== 0);
     const fresh = rows.filter((r) => !r.isStored);
-    doubtful.push(...rows.filter((r) => r.otherAccount));
+    for (const r of rows) if (r.otherAccount) doubtful.push(r);
     const zero = s.transactions.length - rows.length;
     const importId = ((await tx.execute<{ id: string }>(sql`select uuidv7() as id`)).rows[0]!).id;
     let inserted = 0;
@@ -660,9 +694,9 @@ export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankF
             bookingDate: t.bookingDate,
             valueDate: t.valueDate,
             amountCents: t.amountCents,
-            counterpartyName: t.counterpartyName?.slice(0, 500) ?? null,
+            counterpartyName: t.counterpartyName,
             counterpartyIban: t.counterpartyIban,
-            description: t.description?.slice(0, 2000) ?? null,
+            description: t.description,
             paymentReference: t.paymentReference,
             endToEndId: t.endToEndId,
             mandateId: t.mandateId,
@@ -844,10 +878,10 @@ export async function listBankTransactions(ctx: Ctx, input: z.input<typeof listB
       )
       .orderBy(...(oldestFirst ? [asc(bankTransactions.bookingDate), asc(bankTransactions.id)] : [desc(bankTransactions.bookingDate), desc(bankTransactions.id)]))
       .limit(q.limit + 1);
-    const rules = await activeRules(tx, ctx.administrationId);
+    const ruleOf = await activeRules(tx, ctx.administrationId);
     const pageRows = rows.slice(0, q.limit);
     const last = pageRows.at(-1);
-    return { items: pageRows.map((t) => summaryOf(t, rules)), nextCursor: rows.length > q.limit && last ? `${last.bookingDate}|${last.id}` : null };
+    return { items: pageRows.map((t) => summaryOf(t, ruleOf)), nextCursor: rows.length > q.limit && last ? `${last.bookingDate}|${last.id}` : null };
   });
 }
 
@@ -892,10 +926,8 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
     vatPayable: requireRole(books, 'vat_payable', 'Te betalen btw'),
     vatReceivable: requireRole(books, 'vat_receivable', 'Te vorderen btw'),
     vatSettlement: requireRole(books, 'vat_settlement', 'Btw-afdracht'),
-    privateDeposits: requireRole(books, 'private_deposits', 'Privéstortingen'),
-    // A Belgian company has one current account with its director instead of private accounts (BE7).
-    privateWithdrawals: books.legalForm === 'company' ? requireRole(books, 'private_deposits', 'Rekening-courant') : requireRole(books, 'private_withdrawals', 'Privé-opnamen'),
     transfers: requireRole(books, 'transfers', 'Kruisposten'),
+    ...(booking.type === 'private' ? await privateAccounts(tx, ctx, books) : {}),
   };
   let spec: BankBookingSpec;
   let vatCode: string | null = null;
@@ -954,11 +986,15 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
       const code = books.codeById.get(booking.vatCodeId);
       if (!code) throw notFound('Btw-code');
       if (code.archivedAt) throw new ServiceError('validation', 'Deze btw-code is gearchiveerd.');
+      checkCodeFits(books.vatPeriod, code);
       checkAccountVatCode(account, code);
       vatCode = code.code;
     }
     spec = { type: 'direct', accountId: account.id, vatCode };
   } else {
+    if (booking.type === 'vat_payment' && books.vatPeriod === 'none') {
+      throw new ServiceError('validation', 'Deze administratie doet geen btw-aangifte. Betaal je btw op een losse aangifte, boek die dan direct op de kostenrekening van de inkoop waar ze bij hoort.');
+    }
     spec = { type: booking.type };
   }
 
@@ -1003,7 +1039,8 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
       // The latest confirmed booking wins: a wrong link is corrected by booking the next payment right.
       .onConflictDoUpdate({ target: [contactIbans.administrationId, contactIbans.iban], set: { contactId: [...matchedContacts][0]! } });
   }
-  const warnings = bankBookingWarnings({ type: spec.type, vatCode, codes: books.defs, writtenOff });
+  // Every one of these warnings is about VAT.
+  const warnings = books.vatPeriod === 'none' ? [] : bankBookingWarnings({ type: spec.type, vatCode, codes: books.defs, writtenOff });
   return { entry, warnings, type: spec.type };
 }
 
@@ -1017,6 +1054,7 @@ function checkAccountVatCode(account: AccountRow, code: typeof vatCodes.$inferSe
 
 function checkDirectAccount(account: AccountRow, books: Books) {
   if (account.archivedAt) throw new ServiceError('validation', 'Deze grootboekrekening is gearchiveerd.');
+  checkAccountFits(books.vatPeriod, account);
   if (account.systemRole && BLOCKED_ROLES.has(account.systemRole)) {
     throw new ServiceError('validation', 'Op debiteuren, crediteuren en de btw-rekeningen boek je via een factuur of bon, niet direct vanaf de bank.');
   }
@@ -1078,6 +1116,16 @@ export async function reverseBankBooking(ctx: Ctx, input: { id: string; date?: s
   });
 }
 
+/** Call it in a long loop: every 20 ms it lets the server do something else first. */
+function breather(): () => Promise<void> {
+  let last = performance.now();
+  return async () => {
+    if (performance.now() - last < 20) return;
+    await new Promise((resolve) => setImmediate(resolve));
+    last = performance.now();
+  };
+}
+
 /** Why the bulk action leaves a transaction that fits these open items to the user. */
 function openItemMessage(t: TxRow, items: readonly OpenItem[]): string {
   const nl = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
@@ -1096,6 +1144,12 @@ export async function confirmRuleProposals(
   ctx: Ctx,
   input: { bankAccountId?: string; ids?: string[]; idempotencyKey?: string } = {},
 ): Promise<ConfirmProposalsResult> {
+  await requireOwner(ctx);
+  // One at a time per user, with few waiting: each run takes the processor for a while, also when the client has gone.
+  return inUserTurn(ctx, 'confirm-proposals', 1, () => confirmProposals(ctx, input), 3);
+}
+
+async function confirmProposals(ctx: Ctx, input: { bankAccountId?: string; ids?: string[]; idempotencyKey?: string }): Promise<ConfirmProposalsResult> {
   const data = parseInput(z.object({ bankAccountId: uuid.optional(), ids: z.array(uuid).max(500).optional(), idempotencyKey }).strict(), input);
   const action = 'bank_transaction.confirm_proposals';
   const request = { bankAccountId: data.bankAccountId, ids: data.ids };
@@ -1106,8 +1160,8 @@ export async function confirmRuleProposals(
     // The same key again gives the earlier answer (mutate below refuses the same key with other input).
     if (prev[0]) return mutate(ctx, { action, entityType: 'bank_transaction', input: request, idempotencyKey: data.idempotencyKey }, async () => ({ result: prev[0]!.response as ConfirmProposalsResult }));
   }
-  const candidates = await read(ctx, async (tx) => {
-    const rules = await activeRules(tx, ctx.administrationId);
+  const { ruleOf, rows, items, ibans } = await read(ctx, async (tx) => {
+    const ruleOf = await activeRules(tx, ctx.administrationId);
     const rows = await tx
       .select()
       .from(bankTransactions)
@@ -1120,19 +1174,22 @@ export async function confirmRuleProposals(
         ),
       )
       .orderBy(asc(bankTransactions.bookingDate), asc(bankTransactions.id));
-    const proposed = rows.flatMap((t) => {
-      const p = proposalFor(t, rules);
-      return p ? [{ t, proposal: p }] : [];
-    });
-    if (proposed.length === 0) return [];
-    const items = await openItems(tx, ctx.administrationId);
-    const byId = new Map(items.map((i) => [i.id, i]));
-    const ibans = await contactIbanMap(tx, ctx.administrationId);
-    return proposed.map(({ t, proposal }) => {
-      const [best] = suggestMatches(t, items, ibans, 1);
-      return { id: t.id, proposal, openItem: best ? openItemMessage(t, best.items.map((i) => byId.get(i.id)!)) : null };
-    });
+    return { ruleOf, rows, items: await openItems(tx, ctx.administrationId), ibans: await contactIbanMap(tx, ctx.administrationId) };
   });
+  // Thousands of transactions and invoices are many comparisons: outside the database transaction, and other
+  // requests get their turn in between.
+  const breathe = breather();
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const match = matcher(items, ibans);
+  const candidates: { id: string; proposal: NonNullable<ReturnType<typeof proposalFor>>; openItem: string | null }[] = [];
+  for (const t of rows) {
+    const proposal = proposalFor(t, ruleOf);
+    if (proposal) {
+      const [best] = match(t, 1);
+      candidates.push({ id: t.id, proposal, openItem: best ? openItemMessage(t, best.items.map((i) => byId.get(i.id)!)) : null });
+    }
+    await breathe();
+  }
   // Keys of the single bookings share a prefix per bulk key: a run that was cut off and is repeated
   // with the same key also reports what the first run already booked.
   const prefix = data.idempotencyKey ? `confirm:${createHash('sha256').update(data.idempotencyKey).digest('hex')}:` : null;
@@ -1179,16 +1236,19 @@ export type ConfirmProposalsResult = z.infer<typeof confirmProposalsResultSchema
 
 // ===== Booking rules =====
 
-async function checkRuleRefs(tx: Tx, ctx: Ctx, r: { ledgerAccountId: string | null; vatCodeId: string | null }) {
+/** `given`: the VAT code in the input; without VAT returns the stored one is not looked at. */
+async function checkRuleRefs(tx: Tx, ctx: Ctx, r: { ledgerAccountId: string | null; vatCodeId: string | null }, given: string | null | undefined) {
   const books = await loadBooks(tx, ctx.administrationId);
   const account = r.ledgerAccountId ? books.accountById.get(r.ledgerAccountId) : undefined;
   if (r.ledgerAccountId) {
     if (!account) throw notFound('Grootboekrekening');
     checkDirectAccount(account, books);
   }
+  if (books.vatPeriod === 'none' && !given) return;
   if (r.vatCodeId) {
     const code = books.codeById.get(r.vatCodeId);
     if (!code) throw notFound('Btw-code');
+    checkCodeFits(books.vatPeriod, code);
     if (code.archivedAt) throw new ServiceError('validation', 'Deze btw-code is gearchiveerd.');
     if (account) checkAccountVatCode(account, code);
   }
@@ -1197,7 +1257,8 @@ async function checkRuleRefs(tx: Tx, ctx: Ctx, r: { ledgerAccountId: string | nu
 export async function listBookingRules(ctx: Ctx): Promise<{ items: BookingRule[] }> {
   return read(ctx, async (tx) => {
     const rows = await tx.select().from(bookingRules).where(eq(bookingRules.administrationId, ctx.administrationId));
-    return { items: sortRules(rows.map(ruleDef)).map((r) => bookingRuleSchema.parse(r)) };
+    const vatPeriod = await loadVatPeriod(tx, ctx.administrationId);
+    return { items: sortRules(rows.map((r) => ruleView(r, vatPeriod))).map((r) => bookingRuleSchema.parse(r)) };
   });
 }
 
@@ -1228,18 +1289,18 @@ export const createBookingRuleInput = z
   })
   .strict();
 
-function assertValidRule(r: Parameters<typeof validateBookingRule>[0]) {
-  const errors = validateBookingRule(r);
+function assertValidRule(r: Parameters<typeof validateBookingRule>[0], profile: LegalFormProfile) {
+  const errors = validateBookingRule(r, profile.words);
   if (errors.length) throw new ServiceError('validation', errors.join(' '));
 }
 
 export async function createBookingRule(ctx: Ctx, input: z.input<typeof createBookingRuleInput>): Promise<BookingRule> {
   const { idempotencyKey: key, ...data } = parseInput(createBookingRuleInput, input);
-  assertValidRule(data);
   return mutate(ctx, { action: 'booking_rule.create', entityType: 'booking_rule', input: data, idempotencyKey: key }, async (tx) => {
-    await checkRuleRefs(tx, ctx, data);
+    assertValidRule(data, await loadProfile(tx, ctx.administrationId));
+    await checkRuleRefs(tx, ctx, data, data.vatCodeId);
     const [row] = await tx.insert(bookingRules).values({ ...data, administrationId: ctx.administrationId }).returning();
-    return { result: bookingRuleSchema.parse(ruleDef(row!)), entityId: row!.id, summary: { name: data.name } };
+    return { result: bookingRuleSchema.parse(ruleView(row!, await loadVatPeriod(tx, ctx.administrationId))), entityId: row!.id, summary: { name: data.name } };
   });
 }
 
@@ -1267,14 +1328,16 @@ export async function updateBookingRule(ctx: Ctx, input: z.input<typeof updateBo
     if (!current) throw notFound('Boekingsregel');
     const next = { ...ruleDef(current), ...changes };
     if (changes.action === 'private' && changes.ledgerAccountId === undefined) Object.assign(next, { ledgerAccountId: null, vatCodeId: null });
-    assertValidRule(next);
-    await checkRuleRefs(tx, ctx, next);
+    assertValidRule(next, await loadProfile(tx, ctx.administrationId));
+    await checkRuleRefs(tx, ctx, next, changes.vatCodeId);
+    const vatPeriod = await loadVatPeriod(tx, ctx.administrationId);
+    if (vatPeriod === 'none' && next.ledgerAccountId !== null) next.vatCodeId = current.vatCodeId;
     const [row] = await tx
       .update(bookingRules)
       .set({ name: next.name, priority: next.priority, matchField: next.matchField, matchOperator: next.matchOperator, matchValue: next.matchValue, direction: next.direction, action: next.action, ledgerAccountId: next.ledgerAccountId, vatCodeId: next.vatCodeId, isActive: next.isActive, updatedAt: new Date() })
       .where(and(eq(bookingRules.administrationId, ctx.administrationId), eq(bookingRules.id, id)))
       .returning();
-    return { result: bookingRuleSchema.parse(ruleDef(row!)), entityId: id, summary: changes };
+    return { result: bookingRuleSchema.parse(ruleView(row!, vatPeriod)), entityId: id, summary: changes };
   });
 }
 

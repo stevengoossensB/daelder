@@ -1,7 +1,7 @@
 import '../helpers/storage';
 import type pg from 'pg';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { bookBankTransaction, importBankFile, listBankTransactions } from '../../src/services/bank';
+import { bookBankTransaction, getBankTransaction, importBankFile, listBankTransactions, reverseBankBooking } from '../../src/services/bank';
 import { closeFiscalYear, closeVatQuarter, getVatQuarter, setVatReturnFiledOn } from '../../src/services/closing';
 import { type Ctx, ServiceError } from '../../src/services/context';
 import { postJournalEntry, reverseJournalEntry } from '../../src/services/journal';
@@ -576,6 +576,23 @@ describe('dates before 2000 (B74)', () => {
     expect((await closeVatQuarter(t.ctx, { year: 2026, quarter: 1 })).closed).toBe(true);
   });
 
+  it('a date more than a year ahead is refused, and an entry that already has one can be reversed (B121)', async () => {
+    const t = await createTenant('Verre toekomst BV');
+    const a = await accounts(t, ['1190', '0500']);
+    await expect(manual(t, a, '2062-03-01')).rejects.toThrow('01-03-2062 ligt meer dan een jaar in de toekomst');
+    await completeSeller(t.ctx);
+    const c = await dutchCustomer(t.ctx);
+    await expect(finalInvoice(t.ctx, c.id, { invoiceDate: '2062-02-10' })).rejects.toThrow('meer dan een jaar in de toekomst');
+    // Booked by an earlier version, which had no limit.
+    const old = await asOwner<{ id: string }>(
+      `with e as (insert into journal_entries (administration_id, entry_no, date, vat_date, description, source_type, created_via) values ($1, 900, '2062-03-01', '2062-03-01', 'x', 'manual', 'system') returning id),
+            l as (insert into journal_lines (administration_id, entry_id, line_no, ledger_account_id, amount_cents) select $1, e.id, x.n, x.a, x.c from e, (values (1, $2::uuid, 100), (2, $3::uuid, -100)) x(n, a, c))
+       select id from e`,
+      [t.administrationId, a['1190'], a['0500']],
+    );
+    expect((await reverseJournalEntry(t.ctx, { entryId: old.rows[0]!.id, date: '2062-03-01' })).id).toBeTruthy();
+  });
+
   it('a mistyped delivery date of an EU service is refused too', async () => {
     const t = await createTenant('Leverdatum BV');
     await completeSeller(t.ctx);
@@ -626,5 +643,176 @@ describe('entries before a closed fiscal year (B75)', () => {
     await cost('2025-03-01');
     for (const quarter of [1, 2, 3, 4]) await closeVatQuarter(t.ctx, { year: 2025, quarter });
     expect((await closeFiscalYear(t.ctx, { year: 2025 })).resultCents).toBe(150000);
+  });
+});
+
+// B71: the payment of a document was booked as costs, and that period is closed. A draft would block the
+// next closing (B32), so the document is booked and a manual entry takes out what the bank already counted.
+// Each case follows the advice up to closing the next quarter or the year.
+describe('a document whose payment was booked as costs in a closed period (B71)', () => {
+  const message = (d: { warnings: { code: string; message: string }[] }) => d.warnings.find((w) => w.code === 'payment_booked_directly')?.message;
+
+  /** A payment booked as costs, and its document as a draft: EUR 100 plus EUR 21 VAT, times `factor`. */
+  async function setup(name: string, o: { paidOn: string; invoiceDate: string; withVat?: boolean; factor?: number }) {
+    const t = await createTenant(name);
+    const factor = o.factor ?? 1;
+    const costs = await accountId(t.administrationId, '4220');
+    const i21 = await vatCodeId(t.administrationId, 'I21');
+    await importBankFile(t.ctx, { filename: 'ing.csv', bytes: ingCsv('NL13TEST0123456789', [{ date: o.paidOn, amountCents: -12100 * factor, name: 'Voorbeeld Hosting B.V.' }]) });
+    const [payment] = (await listBankTransactions(t.ctx, { status: 'unprocessed' })).items;
+    await bookBankTransaction(t.ctx, { id: payment!.id, booking: { type: 'direct', ledgerAccountId: costs, ...(o.withVat === false ? {} : { vatCodeId: i21 }) } });
+    const upload = async () => {
+      extractorAnswers(answer({ invoice_date: o.invoiceDate, due_date: null }));
+      const up = await uploadPurchaseDocument(t.ctx, { filename: 'f.pdf', bytes: pdfBytes() });
+      return updatePurchaseDocumentDraft(t.ctx, {
+        id: up.id,
+        newSupplier: { companyName: 'Voorbeeld Hosting B.V.' },
+        lines: [{ description: 'Hosting', ledgerAccountId: costs, vatCodeId: i21, amountCents: 10000 * factor, vatCents: 2100 * factor }],
+      });
+    };
+    return { t, costs, paymentId: payment!.id, upload };
+  }
+
+  /** The manual entry of the advice: the bank booking with opposite amounts, on Crediteuren instead of the bank. */
+  async function takeOut(t: Tenant, paymentId: string, documentId: string, date: string) {
+    const { journalEntryId } = await getBankTransaction(t.ctx, paymentId);
+    const { rows } = await asOwner<{ account: string; bank: boolean; amount: number; vat: string | null }>(
+      `select l.ledger_account_id as account, l.amount_cents::int as amount, l.vat_code_id as vat,
+              exists (select 1 from bank_accounts b where b.ledger_account_id = l.ledger_account_id) as bank
+         from journal_lines l where l.administration_id = $1 and l.entry_id = $2 order by l.line_no`,
+      [t.administrationId, journalEntryId],
+    );
+    const creditors = await accountId(t.administrationId, '1600');
+    const m = await createManualEntryDraft(t.ctx, {
+      date,
+      description: 'Dubbel geboekt',
+      lines: rows.map((l) => (l.bank ? { ledgerAccountId: creditors, amountCents: -l.amount, purchaseDocumentId: documentId } : { ledgerAccountId: l.account, amountCents: -l.amount, vatCodeId: l.vat })),
+    });
+    return postManualEntry(t.ctx, { id: m.id });
+  }
+
+  /** Costs and deducted VAT over all periods, without the entries that close a quarter or year. */
+  async function counted(t: Tenant) {
+    const r = await asOwner<{ costs: number; vat: number }>(
+      `select coalesce(sum(l.amount_cents) filter (where a.type = 'expense'), 0)::int as costs, coalesce(sum(l.amount_cents) filter (where l.vat_rubric = '5b'), 0)::int as vat
+         from journal_lines l join journal_entries e on e.id = l.entry_id join ledger_accounts a on a.id = l.ledger_account_id
+        where l.administration_id = $1 and e.fiscal_year_closing_id is null and e.vat_return_id is null`,
+      [t.administrationId],
+    );
+    return r.rows[0]!;
+  }
+
+  it('a document from the next quarter: book it, take out the payment, close the quarter', async () => {
+    const { t, paymentId, upload } = await setup('Betaald dicht, stuk open', { paidOn: '2026-03-30', invoiceDate: '2026-04-02' });
+    await closeVatQuarter(t.ctx, { year: 2026, quarter: 1 });
+    await expect(reverseBankBooking(t.ctx, { id: paymentId })).rejects.toThrow(/afgesloten/);
+    const doc = await upload();
+    expect(message(doc)).toMatch(/Boek dit stuk toch; een concept houdt een latere afsluiting tegen/);
+    await expect(closeVatQuarter(t.ctx, { year: 2026, quarter: 2 })).rejects.toThrow(/conceptbon/);
+    const booked = await bookPurchaseDocument(t.ctx, { id: doc.id, confirmDuplicate: true });
+    expect(message(booked)).toMatch(/tellen nu dubbel.*memoriaalboeking op de datum van dit stuk/);
+    expect(await counted(t)).toEqual({ costs: 20000, vat: 4200 });
+    expect((await takeOut(t, paymentId, doc.id, '2026-04-02')).warnings).toEqual([]);
+    expect(await counted(t)).toEqual({ costs: 10000, vat: 2100 });
+    const settled = await getPurchaseDocument(t.ctx, doc.id);
+    expect([settled.openCents, message(settled)]).toEqual([0, undefined]);
+    expect((await getVatQuarter(t.ctx, { year: 2026, quarter: 2 })).payableCents).toBe(0);
+    await closeVatQuarter(t.ctx, { year: 2026, quarter: 2 });
+  });
+
+  it('a document from the closed quarter itself gets a later date and keeps the question; the year can be closed', async () => {
+    const { t, paymentId, upload } = await setup('Betaald en stuk dicht', { paidOn: '2025-12-20', invoiceDate: '2025-12-15' });
+    await closeVatQuarter(t.ctx, { year: 2025, quarter: 4 });
+    const doc = await upload();
+    expect(message(doc)).toMatch(/Geef dit stuk een datum in een open kwartaal en boek het toch/);
+    await expect(bookPurchaseDocument(t.ctx, { id: doc.id, confirmDuplicate: true })).rejects.toThrow(/btw-periode.*afgesloten/);
+    await expect(closeFiscalYear(t.ctx, { year: 2025 })).rejects.toThrow(/conceptbon/);
+    // Weeks after the payment: only the date read from the document still finds it.
+    const moved = await updatePurchaseDocumentDraft(t.ctx, { id: doc.id, invoiceDate: '2026-02-01' });
+    expect(message(moved)).toMatch(/Boek dit stuk toch/);
+    await expect(bookPurchaseDocument(t.ctx, { id: doc.id })).rejects.toThrow(/al rechtstreeks als kosten geboekt/);
+    await bookPurchaseDocument(t.ctx, { id: doc.id, confirmDuplicate: true });
+    await takeOut(t, paymentId, doc.id, '2026-02-01');
+    expect(await counted(t)).toEqual({ costs: 10000, vat: 2100 });
+    expect((await getPurchaseDocument(t.ctx, doc.id)).openCents).toBe(0);
+    await closeFiscalYear(t.ctx, { year: 2025 });
+    await closeVatQuarter(t.ctx, { year: 2026, quarter: 1 });
+  });
+
+  it('a document from a closed quarter, paid in an open one: a later date first, then reverse, book and match', async () => {
+    const { t, paymentId, upload } = await setup('Stuk dicht, betaald open', { paidOn: '2026-04-10', invoiceDate: '2026-03-28' });
+    await asOwner(`update administrations set bookkeeping_start_date = '2026-01-01' where id = $1`, [t.administrationId]);
+    await closeVatQuarter(t.ctx, { year: 2026, quarter: 1 });
+    const doc = await upload();
+    expect(message(doc)).toMatch(/Geef dit stuk een datum in een open kwartaal, boek die bankboeking tegen, boek dan dit stuk/);
+    await expect(bookPurchaseDocument(t.ctx, { id: doc.id, confirmDuplicate: true })).rejects.toThrow(/btw-periode.*afgesloten/);
+    const moved = await updatePurchaseDocumentDraft(t.ctx, { id: doc.id, invoiceDate: '2026-04-10' });
+    expect(message(moved)).toMatch(/Boek die bankboeking eerst tegen/);
+    await reverseBankBooking(t.ctx, { id: paymentId });
+    await bookPurchaseDocument(t.ctx, { id: doc.id });
+    await bookBankTransaction(t.ctx, { id: paymentId, booking: { type: 'match', items: [{ kind: 'purchase_document', id: doc.id }] } });
+    expect(await counted(t)).toEqual({ costs: 10000, vat: 2100 });
+    expect((await getPurchaseDocument(t.ctx, doc.id)).openCents).toBe(0);
+    await closeVatQuarter(t.ctx, { year: 2026, quarter: 2 });
+  });
+
+  it('a document from before the first closed year is closed too (B75) and gets the same advice', async () => {
+    const { t, upload } = await setup('Stuk van voor de start', { paidOn: '2025-01-05', invoiceDate: '2024-12-30' });
+    for (const quarter of [1, 2, 3, 4]) await closeVatQuarter(t.ctx, { year: 2025, quarter });
+    await closeFiscalYear(t.ctx, { year: 2025 });
+    const doc = await upload();
+    await expect(bookPurchaseDocument(t.ctx, { id: doc.id, confirmDuplicate: true })).rejects.toThrow(/afgesloten/);
+    expect(message(doc)).toMatch(/Geef dit stuk een datum in een open kwartaal en boek het toch/);
+    // The later date keeps the question, because the date read from the document still counts.
+    expect(message(await updatePurchaseDocumentDraft(t.ctx, { id: doc.id, invoiceDate: '2026-04-01' }))).toMatch(/Boek dit stuk toch/);
+  });
+
+  it('both already booked in the closed quarter: the manual entry goes into an open one', async () => {
+    const { t, paymentId, upload } = await setup('Beide geboekt en dicht', { paidOn: '2026-03-30', invoiceDate: '2026-03-28' });
+    const doc = await upload();
+    await bookPurchaseDocument(t.ctx, { id: doc.id, confirmDuplicate: true });
+    await closeVatQuarter(t.ctx, { year: 2026, quarter: 1 });
+    expect(message(await getPurchaseDocument(t.ctx, doc.id))).toMatch(/memoriaalboeking in een open kwartaal/);
+    await takeOut(t, paymentId, doc.id, '2026-04-01');
+    expect(await counted(t)).toEqual({ costs: 10000, vat: 2100 });
+    // The first return deducted EUR 21 too much; the next one pays it back (B21).
+    expect((await getVatQuarter(t.ctx, { year: 2026, quarter: 2 })).payableCents).toBe(2100);
+    await closeVatQuarter(t.ctx, { year: 2026, quarter: 2 });
+  });
+
+  it('a payment booked without VAT: reversed while the year is open, taken out in full after that', async () => {
+    const open = await setup('Zonder btw, jaar open', { paidOn: '2025-12-20', invoiceDate: '2026-01-02', withVat: false });
+    await closeVatQuarter(open.t.ctx, { year: 2025, quarter: 4 });
+    const first = await open.upload();
+    expect(message(first)).toBeUndefined();
+    const next = await updatePurchaseDocumentDraft(open.t.ctx, { id: first.id, invoiceDate: '2025-12-24' });
+    // The document has VAT, so it cannot be booked in the closed quarter; without VAT it can.
+    expect(message(next)).toMatch(/Geef dit stuk een datum in een open kwartaal, boek die bankboeking tegen/);
+    const igeen = await vatCodeId(open.t.administrationId, 'IGEEN');
+    const noVat = await updatePurchaseDocumentDraft(open.t.ctx, { id: first.id, lines: [{ description: 'Hosting', ledgerAccountId: open.costs, vatCodeId: igeen, amountCents: 12100 }] });
+    expect(message(noVat)).toMatch(/Boek die bankboeking eerst tegen, boek dan dit stuk/);
+    await reverseBankBooking(open.t.ctx, { id: open.paymentId });
+    await bookPurchaseDocument(open.t.ctx, { id: first.id });
+
+    const closed = await setup('Zonder btw, jaar dicht', { paidOn: '2025-12-30', invoiceDate: '2026-01-02', withVat: false });
+    await closeVatQuarter(closed.t.ctx, { year: 2025, quarter: 4 });
+    await closeFiscalYear(closed.t.ctx, { year: 2025 });
+    const doc = await closed.upload();
+    expect(message(doc)).toMatch(/Boek dit stuk toch/);
+    await bookPurchaseDocument(closed.t.ctx, { id: doc.id, confirmDuplicate: true });
+    await takeOut(closed.t, closed.paymentId, doc.id, '2026-01-02');
+    expect(await counted(closed.t)).toEqual({ costs: 10000, vat: 2100 });
+    await closeVatQuarter(closed.t.ctx, { year: 2026, quarter: 1 });
+  });
+
+  it('above EUR 1.000 VAT the suppletion message shows, and the advice says why it does not apply', async () => {
+    const { t, paymentId, upload } = await setup('Groot bedrag dicht', { paidOn: '2026-03-30', invoiceDate: '2026-04-02', factor: 60 });
+    await closeVatQuarter(t.ctx, { year: 2026, quarter: 1 });
+    const doc = await upload();
+    expect(message(doc)).toMatch(/suppletie die je dan krijgt, geldt hier niet/);
+    await bookPurchaseDocument(t.ctx, { id: doc.id, confirmDuplicate: true });
+    expect((await takeOut(t, paymentId, doc.id, '2026-04-02')).warnings.map((w) => w.code)).toEqual(['suppletion']);
+    expect((await getVatQuarter(t.ctx, { year: 2026, quarter: 2 })).payableCents).toBe(0);
+    expect(await counted(t)).toEqual({ costs: 600000, vat: 126000 });
   });
 });

@@ -31,3 +31,16 @@ export async function administrationClaims(
   }
   return { [claim]: info.referenceId };
 }
+
+/**
+ * Whether the user still lets this client work in this administration. A registered client without a consent
+ * was disconnected under "Mijn toegang"; its access token may be valid for minutes, but it no longer counts.
+ */
+export async function hasMcpConsent(clientId: string, userId: string, administrationId: string): Promise<boolean> {
+  const r = await authPool().query<{ ok: boolean }>(
+    `select not exists (select 1 from auth.oauth_clients where client_id = $1)
+         or exists (select 1 from auth.oauth_consents where client_id = $1 and user_id = $2 and reference_id = $3) as ok`,
+    [clientId, userId, administrationId],
+  );
+  return r.rows[0]?.ok === true;
+}

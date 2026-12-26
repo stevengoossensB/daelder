@@ -15,7 +15,7 @@ test('a new owner goes through the first setup once', async ({ page }) => {
   await expect(page.getByText('Stap 1 van 3')).toBeVisible();
   await expect(heading).toHaveText('Wat voor bedrijf heb je?');
   await expect(page.getByRole('radio', { name: 'Eenmanszaak' })).toBeChecked();
-  for (const name of ['Vof of maatschap', 'Bv', 'Stichting of vereniging']) {
+  for (const name of ['Vof of maatschap', 'Stichting of vereniging']) {
     const radio = page.getByRole('radio', { name: `${name} Komt later` });
     await expect(radio).toBeVisible();
     await expect(radio).toBeDisabled();
