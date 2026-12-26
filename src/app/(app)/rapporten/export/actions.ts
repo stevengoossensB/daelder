@@ -30,7 +30,7 @@ export async function startIntervatExport(kind: Extract<ExportKind, `intervat_${
 export async function startExport(kind: ExportKind, year: number | undefined, idempotencyKey: string): Promise<ActionResult<ExportOutcome>> {
   const ctx = await requireSessionCtx();
   return runAction(async () => {
-    const r = await requestExport(ctx, { idempotencyKey, kind, ...(kind === 'year_overview_pdf' ? { year } : {}) });
+    const r = await requestExport(ctx, { idempotencyKey, kind, ...(year !== undefined && kind !== 'tables_csv' && kind !== 'documents_zip' ? { year } : {}) });
     return { downloadUrl: r.downloadUrl, filename: r.originalFilename, sizeBytes: r.sizeBytes };
   });
 }

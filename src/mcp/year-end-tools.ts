@@ -2,6 +2,7 @@ import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { ACCRUAL_DIRECTIONS } from '@/core/belgium/accruals';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
+import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -176,6 +177,34 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
         if (!/^[A-Za-z0-9+/]+={0,2}$/.test(a.content_base64)) throw new ServiceError('validation', 'content_base64 is geen geldige base64.');
         return importFiledAccounts(ctx, { filename: a.filename, bytes: new Uint8Array(Buffer.from(a.content_base64, 'base64')), idempotencyKey: a.idempotency_key });
       }),
+  );
+
+  // ===== The annual accounts for the National Bank (BE34) =====
+
+  server.registerTool(
+    'get_annual_accounts',
+    {
+      title: 'Jaarrekening voor de Nationale Bank (België)',
+      description:
+        'Alleen voor een Belgische vennootschap. De jaarrekening van een boekjaar in het micro- of verkort model: de rubrieken met de cijfers van dit jaar en vorig jaar, de toelichting van de vaste activa, wat de gebruiker heeft ingevuld (input), en in missing wat er nog ontbreekt voor het bestand gemaakt kan worden. Het bestand zelf komt van request_export met annual_accounts_xbrl; de gebruiker legt het neer.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: annualAccountsViewSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getAnnualAccounts(ctx, a)),
+  );
+
+  server.registerTool(
+    'set_annual_accounts_details',
+    {
+      title: 'Gegevens voor de jaarrekening (België)',
+      description:
+        'Alleen voor een Belgische vennootschap: bewaart wat de boekhouding niet weet, zoals bestuurders, rechtbank, datums en waarderingsregels. Een veld dat je weglaat, blijft zoals het was; directors vervangt de hele lijst. Verzin niets: vraag het aan de gebruiker. Wijzigt geen boeking en dient niets in.',
+      inputSchema: z.object({ year, details: annualAccountsInputSchema.partial(), idempotency_key }).strict(),
+      outputSchema: annualAccountsViewSchema,
+      annotations: write,
+    },
+    (a) => change(() => saveAnnualAccounts(ctx, { year: a.year, details: a.details, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Over two years (BE31) =====

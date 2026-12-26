@@ -19,6 +19,7 @@ export function ActionForm({
   testId,
   variant,
   className = 'flex flex-col gap-5 text-sm',
+  keepValues = false,
   children,
 }: {
   action: (form: FormData) => Promise<ActionResult<FormOutcome>>;
@@ -26,6 +27,8 @@ export function ActionForm({
   testId?: string;
   variant?: 'default' | 'outline';
   className?: string;
+  /** For a form that edits something: what was typed stays after saving. */
+  keepValues?: boolean;
   children?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -43,7 +46,7 @@ export function ActionForm({
       const r = await action(form);
       if (!r.ok) return setError({ text: r.error, details: r.details });
       if (r.data.href) return router.push(r.data.href);
-      element.reset();
+      if (!keepValues) element.reset();
       setMessage(r.data.message ?? null);
       router.refresh();
     });

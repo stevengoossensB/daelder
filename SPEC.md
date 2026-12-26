@@ -111,15 +111,19 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   buitengebruikstelling (BE30). Via de UI en via MCP als memoriaalconcept.
 - Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
   via MCP als memoriaalconcept.
-
-Voor beide landen:
 - Vorige jaarrekening (vennootschap): het XBRL-bestand van de Nationale Bank inlezen als beginbalans en ter vergelijking, met per
   totaal wat er nog na te kijken is. Een bestand van een andere onderneming wordt geweigerd.
+- Jaarrekening (vennootschap): de cijfers in het micro- of verkort model, een lijst van wat nog ontbreekt, het XBRL-bestand voor de
+  Nationale Bank en een leesbare pdf (BE34). De gegevens die de boekhouding niet weet, vult de gebruiker in, via de UI of via MCP.
+  Neerleggen gebeurt niet door de app.
+
+Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat
   het oplost (BE32). Een punt uitleggen kan alleen in de app; lezen kan ook via MCP.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
 Peppol/UBL, CODA, de jaarrekening voor de NBB, een gebroken boekjaar en de import van een oude boekhouding.
+(Intussen wel gebouwd: CODA, UBL inlezen en de jaarrekening als bestand, zie hierboven.)
 
 ## Stack
 Next.js (App Router, server actions), TypeScript strict, Postgres + Drizzle,

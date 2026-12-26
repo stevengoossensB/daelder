@@ -956,6 +956,22 @@ export const filedAccounts = pgTable(
   ],
 );
 
+/** What the user fills in per year for a filing, one row per kind (Belgium, BE34). Booked amounts are never in here. */
+export const yearInputs = pgTable(
+  'year_inputs',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    fiscalYear: integer('fiscal_year').notNull(),
+    kind: text('kind').notNull(),
+    data: jsonb('data').notNull(),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('year_inputs_administration_id_id_key').on(t.administrationId, t.id), unique('year_inputs_year_kind_key').on(t.administrationId, t.fiscalYear, t.kind)],
+);
+
 export const ledgerImports = pgTable(
   'ledger_imports',
   {

@@ -57,6 +57,7 @@ const YEAR_END_LINK = { href: '/rapporten/jaareinde', title: 'Jaareinde', text: 
 /** The pages below Jaareinde, only for a Belgian administration. */
 export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/vorige-jaarrekening', title: 'Vorige jaarrekening', text: 'Lees de jaarrekening in die vorig jaar bij de Nationale Bank is neergelegd, als beginbalans en ter vergelijking.' },
+  { href: '/rapporten/jaareinde/jaarrekening', title: 'Jaarrekening', text: 'De jaarrekening voor de Nationale Bank: nakijken, aanvullen en het bestand maken om neer te leggen.' },
   { href: '/rapporten/jaareinde/activa', title: 'Activaregister', text: 'Investeringen met hun afschrijvingsschema, de jaarlijkse afschrijving en verkoop of buitengebruikstelling.' },
   { href: '/rapporten/jaareinde/overlopend', title: 'Over twee jaren', text: 'Kosten en opbrengsten die deels bij het volgende of het vorige jaar horen.' },
 ];

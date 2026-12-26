@@ -50,6 +50,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   fixed_asset_bookings: APPEND_ONLY,
   accruals: ['DELETE', 'INSERT', 'SELECT'],
   filed_accounts: ['DELETE', 'INSERT', 'SELECT'],
+  // What the user fills in per year for a filing (Belgium, BE34).
+  year_inputs: ['INSERT', 'SELECT', 'UPDATE'],
   // For both countries
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
 };

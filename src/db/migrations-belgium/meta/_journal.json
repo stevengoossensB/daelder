@@ -43,6 +43,13 @@
       "when": 1798293000000,
       "tag": "0005_filed_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798294000000,
+      "tag": "0006_year_inputs",
+      "breakpoints": true
     }
   ]
 }

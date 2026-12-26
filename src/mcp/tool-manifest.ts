@@ -78,6 +78,8 @@ export const TOOL_MANIFEST = {
   list_accruals: { phase: 0, access: 'read' },
   list_filed_accounts: { phase: 0, access: 'read' },
   create_opening_balance_draft: { phase: 0, access: 'write' },
+  get_annual_accounts: { phase: 0, access: 'read' },
+  set_annual_accounts_details: { phase: 0, access: 'write' },
   create_accrual_draft: { phase: 0, access: 'write' },
 } as const satisfies Record<string, { phase: number; access: ToolAccess }>;
 

@@ -90,3 +90,18 @@ describe('annual accounts filed last year (BE33)', () => {
     await client.close();
   });
 });
+
+describe('annual accounts for the National Bank (BE34)', () => {
+  it('fills in what the books do not tell, and names what is missing', async () => {
+    const args = { year: 2025, details: { court: 'Leuven', valuationRules: 'Afschrijving lineair.' }, idempotency_key: 'accounts-1' };
+    await refusesOthers('set_annual_accounts_details', args);
+    const client = await connect(A, 'read write');
+    const v = await call<{ missing: string[] }>(client, 'set_annual_accounts_details', args);
+    expect(v).toMatchObject({ saved: true, input: { court: 'Leuven', legalForm: 'bv' } });
+    expect(v.missing.join(' ')).toMatch(/Sluit eerst boekjaar 2025 af/);
+    expect(await call(client, 'get_annual_accounts', { year: 2025 })).toMatchObject({ input: { valuationRules: 'Afschrijving lineair.' } });
+    expect(await toolError(client, 'request_export', { kind: 'annual_accounts_xbrl', year: 2025, idempotency_key: 'accounts-file' })).toMatch(/nog niet volledig/);
+    expect(await call(client, 'request_export', { kind: 'annual_accounts_pdf', year: 2025, idempotency_key: 'accounts-pdf' })).toMatchObject({ mimeType: 'application/pdf' });
+    await client.close();
+  });
+});
