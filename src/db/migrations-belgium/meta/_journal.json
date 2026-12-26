@@ -15,6 +15,13 @@
       "when": 1798283700000,
       "tag": "0001_car_code_and_vat_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798290000000,
+      "tag": "0002_fixed_assets",
+      "breakpoints": true
     }
   ]
 }

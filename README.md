@@ -78,6 +78,7 @@ The first setup asks for the country of your books. The Netherlands is the defau
 - XML files of the return and both listings, which you upload to Intervat yourself
 - electronic invoices in UBL (Peppol), read without AI into the same draft as a PDF
 - 50% or the flat 35% VAT deduction for cars, and VAT corrections in grids 61 and 62 with a reason and a document
+- a register of fixed assets with straight-line depreciation; the yearly entry and a sale are prepared as drafts
 - invoices with the enterprise number and a structured payment reference, which the bank import recognises
 
 Not supported for Belgium: importing an audit file, Peppol, CODA, the annual accounts for the NBB and the small businesses

@@ -5,7 +5,9 @@ import { BELGIAN_MOCK_ANSWER } from '../../src/lib/extraction';
 import { updateAdministration } from '../../src/services/administration';
 import { createContact } from '../../src/services/contacts';
 import { type Ctx } from '../../src/services/context';
-import { createTenant } from './db';
+import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
+import { accountId, createTenant, vatCodeId } from './db';
+import { ublBytes } from './ubl';
 
 /**
  * A Belgian administration with the standard schema. A sole proprietorship with quarterly returns
@@ -37,4 +39,17 @@ export async function belgianCustomer(ctx: Ctx, over: Partial<Parameters<typeof 
 /** The Belgian mock answer of the extraction with overrides (invented supplier data). */
 export function belgianAnswer(overrides: Partial<BelgianExtractionAnswer> = {}): BelgianExtractionAnswer {
   return { ...structuredClone(BELGIAN_MOCK_ANSWER), ...overrides };
+}
+
+/** A booked purchase invoice with one line, without AI: an e-invoice whose line gets this account and VAT code. */
+export async function bookedPurchase(ctx: Ctx, o: { number: string; date: string; accountCode: string; amountCents: number; vatCode?: string; description?: string }) {
+  const doc = await uploadPurchaseDocument(ctx, { filename: 'factuur.xml', bytes: ublBytes({ id: o.number, issueDate: o.date, buyer: { vatId: null } }) });
+  await updatePurchaseDocumentDraft(ctx, {
+    id: doc.id,
+    ...(doc.contactId ? {} : { newSupplier: { companyName: 'Drukkerij Voorbeeld BV', vatId: 'BE0876543270', enterpriseNumber: '0876543270', countryCode: 'BE' } }),
+    dueDate: o.date,
+    description: o.description ?? 'Aankoop',
+    lines: [{ description: o.description ?? 'Aankoop', ledgerAccountId: await accountId(ctx.administrationId, o.accountCode), vatCodeId: await vatCodeId(ctx.administrationId, o.vatCode ?? 'I21'), amountCents: o.amountCents }],
+  });
+  return bookPurchaseDocument(ctx, { id: doc.id });
 }

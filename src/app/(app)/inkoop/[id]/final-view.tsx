@@ -11,6 +11,8 @@ import type { Ctx } from '@/services/context';
 import { getJournalEntry } from '@/services/journal';
 import { getLegalFormProfile } from '@/services/legal-form';
 import type { PurchaseDocument } from '@/services/purchases';
+import { getBookkeepingCountry } from '@/services/country';
+import { isAssetAccountCode } from '@/core/belgium/fixed-assets';
 import { getVatPeriod } from '@/services/vat-period';
 import { ImportedBadge } from '@/components/imported-badge';
 import { isImportedPurchase } from '@/lib/imported';
@@ -22,14 +24,16 @@ import { BookedActions } from './booked-actions';
 import { formatFxRateE6 } from '@/lib/fx-rate';
 
 export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: PurchaseDocument; preview: React.ReactNode }) {
-  const [entry, accounts, profile, vatPeriod] = await Promise.all([
+  const [entry, accounts, profile, vatPeriod, country] = await Promise.all([
     doc.journalEntryId ? getJournalEntry(ctx, doc.journalEntryId) : Promise.resolve(null),
     allLedgerAccounts(ctx, true),
     getLegalFormProfile(ctx),
     getVatPeriod(ctx),
+    getBookkeepingCountry(ctx),
   ]);
   const withVat = vatPeriod !== 'none';
   const accountById = new Map(accounts.map((a) => [a.id, a]));
+  const isAsset = country === 'BE' && doc.status === 'booked' && doc.lines.some((l) => isAssetAccountCode(accountById.get(l.ledgerAccountId)?.code ?? ''));
   const foreign = doc.currency !== 'EUR';
 
   return (
@@ -100,6 +104,7 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
           <WarningList warnings={doc.warnings} />
 
           <BookedActions id={doc.id} canPay={ownerBooking(profile) !== null && doc.status === 'booked' && (doc.openCents ?? 0) > 0} privatePaidLabel={profile.words.privatePaid} canUndoPayment={doc.privatePaymentEntryIds.length > 0} canReverse={doc.status === 'booked'} defaultDate={today()} />
+          {isAsset && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/activa/nieuw?inkoop=${doc.id}`}>Toevoegen aan het activaregister</Link></div>}
           <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href="/inkoop">Terug naar inkoop</Link></div>
         </div>
       </div>

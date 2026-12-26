@@ -29,6 +29,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_belgian_vat_period: { year: 2026, quarter: 1 },
   get_intra_listing: { year: 2026, quarter: 1 },
   get_client_listing: { year: 2026 },
+  list_fixed_assets: { year: 2026 },
 };
 
 let server: Awaited<ReturnType<typeof startAppServer>>;

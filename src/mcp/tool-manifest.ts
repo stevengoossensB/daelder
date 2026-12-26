@@ -69,6 +69,10 @@ export const TOOL_MANIFEST = {
   get_intra_listing: { phase: 0, access: 'read' },
   get_client_listing: { phase: 0, access: 'read' },
   create_vat_correction_draft: { phase: 0, access: 'write' },
+  list_fixed_assets: { phase: 0, access: 'read' },
+  create_fixed_asset: { phase: 0, access: 'write' },
+  create_depreciation_draft: { phase: 0, access: 'write' },
+  create_asset_disposal_draft: { phase: 0, access: 'write' },
 } as const satisfies Record<string, { phase: number; access: ToolAccess }>;
 
 export type ToolName = keyof typeof TOOL_MANIFEST;

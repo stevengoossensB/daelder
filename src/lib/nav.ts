@@ -51,12 +51,19 @@ const BELGIAN_REPORT_TEXTS: Record<string, string> = {
 };
 const CLIENT_LISTING_LINK = { href: '/rapporten/klantenlisting', title: 'Klantenlisting', text: 'Omzet en btw per Belgische btw-plichtige klant over een jaar, met het bestand voor Intervat.' };
 
+const YEAR_END_LINK = { href: '/rapporten/jaareinde', title: 'Jaareinde', text: 'Afschrijvingen en andere boekingen en bestanden bij het einde van een boekjaar.' };
+
+/** The pages below Jaareinde, only for a Belgian administration. */
+export const YEAR_END_LINKS = [
+  { href: '/rapporten/jaareinde/activa', title: 'Activaregister', text: 'Investeringen met hun afschrijvingsschema, de jaarlijkse afschrijving en verkoop of buitengebruikstelling.' },
+];
+
 /** The reports of an administration; without VAT returns there is no VAT report and there are no quarters to close. */
 export function reportLinks(vatPeriod: VatPeriod, country: BookkeepingCountry = 'NL'): typeof REPORT_LINKS {
   if (country === 'BE') {
     return REPORT_LINKS.flatMap((r) => {
       const link = { ...r, text: BELGIAN_REPORT_TEXTS[r.href] ?? r.text };
-      return r.href === '/rapporten/btw' ? [link, CLIENT_LISTING_LINK] : [link];
+      return r.href === '/rapporten/btw' ? [link, CLIENT_LISTING_LINK] : r.href === '/rapporten/periodes' ? [link, YEAR_END_LINK] : [link];
     });
   }
   if (vatPeriod !== 'none') return REPORT_LINKS;

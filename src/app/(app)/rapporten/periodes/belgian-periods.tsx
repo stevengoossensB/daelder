@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { type VatPeriod, vatPeriodLabel, vatPeriodName } from '@/core/belgium/periods';
+import { listFixedAssets } from '@/services/belgium/fixed-assets';
 import { type ClosingBlockers, getVatPeriod } from '@/services/belgium/closing';
 import { listFiscalYearClosings } from '@/services/closing';
 import { type Ctx } from '@/services/context';
@@ -98,6 +99,8 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
   const [status, { words, privateBooking }] = await Promise.all([getPeriodStatus(ctx, { year }), getLegalFormProfile(ctx)]);
   const periods = status.vatPeriods ?? [];
   const details = await Promise.all(periods.map((p) => getVatPeriod(ctx, { year, ...(p.kind === 'month' ? { month: p.number } : { quarter: p.number }) })));
+  const register = await listFixedAssets(ctx, { year });
+  const missingDepreciation = register.dueCents + register.earlierYearsOpen.reduce((n, y) => n + y.amountCents, 0);
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
   const allVatLocked = periods.every((p) => p.vatLocked);
@@ -185,6 +188,14 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
         {!status.yearClosed && (
           <>
             {!allVatLocked && <p className="text-sm text-muted-foreground">Het jaar sluit pas als alle btw-perioden vanaf de start van de boekhouding zijn afgesloten.</p>}
+            {missingDepreciation > 0 && (
+              <p className="text-sm" data-testid="missing-depreciation">
+                Let op: er is nog <Money cents={missingDepreciation} /> afschrijving niet definitief geboekt.{' '}
+                <Link className="underline underline-offset-4" href={`/rapporten/jaareinde/activa${qs({ jaar: year })}`}>
+                  Naar het activaregister
+                </Link>
+              </p>
+            )}
             <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />
           </>
         )}

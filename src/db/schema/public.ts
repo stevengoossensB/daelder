@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
 import type { LegalForm } from '../../core/legal-forms';
 import type { VatPeriod } from '../../core/vat-period';
@@ -823,6 +824,63 @@ export const manualEntries = pgTable(
   (t) => [
     unique('manual_entries_administration_id_id_key').on(t.administrationId, t.id),
     foreignKey({ name: 'manual_entries_document_fk', columns: [t.administrationId, t.documentId], foreignColumns: [documents.administrationId, documents.id] }),
+  ],
+);
+
+/** The register of fixed assets of a Belgian administration (BE30). */
+export const fixedAssets = pgTable(
+  'fixed_assets',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    name: text('name').notNull(),
+    /** The booked purchase the cost comes from; null for an asset from earlier books. */
+    purchaseDocumentId: uuid('purchase_document_id'),
+    assetAccountId: uuid('asset_account_id').notNull(),
+    depreciationAccountId: uuid('depreciation_account_id').notNull(),
+    expenseAccountId: uuid('expense_account_id').notNull(),
+    costCents: money('cost_cents').notNull(),
+    residualCents: money('residual_cents').notNull().default(0),
+    inUseOn: date('in_use_on').notNull(),
+    /** Exactly one of the two. */
+    lifeMonths: integer('life_months'),
+    rateBps: integer('rate_bps'),
+    firstYear: text('first_year').$type<FirstYearRule>().notNull().default('pro_rata'),
+    /** Depreciated in earlier books, up to and including `openingYear`. */
+    openingDepreciatedCents: money('opening_depreciated_cents').notNull().default(0),
+    openingYear: integer('opening_year'),
+    createdByUserId: text('created_by_user_id'),
+    createdVia: text('created_via').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fixed_assets_administration_id_id_key').on(t.administrationId, t.id),
+    foreignKey({ name: 'fixed_assets_purchase_document_fk', columns: [t.administrationId, t.purchaseDocumentId], foreignColumns: [purchaseDocuments.administrationId, purchaseDocuments.id] }),
+    foreignKey({ name: 'fixed_assets_asset_account_fk', columns: [t.administrationId, t.assetAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    foreignKey({ name: 'fixed_assets_depreciation_account_fk', columns: [t.administrationId, t.depreciationAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    foreignKey({ name: 'fixed_assets_expense_account_fk', columns: [t.administrationId, t.expenseAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+  ],
+);
+
+/** Which memoriaal books the depreciation of a year, or the sale or scrapping, of an asset (BE30). */
+export const fixedAssetBookings = pgTable(
+  'fixed_asset_bookings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    fixedAssetId: uuid('fixed_asset_id').notNull(),
+    manualEntryId: uuid('manual_entry_id').notNull(),
+    kind: text('kind').$type<'depreciation' | 'sale' | 'scrapping'>().notNull(),
+    year: integer('year').notNull(),
+    /** The depreciation, or what the sale brought in. */
+    amountCents: money('amount_cents').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fixed_asset_bookings_administration_id_id_key').on(t.administrationId, t.id),
+    unique('fixed_asset_bookings_entry_key').on(t.administrationId, t.fixedAssetId, t.manualEntryId),
+    foreignKey({ name: 'fixed_asset_bookings_asset_fk', columns: [t.administrationId, t.fixedAssetId], foreignColumns: [fixedAssets.administrationId, fixedAssets.id] }),
+    foreignKey({ name: 'fixed_asset_bookings_manual_entry_fk', columns: [t.administrationId, t.manualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }).onDelete('cascade'),
   ],
 );
 
