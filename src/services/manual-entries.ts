@@ -1,11 +1,11 @@
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { CORRECTION_GRIDS, isCorrectionGrid } from '@/core/belgium/vat-correction';
 import { ManualEntryError, type ManualEntryErrorCode, buildManualEntryLines } from '@/core/manual-entry';
 import { type VatCodeDef } from '@/core/vat';
 import { quarterOf } from '@/core/vat-closing';
 import { insertJournalEntry } from '@/db/journal-store';
-import { bankAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
+import { accruals, bankAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf, requireCountry } from './country';
@@ -247,6 +247,7 @@ export async function getManualEntry(ctx: Ctx, id: string): Promise<ManualEntry>
     const row = await load(tx, ctx, mid);
     const warnings = await suppletionWarnings(tx, ctx, row);
     if (row.status === 'draft') warnings.push(...(await resultWarnings(tx, ctx, row)));
+    if (await isPaired(tx, ctx, mid)) warnings.push({ code: 'accrual_pair', message: PAIRED });
     return manualEntryView(tx, ctx, row, warnings);
   });
 }
@@ -305,11 +306,24 @@ export async function insertManualEntryDraft(tx: Tx, ctx: Ctx, input: { date: st
   return row;
 }
 
+/** Of the two entries of an accrual (Belgium, BE31) one alone would leave a wrong amount in a year. */
+async function refusePaired(tx: Tx, ctx: Ctx, id: string): Promise<void> {
+  if (await isPaired(tx, ctx, id)) throw new ServiceError('validation', PAIRED);
+}
+
+async function isPaired(tx: Tx, ctx: Ctx, id: string): Promise<boolean> {
+  const [pair] = await tx.select({ id: accruals.id }).from(accruals).where(and(eq(accruals.administrationId, ctx.administrationId), or(eq(accruals.firstManualEntryId, id), eq(accruals.secondManualEntryId, id))));
+  return pair !== undefined;
+}
+
+const PAIRED = 'Deze boeking hoort bij een andere: samen verdelen ze een bedrag over twee jaren. Maak ze samen definitief, of verwijder of boek ze samen tegen, bij Rapporten, Jaareinde, Over twee jaren.';
+
 export async function updateManualEntryDraft(ctx: Ctx, input: z.input<typeof updateManualEntryDraftInput>): Promise<ManualEntry> {
   const { idempotencyKey: key, id, expectedVersion: version, ...data } = parseInput(updateManualEntryDraftInput, input);
   const ls = data.lines ? normalizeLines(data.lines) : undefined;
   return mutate(ctx, { action: 'manual_entry.update_draft', entityType: 'manual_entry', input: { id, ...data, lines: ls, expectedVersion: version }, idempotencyKey: key }, async (tx) => {
     await lockDraft(tx, ctx, id, version);
+    await refusePaired(tx, ctx, id);
     if (ls) await loadRefs(tx, ctx, ls);
     const [row] = await tx
       .update(manualEntries)
@@ -325,6 +339,7 @@ export async function deleteManualEntryDraft(ctx: Ctx, input: { id: string }): P
   const { id } = parseInput(z.object({ id: uuid }).strict(), input);
   return mutate(ctx, { action: 'manual_entry.delete_draft', entityType: 'manual_entry', input: { id } }, async (tx) => {
     await lockDraft(tx, ctx, id);
+    await refusePaired(tx, ctx, id);
     await tx.delete(manualEntries).where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, id)));
     return { result: { id }, entityId: id };
   });
@@ -346,64 +361,71 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
     // Period guard before any row lock, as everywhere else, so posting and closing cannot deadlock.
     await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const row = await lockDraft(tx, ctx, id, version);
-    const ls = z.array(manualEntryLineSchema).parse(row.lines);
-    const refs = await loadRefs(tx, ctx, ls);
-    for (const s of refs.sales) if (s.status !== 'final') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een definitieve verkoopfactuur.');
-    for (const p of refs.purchases) if (p.status !== 'booked') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een geboekt inkoopstuk, niet naar een concept of een tegengeboekt stuk.');
-    let built: ReturnType<typeof buildManualEntryLines>;
-    try {
-      built = buildManualEntryLines(
-        ls.map((l) => {
-          const code = l.vatCodeId ? refs.codes.find((c) => c.id === l.vatCodeId) : undefined;
-          return {
-            account: refs.accounts.find((a) => a.id === l.ledgerAccountId)!,
-            amountCents: l.amountCents,
-            description: l.description,
-            vatCode: code ? toDef(code) : null,
-            vatGrid: l.vatGrid ?? null,
-            salesInvoiceId: l.salesInvoiceId,
-            purchaseDocumentId: l.purchaseDocumentId,
-          };
-        }),
-      );
-    } catch (e) {
-      if (e instanceof ManualEntryError) {
-        const where = e.line === null ? '' : `Regel ${e.line + 1}: `;
-        throw new ServiceError('validation', `${where}${ERROR_MESSAGES[e.code]}`, { code: e.code, line: e.line });
-      }
-      throw e;
-    }
-    // Before the booking: what is on the account now, against what this takes from it.
-    const resultWarning = await resultWarnings(tx, ctx, row);
-    const entry = await insertJournalEntry(tx, ctx.administrationId, {
-      date: row.date,
-      vatDate: row.date,
-      description: row.description,
-      sourceType: 'manual',
-      manualEntryId: row.id,
-      createdByUserId: ctx.userId,
-      createdVia: ctx.source,
-      lines: built.map((l, i) => ({
-        ledgerAccountId: l.accountId,
-        amountCents: l.amountCents,
-        description: l.description ?? null,
-        vatCodeId: ls[i]!.vatCodeId,
-        vatRubric: l.vatRubric ?? null,
-        vatComponent: l.vatComponent ?? null,
-        contactId: l.salesInvoiceId ? refs.sales.find((s) => s.id === l.salesInvoiceId)!.contactId : l.purchaseDocumentId ? (refs.purchases.find((p) => p.id === l.purchaseDocumentId)!.contactId ?? null) : null,
-        salesInvoiceId: l.salesInvoiceId,
-        purchaseDocumentId: l.purchaseDocumentId,
-      })),
-    });
-    const [posted] = await tx
-      .update(manualEntries)
-      .set({ status: 'posted', postedAt: new Date(), postedByUserId: ctx.userId, updatedAt: new Date() })
-      .where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, row.id)))
-      .returning();
-    const warnings = await overpaidWarnings(tx, ctx, refs);
-    warnings.push(...(await suppletionWarnings(tx, ctx, posted!)), ...resultWarning);
-    return { result: await manualEntryView(tx, ctx, posted!, warnings), entityId: row.id, summary: { entryNo: entry.entryNo, lines: built.length } };
+    await refusePaired(tx, ctx, id);
+    const { posted, entry, warnings } = await postDraft(tx, ctx, row);
+    return { result: await manualEntryView(tx, ctx, posted, warnings), entityId: row.id, summary: { entryNo: entry.entryNo, lines: entry.lines } };
   });
+}
+
+/** Books a locked draft inside the caller's transaction, which holds the period guard. */
+export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: Row; entry: { id: string; entryNo: number; lines: number }; warnings: { code: string; message: string }[] }> {
+  const ls = z.array(manualEntryLineSchema).parse(row.lines);
+  const refs = await loadRefs(tx, ctx, ls);
+  for (const s of refs.sales) if (s.status !== 'final') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een definitieve verkoopfactuur.');
+  for (const p of refs.purchases) if (p.status !== 'booked') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een geboekt inkoopstuk, niet naar een concept of een tegengeboekt stuk.');
+  let built: ReturnType<typeof buildManualEntryLines>;
+  try {
+    built = buildManualEntryLines(
+      ls.map((l) => {
+        const code = l.vatCodeId ? refs.codes.find((c) => c.id === l.vatCodeId) : undefined;
+        return {
+          account: refs.accounts.find((a) => a.id === l.ledgerAccountId)!,
+          amountCents: l.amountCents,
+          description: l.description,
+          vatCode: code ? toDef(code) : null,
+          vatGrid: l.vatGrid ?? null,
+          salesInvoiceId: l.salesInvoiceId,
+          purchaseDocumentId: l.purchaseDocumentId,
+        };
+      }),
+    );
+  } catch (e) {
+    if (e instanceof ManualEntryError) {
+      const where = e.line === null ? '' : `Regel ${e.line + 1}: `;
+      throw new ServiceError('validation', `${where}${ERROR_MESSAGES[e.code]}`, { code: e.code, line: e.line });
+    }
+    throw e;
+  }
+  // Before the booking: what is on the account now, against what this takes from it.
+  const resultWarning = await resultWarnings(tx, ctx, row);
+  const entry = await insertJournalEntry(tx, ctx.administrationId, {
+    date: row.date,
+    vatDate: row.date,
+    description: row.description,
+    sourceType: 'manual',
+    manualEntryId: row.id,
+    createdByUserId: ctx.userId,
+    createdVia: ctx.source,
+    lines: built.map((l, i) => ({
+      ledgerAccountId: l.accountId,
+      amountCents: l.amountCents,
+      description: l.description ?? null,
+      vatCodeId: ls[i]!.vatCodeId,
+      vatRubric: l.vatRubric ?? null,
+      vatComponent: l.vatComponent ?? null,
+      contactId: l.salesInvoiceId ? refs.sales.find((s) => s.id === l.salesInvoiceId)!.contactId : l.purchaseDocumentId ? (refs.purchases.find((p) => p.id === l.purchaseDocumentId)!.contactId ?? null) : null,
+      salesInvoiceId: l.salesInvoiceId,
+      purchaseDocumentId: l.purchaseDocumentId,
+    })),
+  });
+  const [posted] = await tx
+    .update(manualEntries)
+    .set({ status: 'posted', postedAt: new Date(), postedByUserId: ctx.userId, updatedAt: new Date() })
+    .where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, row.id)))
+    .returning();
+  const warnings = await overpaidWarnings(tx, ctx, refs);
+  warnings.push(...(await suppletionWarnings(tx, ctx, posted!)), ...resultWarning);
+  return { posted: posted!, entry: { ...entry, lines: built.length }, warnings };
 }
 
 /**
@@ -467,15 +489,22 @@ export async function reverseManualEntry(ctx: Ctx, input: z.input<typeof reverse
   return mutate(ctx, { action: 'manual_entry.reverse', entityType: 'manual_entry', input: data, idempotencyKey: key }, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const row = await load(tx, ctx, data.id, true);
+    await refusePaired(tx, ctx, row.id);
     if (row.status !== 'posted') throw new ServiceError('validation', 'Alleen een definitieve memoriaalboeking kan worden tegengeboekt.');
-    const [original] = await tx
-      .select()
-      .from(journalEntries)
-      .where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.manualEntryId, row.id), sql`${journalEntries.reversesEntryId} is null`));
-    if (!original) throw new Error(`posted manual entry ${row.id} has no journal entry`);
-    const entry = await bookReversal(tx, ctx, original, data.date, `Tegenboeking memoriaal: ${row.description}`.slice(0, 500));
-    return { result: await manualEntryView(tx, ctx, row, await suppletionWarnings(tx, ctx, row)), entityId: row.id, summary: { reverses: original.entryNo, entryNo: entry.entryNo } };
+    const { reverses, entryNo } = await reversePosted(tx, ctx, row, data.date);
+    return { result: await manualEntryView(tx, ctx, row, await suppletionWarnings(tx, ctx, row)), entityId: row.id, summary: { reverses, entryNo } };
   });
+}
+
+/** Reverses a posted memoriaal inside the caller's transaction, which holds the period guard. */
+export async function reversePosted(tx: Tx, ctx: Ctx, row: Row, date: string): Promise<{ reverses: number; entryNo: number }> {
+  const [original] = await tx
+    .select()
+    .from(journalEntries)
+    .where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.manualEntryId, row.id), sql`${journalEntries.reversesEntryId} is null`));
+  if (!original) throw new Error(`posted manual entry ${row.id} has no journal entry`);
+  const entry = await bookReversal(tx, ctx, original, date, `Tegenboeking memoriaal: ${row.description}`.slice(0, 500));
+  return { reverses: original.entryNo, entryNo: entry.entryNo };
 }
 
 /** A document whose open amount now has the wrong sign (paid more than its total) gets a warning. */

@@ -1,5 +1,7 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { ACCRUAL_DIRECTIONS } from '@/core/belgium/accruals';
+import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { type Ctx, ServiceError } from '@/services/context';
 import { manualEntrySchema } from '@/services/manual-entries';
@@ -119,5 +121,53 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => createAssetDisposalDraft(ctx, { id: a.id, kind: a.kind, date: a.date, proceedsCents: a.proceeds_cents, proceedsAccountId: a.proceeds_account_id, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Over two years (BE31) =====
+
+  server.registerTool(
+    'list_accruals',
+    {
+      title: 'Over twee jaren verdeeld (België)',
+      description:
+        'Alleen voor een Belgische administratie. Kosten en opbrengsten waarvan een deel over de jaarwissel van year naar het volgende jaar is verdeeld (rekening 490 tot 493), met hun bron en status. sourceReversed: de oorspronkelijke boeking is intussen tegengeboekt of gecrediteerd, dus de verdeling klopt niet meer.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: accrualsSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listAccruals(ctx, a)),
+  );
+
+  server.registerTool(
+    'create_accrual_draft',
+    {
+      title: 'Over twee jaren verdelen (concept, België)',
+      description: `Alleen voor een Belgische administratie: zet twee concept-memoriaalboekingen klaar die een deel van een geboekt inkoopstuk, verkoopfactuur of banktransactie naar het andere jaar verplaatsen: op 31 december en de terugname op 1 januari. next: het deel hoort bij het jaar na de boeking (vooraf betaald). previous: bij het jaar ervoor (achteraf gefactureerd). Geef amount_cents, of period_from en period_to om per dag te rekenen. De btw verandert niet. ${DRAFT}`,
+      inputSchema: z
+        .object({
+          journal_entry_id: z.uuid().describe('De journaalpost van de bron (list_journal_entries, of journalEntryId van het stuk).'),
+          direction: z.enum(ACCRUAL_DIRECTIONS),
+          ledger_account_id: z.uuid().optional().describe('De kosten- of opbrengstenrekening; alleen nodig als de boeking er meer heeft.'),
+          amount_cents: z.number().int().min(1).optional().describe('Het deel voor het andere jaar in eurocent, zonder aftrekbare btw, altijd positief.'),
+          period_from: date.optional().describe('Eerste dag van de periode waarover het bedrag gaat.'),
+          period_to: date.optional().describe('Laatste dag, inclusief.'),
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: accrualSchema,
+      annotations: write,
+    },
+    (a) =>
+      change(() => {
+        if ((a.period_from === undefined) !== (a.period_to === undefined)) throw new ServiceError('validation', 'Geef period_from en period_to samen.');
+        return createAccrualDraft(ctx, {
+          journalEntryId: a.journal_entry_id,
+          direction: a.direction,
+          ledgerAccountId: a.ledger_account_id,
+          amountCents: a.amount_cents,
+          period: a.period_from && a.period_to ? { from: a.period_from, to: a.period_to } : undefined,
+          idempotencyKey: a.idempotency_key,
+        });
+      }),
   );
 }

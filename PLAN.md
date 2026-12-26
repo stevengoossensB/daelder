@@ -589,7 +589,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 6 | `get_vat_report`, `get_profit_and_loss`, `get_balance_sheet`, `list_open_items`, `get_ledger_account_statement`, `list_journal_entries`, `get_dashboard`, `get_period_status`, `get_trial_balance`, `list_manual_entries`, `get_manual_entry`, `get_vat_quarter` | `create_manual_entry_draft`, `update_manual_entry_draft`, `request_export` |
 | 7 | | |
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets` | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals` | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1219,6 +1219,8 @@ is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belg
 - **Activaregister (BE30)**: tabellen `fixed_assets` en `fixed_asset_bookings` (migratie `0002_fixed_assets`), rekenregels in
   `src/core/belgium/fixed-assets.ts`, scherm onder Rapporten, Jaareinde. De boekingen zijn memoriaalconcepten; wat is afgeschreven,
   volgt uit de definitieve boekingen. Een ontbrekende afschrijving staat bij Periodes voor je het jaar afsluit, maar houdt het niet tegen.
+- **Over twee jaren verdelen (BE31)**: tabel `accruals` (migratie `0003_accruals`) koppelt de twee memoriaalboekingen aan hun bron.
+  `manual-entries.ts` weigert een van de twee apart te wijzigen, definitief te maken, tegen te boeken of te verwijderen.
 
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).

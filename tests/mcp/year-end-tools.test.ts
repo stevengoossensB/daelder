@@ -57,3 +57,18 @@ describe('fixed assets (BE30)', () => {
     await client.close();
   });
 });
+
+describe('an amount over two years (BE31)', () => {
+  it('prepares both entries as drafts', async () => {
+    const bill = await bookedPurchase(A.ctx, { number: 'MCP-O1', date: '2025-12-01', accountCode: '614000', amountCents: 36_500, vatCode: 'IGEEN' });
+    const args = { journal_entry_id: bill.journalEntryId, direction: 'next', period_from: '2025-12-01', period_to: '2026-11-30', idempotency_key: 'accrual-1' };
+    await refusesOthers('create_accrual_draft', args);
+    const client = await connect(A, 'read write');
+    const a = await call<{ firstManualEntryId: string }>(client, 'create_accrual_draft', args);
+    expect(a).toMatchObject({ year: 2025, amountCents: 33_400, status: 'draft' });
+    expect(await call(client, 'list_accruals', { year: 2025 })).toMatchObject({ items: [{ amountCents: 33_400, sourceReversed: false }] });
+    expect(await call(client, 'get_manual_entry', { id: a.firstManualEntryId })).toMatchObject({ status: 'draft', date: '2025-12-31' });
+    expect(await toolError(client, 'create_accrual_draft', { ...args, period_to: undefined, idempotency_key: 'accrual-2' })).toMatch(/samen/);
+    await client.close();
+  });
+});

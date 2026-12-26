@@ -1,16 +1,22 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { dateParam, numberParam, searchParam, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
+import { getBookkeepingCountry } from '@/services/country';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
 import { getLegalFormProfile } from '@/services/legal-form';
-import { SOURCE_TYPES, searchJournalEntries } from '@/services/reports';
+import { type JournalEntryView, SOURCE_TYPES, searchJournalEntries } from '@/services/reports';
 import { getVatPeriod } from '@/services/vat-period';
 import { DateInput, FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, formatDateNl, param, qs, sourceLabel } from '../shared';
 
 export const metadata: Metadata = { title: 'Journaal' };
+
+/** A purchase, sale or bank transaction with a cost or income account can be spread over two years (BE31). */
+const canSpread = (e: JournalEntryView) =>
+  ['purchase_document', 'sales_invoice', 'bank_transaction'].includes(e.sourceType) && !e.reversedByEntryId && !e.reversesEntryId && e.lines.some((l) => /^[67]/.test(l.ledgerAccountCode));
 
 export default async function JournalPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -22,7 +28,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
   const rekening = uuidParam(sp, 'rekening');
   const q = searchParam(sp);
   const cursor = numberParam(sp, 'cursor', 15);
-  const [{ items: accounts }, { words }, vatPeriod] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), getLegalFormProfile(ctx), getVatPeriod(ctx)]);
+  const [{ items: accounts }, { words }, vatPeriod, country] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), getLegalFormProfile(ctx), getVatPeriod(ctx), getBookkeepingCountry(ctx)]);
   const withVat = vatPeriod !== 'none';
   const sources = SOURCE_TYPES.filter((s) => withVat || s !== 'vat_return');
   const r = await searchJournalEntries(ctx, {
@@ -77,6 +83,11 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
               <div className="text-muted-foreground">
                 <SourceLink sourceType={e.sourceType} sourceId={e.salesInvoiceId ?? e.purchaseDocumentId ?? e.bankTransactionId} privatePayment={words.privatePayment} />
                 {e.reversedByEntryId && <span className="ml-2">(teruggedraaid)</span>}
+                {country === 'BE' && canSpread(e) && (
+                  <Link className="ml-3 underline underline-offset-4" href={`/rapporten/jaareinde/overlopend/nieuw?boeking=${e.id}`}>
+                    Over twee jaren verdelen
+                  </Link>
+                )}
               </div>
             </div>
             <Table className="table-fixed">

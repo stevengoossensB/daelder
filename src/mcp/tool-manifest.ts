@@ -73,6 +73,8 @@ export const TOOL_MANIFEST = {
   create_fixed_asset: { phase: 0, access: 'write' },
   create_depreciation_draft: { phase: 0, access: 'write' },
   create_asset_disposal_draft: { phase: 0, access: 'write' },
+  list_accruals: { phase: 0, access: 'read' },
+  create_accrual_draft: { phase: 0, access: 'write' },
 } as const satisfies Record<string, { phase: number; access: ToolAccess }>;
 
 export type ToolName = keyof typeof TOOL_MANIFEST;

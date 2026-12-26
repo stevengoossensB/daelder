@@ -56,6 +56,7 @@ const YEAR_END_LINK = { href: '/rapporten/jaareinde', title: 'Jaareinde', text: 
 /** The pages below Jaareinde, only for a Belgian administration. */
 export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/activa', title: 'Activaregister', text: 'Investeringen met hun afschrijvingsschema, de jaarlijkse afschrijving en verkoop of buitengebruikstelling.' },
+  { href: '/rapporten/jaareinde/overlopend', title: 'Over twee jaren', text: 'Kosten en opbrengsten die deels bij het volgende of het vorige jaar horen.' },
 ];
 
 /** The reports of an administration; without VAT returns there is no VAT report and there are no quarters to close. */

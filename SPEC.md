@@ -109,6 +109,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   memoriaalconcept; definitief maken gebeurt in de app.
 - Activaregister: een investering uit een geboekt inkoopstuk, het afschrijvingsschema, de jaarlijkse afschrijving en verkoop of
   buitengebruikstelling (BE30). Via de UI en via MCP als memoriaalconcept.
+- Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
+  via MCP als memoriaalconcept.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
 Peppol/UBL, CODA, de jaarrekening voor de NBB, een gebroken boekjaar en de import van een oude boekhouding.

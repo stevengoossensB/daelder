@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { AccrualDirection } from '../../core/belgium/accruals';
 import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
 import type { LegalForm } from '../../core/legal-forms';
@@ -881,6 +882,33 @@ export const fixedAssetBookings = pgTable(
     unique('fixed_asset_bookings_entry_key').on(t.administrationId, t.fixedAssetId, t.manualEntryId),
     foreignKey({ name: 'fixed_asset_bookings_asset_fk', columns: [t.administrationId, t.fixedAssetId], foreignColumns: [fixedAssets.administrationId, fixedAssets.id] }),
     foreignKey({ name: 'fixed_asset_bookings_manual_entry_fk', columns: [t.administrationId, t.manualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }).onDelete('cascade'),
+  ],
+);
+
+/** A part of a booking that belongs to another year, with its pair of memoriaal entries (Belgium, BE31). */
+export const accruals = pgTable(
+  'accruals',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    sourceEntryId: uuid('source_entry_id').notNull(),
+    ledgerAccountId: uuid('ledger_account_id').notNull(),
+    direction: text('direction').$type<AccrualDirection>().notNull(),
+    /** The year of the first entry, on 31 December; the second is on 1 January after it. */
+    year: integer('year').notNull(),
+    amountCents: money('amount_cents').notNull(),
+    firstManualEntryId: uuid('first_manual_entry_id').notNull(),
+    secondManualEntryId: uuid('second_manual_entry_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('accruals_administration_id_id_key').on(t.administrationId, t.id),
+    unique('accruals_first_entry_key').on(t.administrationId, t.firstManualEntryId),
+    unique('accruals_second_entry_key').on(t.administrationId, t.secondManualEntryId),
+    foreignKey({ name: 'accruals_source_entry_fk', columns: [t.administrationId, t.sourceEntryId], foreignColumns: [journalEntries.administrationId, journalEntries.id] }),
+    foreignKey({ name: 'accruals_ledger_account_fk', columns: [t.administrationId, t.ledgerAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    foreignKey({ name: 'accruals_first_entry_fk', columns: [t.administrationId, t.firstManualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }),
+    foreignKey({ name: 'accruals_second_entry_fk', columns: [t.administrationId, t.secondManualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }),
   ],
 );
 
