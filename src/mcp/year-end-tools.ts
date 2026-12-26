@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { ACCRUAL_DIRECTIONS } from '@/core/belgium/accruals';
 import { CAR_FUELS } from '@/core/belgium/cars';
 import { FEE_BOXES, FEE_CHOICES, FEE_KINDS } from '@/core/belgium/fee-slips';
+import { PAYROLL_KEYS } from '@/core/belgium/payroll';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
 import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
 import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } from '@/services/belgium/cars';
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
 import { deleteFeeIdentity, feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
+import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -371,6 +373,69 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => setFeeAccounts(ctx, { year: a.year, accounts: a.accounts, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Payroll (BE38) =====
+
+  server.registerTool(
+    'get_payroll',
+    {
+      title: 'Lonen van een jaar (België)',
+      description:
+        'Alleen voor een Belgische administratie: de loontotalen van het sociaal secretariaat naast wat er op de loonrekeningen staat en betaald is. rows geeft per rekening het verschil en de uitleg; todo zegt wat er nog moet gebeuren. Alleen totalen, geen gegevens per persoon.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: payrollYearSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getPayroll(ctx, a)),
+  );
+
+  server.registerTool(
+    'create_payroll_draft',
+    {
+      title: 'Loonboeking (concept, België)',
+      description: `Alleen voor een Belgische administratie: maakt van de totalen op een document van het sociaal secretariaat een concept-memoriaalboeking. Neem de bedragen over van het document, nooit van de bank. Bruto min de inhoudingen moet het netto zijn. ${DRAFT}`,
+      inputSchema: z
+        .object({
+          period: z.string().regex(/^\d{4}(-\d{2})?$/).describe('2026 voor een heel jaar, 2026-03 voor een maand.'),
+          staff_gross_cents: cents('Brutoloon personeel, in geld').optional(),
+          director_gross_cents: cents('Bruto bestuurders').optional(),
+          employer_cents: cents('Werkgeversbijdragen').optional(),
+          employee_cents: cents('Werknemersbijdragen').optional(),
+          withholding_cents: cents('Bedrijfsvoorheffing').optional(),
+          other_cents: cents('Andere inhoudingen').optional(),
+          net_cents: cents('Nettoloon').optional(),
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: payrollYearSchema,
+      annotations: write,
+    },
+    (a) => change(() => savePayrollStatement(ctx, { period: a.period, staffGrossCents: a.staff_gross_cents, directorGrossCents: a.director_gross_cents, employerCents: a.employer_cents, employeeCents: a.employee_cents, withholdingCents: a.withholding_cents, otherCents: a.other_cents, netCents: a.net_cents, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'set_no_wages',
+    {
+      title: 'Jaar zonder lonen (België)',
+      description: 'Alleen voor een Belgische administratie: duidt een jaar aan als een jaar zonder lonen, of haalt dat weer weg.',
+      inputSchema: z.object({ year, no_wages: z.boolean(), idempotency_key }).strict(),
+      outputSchema: payrollYearSchema,
+      annotations: write,
+    },
+    (a) => change(() => setNoWages(ctx, { year: a.year, noWages: a.no_wages, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'explain_payroll_difference',
+    {
+      title: 'Verschil bij de lonen uitleggen (België)',
+      description: 'Alleen voor een Belgische administratie: bewaart wie een verschil uit get_payroll uitlegt en hoe. De uitleg komt van de gebruiker; verzin er geen. difference_cents moet het huidige verschil zijn.',
+      inputSchema: z.object({ year, key: z.enum(PAYROLL_KEYS), difference_cents: z.number().int(), name: z.string().min(2).max(200), text: z.string().min(3).max(1000), idempotency_key }).strict(),
+      outputSchema: payrollYearSchema,
+      annotations: write,
+    },
+    (a) => change(() => explainPayrollDifference(ctx, { year: a.year, key: a.key, differenceCents: a.difference_cents, name: a.name, text: a.text, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Over two years (BE31) =====

@@ -162,3 +162,21 @@ describe('fee slips (BE37)', () => {
     await client.close();
   });
 });
+
+describe('payroll (BE38)', () => {
+  it('prepares the entry and keeps an explanation', async () => {
+    const none = { year: 2030, no_wages: true, idempotency_key: 'pay-0' };
+    await refusesOthers('set_no_wages', none);
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'set_no_wages', none)).toMatchObject({ done: true });
+    const args = { period: '2026-05', staff_gross_cents: 1_000, withholding_cents: 200, net_cents: 800, idempotency_key: 'pay-1' };
+    await refusesOthers('create_payroll_draft', args);
+    expect(await call(client, 'create_payroll_draft', args)).toMatchObject({ statements: [{ status: 'draft' }] });
+    const explain = { year: 2026, key: '620000', difference_cents: -1_000, name: 'An', text: 'Nog een concept', idempotency_key: 'pay-2' };
+    await refusesOthers('explain_payroll_difference', explain);
+    await call(client, 'explain_payroll_difference', explain);
+    const v = await call<{ rows: { key: string; explanation: unknown }[] }>(client, 'get_payroll', { year: 2026 });
+    expect(v.rows.find((r) => r.key === '620000')!.explanation).toEqual({ name: 'An', text: 'Nog een concept' });
+    await client.close();
+  });
+});

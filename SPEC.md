@@ -122,6 +122,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   nog voorlopig is (BE36). Via de UI en via MCP. De gebruiker typt de cijfers over in BizTax; de app dient niets in.
 - Fiches 281.50: betaalde erelonen en commissies per begunstigde, wie een fiche nodig heeft en wat er ontbreekt (BE37). Via de UI en via
   MCP, behalve het rijksregisternummer: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
+- Lonen: de totalen van het sociaal secretariaat worden een conceptboeking; verschillen met de boeken en de bank krijgen een uitleg met
+  naam (BE38). Geen gegevens per persoon. Via de UI en via MCP.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat
