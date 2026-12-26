@@ -2,10 +2,12 @@ import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { ACCRUAL_DIRECTIONS } from '@/core/belgium/accruals';
 import { CAR_FUELS } from '@/core/belgium/cars';
+import { FEE_BOXES, FEE_CHOICES, FEE_KINDS } from '@/core/belgium/fee-slips';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
 import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
 import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } from '@/services/belgium/cars';
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
+import { deleteFeeIdentity, feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -301,6 +303,74 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => saveCorporateTax(ctx, { year: a.year, details: a.details, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Fee slips (BE37) =====
+
+  server.registerTool(
+    'list_fee_slips',
+    {
+      title: 'Fiches 281.50 (België)',
+      description:
+        'Alleen voor een Belgische administratie: de erelonen en commissies die in een kalenderjaar betaald zijn, per begunstigde en zonder btw, en wie een fiche 281.50 nodig heeft (slip.needed). slip.missing zegt wat er nog ontbreekt. unlinked zijn betalingen zonder relatie. Rijksregisternummers staan er niet in, alleen of ze ingevuld zijn.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: feeYearSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listFeeSlips(ctx, a)),
+  );
+
+  server.registerTool(
+    'confirm_fee_slip',
+    {
+      title: 'Fiche 281.50 bevestigen (België)',
+      description:
+        'Alleen voor een Belgische administratie: bewaart de keuze voor een begunstigde. slip auto: alleen wat zonder factuur betaald is; all: alles; none: geen fiche. Bij all en none is een reden nodig. Vraag het aan de gebruiker.',
+      inputSchema: z
+        .object({ year, contact_id: z.uuid(), slip: z.enum(FEE_CHOICES), box: z.enum(FEE_BOXES).optional().describe('fee: erelonen (2.061); commission: commissies (2.060).'), benefit_cents: cents('Voordelen van alle aard').optional(), expense_cents: cents('Kosten voor rekening van de begunstigde').optional(), reason: z.string().max(1000).optional(), idempotency_key })
+        .strict(),
+      outputSchema: feeYearSchema,
+      annotations: write,
+    },
+    (a) => change(() => saveFeeDecision(ctx, { year: a.year, contactId: a.contact_id, slip: a.slip, box: a.box, benefitCents: a.benefit_cents, expenseCents: a.expense_cents, reason: a.reason, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'set_fee_beneficiary',
+    {
+      title: 'Begunstigde van een fiche (België)',
+      description: 'Alleen voor een Belgische administratie: naam, adres en ondernemingsnummer voor de fiche 281.50. Vraag nooit naar een rijksregisternummer: dat vult de gebruiker zelf in de app in.',
+      inputSchema: z
+        .object({ contact_id: z.uuid(), kind: z.enum(FEE_KINDS), name: z.string().min(1).max(200), first_name: z.string().max(200).optional(), street: z.string().max(200).optional(), number: z.string().max(50).optional(), box: z.string().max(50).optional(), postal_code: z.string().max(20).optional(), city: z.string().max(100).optional(), country: z.string().regex(/^[A-Z]{2}$/).optional(), enterprise_number: z.string().max(20).nullable().optional(), idempotency_key })
+        .strict(),
+      outputSchema: z.object({ contactId: z.uuid() }),
+      annotations: write,
+    },
+    (a) => change(() => saveFeeIdentity(ctx, { contactId: a.contact_id, kind: a.kind, name: a.name, firstName: a.first_name, street: a.street, number: a.number, box: a.box, postalCode: a.postal_code, city: a.city, country: a.country, enterpriseNumber: a.enterprise_number, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'delete_fee_beneficiary',
+    {
+      title: 'Persoonsgegevens van een begunstigde verwijderen (België)',
+      description: 'Alleen voor een Belgische administratie: verwijdert naam, adres en nummers voor de fiche 281.50. De relatie en de boekingen blijven. Dit kan niet ongedaan gemaakt worden; vraag eerst een akkoord.',
+      inputSchema: z.object({ contact_id: z.uuid(), idempotency_key }).strict(),
+      outputSchema: z.object({ contactId: z.uuid() }),
+      annotations: write,
+    },
+    (a) => change(() => deleteFeeIdentity(ctx, { contactId: a.contact_id, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'set_fee_accounts',
+    {
+      title: 'Rekeningen met erelonen (België)',
+      description: 'Alleen voor een Belgische administratie: op welke kostenrekeningen de erelonen en commissies voor de fiches 281.50 staan. Standaard 602000 en 613000. Vervangt de hele lijst.',
+      inputSchema: z.object({ year, accounts: z.array(z.string()).min(1).max(20), idempotency_key }).strict(),
+      outputSchema: feeYearSchema,
+      annotations: write,
+    },
+    (a) => change(() => setFeeAccounts(ctx, { year: a.year, accounts: a.accounts, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Over two years (BE31) =====

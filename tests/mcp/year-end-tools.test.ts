@@ -1,5 +1,6 @@
 import '../helpers/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createContact } from '../../src/services/contacts';
 import { bookedPurchase, createBelgianTenant } from '../helpers/belgium';
 import { accountId, asOwner, createTenant } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
@@ -135,6 +136,29 @@ describe('corporate tax (BE36)', () => {
     const v = await call<{ lines: { code: string }[]; provisional: string[] }>(client, 'get_corporate_tax', { year: 2026 });
     expect(v.lines.map((l) => l.code)).toContain('1460');
     expect(v.provisional.length).toBeGreaterThan(0);
+    await client.close();
+  });
+});
+
+describe('fee slips (BE37)', () => {
+  it('confirms a payee without ever showing a national number', async () => {
+    const contact = await createContact(A.ctx, { companyName: 'Jan Voorbeeld', isSupplier: true, countryCode: 'BE' });
+    const client = await connect(A, 'read write');
+    const confirm = { year: 2026, contact_id: contact.id, slip: 'auto', benefit_cents: 30_000, idempotency_key: 'fee-1' };
+    await refusesOthers('confirm_fee_slip', confirm);
+    expect(await call(client, 'confirm_fee_slip', confirm)).toMatchObject({ ready: false, totalCents: 30_000 });
+    const who = { contact_id: contact.id, kind: 'individual', name: 'Voorbeeld', first_name: 'Jan', street: 'Markt', number: '1', postal_code: '9000', city: 'Gent', idempotency_key: 'fee-2' };
+    await refusesOthers('set_fee_beneficiary', who);
+    await call(client, 'set_fee_beneficiary', who);
+    expect(await toolError(client, 'set_fee_beneficiary', { ...who, national_number: '85073003328' })).toMatch(/national_number/);
+    const v = await call<{ items: { identity: object }[] }>(client, 'list_fee_slips', { year: 2026 });
+    expect(v.items[0]!.identity).toMatchObject({ hasNationalNumber: false });
+    const accounts = { year: 2026, accounts: ['613000'], idempotency_key: 'fee-3' };
+    await refusesOthers('set_fee_accounts', accounts);
+    expect(await call(client, 'set_fee_accounts', accounts)).toMatchObject({ accounts: ['613000'] });
+    const gone = { contact_id: contact.id, idempotency_key: 'fee-4' };
+    await refusesOthers('delete_fee_beneficiary', gone);
+    expect(await call(client, 'delete_fee_beneficiary', gone)).toEqual({ contactId: contact.id });
     await client.close();
   });
 });

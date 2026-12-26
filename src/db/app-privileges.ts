@@ -55,6 +55,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   // The cars of a company and the car a cost belongs to (Belgium, BE35).
   cars: ['INSERT', 'SELECT', 'UPDATE'],
   car_costs: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+  // Personal data for the slips 281.50; it must be possible to delete it (Belgium, BE37).
+  fee_beneficiaries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   // For both countries
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
 };

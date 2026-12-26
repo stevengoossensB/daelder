@@ -1017,6 +1017,34 @@ export const carCosts = pgTable(
   ],
 );
 
+/** Who gets a slip 281.50: personal data that can be deleted (Belgium, BE37). */
+export const feeBeneficiaries = pgTable(
+  'fee_beneficiaries',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    contactId: uuid('contact_id').notNull(),
+    kind: text('kind').$type<'individual' | 'company'>().notNull(),
+    name: text('name').notNull(),
+    firstName: text('first_name').notNull().default(''),
+    street: text('street').notNull().default(''),
+    number: text('number').notNull().default(''),
+    box: text('box').notNull().default(''),
+    postalCode: text('postal_code').notNull().default(''),
+    city: text('city').notNull().default(''),
+    country: text('country').notNull().default('BE'),
+    nationalNumber: text('national_number'),
+    enterpriseNumber: text('enterprise_number'),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('fee_beneficiaries_administration_id_id_key').on(t.administrationId, t.id),
+    unique('fee_beneficiaries_contact_key').on(t.administrationId, t.contactId),
+    foreignKey({ name: 'fee_beneficiaries_contact_fk', columns: [t.administrationId, t.contactId], foreignColumns: [contacts.administrationId, contacts.id] }),
+  ],
+);
+
 export const ledgerImports = pgTable(
   'ledger_imports',
   {

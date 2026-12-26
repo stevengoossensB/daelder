@@ -61,6 +61,7 @@ export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/activa', title: 'Activaregister', text: 'Investeringen met hun afschrijvingsschema, de jaarlijkse afschrijving en verkoop of buitengebruikstelling.' },
   { href: '/rapporten/jaareinde/wagens', title: 'Wagenregister', text: 'Auto’s van de vennootschap, hun kosten en welk deel daarvan aftrekbaar is volgens de CO2-uitstoot.' },
   { href: '/rapporten/jaareinde/vennootschapsbelasting', title: 'Vennootschapsbelasting', text: 'Van het resultaat naar de belasting, met de codes voor BizTax en de investeringsaftrek.' },
+  { href: '/rapporten/jaareinde/fiches', title: 'Fiches 281.50', text: 'Erelonen en commissies per begunstigde, en wie een fiche nodig heeft.' },
   { href: '/rapporten/jaareinde/overlopend', title: 'Over twee jaren', text: 'Kosten en opbrengsten die deels bij het volgende of het vorige jaar horen.' },
 ];
 
