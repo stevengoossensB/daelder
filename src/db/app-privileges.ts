@@ -58,6 +58,9 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   // Accounts in a foreign currency; a movement never changes (Belgium, BE39).
   currency_accounts: ['INSERT', 'SELECT'],
   currency_movements: ['INSERT', 'SELECT'],
+  // Payouts of Stripe and receipts of Pleo; a deleted draft takes its row along (Belgium, BE40, BE41).
+  stripe_payout_entries: ['INSERT', 'SELECT'],
+  pleo_receipts: ['INSERT', 'SELECT'],
   // Personal data for the slips 281.50; it must be possible to delete it (Belgium, BE37).
   fee_beneficiaries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   // For both countries

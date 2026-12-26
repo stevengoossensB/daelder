@@ -126,6 +126,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   naam (BE38). Geen gegevens per persoon. Via de UI en via MCP.
 - Vreemde valuta: bankrekeningen en leningen in een andere munt, met saldo in die munt, gerealiseerde en niet-gerealiseerde
   koersverschillen en de waardering aan het einde van het jaar (BE39). Bewegingen vul je in via de UI of MCP; bankbestanden blijven in euro.
+- Stripe en Pleo: het uitbetalingsrapport van Stripe wordt gesplitst in verkopen, terugbetalingen en kosten over een
+  tussenrekening; de export van Pleo komt bij Bank en de bonnen bij Inkoop (BE40, BE41). Wat niet zeker is, wordt gemeld en overgeslagen.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat

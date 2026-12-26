@@ -11,6 +11,7 @@ import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from
 import { deleteFeeIdentity, feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
 import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
+import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -532,6 +533,52 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => createCurrencyValuation(ctx, { year: a.year, currency: a.currency, rate: { rateE6: a.rate.rate_e6, source: a.rate.source }, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Stripe and Pleo (BE40, BE41) =====
+
+  const base64 = z.string().min(4).max(7_000_000);
+  const decode = (content: string) => {
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(content)) throw new ServiceError('validation', 'content_base64 is geen geldige base64.');
+    return new Uint8Array(Buffer.from(content, 'base64'));
+  };
+
+  server.registerTool(
+    'get_payment_services',
+    {
+      title: 'Stripe en Pleo (België)',
+      description:
+        'Alleen voor een Belgische administratie: de ingelezen uitbetalingen van Stripe met verkopen, terugbetalingen en kosten, of het bedrag op de bank staat, het saldo van de tussenrekening, en de betalingen van Pleo met hun bon.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: paymentServicesSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getPaymentServices(ctx, a)),
+  );
+
+  server.registerTool(
+    'create_stripe_payout_drafts',
+    {
+      title: 'Uitbetalingen van Stripe (concepten, België)',
+      description: `Alleen voor een Belgische administratie: leest het rapport "Itemized payout reconciliation" van Stripe (csv als base64) en maakt per uitbetaling een boeking over 580100. Een uitbetaling die er al staat of niet zeker is, wordt overgeslagen met de reden. Vraag de gebruiker welke btw-code voor de verkopen geldt, en laat hem of haar de btw op de kosten bevestigen; het voorstel is IEUD (Stripe levert vanuit Ierland). Niet gebruiken als de verkopen al als factuur in de administratie staan. ${DRAFT}`,
+      inputSchema: z.object({ content_base64: base64, sales_account_id: z.uuid(), sales_vat_code_id: z.uuid(), fees_account_id: z.uuid(), fees_vat_code_id: z.uuid(), idempotency_key }).strict(),
+      outputSchema: stripeResultSchema,
+      annotations: write,
+    },
+    (a) => change(() => createStripeDrafts(ctx, { bytes: decode(a.content_base64), salesAccountId: a.sales_account_id, salesVatCodeId: a.sales_vat_code_id, feesAccountId: a.fees_account_id, feesVatCodeId: a.fees_vat_code_id, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'attach_pleo_receipts',
+    {
+      title: 'Bonnen van Pleo toevoegen (België)',
+      description:
+        'Alleen voor een Belgische administratie: koppelt bonnen aan de betalingen van Pleo op het bonnummer waarmee de bestandsnaam begint, en maakt er inkoopconcepten van. Importeer eerst de export met import_bank_file. Wat niet zeker is, komt terug in skipped. Dezelfde bon nog eens geeft niets nieuws. Boekt niets.',
+      inputSchema: z.object({ files: z.array(z.object({ filename: z.string().min(1).max(255), content_base64: base64 }).strict()).min(1).max(20), idempotency_key }).strict(),
+      outputSchema: receiptsResultSchema,
+      annotations: write,
+    },
+    (a) => change(() => attachPleoReceipts(ctx, { files: a.files.map((f) => ({ filename: f.filename, bytes: decode(f.content_base64) })), idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Over two years (BE31) =====

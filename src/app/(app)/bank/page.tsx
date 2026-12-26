@@ -25,6 +25,7 @@ export default async function BankPage() {
         description={belgian ? 'Importeer je bankafschriften (CODA, CAMT.053, csv, Excel of pdf) en boek de transacties.' : 'Importeer je bankafschriften (CAMT.053 of ING-csv) en boek de transacties.'}
         actions={
           <>
+            {belgian && <Button variant="link" className="h-10 px-0 mr-3" nativeButton={false} render={<Link href="/bank/betaaldiensten" />}>Stripe en Pleo</Button>}
             <Button variant="link" className="h-10 px-0 mr-3" nativeButton={false} render={<Link href="/bank/regels" />}>Boekingsregels</Button>
             <Button nativeButton={false} render={<Link href="/bank/verwerken" />}>Transacties verwerken ({unprocessed})</Button>
           </>

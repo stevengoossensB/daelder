@@ -1090,6 +1090,51 @@ export const currencyMovements = pgTable(
   ],
 );
 
+/** Payouts of Stripe that became memoriaal entries (Belgium, BE40). */
+export const stripePayoutEntries = pgTable(
+  'stripe_payout_entries',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    payoutId: text('payout_id').notNull(),
+    payoutDate: date('payout_date').notNull(),
+    payoutNetCents: money('payout_net_cents').notNull(),
+    month: text('month').notNull(),
+    salesCents: money('sales_cents').notNull(),
+    refundsCents: money('refunds_cents').notNull(),
+    feesCents: money('fees_cents').notNull(),
+    manualEntryId: uuid('manual_entry_id').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('stripe_payout_entries_administration_id_id_key').on(t.administrationId, t.id),
+    unique('stripe_payout_entries_payout_key').on(t.administrationId, t.payoutId, t.month),
+    foreignKey({ name: 'stripe_payout_entries_manual_entry_fk', columns: [t.administrationId, t.manualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }).onDelete('cascade'),
+  ],
+);
+
+/** The receipt of a payment with Pleo (Belgium, BE41). */
+export const pleoReceipts = pgTable(
+  'pleo_receipts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    bankTransactionId: uuid('bank_transaction_id').notNull(),
+    purchaseDocumentId: uuid('purchase_document_id').notNull(),
+    receiptNumber: text('receipt_number').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('pleo_receipts_administration_id_id_key').on(t.administrationId, t.id),
+    unique('pleo_receipts_transaction_key').on(t.administrationId, t.bankTransactionId),
+    unique('pleo_receipts_document_key').on(t.administrationId, t.purchaseDocumentId),
+    foreignKey({ name: 'pleo_receipts_transaction_fk', columns: [t.administrationId, t.bankTransactionId], foreignColumns: [bankTransactions.administrationId, bankTransactions.id] }),
+    foreignKey({ name: 'pleo_receipts_document_fk', columns: [t.administrationId, t.purchaseDocumentId], foreignColumns: [purchaseDocuments.administrationId, purchaseDocuments.id] }).onDelete('cascade'),
+  ],
+);
+
 export const ledgerImports = pgTable(
   'ledger_imports',
   {

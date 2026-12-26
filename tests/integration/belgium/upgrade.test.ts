@@ -19,7 +19,7 @@ const urls = inDatabase(testRoleUrls(), DATABASE);
 const FORMER = [['0015_belgium', 1794430489000], ['0016_belgian_bank_files', 1794430490000]] as const;
 const [COMPANY, SOLE] = ['01a2b000-0000-7000-8000-000000000001', '01a2b000-0000-7000-8000-000000000002'];
 /** Accounts that later Belgian migrations add to every Belgian administration (BE30). */
-const NEW_ACCOUNTS = ['211009', '491000', '641000', '655000', '741000'];
+const NEW_ACCOUNTS = ['211009', '491000', '580100', '641000', '655000', '741000'];
 const TABLES = ['journal_entries', 'journal_lines', 'vat_codes', 'vat_returns', 'fiscal_year_closings', 'period_locks', 'contacts'];
 
 describe.each([

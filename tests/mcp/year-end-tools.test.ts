@@ -1,8 +1,9 @@
 import '../helpers/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { importBankFile } from '../../src/services/bank';
 import { createContact } from '../../src/services/contacts';
 import { bookedPurchase, createBelgianTenant } from '../helpers/belgium';
-import { accountId, asOwner, createTenant } from '../helpers/db';
+import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { callTool as call, connectMcp, toolError } from '../helpers/mcp';
 import { filedBytes } from '../helpers/nbb';
@@ -197,6 +198,30 @@ describe('foreign currency (BE39)', () => {
     await refusesOthers('create_currency_valuation_draft', valuation);
     await call(client, 'create_currency_valuation_draft', valuation);
     expect(await call(client, 'list_currency_accounts', { year: 2026 })).toMatchObject({ valuations: [{ status: 'draft', netCents: -1_000 }] });
+    await client.close();
+  });
+});
+
+describe('Stripe and Pleo (BE40, BE41)', () => {
+  const b64 = (text: string) => Buffer.from(text).toString('base64');
+
+  it('makes drafts of a payout and attaches a receipt', async () => {
+    const args = {
+      content_base64: b64('automatic_payout_id,automatic_payout_effective_at,balance_transaction_id,created_utc,currency,gross,fee,net,reporting_category\npo_M,2026-05-02,t1,2026-05-01,eur,10.00,1.00,9.00,charge\n'),
+      sales_account_id: await accountId(A.administrationId, '700000'),
+      sales_vat_code_id: await vatCodeId(A.administrationId, 'V21'),
+      fees_account_id: await accountId(A.administrationId, '657000'),
+      fees_vat_code_id: await vatCodeId(A.administrationId, 'IEUD'),
+      idempotency_key: 'stripe-1',
+    };
+    await refusesOthers('create_stripe_payout_drafts', args);
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'create_stripe_payout_drafts', args)).toMatchObject({ created: [{ payoutId: 'po_M', netCents: 900 }] });
+    await importBankFile(A.ctx, { filename: 'pleo.csv', bytes: new TextEncoder().encode('Date,Receipt,Text,Amount,Currency,Source description,Current balance\n02.05.2026,2000001,Papier,5.00,EUR,Winkel,95.00\n03.05.2026,2000002,Pen,1.00,EUR,Winkel,94.00') });
+    const receipts = { files: [{ filename: '2000001.pdf', content_base64: b64('%PDF-1.4\n% bon via MCP\n%%EOF\n') }], idempotency_key: 'pleo-1' };
+    await refusesOthers('attach_pleo_receipts', receipts);
+    expect(await call(client, 'attach_pleo_receipts', receipts)).toMatchObject({ attached: [{ name: '2000001.pdf' }], skipped: [] });
+    expect(await call(client, 'get_payment_services', { year: 2026 })).toMatchObject({ stripe: { payouts: [{ payoutId: 'po_M' }] }, pleo: [{ receiptNumber: '2000002' }, { receiptNumber: '2000001', purchaseStatus: 'draft' }] });
     await client.close();
   });
 });

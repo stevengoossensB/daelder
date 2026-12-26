@@ -71,6 +71,13 @@
       "when": 1798297000000,
       "tag": "0009_currency_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798298000000,
+      "tag": "0010_payment_services",
+      "breakpoints": true
     }
   ]
 }
