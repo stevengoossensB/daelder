@@ -121,7 +121,7 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Vennootschapsbelasting (vennootschap): van het resultaat naar de belasting, per code van de aangifte en van 275U, met een lijst van wat
   nog voorlopig is (BE36). Via de UI en via MCP. De gebruiker typt de cijfers over in BizTax; de app dient niets in.
 - Fiches 281.50: betaalde erelonen en commissies per begunstigde, wie een fiche nodig heeft en wat er ontbreekt (BE37). Via de UI en via
-  MCP, behalve het rijksregisternummer: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
+  MCP, behalve het rijksregisternummer en het verwijderen van persoonsgegevens: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
 - Lonen: de totalen van het sociaal secretariaat worden een conceptboeking; verschillen met de boeken en de bank krijgen een uitleg met
   naam (BE38). Geen gegevens per persoon. Via de UI en via MCP.
 - Vreemde valuta: bankrekeningen en leningen in een andere munt, met saldo in die munt, gerealiseerde en niet-gerealiseerde

@@ -160,9 +160,6 @@ describe('fee slips (BE37)', () => {
     const accounts = { year: 2026, accounts: ['613000'], idempotency_key: 'fee-3' };
     await refusesOthers('set_fee_accounts', accounts);
     expect(await call(client, 'set_fee_accounts', accounts)).toMatchObject({ accounts: ['613000'] });
-    const gone = { contact_id: contact.id, idempotency_key: 'fee-4' };
-    await refusesOthers('delete_fee_beneficiary', gone);
-    expect(await call(client, 'delete_fee_beneficiary', gone)).toEqual({ contactId: contact.id });
     await client.close();
   });
 });

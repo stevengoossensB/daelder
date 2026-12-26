@@ -8,7 +8,7 @@ import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from 
 import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
 import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } from '@/services/belgium/cars';
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
-import { deleteFeeIdentity, feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
+import { feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
 import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
@@ -355,18 +355,6 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => saveFeeIdentity(ctx, { contactId: a.contact_id, kind: a.kind, name: a.name, firstName: a.first_name, street: a.street, number: a.number, box: a.box, postalCode: a.postal_code, city: a.city, country: a.country, enterpriseNumber: a.enterprise_number, idempotencyKey: a.idempotency_key })),
-  );
-
-  server.registerTool(
-    'delete_fee_beneficiary',
-    {
-      title: 'Persoonsgegevens van een begunstigde verwijderen (België)',
-      description: 'Alleen voor een Belgische administratie: verwijdert naam, adres en nummers voor de fiche 281.50. De relatie en de boekingen blijven. Dit kan niet ongedaan gemaakt worden; vraag eerst een akkoord.',
-      inputSchema: z.object({ contact_id: z.uuid(), idempotency_key }).strict(),
-      outputSchema: z.object({ contactId: z.uuid() }),
-      annotations: write,
-    },
-    (a) => change(() => deleteFeeIdentity(ctx, { contactId: a.contact_id, idempotencyKey: a.idempotency_key })),
   );
 
   server.registerTool(

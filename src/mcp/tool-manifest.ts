@@ -86,7 +86,6 @@ export const TOOL_MANIFEST = {
   list_fee_slips: { phase: 0, access: 'read' },
   confirm_fee_slip: { phase: 0, access: 'write' },
   set_fee_beneficiary: { phase: 0, access: 'write' },
-  delete_fee_beneficiary: { phase: 0, access: 'write' },
   set_fee_accounts: { phase: 0, access: 'write' },
   get_payroll: { phase: 0, access: 'read' },
   create_payroll_draft: { phase: 0, access: 'write' },
