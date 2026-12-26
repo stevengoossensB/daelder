@@ -208,11 +208,11 @@ export function registerReportTools(server: McpServer, ctx: Ctx, words: LegalFor
     {
       title: 'Export aanvragen',
       description:
-        'Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (winst-en-verlies, balans, btw per kwartaal) voor year. Alleen voor een Belgische administratie: intervat_vat_return en intervat_intra_listing, een XML-bestand voor Intervat over een afgesloten periode (year met quarter of month), en intervat_client_listing, de klantenlisting van year; de gebruiker dient ze zelf in. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.',
+        'Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (winst-en-verlies, balans, btw per kwartaal) voor year. Alleen voor een Belgische administratie: intervat_vat_return en intervat_intra_listing, een XML-bestand voor Intervat over een afgesloten periode (year met quarter of month), en intervat_client_listing, de klantenlisting van year; annual_accounts_xbrl en annual_accounts_pdf, de jaarrekening van year voor de Nationale Bank en een leesbare versie (alleen een vennootschap; get_annual_accounts zegt wat nog ontbreekt). De gebruiker dient ze zelf in. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.',
       inputSchema: z
         .object({
           kind: z.enum(EXPORT_KINDS),
-          year: z.number().int().min(1900).max(9999).optional().describe('Verplicht bij year_overview_pdf en de bestanden voor Intervat.'),
+          year: z.number().int().min(1900).max(9999).optional().describe('Verplicht bij year_overview_pdf, de bestanden voor Intervat en de jaarrekening.'),
           quarter: periodArgs.quarter,
           month: periodArgs.month,
           ask_refund: z.boolean().optional().describe('Alleen intervat_vat_return: vraag de teruggaaf van het tegoed.'),

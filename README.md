@@ -37,6 +37,16 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
   booking rules, always confirmed by you. For Belgian banks also CODA, the CSV of KBC/CBC and Belfius, the Excel
   export of Argenta and the PDF statement of a Belfius credit card.
 - **Reports**: VAT return per box (*rubriek*) with drill-down, profit and loss, balance sheet, trial balance, open items.
+- **Last year's annual accounts**: reads the XBRL file filed with the National Bank and prepares the opening balance.
+- **Annual accounts for Belgium**: the micro and abridged models with last year's figures, a list of what is still missing, the
+  XBRL file for the National Bank and a readable PDF. You file them yourself.
+- **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
+- **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
+- **Fee slips in Belgium**: fees paid per payee without VAT, who needs a slip 281.50 and what is missing. No upload file yet.
+- **Payroll in Belgium**: the totals of the social secretariat become an entry; differences with the books and the bank need an explanation. No data per person.
+- **Foreign currency in Belgium**: bank accounts and loans in another currency beside the euro books, with realised and unrealised differences and the year-end valuation. Movements are entered by hand; bank files are still in euro only.
+- **Yearly check**: one page per year with what is missing per step, such as a month without bank data or a balance on a
+  suspense account, each with a link to the screen that fixes it. Also through MCP.
 - **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. For a *bv*, a draft
   that divides the result over reserves and dividend after the shareholders' decision.
 - **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV and all documents
@@ -76,7 +86,10 @@ The first setup asks for the country of your books. The Netherlands is the defau
 - a VAT return per grid (*rooster*) with drill-down, per quarter or per month
 - the intra-Community listing and the annual client listing
 - XML files of the return and both listings, which you upload to Intervat yourself
+- electronic invoices in UBL (Peppol), read without AI into the same draft as a PDF
 - 50% or the flat 35% VAT deduction for cars, and VAT corrections in grids 61 and 62 with a reason and a document
+- a register of fixed assets with straight-line depreciation; the yearly entry and a sale are prepared as drafts
+- costs and income spread over two years, as a pair of drafts on 31 December and 1 January
 - invoices with the enterprise number and a structured payment reference, which the bank import recognises
 
 Not supported for Belgium: importing an audit file, Peppol, CODA, the annual accounts for the NBB and the small businesses

@@ -102,7 +102,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, words: LegalF
     {
       title: 'Bon of inkoopfactuur uploaden',
       description:
-        'Uploadt een pdf of foto (jpeg, png, webp, heic; base64, tot 5 MB). De app leest het stuk uit en maakt een concept met een voorstel: leverancier, datum, regels met kostenrekening en btw-code. Er wordt niets geboekt; controleer het voorstel en boek met book_purchase_document. Hetzelfde bestand opnieuw geeft hetzelfde concept (duplicate: true).',
+        'Uploadt een pdf of foto (jpeg, png, webp, heic; base64, tot 5 MB). De app leest het stuk uit en maakt een concept met een voorstel: leverancier, datum, regels met kostenrekening en btw-code. Er wordt niets geboekt; controleer het voorstel en boek met book_purchase_document. Hetzelfde bestand opnieuw geeft hetzelfde concept (duplicate: true). In een Belgische administratie kan het ook een e-factuur of creditnota in UBL 2.1 zijn (Peppol); die wordt zonder AI gelezen, en wat het bestand niet zegt staat in warnings.',
       inputSchema: z
         .object({
           filename: z.string().min(1).max(255),

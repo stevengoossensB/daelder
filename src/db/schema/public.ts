@@ -15,6 +15,10 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { AccrualDirection } from '../../core/belgium/accruals';
+import type { CarFuel } from '../../core/belgium/cars';
+import type { CapitalModel } from '../../core/belgium/nbb-rubrics';
+import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
 import type { LegalForm } from '../../core/legal-forms';
 import type { VatPeriod } from '../../core/vat-period';
@@ -823,6 +827,266 @@ export const manualEntries = pgTable(
   (t) => [
     unique('manual_entries_administration_id_id_key').on(t.administrationId, t.id),
     foreignKey({ name: 'manual_entries_document_fk', columns: [t.administrationId, t.documentId], foreignColumns: [documents.administrationId, documents.id] }),
+  ],
+);
+
+/** The register of fixed assets of a Belgian administration (BE30). */
+export const fixedAssets = pgTable(
+  'fixed_assets',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    name: text('name').notNull(),
+    /** The booked purchase the cost comes from; null for an asset from earlier books. */
+    purchaseDocumentId: uuid('purchase_document_id'),
+    assetAccountId: uuid('asset_account_id').notNull(),
+    depreciationAccountId: uuid('depreciation_account_id').notNull(),
+    expenseAccountId: uuid('expense_account_id').notNull(),
+    costCents: money('cost_cents').notNull(),
+    residualCents: money('residual_cents').notNull().default(0),
+    inUseOn: date('in_use_on').notNull(),
+    /** Exactly one of the two. */
+    lifeMonths: integer('life_months'),
+    rateBps: integer('rate_bps'),
+    firstYear: text('first_year').$type<FirstYearRule>().notNull().default('pro_rata'),
+    /** Depreciated in earlier books, up to and including `openingYear`. */
+    openingDepreciatedCents: money('opening_depreciated_cents').notNull().default(0),
+    openingYear: integer('opening_year'),
+    createdByUserId: text('created_by_user_id'),
+    createdVia: text('created_via').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fixed_assets_administration_id_id_key').on(t.administrationId, t.id),
+    foreignKey({ name: 'fixed_assets_purchase_document_fk', columns: [t.administrationId, t.purchaseDocumentId], foreignColumns: [purchaseDocuments.administrationId, purchaseDocuments.id] }),
+    foreignKey({ name: 'fixed_assets_asset_account_fk', columns: [t.administrationId, t.assetAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    foreignKey({ name: 'fixed_assets_depreciation_account_fk', columns: [t.administrationId, t.depreciationAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    foreignKey({ name: 'fixed_assets_expense_account_fk', columns: [t.administrationId, t.expenseAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+  ],
+);
+
+/** Which memoriaal books the depreciation of a year, or the sale or scrapping, of an asset (BE30). */
+export const fixedAssetBookings = pgTable(
+  'fixed_asset_bookings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    fixedAssetId: uuid('fixed_asset_id').notNull(),
+    manualEntryId: uuid('manual_entry_id').notNull(),
+    kind: text('kind').$type<'depreciation' | 'sale' | 'scrapping'>().notNull(),
+    year: integer('year').notNull(),
+    /** The depreciation, or what the sale brought in. */
+    amountCents: money('amount_cents').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fixed_asset_bookings_administration_id_id_key').on(t.administrationId, t.id),
+    unique('fixed_asset_bookings_entry_key').on(t.administrationId, t.fixedAssetId, t.manualEntryId),
+    foreignKey({ name: 'fixed_asset_bookings_asset_fk', columns: [t.administrationId, t.fixedAssetId], foreignColumns: [fixedAssets.administrationId, fixedAssets.id] }),
+    foreignKey({ name: 'fixed_asset_bookings_manual_entry_fk', columns: [t.administrationId, t.manualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }).onDelete('cascade'),
+  ],
+);
+
+/** A part of a booking that belongs to another year, with its pair of memoriaal entries (Belgium, BE31). */
+export const accruals = pgTable(
+  'accruals',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    sourceEntryId: uuid('source_entry_id').notNull(),
+    ledgerAccountId: uuid('ledger_account_id').notNull(),
+    direction: text('direction').$type<AccrualDirection>().notNull(),
+    /** The year of the first entry, on 31 December; the second is on 1 January after it. */
+    year: integer('year').notNull(),
+    amountCents: money('amount_cents').notNull(),
+    firstManualEntryId: uuid('first_manual_entry_id').notNull(),
+    secondManualEntryId: uuid('second_manual_entry_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('accruals_administration_id_id_key').on(t.administrationId, t.id),
+    unique('accruals_first_entry_key').on(t.administrationId, t.firstManualEntryId),
+    unique('accruals_second_entry_key').on(t.administrationId, t.secondManualEntryId),
+    foreignKey({ name: 'accruals_source_entry_fk', columns: [t.administrationId, t.sourceEntryId], foreignColumns: [journalEntries.administrationId, journalEntries.id] }),
+    foreignKey({ name: 'accruals_ledger_account_fk', columns: [t.administrationId, t.ledgerAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    foreignKey({ name: 'accruals_first_entry_fk', columns: [t.administrationId, t.firstManualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }),
+    foreignKey({ name: 'accruals_second_entry_fk', columns: [t.administrationId, t.secondManualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }),
+  ],
+);
+
+/** Why a finding of the yearly check is right as it is, for both countries (BE32). */
+export const yearCheckExplanations = pgTable(
+  'year_check_explanations',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    year: integer('year').notNull(),
+    findingKey: text('finding_key').notNull(),
+    /** The facts of the finding at that moment: when they change, the explanation no longer counts. */
+    fingerprint: text('fingerprint').notNull(),
+    reason: text('reason').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('year_check_explanations_administration_id_id_key').on(t.administrationId, t.id), unique('year_check_explanations_finding_key').on(t.administrationId, t.year, t.findingKey)],
+);
+
+/** Annual accounts filed with the National Bank, kept as comparatives and as the source of the opening balance (Belgium, BE33). */
+export const filedAccounts = pgTable(
+  'filed_accounts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    fiscalYear: integer('fiscal_year').notNull(),
+    documentId: uuid('document_id').notNull(),
+    modelSize: text('model_size').$type<'micro' | 'abridged' | 'full'>().notNull(),
+    capital: text('capital').$type<CapitalModel>().notNull(),
+    companyName: text('company_name'),
+    /** The headings of its year and of the year before it: { current, prior }. */
+    figures: jsonb('figures').notNull(),
+    openingEntryId: uuid('opening_entry_id'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('filed_accounts_administration_id_id_key').on(t.administrationId, t.id),
+    unique('filed_accounts_fiscal_year_key').on(t.administrationId, t.fiscalYear),
+    unique('filed_accounts_opening_entry_key').on(t.administrationId, t.openingEntryId),
+    foreignKey({ name: 'filed_accounts_document_fk', columns: [t.administrationId, t.documentId], foreignColumns: [documents.administrationId, documents.id] }),
+    foreignKey({ name: 'filed_accounts_opening_entry_fk', columns: [t.administrationId, t.openingEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }),
+  ],
+);
+
+/** What the user fills in per year for a filing, one row per kind (Belgium, BE34). Booked amounts are never in here. */
+export const yearInputs = pgTable(
+  'year_inputs',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    fiscalYear: integer('fiscal_year').notNull(),
+    kind: text('kind').notNull(),
+    data: jsonb('data').notNull(),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('year_inputs_administration_id_id_key').on(t.administrationId, t.id), unique('year_inputs_year_kind_key').on(t.administrationId, t.fiscalYear, t.kind)],
+);
+
+/** The cars of a company, for the deductible part of their costs (Belgium, BE35). */
+export const cars = pgTable(
+  'cars',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    name: text('name').notNull(),
+    van: boolean('van').notNull().default(false),
+    fuel: text('fuel').$type<CarFuel>().notNull(),
+    co2: integer('co2'),
+    orderedOn: date('ordered_on').notNull(),
+    inUseFrom: date('in_use_from').notNull(),
+    inUseUntil: date('in_use_until'),
+    fixedAssetId: uuid('fixed_asset_id'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('cars_administration_id_id_key').on(t.administrationId, t.id),
+    unique('cars_fixed_asset_key').on(t.administrationId, t.fixedAssetId),
+    foreignKey({ name: 'cars_fixed_asset_fk', columns: [t.administrationId, t.fixedAssetId], foreignColumns: [fixedAssets.administrationId, fixedAssets.id] }),
+  ],
+);
+
+/** The car the user chose for a booked cost. */
+export const carCosts = pgTable(
+  'car_costs',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    journalLineId: uuid('journal_line_id').notNull(),
+    carId: uuid('car_id').notNull(),
+    fuel: boolean('fuel').notNull().default(false),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('car_costs_administration_id_id_key').on(t.administrationId, t.id),
+    unique('car_costs_line_key').on(t.administrationId, t.journalLineId),
+    foreignKey({ name: 'car_costs_line_fk', columns: [t.administrationId, t.journalLineId], foreignColumns: [journalLines.administrationId, journalLines.id] }),
+    foreignKey({ name: 'car_costs_car_fk', columns: [t.administrationId, t.carId], foreignColumns: [cars.administrationId, cars.id] }),
+  ],
+);
+
+/** Who gets a slip 281.50: personal data that can be deleted (Belgium, BE37). */
+export const feeBeneficiaries = pgTable(
+  'fee_beneficiaries',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    contactId: uuid('contact_id').notNull(),
+    kind: text('kind').$type<'individual' | 'company'>().notNull(),
+    name: text('name').notNull(),
+    firstName: text('first_name').notNull().default(''),
+    street: text('street').notNull().default(''),
+    number: text('number').notNull().default(''),
+    box: text('box').notNull().default(''),
+    postalCode: text('postal_code').notNull().default(''),
+    city: text('city').notNull().default(''),
+    country: text('country').notNull().default('BE'),
+    nationalNumber: text('national_number'),
+    enterpriseNumber: text('enterprise_number'),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('fee_beneficiaries_administration_id_id_key').on(t.administrationId, t.id),
+    unique('fee_beneficiaries_contact_key').on(t.administrationId, t.contactId),
+    foreignKey({ name: 'fee_beneficiaries_contact_fk', columns: [t.administrationId, t.contactId], foreignColumns: [contacts.administrationId, contacts.id] }),
+  ],
+);
+
+/** Bank accounts and loans in a foreign currency (Belgium, BE39). */
+export const currencyAccounts = pgTable(
+  'currency_accounts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    name: text('name').notNull(),
+    kind: text('kind').$type<'bank' | 'loan'>().notNull(),
+    currency: text('currency').notNull(),
+    ledgerAccountId: uuid('ledger_account_id').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('currency_accounts_administration_id_id_key').on(t.administrationId, t.id),
+    unique('currency_accounts_ledger_account_key').on(t.administrationId, t.ledgerAccountId),
+    foreignKey({ name: 'currency_accounts_ledger_account_fk', columns: [t.administrationId, t.ledgerAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+  ],
+);
+
+export const currencyMovements = pgTable(
+  'currency_movements',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    currencyAccountId: uuid('currency_account_id').notNull(),
+    kind: text('kind').$type<'opening' | 'movement' | 'valuation'>().notNull(),
+    date: date('date').notNull(),
+    description: text('description').notNull(),
+    foreignCents: money('foreign_cents').notNull(),
+    euroCents: money('euro_cents').notNull(),
+    realisedCents: money('realised_cents').notNull().default(0),
+    /** Foreign units per euro times 10^6. */
+    rateE6: bigint('rate_e6', { mode: 'number' }),
+    rateSource: text('rate_source'),
+    manualEntryId: uuid('manual_entry_id'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('currency_movements_administration_id_id_key').on(t.administrationId, t.id),
+    foreignKey({ name: 'currency_movements_account_fk', columns: [t.administrationId, t.currencyAccountId], foreignColumns: [currencyAccounts.administrationId, currencyAccounts.id] }),
   ],
 );
 

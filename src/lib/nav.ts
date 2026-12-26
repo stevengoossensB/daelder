@@ -41,6 +41,7 @@ export const REPORT_LINKS = [
   { href: '/rapporten/journaal', title: 'Journaal', text: 'Doorzoekbaar overzicht van alle journaalposten met hun regels.' },
   { href: '/rapporten/kolommenbalans', title: 'Kolommenbalans', text: 'Beginsaldo, debet, credit en eindsaldo per rekening.' },
   { href: '/rapporten/periodes', title: 'Periodes', text: 'Status per kwartaal: open, btw afgesloten of jaar afgesloten.' },
+  { href: '/rapporten/jaarcontrole', title: 'Jaarcontrole', text: 'Wat er voor een volledig boekjaar nog ontbreekt of niet klopt, per stap.' },
   { href: '/rapporten/export', title: 'Export', text: 'Alle tabellen als CSV, alle documenten als zip en het jaaroverzicht als pdf.' },
 ];
 
@@ -51,12 +52,27 @@ const BELGIAN_REPORT_TEXTS: Record<string, string> = {
 };
 const CLIENT_LISTING_LINK = { href: '/rapporten/klantenlisting', title: 'Klantenlisting', text: 'Omzet en btw per Belgische btw-plichtige klant over een jaar, met het bestand voor Intervat.' };
 
+const YEAR_END_LINK = { href: '/rapporten/jaareinde', title: 'Jaareinde', text: 'Afschrijvingen en andere boekingen en bestanden bij het einde van een boekjaar.' };
+
+/** The pages below Jaareinde, only for a Belgian administration. */
+export const YEAR_END_LINKS = [
+  { href: '/rapporten/jaareinde/vorige-jaarrekening', title: 'Vorige jaarrekening', text: 'Lees de jaarrekening in die vorig jaar bij de Nationale Bank is neergelegd, als beginbalans en ter vergelijking.' },
+  { href: '/rapporten/jaareinde/jaarrekening', title: 'Jaarrekening', text: 'De jaarrekening voor de Nationale Bank: nakijken, aanvullen en het bestand maken om neer te leggen.' },
+  { href: '/rapporten/jaareinde/activa', title: 'Activaregister', text: 'Investeringen met hun afschrijvingsschema, de jaarlijkse afschrijving en verkoop of buitengebruikstelling.' },
+  { href: '/rapporten/jaareinde/wagens', title: 'Wagenregister', text: 'Auto’s van de vennootschap, hun kosten en welk deel daarvan aftrekbaar is volgens de CO2-uitstoot.' },
+  { href: '/rapporten/jaareinde/vennootschapsbelasting', title: 'Vennootschapsbelasting', text: 'Van het resultaat naar de belasting, met de codes voor BizTax en de investeringsaftrek.' },
+  { href: '/rapporten/jaareinde/fiches', title: 'Fiches 281.50', text: 'Erelonen en commissies per begunstigde, en wie een fiche nodig heeft.' },
+  { href: '/rapporten/jaareinde/lonen', title: 'Lonen', text: 'De totalen van het sociaal secretariaat naast de boeken en de betalingen.' },
+  { href: '/rapporten/jaareinde/valuta', title: 'Vreemde valuta', text: 'Bankrekeningen en leningen in een andere munt, met koersverschillen en de waardering aan het einde van het jaar.' },
+  { href: '/rapporten/jaareinde/overlopend', title: 'Over twee jaren', text: 'Kosten en opbrengsten die deels bij het volgende of het vorige jaar horen.' },
+];
+
 /** The reports of an administration; without VAT returns there is no VAT report and there are no quarters to close. */
 export function reportLinks(vatPeriod: VatPeriod, country: BookkeepingCountry = 'NL'): typeof REPORT_LINKS {
   if (country === 'BE') {
     return REPORT_LINKS.flatMap((r) => {
       const link = { ...r, text: BELGIAN_REPORT_TEXTS[r.href] ?? r.text };
-      return r.href === '/rapporten/btw' ? [link, CLIENT_LISTING_LINK] : [link];
+      return r.href === '/rapporten/btw' ? [link, CLIENT_LISTING_LINK] : r.href === '/rapporten/periodes' ? [link, YEAR_END_LINK] : [link];
     });
   }
   if (vatPeriod !== 'none') return REPORT_LINKS;

@@ -12,6 +12,7 @@ import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../
 import { accountId, createTenant, ownerUrl } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { pdfBytes } from '../helpers/purchases';
+import { ublBytes } from '../helpers/ubl';
 import { finalInvoice, germanCustomer } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
@@ -19,8 +20,10 @@ import { signAccessToken } from '../helpers/tokens';
 // that work for both countries. On a copy of the Belgian test administration the answers equal
 // tests/fixtures/belgie; a token of A never reads B.
 
+/** Also for a Dutch administration: tests/mcp/year-check.test.ts. */
+const BOTH_COUNTRIES = ['get_year_check'];
 const READ_TOOLS = Object.entries(TOOL_MANIFEST)
-  .filter(([, t]) => t.phase === 0 && t.access === 'read')
+  .filter(([n, t]) => !BOTH_COUNTRIES.includes(n) && t.phase === 0 && t.access === 'read')
   .map(([n]) => n);
 
 const ARGS: Record<string, Record<string, unknown>> = {
@@ -28,6 +31,15 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_belgian_vat_period: { year: 2026, quarter: 1 },
   get_intra_listing: { year: 2026, quarter: 1 },
   get_client_listing: { year: 2026 },
+  list_fixed_assets: { year: 2026 },
+  list_accruals: { year: 2026 },
+  list_filed_accounts: {},
+  get_annual_accounts: { year: 2025 },
+  list_cars: { year: 2025 },
+  get_corporate_tax: { year: 2025 },
+  list_fee_slips: { year: 2025 },
+  get_payroll: { year: 2025 },
+  list_currency_accounts: { year: 2025 },
 };
 
 let server: Awaited<ReturnType<typeof startAppServer>>;
@@ -171,6 +183,14 @@ describe('the tools for Belgium with the real MCP client', () => {
     expect(await callError(client, 'create_vat_correction_draft', { ...args, idempotency_key: 'correctie-2', filename: 'brief.pdf' })).toMatch(/content_base64/);
     // Nothing is booked until the user makes it final in the app.
     expect(await call<{ grids: Record<string, number> }>(client, 'get_belgian_vat_report', { year: 2026, quarter: 2 })).toMatchObject({ grids: { '62': 0 } });
+    await client.close();
+  });
+
+  it('upload_purchase_document reads an e-invoice in UBL without AI, and books nothing', async () => {
+    const client = await connect(B, 'read write');
+    const doc = await call<{ status: string; lines: { vatCode: string; amountCents: number }[]; extraction: { model: string } }>(client, 'upload_purchase_document', { filename: 'peppol.xml', content_base64: Buffer.from(ublBytes({ id: 'MCP-1' })).toString('base64'), idempotency_key: 'ubl-1' });
+    expect(doc).toMatchObject({ status: 'draft', extraction: { model: 'ubl' }, lines: [{ vatCode: 'I21', amountCents: 10000 }] });
+    expect(await callError(client, 'upload_purchase_document', { filename: 'x.xml', content_base64: Buffer.from('<x>geen factuur</x>').toString('base64'), idempotency_key: 'ubl-2' })).toMatch(/UBL/);
     await client.close();
   });
 });

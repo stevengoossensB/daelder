@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { CARD_LINES, KBC_IBAN, OTHER_IBAN, codaFile, kbcCsv, pdfOf } from '../helpers/belgian-bank';
+import { ublBytes } from '../helpers/ubl';
 import { addVirtualAuthenticator, createUserWithAdministration } from './helpers';
 
 // A Belgian administration through the UI: the choice at the start, monthly VAT returns, an invoice in the
@@ -168,6 +169,14 @@ test('a VAT correction with its document, and the VAT code for cars', async ({ p
   await expect(page.getByTestId('grid-61')).toHaveText('EUR 12,34');
   await page.getByTestId('grid-61').press('Enter');
   await expect(page.getByTestId('vat-drilldown').getByTestId('drill-line')).toContainText('Vergissing in de vorige aangifte');
+
+  // An electronic invoice fills the draft without AI; without a pdf there is a link to the file.
+  await page.goto('/inkoop');
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('upload-input').setInputFiles({ name: 'peppol.xml', mimeType: 'text/xml', buffer: Buffer.from(ublBytes({ issueDate: `${YEAR}-02-10`, buyer: { name: administration } })) });
+  await expect(page).toHaveURL(/\/inkoop\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await expect(page.getByTestId('extraction-succeeded')).toBeVisible();
+  await expect(page.getByTestId('document-preview')).toContainText('E-factuur downloaden');
 
   // The flat rate for cars is the owner's choice.
   await page.goto('/instellingen');

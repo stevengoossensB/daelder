@@ -5,12 +5,14 @@ import { APP_PRIVILEGES } from '@/db/app-privileges';
 import { documents } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { toCsv } from '@/lib/csv';
+import { renderAnnualAccountsHtml } from '@/lib/pdf/annual-accounts-html';
 import { renderPdf } from '@/lib/pdf/render';
 import { renderYearOverviewHtml } from '@/lib/pdf/year-overview-html';
 import { consume } from '@/lib/rate-limit';
 import { signDocumentUrl } from '@/lib/signed-url';
 import { getStorage } from '@/lib/storage';
 import { createZip, type ZipEntry } from '@/lib/zip';
+import { annualAccountsFile, getAnnualAccounts } from './belgium/annual-accounts';
 import { intervatFile } from './belgium/intervat';
 import { type Ctx, ServiceError } from './context';
 import { documentWithUrlSchema, storeDocument } from './documents';
@@ -22,10 +24,11 @@ import { mutate, parseInput, read, requireOwner } from './run';
  * overview as PDF. The file is stored as a document of kind 'export' and returned with a download URL
  * that is valid for five minutes (PLAN.md 8). Everything is read as the app role inside the tenant
  * transaction, so RLS limits it to the active administration. A Belgian administration can also get the
- * files for Intervat (docs/beslissingen-belgie.md BE12), which the user uploads there.
+ * files for Intervat (docs/beslissingen-belgie.md BE12) and the annual accounts for the National Bank (BE34), which the
+ * user uploads there.
  */
 
-export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing'] as const;
+export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing', 'annual_accounts_xbrl', 'annual_accounts_pdf'] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 /** Files for Intervat about one VAT period. */
@@ -46,6 +49,7 @@ export const requestExportInput = z
   .strict()
   .refine((v) => v.kind !== 'year_overview_pdf' || v.year !== undefined, { message: 'Een jaaroverzicht heeft een jaar nodig.', path: ['year'] })
   .refine((v) => !v.kind.startsWith('intervat_') || v.year !== undefined, { message: 'Een bestand voor Intervat heeft een jaar nodig.', path: ['year'] })
+  .refine((v) => !v.kind.startsWith('annual_accounts_') || v.year !== undefined, { message: 'Een jaarrekening heeft een jaar nodig.', path: ['year'] })
   .refine((v) => !PERIOD_KINDS.has(v.kind) || (v.quarter === undefined) !== (v.month === undefined), { message: 'Geef een kwartaal of een maand.', path: ['quarter'] });
 
 export const exportResultSchema = documentWithUrlSchema.extend({
@@ -156,6 +160,8 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
   if (q.kind === 'documents_zip') prepared = { files: await documentsZip(ctx) };
   if (q.kind === 'year_overview_pdf') prepared = { pdf: await renderYearOverviewPdf(ctx, q.year!) };
   if (q.kind.startsWith('intervat_')) prepared = { xml: await intervatFile(ctx, q) };
+  if (q.kind === 'annual_accounts_xbrl') prepared = { xml: await annualAccountsFile(ctx, q.year!) };
+  if (q.kind === 'annual_accounts_pdf') prepared = { pdf: await renderPdf(renderAnnualAccountsHtml(await getAnnualAccounts(ctx, { year: q.year! }))) };
   const stored = await mutate(ctx, { action: 'export.request', entityType: 'document', input: q, idempotencyKey: key }, async (tx) => {
     let file: { filename: string; mimeType: string; bytes: Uint8Array; count: number };
     if (q.kind === 'tables_csv') {
@@ -167,7 +173,7 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
     } else if (prepared.xml) {
       file = { filename: prepared.xml.filename, mimeType: 'application/xml', bytes: Buffer.from(prepared.xml.xml, 'utf8'), count: 1 };
     } else {
-      file = { filename: `daelder-jaaroverzicht-${q.year}.pdf`, mimeType: 'application/pdf', bytes: prepared.pdf!, count: 1 };
+      file = { filename: q.kind === 'annual_accounts_pdf' ? `jaarrekening-${q.year}.pdf` : `daelder-jaaroverzicht-${q.year}.pdf`, mimeType: 'application/pdf', bytes: prepared.pdf!, count: 1 };
     }
     const doc = await storeDocument(tx, ctx, { kind: 'export', filename: file.filename, mimeType: file.mimeType, bytes: file.bytes });
     return { result: { doc, count: file.count }, entityId: doc.id, summary: { exportKind: q.kind, year: q.year ?? null, ...(q.quarter !== undefined ? { quarter: q.quarter } : {}), ...(q.month !== undefined ? { month: q.month } : {}), sizeBytes: doc.sizeBytes, fileCount: file.count } };

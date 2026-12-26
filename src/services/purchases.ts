@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { type ParsedUbl, UBL_MODEL, UBL_VERSION, UblError, isSameParty, looksLikeXml, parseUbl, storedUblSchema, ublExtraction } from '@/core/belgium/ubl';
 import { type BookkeepingCountry } from '@/core/countries';
 import { detectUploadType, UPLOAD_EXTENSIONS } from '@/core/file-type';
 import { UnbalancedEntryError } from '@/core/journal';
@@ -24,7 +25,7 @@ import { type DirectPayment, directPaymentWarning, directPaymentWindow, duplicat
 import { type VatCodeDef, vatCodeMap } from '@/core/vat';
 import type { VatPeriod } from '@/core/vat-period';
 import { insertJournalEntry } from '@/db/journal-store';
-import { contacts, documents, extractions, journalEntries, journalLines, ledgerAccounts, purchaseDocumentLines, purchaseDocuments, vatCodes } from '@/db/schema/public';
+import { administrations, contacts, documents, extractions, journalEntries, journalLines, ledgerAccounts, purchaseDocumentLines, purchaseDocuments, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { getExtractor } from '@/lib/extraction';
 import { heicToJpeg, prepareForExtraction } from '@/lib/images';
@@ -280,6 +281,8 @@ async function openAmounts(tx: Tx, administrationId: string, ids: string[]): Pro
 
 function parsedResult(result: unknown, country: BookkeepingCountry): ParsedExtraction | null {
   if (result === null || result === undefined) return null;
+  const ubl = country === 'BE' ? storedUblSchema.safeParse(result) : null;
+  if (ubl?.success) return ublExtraction(ubl.data);
   const r = parseExtraction(result, country);
   return r.ok ? r.value : null;
 }
@@ -398,7 +401,7 @@ async function loadView(tx: Tx, ctx: Ctx, id: string): Promise<PurchaseDocument>
 
   const warnings: PurchaseWarning[] = [];
   if (parsed) {
-    const fromProposal = propose(parsed, contact, books).warnings.filter((w) => ['prepayment_settled', 'foreign_vat', 'unknown_rate', 'vat_not_found', 'import_of_goods'].includes(w.code));
+    const fromProposal = propose(parsed, contact, books).warnings.filter((w) => ['check_vat_category', 'other_buyer', 'prepayment_settled', 'foreign_vat', 'unknown_rate', 'vat_not_found', 'import_of_goods'].includes(w.code));
     warnings.push(...fromProposal);
   }
   const lines = lineRows.map((l) => ({
@@ -565,37 +568,74 @@ export async function uploadPurchaseDocument(ctx: Ctx, input: z.input<typeof upl
   limitUploads(ctx);
   const out = await inUploadTurn(ctx, () => storePurchaseFile(ctx, data, key));
   // Past the limit the file is kept and waits as 'Wordt uitgelezen', to be read later or filled in by hand.
-  if (extract && !out.duplicate && !extractionWait(ctx)) await runExtraction(ctx, out.id);
+  // An e-invoice is read without AI and costs nothing.
+  if (extract && !out.duplicate && (out.ubl || !extractionWait(ctx))) await runExtraction(ctx, out.id);
   return { ...(await getPurchaseDocument(ctx, out.id)), duplicate: out.duplicate };
 }
 
-async function storePurchaseFile(ctx: Ctx, data: { filename: string; bytes: Uint8Array }, key: string | undefined): Promise<{ id: string; duplicate: boolean }> {
+async function storePurchaseFile(ctx: Ctx, data: { filename: string; bytes: Uint8Array }, key: string | undefined): Promise<{ id: string; duplicate: boolean; ubl: boolean }> {
   await requireOwner(ctx);
+  // An e-invoice in UBL only in a Belgian administration (BE29).
+  const ubl = looksLikeXml(data.bytes) && (await getBookkeepingCountry(ctx)) === 'BE' ? readUbl(data.bytes) : null;
+  if (ubl) return storeUbl(ctx, data, key, ubl);
   const type = detectUploadType(data.bytes);
   if (!type) throw new ServiceError('validation', 'Upload een pdf of een foto (jpeg, png, webp of heic).');
   const jpeg = type === 'image/heic' ? await heicToJpeg(data.bytes) : null;
   const sha256 = createHash('sha256').update(data.bytes).digest('hex');
-  return mutate<{ id: string; duplicate: boolean }>(ctx, { action: 'purchase_document.upload', entityType: 'purchase_document', input: { sha256, filename: data.filename }, idempotencyKey: key }, async (tx) => {
+  const stored = await mutate<{ id: string; duplicate: boolean }>(ctx, { action: 'purchase_document.upload', entityType: 'purchase_document', input: { sha256, filename: data.filename }, idempotencyKey: key }, async (tx) => {
     const extractor = getExtractor((await loadProfile(tx, ctx.administrationId)).words.buyer, await countryOf(tx, ctx.administrationId));
     const base = data.filename.replace(/\.[^.]*$/, '') || 'bon';
     const original = await storeDocument(tx, ctx, { kind: 'purchase', filename: `${base}.${UPLOAD_EXTENSIONS[type]}`, mimeType: type, bytes: data.bytes });
     let extractDocId = original.id;
     if (jpeg) extractDocId = (await storeDocument(tx, ctx, { kind: 'purchase', filename: `${base}.jpg`, mimeType: 'image/jpeg', bytes: jpeg, derivedFromDocumentId: original.id })).id;
-    const [existing] = await tx
-      .select({ id: purchaseDocuments.id })
-      .from(purchaseDocuments)
-      .where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.documentId, original.id), ne(purchaseDocuments.status, 'reversed')));
-    if (existing) return { result: { id: existing.id, duplicate: true }, entityId: existing.id, summary: { duplicate: true, documentId: original.id } };
-    const [ext] = await tx
-      .insert(extractions)
-      .values({ administrationId: ctx.administrationId, documentId: extractDocId, model: extractor.model, promptVersion: extractor.promptVersion })
-      .returning({ id: extractions.id });
-    const [doc] = await tx
-      .insert(purchaseDocuments)
-      .values({ administrationId: ctx.administrationId, documentId: original.id, extractionId: ext!.id })
-      .returning({ id: purchaseDocuments.id });
-    return { result: { id: doc!.id, duplicate: false }, entityId: doc!.id, summary: { documentId: original.id, filename: data.filename } };
+    return draftFor(tx, ctx, { documentId: original.id, extractDocumentId: extractDocId, filename: data.filename, model: extractor.model, promptVersion: extractor.promptVersion });
   });
+  return { ...stored, ubl: false };
+}
+
+/** The draft with its pending extraction, or the draft that this file already has. */
+async function draftFor(tx: Tx, ctx: Ctx, f: { documentId: string; extractDocumentId: string; filename: string; model: string; promptVersion: string }) {
+  const [existing] = await tx
+    .select({ id: purchaseDocuments.id })
+    .from(purchaseDocuments)
+    .where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.documentId, f.documentId), ne(purchaseDocuments.status, 'reversed')));
+  if (existing) return { result: { id: existing.id, duplicate: true }, entityId: existing.id, summary: { duplicate: true, documentId: f.documentId } };
+  const [ext] = await tx
+    .insert(extractions)
+    .values({ administrationId: ctx.administrationId, documentId: f.extractDocumentId, model: f.model, promptVersion: f.promptVersion })
+    .returning({ id: extractions.id });
+  const [doc] = await tx
+    .insert(purchaseDocuments)
+    .values({ administrationId: ctx.administrationId, documentId: f.documentId, extractionId: ext!.id })
+    .returning({ id: purchaseDocuments.id });
+  return { result: { id: doc!.id, duplicate: false }, entityId: doc!.id, summary: { documentId: f.documentId, filename: f.filename } };
+}
+
+function readUbl(bytes: Uint8Array): ParsedUbl {
+  try {
+    return parseUbl(bytes);
+  } catch (e) {
+    if (e instanceof UblError) throw new ServiceError('validation', e.message);
+    throw e;
+  }
+}
+
+/** Stores an e-invoice, with the pdf inside it as the preview. An invoice of this administration itself is no purchase. */
+async function storeUbl(ctx: Ctx, data: { filename: string; bytes: Uint8Array }, key: string | undefined, ubl: ParsedUbl): Promise<{ id: string; duplicate: boolean; ubl: boolean }> {
+  const sha256 = createHash('sha256').update(data.bytes).digest('hex');
+  const stored = await mutate<{ id: string; duplicate: boolean }>(ctx, { action: 'purchase_document.upload', entityType: 'purchase_document', input: { sha256, filename: data.filename }, idempotencyKey: key }, async (tx) => {
+    if (isSameParty(ubl.invoice.supplier, await ownNumbers(tx, ctx))) throw new ServiceError('validation', 'Dit is een e-factuur van je eigen onderneming, dus een verkoop en geen inkoop.');
+    const base = data.filename.replace(/\.[^.]*$/, '') || 'e-factuur';
+    const original = await storeDocument(tx, ctx, { kind: 'purchase', filename: `${base}.xml`, mimeType: 'application/xml', bytes: data.bytes });
+    if (ubl.pdf) await storeDocument(tx, ctx, { kind: 'purchase', filename: `${ubl.pdf.filename.replace(/\.[^.]*$/, '') || base}.pdf`, mimeType: 'application/pdf', bytes: ubl.pdf.bytes, derivedFromDocumentId: original.id });
+    return draftFor(tx, ctx, { documentId: original.id, extractDocumentId: original.id, filename: data.filename, model: UBL_MODEL, promptVersion: UBL_VERSION });
+  });
+  return { ...stored, ubl: true };
+}
+
+async function ownNumbers(tx: Tx, ctx: Ctx) {
+  const [a] = await tx.select({ vatId: administrations.vatId, enterpriseNumber: administrations.enterpriseNumber }).from(administrations).where(eq(administrations.id, ctx.administrationId));
+  return a ?? { vatId: null, enterpriseNumber: null };
 }
 
 /**
@@ -641,16 +681,22 @@ async function extractOnce(ctx: Ctx, id: string): Promise<void> {
   if (!pending) return;
 
   const country = await getBookkeepingCountry(ctx);
-  const extractor = getExtractor((await getLegalFormProfile(ctx)).words.buyer, country);
   let outcome: { ok: true; raw: unknown; parsed: ParsedExtraction } | { ok: false; error: string };
   let tokens: { input: number | null; output: number | null } = { input: null, output: null };
   try {
     const file = await readDocument(ctx, pending.documentId);
-    const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);
-    const res = await extractor.extract(prepared);
-    tokens = { input: res.inputTokens, output: res.outputTokens };
-    const parsed = parseExtraction(res.raw, country);
-    outcome = parsed.ok ? { ok: true, raw: res.raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` };
+    if (pending.model === UBL_MODEL) {
+      const { invoice } = parseUbl(file.bytes);
+      const raw = { ...invoice, otherBuyer: isSameParty(invoice.buyer, await read(ctx, (tx) => ownNumbers(tx, ctx))) === false };
+      outcome = { ok: true, raw, parsed: ublExtraction(raw) };
+    } else {
+      const extractor = getExtractor((await getLegalFormProfile(ctx)).words.buyer, country);
+      const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);
+      const res = await extractor.extract(prepared);
+      tokens = { input: res.inputTokens, output: res.outputTokens };
+      const parsed = parseExtraction(res.raw, country);
+      outcome = parsed.ok ? { ok: true, raw: res.raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` };
+    }
   } catch (e) {
     outcome = { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 1000) };
   }

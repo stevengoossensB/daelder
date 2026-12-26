@@ -101,13 +101,39 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - XML-bestanden voor Intervat (aangifte, opgave en klantenlisting). De gebruiker laadt ze zelf op.
 - Verkoopfacturen met de Belgische vermeldingen en een gestructureerde mededeling, die de bankimport herkent.
 - Lezen via MCP: Belgisch btw-overzicht, btw-periode, intracommunautaire opgave en klantenlisting.
+- Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29). Ophalen bij een
+  Peppol-aanbieder en zelf versturen horen er niet bij.
 - Btw op auto's: de eigenaar kiest welke btw-code de app voorstelt, 50% of het forfait van 35% (BE27). Dit is een instelling
   en staat dus niet in MCP.
 - Btw-correcties in rooster 61 en 62 met een verplichte reden en een optioneel bewijsstuk (BE28). Via de UI en via MCP als
   memoriaalconcept; definitief maken gebeurt in de app.
+- Activaregister: een investering uit een geboekt inkoopstuk, het afschrijvingsschema, de jaarlijkse afschrijving en verkoop of
+  buitengebruikstelling (BE30). Via de UI en via MCP als memoriaalconcept.
+- Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
+  via MCP als memoriaalconcept.
+- Vorige jaarrekening (vennootschap): het XBRL-bestand van de Nationale Bank inlezen als beginbalans en ter vergelijking, met per
+  totaal wat er nog na te kijken is. Een bestand van een andere onderneming wordt geweigerd.
+- Jaarrekening (vennootschap): de cijfers in het micro- of verkort model, een lijst van wat nog ontbreekt, het XBRL-bestand voor de
+  Nationale Bank en een leesbare pdf (BE34). De gegevens die de boekhouding niet weet, vult de gebruiker in, via de UI of via MCP.
+  Neerleggen gebeurt niet door de app.
+- Wagenregister (vennootschap): auto's met brandstof, CO2 en besteldatum, hun kosten en het aftrekbare en verworpen deel per jaar (BE35).
+  Via de UI en via MCP. Er wordt niets geboekt.
+- Vennootschapsbelasting (vennootschap): van het resultaat naar de belasting, per code van de aangifte en van 275U, met een lijst van wat
+  nog voorlopig is (BE36). Via de UI en via MCP. De gebruiker typt de cijfers over in BizTax; de app dient niets in.
+- Fiches 281.50: betaalde erelonen en commissies per begunstigde, wie een fiche nodig heeft en wat er ontbreekt (BE37). Via de UI en via
+  MCP, behalve het rijksregisternummer: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
+- Lonen: de totalen van het sociaal secretariaat worden een conceptboeking; verschillen met de boeken en de bank krijgen een uitleg met
+  naam (BE38). Geen gegevens per persoon. Via de UI en via MCP.
+- Vreemde valuta: bankrekeningen en leningen in een andere munt, met saldo in die munt, gerealiseerde en niet-gerealiseerde
+  koersverschillen en de waardering aan het einde van het jaar (BE39). Bewegingen vul je in via de UI of MCP; bankbestanden blijven in euro.
+
+Voor beide landen:
+- Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat
+  het oplost (BE32). Een punt uitleggen kan alleen in de app; lezen kan ook via MCP.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
 Peppol/UBL, CODA, de jaarrekening voor de NBB, een gebroken boekjaar en de import van een oude boekhouding.
+(Intussen wel gebouwd: CODA, UBL inlezen en de jaarrekening als bestand, zie hierboven.)
 
 ## Stack
 Next.js (App Router, server actions), TypeScript strict, Postgres + Drizzle,

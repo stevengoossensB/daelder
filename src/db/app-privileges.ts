@@ -45,6 +45,23 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   fiscal_year_closings: APPEND_ONLY,
   manual_entries: FULL,
   ledger_imports: APPEND_ONLY,
+  // Belgium, after phase 12
+  fixed_assets: ['DELETE', 'INSERT', 'SELECT'],
+  fixed_asset_bookings: APPEND_ONLY,
+  accruals: ['DELETE', 'INSERT', 'SELECT'],
+  filed_accounts: ['DELETE', 'INSERT', 'SELECT'],
+  // What the user fills in per year for a filing (Belgium, BE34).
+  year_inputs: ['INSERT', 'SELECT', 'UPDATE'],
+  // The cars of a company and the car a cost belongs to (Belgium, BE35).
+  cars: ['INSERT', 'SELECT', 'UPDATE'],
+  car_costs: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+  // Accounts in a foreign currency; a movement never changes (Belgium, BE39).
+  currency_accounts: ['INSERT', 'SELECT'],
+  currency_movements: ['INSERT', 'SELECT'],
+  // Personal data for the slips 281.50; it must be possible to delete it (Belgium, BE37).
+  fee_beneficiaries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+  // For both countries
+  year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
 };
 
 /** Tables that may never get UPDATE or DELETE for the app role, whatever the spec above says. */

@@ -15,6 +15,62 @@
       "when": 1798283700000,
       "tag": "0001_car_code_and_vat_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798290000000,
+      "tag": "0002_fixed_assets",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798291000000,
+      "tag": "0003_accruals",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798292000000,
+      "tag": "0004_year_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798293000000,
+      "tag": "0005_filed_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798294000000,
+      "tag": "0006_year_inputs",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798295000000,
+      "tag": "0007_cars",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798296000000,
+      "tag": "0008_fee_beneficiaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798297000000,
+      "tag": "0009_currency_accounts",
+      "breakpoints": true
     }
   ]
 }

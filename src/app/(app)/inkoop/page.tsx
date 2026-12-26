@@ -7,6 +7,7 @@ import { Money } from '@/components/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { type SearchParams, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
+import { getBookkeepingCountry } from '@/services/country';
 import { listPurchaseDocuments } from '@/services/purchases';
 import { ExtractionBadge, PurchaseStatusBadge } from './status-badge';
 import { UploadArea } from './upload-area';
@@ -18,11 +19,11 @@ export const metadata: Metadata = { title: 'Inkoop' };
 export default async function InkoopPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const cursor = uuidParam(await searchParams);
   const ctx = await requireSessionCtx();
-  const { items, nextCursor } = await listPurchaseDocuments(ctx, { cursor });
+  const [{ items, nextCursor }, country] = await Promise.all([listPurchaseDocuments(ctx, { cursor }), getBookkeepingCountry(ctx)]);
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       <PageHeader title="Inkoop" description="Bonnen en inkoopfacturen. Upload een stuk, controleer het voorstel en boek." />
-      <UploadArea />
+      <UploadArea ubl={country === 'BE'} />
       <Table data-testid="purchase-list">
         <TableHeader>
           <TableRow className="max-md:flex max-md:justify-between">

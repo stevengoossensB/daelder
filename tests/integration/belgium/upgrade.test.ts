@@ -18,6 +18,8 @@ const DATABASE = `${TEST_DATABASE}_belgium_upgrade`;
 const urls = inDatabase(testRoleUrls(), DATABASE);
 const FORMER = [['0015_belgium', 1794430489000], ['0016_belgian_bank_files', 1794430490000]] as const;
 const [COMPANY, SOLE] = ['01a2b000-0000-7000-8000-000000000001', '01a2b000-0000-7000-8000-000000000002'];
+/** Accounts that later Belgian migrations add to every Belgian administration (BE30). */
+const NEW_ACCOUNTS = ['211009', '491000', '641000', '655000', '741000'];
 const TABLES = ['journal_entries', 'journal_lines', 'vat_codes', 'vat_returns', 'fiscal_year_closings', 'period_locks', 'contacts'];
 
 describe.each([
@@ -100,7 +102,9 @@ describe.each([
   });
 
   it('gives the accounts their role and their place in the year closing', async () => {
-    const accounts = (id: string) => rows('select code, system_role as role, closes_at_year_end as closes from ledger_accounts where administration_id = $1 order by code', [id]);
+    const accounts = (id: string) => rows('select code, system_role as role, closes_at_year_end as closes from ledger_accounts where administration_id = $1 and code <> all($2) order by code', [id, NEW_ACCOUNTS]);
+    const added = await rows('select l.code, l.closes_at_year_end as closes, a.bookkeeping_country as country from ledger_accounts l join administrations a on a.id = l.administration_id where l.code = any($1) order by l.administration_id, l.code', [NEW_ACCOUNTS]);
+    expect(added).toEqual([COMPANY, SOLE].flatMap(() => NEW_ACCOUNTS.map((code) => ({ code, closes: code >= '6', country: 'BE' }))));
     expect(await accounts(COMPANY!)).toEqual([
       { code: '100000', role: null, closes: false },
       { code: '140000', role: 'equity', closes: false },
