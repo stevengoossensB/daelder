@@ -2,9 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import { useCan } from '@/components/access-provider';
 import { FormError, FormSuccess } from '@/components/form-bits';
+import { ReadOnly } from '@/components/role-notice';
 import { Button } from '@/components/ui/button';
 import type { ActionResult, ErrorDetail } from '@/lib/action';
+import type { Action } from '@/services/permissions';
 
 /** What a form action gives back: another page to go to, or a message to show here. */
 export interface FormOutcome {
@@ -15,6 +18,7 @@ export interface FormOutcome {
 /** A form around a server action: it shows the error or the message, and goes to the page the action names. */
 export function ActionForm({
   action,
+  needs,
   submit,
   testId,
   variant,
@@ -23,6 +27,8 @@ export function ActionForm({
   children,
 }: {
   action: (form: FormData) => Promise<ActionResult<FormOutcome>>;
+  /** What the form does; who may not do it sees the fields without the button. */
+  needs: Action;
   submit: string;
   testId?: string;
   variant?: 'default' | 'outline';
@@ -32,6 +38,7 @@ export function ActionForm({
   children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const allowed = useCan()(needs);
   const [error, setError] = useState<{ text: string; details?: ErrorDetail[] } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, run] = useTransition();
@@ -54,14 +61,16 @@ export function ActionForm({
 
   return (
     <form onSubmit={onSubmit} noValidate className={className} data-testid={testId}>
-      {children}
+      <ReadOnly when={!allowed}>{children}</ReadOnly>
       <FormError error={error?.text ?? null} details={error?.details} />
       <FormSuccess message={message} />
-      <div>
-        <Button type="submit" variant={variant} disabled={pending}>
-          {pending ? 'Bezig...' : submit}
-        </Button>
-      </div>
+      {allowed && (
+        <div>
+          <Button type="submit" variant={variant} disabled={pending}>
+            {pending ? 'Bezig...' : submit}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

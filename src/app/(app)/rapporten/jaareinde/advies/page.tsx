@@ -65,7 +65,7 @@ function AdviceForm({ v }: { v: TaxAdvice }) {
   const last = v.advices[0];
   const rows = [...(last?.recommendations ?? []), null, null].slice(0, 20);
   return (
-    <ActionForm action={saveAdviceAction} submit="Nieuwe versie bewaren" testId="advice-form" className="mt-4 flex max-w-2xl flex-col gap-5 text-sm">
+    <ActionForm action={saveAdviceAction} needs="tax_advice.save" submit="Nieuwe versie bewaren" testId="advice-form" className="mt-4 flex max-w-2xl flex-col gap-5 text-sm">
       <input type="hidden" name="year" value={v.year} />
       <Field label="Samenvatting" htmlFor="summary"><Textarea id="summary" name="summary" maxLength={5000} defaultValue={last?.summary} /></Field>
       <Field label="Aannames" htmlFor="assumptions" hint="Wat de app niet weet, zoals de personenbelasting van de bestuurder of je plannen."><Textarea id="assumptions" name="assumptions" maxLength={5000} defaultValue={last?.assumptions} /></Field>

@@ -1,0 +1,94 @@
+{
+  "_toelichting": {
+    "stukken": "Verzonnen maatschap zonder btw-aangifte, vennoten Fien en Gijs, elk 50%. Verder als vof-twee-vennoten.json.",
+    "2024_winst": "Omzet 3000. Kosten 100,01 + een bon van 50 met 10,50 btw die bij de kosten hoort (60,50) = 160,51. Winst 2839,49.",
+    "2024_voorstel": "Elk 1419,745. De losse cent gaat bij gelijke restjes naar de eerste: Fien 1419,75 en Gijs 1419,74.",
+    "2024_bank": "1000 Fien + 500 Gijs + 3000 omzet - 100,01 kosten - 600 Fien = 3799,99.",
+    "2024_kapitaal": "Fien 1000 - 600 + 1419,75 = 1819,75. Gijs 500 + 60,50 bon zelf betaald + 1419,74 = 1980,24. Samen 3799,99.",
+    "2025_verlies": "Omzet 200 - kosten 250 = -50, elk -25.",
+    "2025_bank": "3799,99 + 200 - 250 - 300 Gijs = 3449,99.",
+    "2025_kapitaal": "Fien 1819,75 - 25 = 1794,75. Gijs 1980,24 - 300 - 25 = 1655,24. Samen 3449,99."
+  },
+  "2024": {
+    "revenue": {
+      "8000": 300000
+    },
+    "expenses": {
+      "4500": 16051
+    },
+    "resultCents": 283949,
+    "assets": {
+      "1000": 379999
+    },
+    "assetsCents": 379999,
+    "proposal": {
+      "Fien Maat": 141975,
+      "Gijs Maat": 141974
+    },
+    "distribution": {
+      "Fien Maat": 141975,
+      "Gijs Maat": 141974
+    },
+    "capital": {
+      "Fien Maat": {
+        "openingCents": 0,
+        "depositsCents": 100000,
+        "withdrawalsCents": -60000,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": 141975,
+        "closingCents": 181975
+      },
+      "Gijs Maat": {
+        "openingCents": 0,
+        "depositsCents": 56050,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": 141974,
+        "closingCents": 198024
+      }
+    }
+  },
+  "2025": {
+    "revenue": {
+      "8000": 20000
+    },
+    "expenses": {
+      "4500": 25000
+    },
+    "resultCents": -5000,
+    "assets": {
+      "1000": 344999
+    },
+    "assetsCents": 344999,
+    "proposal": {
+      "Fien Maat": -2500,
+      "Gijs Maat": -2500
+    },
+    "distribution": {
+      "Fien Maat": -2500,
+      "Gijs Maat": -2500
+    },
+    "capital": {
+      "Fien Maat": {
+        "openingCents": 181975,
+        "depositsCents": 0,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": -2500,
+        "closingCents": 179475
+      },
+      "Gijs Maat": {
+        "openingCents": 198024,
+        "depositsCents": 0,
+        "withdrawalsCents": -30000,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": -2500,
+        "closingCents": 165524
+      }
+    }
+  }
+}

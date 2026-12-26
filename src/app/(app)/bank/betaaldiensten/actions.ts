@@ -3,14 +3,14 @@
 import type { FormOutcome } from '@/components/action-form';
 import { type ActionResult, runAction } from '@/lib/action';
 import { optionalFile, required } from '@/lib/form-values';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { attachPleoReceipts, createStripeDrafts } from '@/services/belgium/payment-services';
 import { ServiceError } from '@/services/context';
 
 const list = (items: { name: string; reason: string }[]) => (items.length ? ` Overgeslagen: ${items.map((s) => `${s.name} (${s.reason.replace(/\.$/, '')})`).join('; ')}.` : '');
 
 export async function stripeAction(form: FormData): Promise<ActionResult<FormOutcome>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const file = await optionalFile(form, 'file');
     if (!file) throw new ServiceError('validation', 'Kies het rapport van Stripe.');
@@ -26,7 +26,7 @@ export async function stripeAction(form: FormData): Promise<ActionResult<FormOut
 }
 
 export async function receiptsAction(form: FormData): Promise<ActionResult<FormOutcome>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const files = form.getAll('files').filter((f): f is File => f instanceof File && f.size > 0);
     if (files.length === 0) throw new ServiceError('validation', 'Kies de bonnen van Pleo.');

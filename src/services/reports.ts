@@ -58,7 +58,9 @@ import { loadVatPeriods, vatPeriodOn } from './belgium/periods';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf, requireCountry } from './country';
 import { loadProfile } from './legal-form';
+import { type PartnerCapitalView, loadPartnerCapital } from './partners';
 import { parseInput, read } from './run';
+import { userNames } from './user-names';
 import { getVatPeriod, loadVatPeriod, requireVatReturns } from './vat-period';
 
 export { RUBRIC_LABELS, UNSUPPORTED_RUBRICS };
@@ -691,6 +693,8 @@ export const journalEntryViewSchema = z.object({
   fiscalYearClosingId: z.uuid().nullable(),
   ledgerImportId: z.uuid().nullable(),
   createdVia: z.string(),
+  /** Who booked it; null for a booking without a user, such as one of a script. */
+  createdByName: z.string().nullable().optional(),
   createdAt: z.string(),
   lines: z.array(
     z.object({
@@ -750,6 +754,7 @@ export async function searchJournalEntries(ctx: Ctx, input: z.input<typeof searc
           .from(journalEntries)
           .where(and(eq(journalEntries.administrationId, ctx.administrationId), inArray(journalEntries.reversesEntryId, ids)))
       : [];
+    const names = await userNames(tx, page.map((e) => e.createdByUserId));
     const items = page.map((e) => ({
       id: e.id,
       entryNo: e.entryNo,
@@ -767,6 +772,7 @@ export async function searchJournalEntries(ctx: Ctx, input: z.input<typeof searc
       fiscalYearClosingId: e.fiscalYearClosingId,
       ledgerImportId: e.ledgerImportId,
       createdVia: e.createdVia,
+      createdByName: e.createdByUserId ? (names.get(e.createdByUserId) ?? null) : null,
       createdAt: e.createdAt.toISOString(),
       lines: lines
         .filter((l) => l.entryId === e.id)
@@ -1106,6 +1112,8 @@ export interface YearOverview {
   /** Belgian administration only, instead of `vatQuarters` (then empty). */
   vatPeriods?: { label: string; period: Period; grids: Record<Grid, number>; dueCents: number; deductibleCents: number; totalCents: number }[];
   periodStatus: PeriodStatusView;
+  /** Only in a vof or maatschap. */
+  partnerCapital?: PartnerCapitalView;
 }
 
 /** Profit and loss, balance sheet per 31-12 and the VAT return per quarter of a year. */
@@ -1120,6 +1128,7 @@ export async function getYearOverview(ctx: Ctx, input: { year: number }): Promis
     const quarters = !belgian && (await loadVatPeriod(tx, ctx.administrationId)) !== 'none' ? [1, 2, 3, 4] : [];
     const vatLines = await loadLines(tx, ctx.administrationId, { vatDateFrom: y.from, vatDateTo: y.to, withRubric: true });
     const belgianLines = belgian ? withAccountCodes(vatLines, books) : [];
+    const partnerCapital = await loadPartnerCapital(tx, ctx.administrationId, year);
     return {
       year,
       administrationName: adm?.name ?? '',
@@ -1138,6 +1147,7 @@ export async function getYearOverview(ctx: Ctx, input: { year: number }): Promis
           }
         : {}),
       periodStatus: await loadPeriodStatus(tx, ctx, year),
+      ...(partnerCapital.partners.length > 0 ? { partnerCapital } : {}),
     };
   });
 }

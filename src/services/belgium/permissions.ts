@@ -1,0 +1,48 @@
+/**
+ * Who may do what in the Belgian part (docs/beslissingen-belgie.md BE45), with the same meaning as in
+ * ../permissions.ts, which adds these lines to its own. Used in the browser too: no imports from the server.
+ */
+export const BELGIAN_PERMISSIONS = {
+  // Drafts, uploading reports and receipts, reading documents again, writing down advice
+  'accrual.create_draft': 'preparer',
+  'accrual.delete_draft': 'preparer',
+  'currency.movement': 'preparer',
+  'currency.valuation': 'preparer',
+  'document_review.start': 'preparer',
+  'document_review.result': 'preparer',
+  'fixed_asset.create_depreciation_draft': 'preparer',
+  'fixed_asset.create_disposal_draft': 'preparer',
+  'payroll.save': 'preparer',
+  'pleo_receipt.attach': 'preparer',
+  'stripe_payout.create_drafts': 'preparer',
+  'tax_advice.save': 'preparer',
+  'vat_correction.create_draft': 'preparer',
+
+  // Booking, closing a VAT period
+  'accrual.post': 'bookkeeper',
+  'accrual.reverse': 'bookkeeper',
+  'vat_period.close': 'bookkeeper',
+  // The registers and what is filled in for the filings of a year
+  'annual_accounts.save': 'bookkeeper',
+  'car.assign_costs': 'bookkeeper',
+  'car.save': 'bookkeeper',
+  'car.set_benefit': 'bookkeeper',
+  'corporate_tax.save': 'bookkeeper',
+  'currency.create_account': 'bookkeeper',
+  'currency.statement': 'bookkeeper',
+  'fee_slips.accounts': 'bookkeeper',
+  'fee_slips.decide': 'bookkeeper',
+  'fee_slips.identity': 'bookkeeper',
+  'fee_slips.identity_delete': 'bookkeeper',
+  'filed_accounts.delete': 'bookkeeper',
+  'filed_accounts.import': 'bookkeeper',
+  'fixed_asset.create': 'bookkeeper',
+  'fixed_asset.delete': 'bookkeeper',
+  'payroll.explain': 'bookkeeper',
+  'payroll.no_wages': 'bookkeeper',
+
+  // Which part of the VAT on cars is deducted by default
+  'administration.set_car_vat': 'owner',
+} as const;
+
+export type BelgianAction = keyof typeof BELGIAN_PERMISSIONS;

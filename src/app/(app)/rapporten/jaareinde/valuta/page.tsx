@@ -56,7 +56,7 @@ function Account({ a, options }: { a: CurrencyYear['accounts'][number]; options:
         </Table>
       )}
       <details className="mt-3 text-sm"><summary className={SUMMARY}>Beweging toevoegen</summary>
-        <ActionForm action={createMovementAction} submit="Boeking klaarzetten" className={FORM}>
+        <ActionForm action={createMovementAction} needs="currency.movement" submit="Boeking klaarzetten" className={FORM}>
           <input type="hidden" name="accountId" value={a.id} />
           <div className={PAIR}>
             <Text id={a.id} name="date" label="Datum" type="date" /><Text id={a.id} name="description" label="Omschrijving" />
@@ -71,7 +71,7 @@ function Account({ a, options }: { a: CurrencyYear['accounts'][number]; options:
         </ActionForm>
       </details>
       <details className="mt-3 text-sm"><summary className={SUMMARY}>Saldo op het afschrift</summary>
-        <ActionForm action={setStatementAction} submit="Vergelijken" variant="outline" className={FORM}>
+        <ActionForm action={setStatementAction} needs="currency.statement" submit="Vergelijken" variant="outline" className={FORM}>
           <input type="hidden" name="accountId" value={a.id} />
           <div className={PAIR}><Text id={`${a.id}-s`} name="date" label="Datum" type="date" /><Text id={`${a.id}-s`} name="balance" label={`Saldo in ${a.currency}`} amount /></div>
         </ActionForm>
@@ -102,7 +102,7 @@ export default async function ValutaPage({ searchParams }: { searchParams: Promi
           {v.valuations.map((x) => (
             <div key={x.currency} className="mt-4 text-sm">
               {x.status === 'open' ? (
-                <ActionForm key={year} action={createValuationAction} submit={`${x.currency} waarderen`} variant="outline" className={FORM}><input type="hidden" name="year" value={year} /><input type="hidden" name="currency" value={x.currency} /><Rate id={`v-${x.currency}`} currency={x.currency} /></ActionForm>
+                <ActionForm key={year} action={createValuationAction} needs="currency.valuation" submit={`${x.currency} waarderen`} variant="outline" className={FORM}><input type="hidden" name="year" value={year} /><input type="hidden" name="currency" value={x.currency} /><Rate id={`v-${x.currency}`} currency={x.currency} /></ActionForm>
               ) : (
                 <p>{x.currency}: {(x.netCents ?? 0) < 0 ? 'verlies' : 'winst'} van <Money cents={Math.abs(x.netCents ?? 0)} /> aan {formatFxRateE6(x.rateE6!)} ({x.rateSource}). {x.status === 'draft' ? 'Nog een concept.' : 'Definitief.'}</p>
               )}
@@ -111,7 +111,7 @@ export default async function ValutaPage({ searchParams }: { searchParams: Promi
         </section>
       )}
       <details className="border-t border-rule py-5 text-sm" open={v.accounts.length === 0}><summary className="cursor-pointer text-lg">Rekening toevoegen</summary>
-        <ActionForm action={createAccountAction} submit="Toevoegen" testId="currency-form" className={FORM}>
+        <ActionForm action={createAccountAction} needs="currency.create_account" submit="Toevoegen" testId="currency-form" className={FORM}>
           <div className={PAIR}>
             <Text id="new" name="name" label="Naam" /><Text id="new" name="currency" label="Munt" hint="Drie letters, bijvoorbeeld USD." />
             <Field label="Soort" htmlFor="new-kind"><NativeSelect id="new-kind" name="kind" defaultValue="bank"><option value="bank">Bankrekening</option><option value="loan">Lening die je terugbetaalt</option></NativeSelect></Field>

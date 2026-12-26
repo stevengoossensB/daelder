@@ -10,7 +10,8 @@ const nextConfig: NextConfig = {
   // Development only: bottom left is where the account menu is.
   devIndicators: { position: 'bottom-right' },
   // Receipts and photos go through a server action (max 20 MB, see MAX_UPLOAD_BYTES).
-  experimental: { serverActions: { bodySizeLimit: '21mb' } },
+  // Updates come from Dependabot and the weekly audit, so `next dev` adds no upgrade block to AGENTS.md.
+  experimental: { serverActions: { bodySizeLimit: '21mb' }, agentUpgrade: false },
   serverExternalPackages: ['pg', 'playwright', 'playwright-core', 'sharp', 'heic-convert'],
 };
 

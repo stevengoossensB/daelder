@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { dateParam, numberParam, searchParam, uuidParam } from '@/lib/query-params';
-import { requireSessionCtx } from '@/lib/session';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getBookkeepingCountry } from '@/services/country';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
 import { getLegalFormProfile } from '@/services/legal-form';
@@ -28,7 +28,8 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
   const rekening = uuidParam(sp, 'rekening');
   const q = searchParam(sp);
   const cursor = numberParam(sp, 'cursor', 15);
-  const [{ items: accounts }, { words }, vatPeriod, country] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), getLegalFormProfile(ctx), getVatPeriod(ctx), getBookkeepingCountry(ctx)]);
+  const mayAccrue = (await getBookkeepingCountry(ctx)) === 'BE' && (await sessionCan('accrual.create_draft'));
+  const [{ items: accounts }, { words }, vatPeriod] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), getLegalFormProfile(ctx), getVatPeriod(ctx)]);
   const withVat = vatPeriod !== 'none';
   const sources = SOURCE_TYPES.filter((s) => withVat || s !== 'vat_return');
   const r = await searchJournalEntries(ctx, {
@@ -83,11 +84,12 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
               <div className="text-muted-foreground">
                 <SourceLink sourceType={e.sourceType} sourceId={e.salesInvoiceId ?? e.purchaseDocumentId ?? e.bankTransactionId} privatePayment={words.privatePayment} />
                 {e.reversedByEntryId && <span className="ml-2">(teruggedraaid)</span>}
-                {country === 'BE' && canSpread(e) && (
+                {mayAccrue && canSpread(e) && (
                   <Link className="ml-3 underline underline-offset-4" href={`/rapporten/jaareinde/overlopend/nieuw?boeking=${e.id}`}>
                     Over twee jaren verdelen
                   </Link>
                 )}
+                {e.createdByName && <span className="ml-2 text-xs">door {e.createdByName}</span>}
               </div>
             </div>
             <Table className="table-fixed">

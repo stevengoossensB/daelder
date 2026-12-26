@@ -3,9 +3,9 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { appPool } from './pools';
 import * as schema from './schema/public';
 import { withPlace } from './turns';
+import { type MembershipRole } from '@/services/permissions';
 import { type Tx } from './types';
 
-export type MembershipRole = 'owner' | 'viewer';
 
 export class NoMembershipError extends Error {
   constructor() {

@@ -70,7 +70,12 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   fee_beneficiaries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   // For both countries
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
+  // Phase 12: written by the functions of 0018_access.sql, which check who asks
+  invitations: READ_ONLY,
+  // Phase 14: the division of the result is fixed with its year closing
+  partners: NO_DELETE,
+  profit_distributions: APPEND_ONLY,
 };
 
 /** Tables that may never get UPDATE or DELETE for the app role, whatever the spec above says. */
-export const APPEND_ONLY_TABLES = ['journal_entries', 'journal_lines', 'audit_log', 'period_locks', 'documents', 'fiscal_year_closings', 'ledger_imports'] as const;
+export const APPEND_ONLY_TABLES = ['journal_entries', 'journal_lines', 'audit_log', 'period_locks', 'documents', 'fiscal_year_closings', 'ledger_imports', 'profit_distributions'] as const;

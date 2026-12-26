@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Money } from '@/components/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { type SearchParams, uuidParam } from '@/lib/query-params';
-import { requireSessionCtx } from '@/lib/session';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getBookkeepingCountry } from '@/services/country';
 import { listPurchaseDocuments } from '@/services/purchases';
 import { ExtractionBadge, PurchaseStatusBadge } from './status-badge';
@@ -20,10 +20,10 @@ export default async function InkoopPage({ searchParams }: { searchParams: Promi
   const cursor = uuidParam(await searchParams);
   const ctx = await requireSessionCtx();
   const [{ items, nextCursor }, country] = await Promise.all([listPurchaseDocuments(ctx, { cursor }), getBookkeepingCountry(ctx)]);
-  return (
+  const canUpload = await sessionCan('purchase_document.upload');  return (
     <div className="flex max-w-5xl flex-col gap-6">
-      <PageHeader title="Inkoop" description="Bonnen en inkoopfacturen. Upload een stuk, controleer het voorstel en boek." />
-      <UploadArea ubl={country === 'BE'} />
+      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een stuk, controleer het voorstel en boek.' : 'Bonnen en inkoopfacturen.'} />
+      {canUpload && <UploadArea ubl={country === 'BE'} />}
       <Table data-testid="purchase-list">
         <TableHeader>
           <TableRow className="max-md:flex max-md:justify-between">

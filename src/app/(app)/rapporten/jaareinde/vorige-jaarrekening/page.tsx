@@ -68,7 +68,7 @@ function Filing({ f }: { f: FiledAccountsView }) {
         </Table>
       </details>
       {o?.status !== 'posted' && (
-        <ActionForm action={deleteFilingAction} submit={o?.status === 'draft' ? 'Verwijderen, met het concept' : 'Verwijderen'} variant="outline"><input type="hidden" name="id" value={f.id} /></ActionForm>
+        <ActionForm action={deleteFilingAction} needs="filed_accounts.delete" submit={o?.status === 'draft' ? 'Verwijderen, met het concept' : 'Verwijderen'} variant="outline"><input type="hidden" name="id" value={f.id} /></ActionForm>
       )}
     </section>
   );
@@ -86,7 +86,7 @@ export default async function VorigeJaarrekeningPage() {
   return (
     <div className="max-w-4xl">
       <ReportHeader title="Vorige jaarrekening" description="Begin met de cijfers die vorig jaar bij de Nationale Bank zijn neergelegd." />
-      <ActionForm action={importFilingAction} submit="Inlezen" testId="filing-form" className="mb-8 flex max-w-2xl flex-col gap-5 border-t border-rule pt-5 text-sm">
+      <ActionForm action={importFilingAction} needs="filed_accounts.import" submit="Inlezen" testId="filing-form" className="mb-8 flex max-w-2xl flex-col gap-5 border-t border-rule pt-5 text-sm">
         <Field label="XBRL-bestand" htmlFor="filing-file" hint="Gratis te downloaden bij de Balanscentrale (consult.cbso.nbb.be), naast de pdf. Bestanden van voor april 2022 hebben een oude indeling en worden niet gelezen.">
           <Input id="filing-file" name="file" type="file" accept=".xbrl,.xml" />
         </Field>

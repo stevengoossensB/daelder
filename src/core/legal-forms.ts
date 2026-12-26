@@ -5,7 +5,7 @@ import { type BookkeepingCountry } from './countries';
  * and everything of its phase works. The others are listed so that people know before they start; the
  * database refuses them too (administrations_legal_form_check).
  */
-export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship', 'private_limited'] as const;
+export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship', 'partnership', 'private_limited'] as const;
 
 /**
  * In Belgium a company works too: it has its own equity accounts in the Belgian chart and keeps its

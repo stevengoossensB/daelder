@@ -35,6 +35,12 @@ reviewers: import files, long texts and many requests at the same time that kept
 memory, unlimited lookups of unknown MCP clients, connecting an app from an old session, and a consent screen that did not
 show which app was asking.
 
+Giving others access (roles, invitations, revoking) was reviewed the same way after 0.4.0, in eight rounds by a subagent that had
+not written it. Again nothing of high severity. What it rated medium was fixed and checked again: an export that held a working
+upload link of somebody else, an old session that worked again after a new invitation, somebody with an administration of
+their own on a shared installation who could claim another person's address before that person was invited, and an old browser
+tab that changed another administration than it showed.
+
 Known and still open, all rated low:
 
 - Any passkey counts, also one that does not ask for a PIN, fingerprint or face. Requiring that would lock out existing users.
@@ -42,6 +48,10 @@ Known and still open, all rated low:
 - About fifty addresses together can hold up MCP connections for as long as they keep sending requests.
 - An earlier registration link stays valid until it is used or expires, also after a newer one is made, and removing a passkey
   does not end the sessions it started. Revoke those under **Mijn toegang**.
+- Nobody checks that an address in an invitation belongs to whoever opens the link. Send the link to that person only.
+- An owner who invites an address can see from the link whether it has an account on that installation.
+- Restoring a backup also restores access that was revoked after it was made. Check **Mensen met toegang** after a restore.
+- A change that is already being saved when access is revoked is still completed.
 - There is no limit on storage. Exports are kept, and a zip is built in memory.
 - A large, malicious import can keep the other users of the same administration waiting for minutes. Other administrations go on.
 - Two users who work together, or several users who import large files at once, can make the others wait. One user cannot.

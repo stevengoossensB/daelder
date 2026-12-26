@@ -1,0 +1,155 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { authClient } from '@/lib/auth-client';
+import { openApp } from '@/lib/shown-administration';
+import { type MembershipRole, ROLE_DESCRIPTIONS, ROLE_NAMES } from '@/services/permissions';
+import { AUTH_TITLE, AuthColumn } from '../login/auth-column';
+import { acceptInvitationAction } from './actions';
+
+interface Props {
+  token: string;
+  /** register: no account yet; sign-in: has one; accept: signed in with this address; other: signed in as somebody else. */
+  mode: 'register' | 'sign-in' | 'accept' | 'other';
+  administrationName: string;
+  invitedBy: string | null;
+  email: string;
+  role: MembershipRole;
+  signedInAs: string | null;
+}
+
+const ENDS_SESSIONS = 'Bij het accepteren word je op al je andere apparaten uitgelogd.';
+
+export function InvitationFlow({ token, mode, administrationName, invitedBy, email, role, signedInAs }: Props) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The passkey is made and the link used up; only signing in is left.
+  const [registered, setRegistered] = useState(false);
+  // Accepting needs a sign-in of a moment ago; an older session confirms with the passkey first.
+  const [confirm, setConfirm] = useState(false);
+
+  async function run(fn: () => Promise<string | null>, failure: string) {
+    setPending(true);
+    setError(null);
+    try {
+      const problem = await fn();
+      if (problem === null) return;
+      setError(problem);
+    } catch {
+      setError(failure);
+    }
+    setPending(false);
+  }
+
+  async function signInAfterRegistering() {
+    const res = await authClient.signIn.passkey();
+    if (res.error) return 'Inloggen is niet gelukt. Probeer het opnieuw.';
+    openApp(router);
+    return null;
+  }
+
+  const register = () =>
+    run(async () => {
+      const res = await authClient.passkey.addPasskey({ context: token, name: 'Passkey' });
+      if (res.error) return 'Het aanmaken van de passkey is niet gelukt. Probeer het opnieuw of vraag een nieuwe link.';
+      setRegistered(true);
+      return signInAfterRegistering();
+    }, registered ? 'Inloggen is niet gelukt. Probeer het opnieuw.' : 'Het aanmaken van de passkey is niet gelukt. Probeer het opnieuw of vraag een nieuwe link.');
+
+  const signIn = () =>
+    run(async () => {
+      const res = await authClient.signIn.passkey();
+      if (res.error) return 'Inloggen met je passkey is niet gelukt. Probeer het opnieuw.';
+      // Stays on this link, which now shows the button to accept.
+      router.refresh();
+      setPending(false);
+      return null;
+    }, 'Inloggen met je passkey is niet gelukt. Probeer het opnieuw.');
+
+  async function acceptNow() {
+    const r = await acceptInvitationAction(token);
+    if (r.ok) {
+      openApp(router);
+      return null;
+    }
+    if (!r.details?.some((d) => d.code === 'recent_sign_in')) return r.error;
+    setConfirm(true);
+    setPending(false);
+    return null;
+  }
+
+  const accept = () => run(acceptNow, 'Accepteren is niet gelukt. Probeer het opnieuw.');
+
+  const confirmAndAccept = () =>
+    run(async () => {
+      const res = await authClient.signIn.passkey();
+      if (res.error) return 'Bevestigen is niet gelukt. Probeer het opnieuw.';
+      // With somebody else's passkey the page now says whom the invitation is for.
+      router.refresh();
+      return acceptNow();
+    }, 'Accepteren is niet gelukt. Probeer het opnieuw.');
+
+  const signOut = () =>
+    run(async () => {
+      await authClient.signOut();
+      router.refresh();
+      setPending(false);
+      return null;
+    }, 'Uitloggen is niet gelukt. Probeer het opnieuw.');
+
+  const action = (label: string, onClick: () => Promise<void>) => (
+    <Button key={label} size="lg" className="h-auto min-h-14 px-7 text-lg whitespace-normal" onClick={() => void onClick()} disabled={pending} autoFocus>
+      {pending ? 'Bezig...' : label}
+    </Button>
+  );
+
+  return (
+    <AuthColumn>
+      <h1 className={AUTH_TITLE}>Uitnodiging</h1>
+      <p className="mb-4 wrap-anywhere">
+        {invitedBy ?? 'De eigenaar'} nodigt je uit voor de administratie <strong>{administrationName}</strong>.
+      </p>
+      <p className="mb-7">
+        Je rol wordt <strong>{ROLE_NAMES[role]}</strong>. {ROLE_DESCRIPTIONS[role]}
+      </p>
+      {error && (
+        <Alert variant="destructive" role="alert" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {mode === 'register' && (
+        <>
+          <p className="mb-5 wrap-anywhere">
+            {registered ? 'Je passkey is aangemaakt. Log ermee in om de administratie te openen.' : `Maak een passkey aan om in te loggen als ${email}, met je vingerafdruk, gezicht of beveiligingssleutel. De passkey hoort bij dit adres (deze installatie van Daelder).`}
+          </p>
+          {registered ? action('Inloggen met passkey', () => run(signInAfterRegistering, 'Inloggen is niet gelukt. Probeer het opnieuw.')) : action('Passkey aanmaken', register)}
+        </>
+      )}
+      {mode === 'sign-in' && (
+        <>
+          <p className="mb-5 wrap-anywhere">Er is al een account voor {email}. Log in met je passkey om de uitnodiging te accepteren. {ENDS_SESSIONS}</p>
+          {action('Inloggen met passkey', signIn)}
+          <p className="mt-7 text-base leading-6 text-muted-foreground">Kun je niet inloggen? Vraag de beheerder van deze installatie om een nieuwe registratielink.</p>
+        </>
+      )}
+      {mode === 'accept' && (
+        <>
+          <p className="mb-5">{confirm ? 'Bevestig eerst met je passkey dat jij het bent. ' : ''}{ENDS_SESSIONS}</p>
+          {confirm ? action('Bevestig met je passkey', confirmAndAccept) : action('Uitnodiging accepteren', accept)}
+        </>
+      )}
+      {mode === 'other' && (
+        <>
+          <p className="mb-5 wrap-anywhere">
+            Je bent ingelogd als {signedInAs}, en deze uitnodiging is voor {email}. Log uit en ga met deze link verder.
+          </p>
+          {action('Uitloggen', signOut)}
+        </>
+      )}
+    </AuthColumn>
+  );
+}

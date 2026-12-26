@@ -1,13 +1,26 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { DrizzleQueryError, and, eq } from 'drizzle-orm';
 import { EntryDateError, FIRST_ENTRY_YEAR } from '@/core/journal';
 import { auditLog, idempotencyKeys } from '@/db/schema/public';
 import { NoMembershipError, withAdministration } from '@/db/tenant';
 import { BusyError } from '@/db/turns';
 import { type Tx } from '@/db/types';
-import { type Ctx, NOT_SET_UP, type ResolvedCtx, ServiceError } from './context';
+import { type Ctx, NOT_SET_UP, RECENT_SIGN_IN_NEEDED, type ResolvedCtx, ServiceError } from './context';
+import { type Action, can, refusal } from './permissions';
 
 const TRIGGER_MESSAGES: [RegExp, string][] = [
+  // Phase 14 (0019_partnerships.sql); before the generic patterns below.
+  [/profit shares of the partners add up to/, 'De winstpercentages van de vennoten zijn samen niet precies 100%.'],
+  [/partnership has two to nine partners/, 'Een vof of maatschap heeft 2 tot 9 vennoten.'],
+  [/Only a partnership has partners/, 'Alleen een vof of maatschap heeft vennoten.'],
+  [/A partner cannot be deleted|identity and position of a partner|A partner misses a ledger account/, 'Een vennoot en de rekeningen van een vennoot blijven bestaan.'],
+  [/belongs to a partner and cannot be deleted|The partner of account .* is fixed|ledger_accounts_partner_check/, 'Deze rekening hoort bij een vennoot en kan niet zo worden gewijzigd. Pas de vennoot aan bij Instellingen.'],
+  [/division of the result|part of the result for every partner/, 'De verdeling over de vennoten is niet precies het resultaat van het jaar.'],
+  // Phase 12 (0018_access.sql); before the generic patterns below.
+  [/last owner of an administration must stay/, 'Een administratie heeft altijd minstens één eigenaar. Maak eerst iemand anders eigenaar.'],
+  [/user already has access/, 'Deze persoon heeft al toegang tot de administratie.'],
+  [/user already has an account/, 'Er is al een account met dit e-mailadres. Log in om de uitnodiging te accepteren.'],
+  [/invitation is not valid any more/, 'Deze uitnodiging is ongeldig, verlopen of al gebruikt.'],
   // Phase 10 (0016_no_vat_return.sql); before the generic patterns below.
   [/files no VAT returns/, 'Deze administratie doet geen btw-aangifte: een boeking kan geen btw-rubriek hebben en niet op een btw-rekening staan, en er zijn geen btw-kwartalen. Btw hoort bij de kosten.'],
   [/choice for VAT returns of administration .* is fixed/, 'Er is al geboekt of een btw-kwartaal afgesloten, dus de keuze voor wel of geen btw-aangifte ligt vast.'],
@@ -51,6 +64,13 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/ledger account of a bank account must be|IBAN and ledger account of a bank account/, 'De grootboekrekening of het IBAN van deze bankrekening kan zo niet worden ingesteld.'],
 ];
 
+/** Refusals of the functions of 0018_access.sql. Other missing privileges are a fault of the app, not of the user. */
+const REFUSED: [RegExp, string][] = [
+  [/Only an owner who is signed in can change access/, 'Alleen een eigenaar mag dit wijzigen.'],
+  [/needs a recent sign-in/, RECENT_SIGN_IN_NEEDED],
+  [/invitation is for somebody else/, 'Deze uitnodiging is voor iemand anders.'],
+];
+
 /** Maps Postgres constraint errors to service errors with a Dutch message; other errors pass through. */
 export function mapDbError(e: unknown): unknown {
   if (e instanceof EntryDateError) {
@@ -64,16 +84,20 @@ export function mapDbError(e: unknown): unknown {
     const inUse = /still referenced|update or delete/.test(detail);
     return new ServiceError('validation', inUse ? 'Dit item is nog in gebruik en kan niet worden verwijderd.' : 'Een verwijzing bestaat niet in deze administratie.', detail);
   }
+  if (code === '42501') {
+    const known = REFUSED.find(([re]) => re.test(detail));
+    if (known) return new ServiceError('forbidden', known[1], known[1] === RECENT_SIGN_IN_NEEDED ? [{ code: 'recent_sign_in', message: known[1] }] : undefined);
+  }
   if (code === '40P01' || code === '40001') return new ServiceError('conflict', 'Er liep tegelijk een andere wijziging. Probeer het opnieuw.', detail);
   if (code === '23505') return new ServiceError('conflict', 'Bestaat al.', detail);
   if (code === '23514' || code === '23P01' || code === '23001' || code === '23502') {
     const known = TRIGGER_MESSAGES.find(([re]) => re.test(detail));
     return new ServiceError('validation', known?.[1] ?? 'Ongeldige waarde.', detail);
   }
+  // Drizzle puts the values of the query in its message, among them the token of a session (members.ts).
+  if (e instanceof DrizzleQueryError) return new Error(`Database query failed: ${detail}`, { cause: err });
   return e;
 }
-
-const NOT_OWNER = 'Alleen een eigenaar mag wijzigen.';
 
 async function inTenant<T>(ctx: Ctx, fn: (tx: Tx, rctx: ResolvedCtx) => Promise<T>): Promise<T> {
   try {
@@ -106,13 +130,13 @@ export interface MutationResult<T> {
 }
 
 /**
- * A mutating use-case: owner role required, idempotency key honoured, and an audit row written in
+ * A mutating use-case: the role must allow the action (permissions.ts), idempotency key honoured, and an audit row written in
  * the same transaction.
  */
 export function mutate<T>(
   ctx: Ctx,
   opts: {
-    action: string;
+    action: Action;
     entityType: string;
     input: unknown;
     idempotencyKey?: string;
@@ -122,7 +146,7 @@ export function mutate<T>(
   fn: (tx: Tx, rctx: ResolvedCtx) => Promise<MutationResult<T>>,
 ): Promise<T> {
   return inTenant(ctx, async (tx, rctx) => {
-    if (rctx.role !== 'owner') throw new ServiceError('forbidden', NOT_OWNER);
+    if (!can(rctx.role, opts.action)) throw new ServiceError('forbidden', refusal(opts.action));
     const requestHash = createHash('sha256').update(stableStringify(opts.input)).digest('hex');
     if (opts.idempotencyKey) {
       const [prev] = await tx
@@ -165,10 +189,10 @@ export function mutate<T>(
   });
 }
 
-/** For work that costs time or money before `mutate` starts: refuses somebody who may not change anything. */
-export function requireOwner(ctx: Ctx): Promise<void> {
+/** For work that costs time or money before `mutate` starts: refuses somebody who may not do this action. */
+export function requirePermission(ctx: Ctx, action: Action): Promise<void> {
   return inTenant(ctx, async (_tx, rctx) => {
-    if (rctx.role !== 'owner') throw new ServiceError('forbidden', NOT_OWNER);
+    if (!can(rctx.role, action)) throw new ServiceError('forbidden', refusal(action));
   });
 }
 

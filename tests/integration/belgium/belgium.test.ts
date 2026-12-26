@@ -12,6 +12,7 @@ import { listVatCodes } from '../../../src/services/vat-codes';
 import { isDutchRubric } from '../../../src/core/vat';
 import { listLedgerAccounts } from '../../../src/services/ledger-accounts';
 import { getBelgianVatReport, getClientListing } from '../../../src/services/belgium/reports';
+import { listPartners } from '../../../src/services/partners';
 import { reopenPeriod } from '../../../src/services/reopen';
 import { getDashboard, getPeriodStatus, getVatReport } from '../../../src/services/reports';
 import { createCreditNoteDraft, finalizeSalesInvoice } from '../../../src/services/sales-invoices';
@@ -204,6 +205,17 @@ describe('two countries next to each other (BE1)', () => {
     await completeBelgianSeller(S.ctx);
     await finalInvoice(S.ctx, (await belgianCustomer(S.ctx)).id, { invoiceDate: '2025-01-10' });
     await expect(asOwner(`update administrations set bookkeeping_country = 'NL', legal_form = 'sole_proprietorship' where id = $1`, [S.administrationId])).rejects.toThrow(/legal form of administration .* is fixed/);
+  });
+
+  it('partners are only for the Netherlands, also after another choice of country (BE46)', async () => {
+    const partners = [{ name: 'Vennoot Een', profitSharePpm: 500_000 }, { name: 'Vennoot Twee', profitSharePpm: 500_000 }];
+    const B = await createBelgianTenant('Samen in België');
+    await expect(completeOnboarding(B.ctx, { legalForm: 'partnership', partners })).rejects.toEqual(expect.objectContaining({ code: 'validation' }));
+    await expect(completeOnboarding(B.ctx, { legalForm: 'company', partners })).rejects.toThrow(/Alleen een vof of maatschap/);
+    await completeOnboarding(B.ctx, { country: 'NL', legalForm: 'partnership', partners });
+    expect(await getAdministration(B.ctx)).toMatchObject({ bookkeepingCountry: 'NL', legalForm: 'partnership' });
+    expect((await listPartners(B.ctx)).items.map((p) => p.name)).toEqual(['Vennoot Een', 'Vennoot Twee']);
+    expect((await listLedgerAccounts(B.ctx)).items.filter((x) => x.name.includes('Vennoot Een')).length).toBeGreaterThan(1);
   });
 
   it('what is only for one country is refused for the other', async () => {

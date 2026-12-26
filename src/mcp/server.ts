@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { type LegalFormWords } from '@/core/legal-form-profiles';
+import { type LegalFormProfile } from '@/core/legal-form-profiles';
 import { administrationSchema, getAdministration } from '@/services/administration';
 import { type Ctx, ServiceError } from '@/services/context';
 import { ledgerAccountSchema, listLedgerAccounts } from '@/services/ledger-accounts';
@@ -8,6 +8,7 @@ import { listVatCodes, vatCodeSchema } from '@/services/vat-codes';
 import { registerBelgiumTools } from './belgium-tools';
 import { registerYearEndTools } from './year-end-tools';
 import { registerBankTools } from './bank-tools';
+import { registerPartnerTools } from './partner-tools';
 import { registerPurchaseTools } from './purchase-tools';
 import { registerManualEntryTools } from './manual-entry-tools';
 import { registerResultAppropriationTools } from './result-appropriation-tools';
@@ -43,8 +44,11 @@ export async function run<T extends object>(fn: () => Promise<T>) {
   }
 }
 
-/** `words` are those of the legal form of the administration: the descriptions of the tools use them. */
-export function createMcpServer(ctx: Ctx, words: LegalFormWords): McpServer {
+/**
+ * `words` are those of the legal form of the administration: the descriptions of the tools use them. With partners
+ * (a vof or maatschap) a private booking also asks for `partner_id`; elsewhere the tools do not know the field.
+ */
+export function createMcpServer(ctx: Ctx, { words, hasPartners }: Pick<LegalFormProfile, 'words' | 'hasPartners'>): McpServer {
   const server = new McpServer({ name: 'daelder', version: '0.4.0' });
 
   server.registerTool(
@@ -84,13 +88,14 @@ export function createMcpServer(ctx: Ctx, words: LegalFormWords): McpServer {
   );
 
   registerSalesTools(server, ctx);
-  registerPurchaseTools(server, ctx, words);
-  registerBankTools(server, ctx, words);
+  registerPurchaseTools(server, ctx, words, hasPartners);
+  registerBankTools(server, ctx, words, hasPartners);
   registerReportTools(server, ctx, words);
   registerManualEntryTools(server, ctx);
   registerResultAppropriationTools(server, ctx);
   registerBelgiumTools(server, ctx);
   registerYearEndTools(server, ctx);
+  registerPartnerTools(server, ctx);
 
   return server;
 }

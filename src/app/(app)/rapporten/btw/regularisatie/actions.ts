@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { MoneyError, parseEuro } from '@/core/money';
 import { type ActionResult, runAction } from '@/lib/action';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { createVatCorrectionDraft } from '@/services/belgium/vat-corrections';
 import { ServiceError } from '@/services/context';
 
@@ -25,7 +25,7 @@ function cents(value: string): number {
 }
 
 export async function createCorrectionAction(form: FormData): Promise<ActionResult<{ id: string }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     const grid = text(form, 'grid');
     if (grid !== '61' && grid !== '62') throw new ServiceError('validation', 'Kies in wiens voordeel de correctie is.');

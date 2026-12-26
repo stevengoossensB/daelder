@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { formatEuro, parseEuro } from '@/core/money';
 import { type ActionResult, type ErrorDetail, runAction } from '@/lib/action';
 import { parseFxRateE6 } from '@/lib/fx-rate';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import {
   DuplicatePurchaseError,
@@ -55,7 +55,7 @@ export interface SavedInfo {
 export type SaveResult = { ok: true; data: SavedInfo } | { ok: false; error: string; details?: ErrorDetail[]; saved?: SavedInfo; duplicates?: PurchaseDocument['warnings'] };
 
 export async function uploadDocument(formData: FormData): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const file = formData.get('file');
     if (!(file instanceof File) || file.size === 0) throw new ServiceError('validation', 'Kies een bestand om te uploaden.');
@@ -122,7 +122,7 @@ function toUpdate(id: string, v: PurchaseDraftValues, withVat: boolean) {
 }
 
 export async function saveDraft(id: string, v: PurchaseDraftValues): Promise<SaveResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const doc = await updatePurchaseDocumentDraft(ctx, toUpdate(id, v, (await getVatPeriod(ctx)) !== 'none'));
     return { contactId: doc.contactId, contactName: doc.contactName };
@@ -136,7 +136,7 @@ export async function saveDraft(id: string, v: PurchaseDraftValues): Promise<Sav
  * proposes the lines again; those come back so the form can show them (null: lines unchanged).
  */
 export async function chooseSupplier(id: string, contactId: string): Promise<ActionResult<{ lines: PurchaseLineValues[] | null }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const before = await getPurchaseDocument(ctx, id);
     const after = await updatePurchaseDocumentDraft(ctx, { id, contactId: contactId || null });
@@ -164,7 +164,7 @@ export async function chooseSupplier(id: string, contactId: string): Promise<Act
 export async function saveAndBook(id: string, v: PurchaseDraftValues, confirmDuplicate = false): Promise<SaveResult> {
   const saved = await saveDraft(id, v);
   if (!saved.ok) return saved;
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   let duplicates: PurchaseDocument['warnings'] | undefined;
   const result = await runAction(async () => {
     await bookPurchaseDocument(ctx, { id, confirmDuplicate }).catch((e: unknown) => {
@@ -182,7 +182,7 @@ export async function saveAndBook(id: string, v: PurchaseDraftValues, confirmDup
 }
 
 export async function deleteDraft(id: string): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     await deletePurchaseDocumentDraft(ctx, { id });
     return undefined;
@@ -195,7 +195,7 @@ export async function deleteDraft(id: string): Promise<ActionResult> {
 }
 
 export async function retryExtraction(id: string): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     await extractPurchaseDocument(ctx, { id });
     return undefined;
@@ -204,10 +204,10 @@ export async function retryExtraction(id: string): Promise<ActionResult> {
   return result;
 }
 
-export async function privatePayment(id: string): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+export async function privatePayment(id: string, partnerId?: string): Promise<ActionResult> {
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
-    await registerPrivatePayment(ctx, { id });
+    await registerPrivatePayment(ctx, { id, ...(partnerId ? { partnerId } : {}) });
     return undefined;
   });
   if (result.ok) {
@@ -218,7 +218,7 @@ export async function privatePayment(id: string): Promise<ActionResult> {
 }
 
 export async function undoPrivatePayment(id: string, date: string): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     if (!date) throw new ServiceError('validation', 'Vul de datum van de tegenboeking in.');
     await reversePrivatePayment(ctx, { id, date });
@@ -233,7 +233,7 @@ export async function undoPrivatePayment(id: string, date: string): Promise<Acti
 }
 
 export async function reverseDocument(id: string, date: string): Promise<ActionResult<{ id: string }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     if (!date) throw new ServiceError('validation', 'Vul de datum van de tegenboeking in.');
     const draft = await reversePurchaseDocument(ctx, { id, date });

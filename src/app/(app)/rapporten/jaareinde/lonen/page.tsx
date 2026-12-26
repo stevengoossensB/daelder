@@ -36,7 +36,7 @@ function Comparison({ v, keys, paid }: { v: PayrollYear; keys: readonly string[]
                 {r.differenceCents !== 0 && (
                   <details className="text-sm">
                     <summary className="cursor-pointer underline underline-offset-4">{r.explanation ? 'Uitleg wijzigen' : 'Verschil uitleggen'}</summary>
-                    <ActionForm action={explainAction} submit="Bewaren" variant="outline" keepValues className="mt-3 flex max-w-xl flex-col gap-4">
+                    <ActionForm action={explainAction} needs="payroll.explain" submit="Bewaren" variant="outline" keepValues className="mt-3 flex max-w-xl flex-col gap-4">
                       <input type="hidden" name="year" value={v.year} /><input type="hidden" name="key" value={r.key} /><input type="hidden" name="difference" value={r.differenceCents} />
                       <Field label="Wie legt dit uit" htmlFor={`name-${r.key}`}><Input id={`name-${r.key}`} name="name" maxLength={200} defaultValue={r.explanation?.name ?? ''} /></Field>
                       <Field label="Uitleg" htmlFor={`text-${r.key}`}><Input id={`text-${r.key}`} name="text" maxLength={1000} defaultValue={r.explanation?.text ?? ''} /></Field>
@@ -76,7 +76,7 @@ export default async function LonenPage({ searchParams }: { searchParams: Promis
       )}
       {!v.noWages && (
         <details className="my-6 border-t border-rule pt-4" open={v.statements.length === 0}><summary className="cursor-pointer text-lg">Totalen invullen</summary>
-          <ActionForm key={year} action={savePayrollAction} submit="Boeking klaarzetten" testId="payroll-form" className="mt-4 flex max-w-2xl flex-col gap-5 text-sm">
+          <ActionForm key={year} action={savePayrollAction} needs="payroll.save" submit="Boeking klaarzetten" testId="payroll-form" className="mt-4 flex max-w-2xl flex-col gap-5 text-sm">
             <input type="hidden" name="year" value={year} />
             <Field label="Periode" htmlFor="payroll-month" hint="Per maand of in één keer voor het hele jaar, niet allebei."><NativeSelect id="payroll-month" name="month" defaultValue=""><option value="">Heel {year}</option>{MONTHS.map((m, i) => <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>)}</NativeSelect></Field>
             <div className="grid gap-5 @2xl/main:grid-cols-2">{FIELDS.map(([name, label, hint]) => <Field key={name} label={label} htmlFor={`payroll-${name}`} hint={hint}><Input id={`payroll-${name}`} name={name} inputMode="decimal" className="max-w-56 text-right" /></Field>)}</div>
@@ -84,7 +84,7 @@ export default async function LonenPage({ searchParams }: { searchParams: Promis
         </details>
       )}
       {v.statements.length === 0 && (
-        <ActionForm key={String(v.noWages)} action={setNoWagesAction} submit={v.noWages ? `Er waren toch lonen in ${year}` : `Geen lonen in ${year}`} variant="outline" className="mb-6">
+        <ActionForm key={String(v.noWages)} action={setNoWagesAction} needs="payroll.no_wages" submit={v.noWages ? `Er waren toch lonen in ${year}` : `Geen lonen in ${year}`} variant="outline" className="mb-6">
           <input type="hidden" name="year" value={year} /><input type="hidden" name="noWages" value={v.noWages ? 'no' : 'yes'} />
         </ActionForm>
       )}

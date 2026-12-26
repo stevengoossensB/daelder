@@ -248,7 +248,8 @@ describe('somebody who may only look', () => {
     await expect(uploadLedgerFile(ctx, { filename: 'x.xaf', bytes })).rejects.toMatchObject(forbidden);
     await expect(uploadPurchaseDocument(ctx, { filename: 'x.pdf', bytes: pdf() })).rejects.toMatchObject(forbidden);
     await expect(extractPurchaseDocument(ctx, { id: randomUUID() })).rejects.toMatchObject(forbidden);
-    await expect(requestExport(ctx, { kind: 'documents_zip' })).rejects.toMatchObject(forbidden);
+    // Exporting is looking: every role may, since phase 12.
+    await expect(requestExport(ctx, { kind: 'documents_zip' })).resolves.toMatchObject({ exportKind: 'documents_zip' });
     expect(paid).toBe(0);
   });
 

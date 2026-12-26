@@ -13,7 +13,7 @@ import { requireCountry } from '../country';
 import { type Ctx, ServiceError } from '../context';
 import { readDocument } from '../documents';
 import { getLegalFormProfile } from '../legal-form';
-import { mutate, parseInput, read } from '../run';
+import { mutate, parseInput, read, requirePermission } from '../run';
 
 /**
  * A second reading of a random sample of booked purchase documents (docs/beslissingen-belgie.md BE43). It uses the
@@ -156,6 +156,7 @@ export const startDocumentReviewInput = z.object({ year: yearInput.shape.year, s
 
 export async function startDocumentReview(ctx: Ctx, input: z.input<typeof startDocumentReviewInput>): Promise<DocumentReviews> {
   const { year, sampleSize, idempotencyKey } = parseInput(startDocumentReviewInput, input);
+  await requirePermission(ctx, 'document_review.start');
   if (!extractionConfigured()) throw new ServiceError('validation', NO_KEY);
   const extractor = getReviewExtractor((await getLegalFormProfile(ctx)).words.buyer);
   let fresh = false;

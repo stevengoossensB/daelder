@@ -44,7 +44,7 @@ export default async function SteekproefPage({ searchParams }: { searchParams: P
       ) : v.universeSize === 0 ? (
         <p className="border-t border-rule py-5 text-sm">Er zijn in {year} geen geboekte inkoopstukken met een pdf of foto.</p>
       ) : (
-        <ActionForm key={year} action={startReviewAction} submit="Steekproef starten" testId="review-form" className="flex max-w-2xl flex-col gap-5 border-t border-rule py-5 text-sm">
+        <ActionForm key={year} action={startReviewAction} needs="document_review.start" submit="Steekproef starten" testId="review-form" className="flex max-w-2xl flex-col gap-5 border-t border-rule py-5 text-sm">
           <input type="hidden" name="year" value={year} />
           <p>Geboekte stukken met een pdf of foto: {v.universeSize}. Het model is {v.model}. De gekozen bestanden gaan opnieuw naar de AI-aanbieder, en dat kost geld bij die aanbieder.</p>
           <Field label="Aantal stukken" htmlFor="review-size" hint="De kosten zijn een schatting op basis van eerdere stukken. Het kan een minuut of langer duren.">

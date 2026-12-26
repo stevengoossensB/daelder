@@ -4,13 +4,13 @@ import type { FormOutcome } from '@/components/action-form';
 import type { PayrollKey } from '@/core/belgium/payroll';
 import { type ActionResult, runAction } from '@/lib/action';
 import { optionalCents, required, text } from '@/lib/form-values';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { explainPayrollDifference, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 
 type Result = Promise<ActionResult<FormOutcome>>;
 
 export async function savePayrollAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const cents = (name: string, label: string) => optionalCents(form, name, label) ?? 0;
     const month = text(form, 'month');
@@ -29,7 +29,7 @@ export async function savePayrollAction(form: FormData): Result {
 }
 
 export async function setNoWagesAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await setNoWages(ctx, { year: Number(text(form, 'year')), noWages: text(form, 'noWages') === 'yes' });
     return { message: 'Bewaard.' };
@@ -37,7 +37,7 @@ export async function setNoWagesAction(form: FormData): Result {
 }
 
 export async function explainAction(form: FormData): Result {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     await explainPayrollDifference(ctx, {
       year: Number(text(form, 'year')),

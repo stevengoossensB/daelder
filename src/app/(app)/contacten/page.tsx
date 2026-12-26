@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { type SearchParams, param, searchParam, uuidParam } from '@/lib/query-params';
-import { requireSessionCtx } from '@/lib/session';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { listContacts } from '@/services/contacts';
 
 export const metadata: Metadata = { title: 'Contacten' };
@@ -21,7 +21,7 @@ export default async function ContactenPage({ searchParams }: { searchParams: Pr
   const next = new URLSearchParams({ ...(q ? { q } : {}), ...(archief ? { archief: '1' } : {}), ...(nextCursor ? { cursor: nextCursor } : {}) });
   return (
     <div className="flex max-w-5xl flex-col">
-      <PageHeader title="Contacten" description="Klanten en leveranciers." actions={<Button nativeButton={false} render={<Link href="/contacten/nieuw" />}>Nieuw contact</Button>} />
+      <PageHeader title="Contacten" description="Klanten en leveranciers." actions={(await sessionCan('contact.create')) && <Button nativeButton={false} render={<Link href="/contacten/nieuw" />}>Nieuw contact</Button>} />
       <form key={`${q ?? ''}|${archief}`} className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3" action="/contacten">
         <div className="flex w-72 max-w-full flex-col gap-1.5">
           <Label htmlFor="q">Zoeken</Label>

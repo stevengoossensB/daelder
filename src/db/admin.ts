@@ -85,6 +85,17 @@ const FORMER_BELGIAN = new Map([
   ['2c9a5b5017f504727ee06dab50ceae1cd5337436b703bb88a7a099a2dc7fcc31', '0016_belgian_bank_files'],
 ]);
 
+/** Runs a file of the Belgian folder that is not a migration of its own: it goes with every update that needs it. */
+async function runFile(client: pg.Client, folder: string, name: string): Promise<void> {
+  for (const statement of (await readFile(path.join(folder, name), 'utf8')).split('--> statement-breakpoint')) await client.query(statement);
+}
+
+/** Whether there are administrations with a legal form and VAT period; a database from before 0016 has none to park. */
+async function hasLegalForms(client: pg.Client): Promise<boolean> {
+  const r = await client.query(`select 1 from information_schema.columns where table_schema = 'public' and table_name = 'administrations' and column_name in ('legal_form', 'vat_period')`);
+  return r.rowCount === 2;
+}
+
 type MigrationsTable = '__drizzle_migrations' | '__belgium_migrations';
 
 async function runSeries(client: pg.Client, table: MigrationsTable, folder: string): Promise<void> {
@@ -99,6 +110,7 @@ async function runSeries(client: pg.Client, table: MigrationsTable, folder: stri
 
 /** Runs what is pending, all in one transaction: when one migration fails, the database stays as it was. */
 export async function runMigrations(ownerUrl: string, migrationsFolder = MIGRATIONS_FOLDER): Promise<void> {
+  const pending = (await pendingMigrations(ownerUrl, migrationsFolder)) !== null;
   const client = new pg.Client({ connectionString: ownerUrl });
   await client.connect();
   try {
@@ -107,10 +119,14 @@ export async function runMigrations(ownerUrl: string, migrationsFolder = MIGRATI
     const belgium = belgianFolder(migrationsFolder);
     if (belgium && (await client.query(`select 1 where to_regclass('drizzle.__drizzle_migrations') is not null`)).rowCount) {
       const former = await client.query('delete from drizzle.__drizzle_migrations where hash = any($1)', [[...FORMER_BELGIAN.keys()]]);
-      if (former.rowCount) for (const statement of (await readFile(path.join(belgium, 'before.sql'), 'utf8')).split('--> statement-breakpoint')) await client.query(statement);
+      if (former.rowCount) await runFile(client, belgium, 'before.sql');
     }
+    // The checks of one series do not know every value of the other (BE46).
+    const park = belgium !== null && pending && (await hasLegalForms(client));
+    if (park) await runFile(client, belgium, 'park.sql');
     await runSeries(client, '__drizzle_migrations', migrationsFolder);
     if (belgium) await runSeries(client, '__belgium_migrations', belgium);
+    if (park) await runFile(client, belgium, 'restore.sql');
     await client.query('commit');
   } finally {
     // Without a commit this rolls everything back.

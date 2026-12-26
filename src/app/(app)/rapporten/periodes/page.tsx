@@ -2,15 +2,18 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { appropriatesResult } from '@/core/legal-form-profiles';
-import { requireSessionCtx } from '@/lib/session';
+import { formatSharePercentage } from '@/core/partners';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getAdministration } from '@/services/administration';
 import { type ClosingBlockers, getVatQuarter, listFiscalYearClosings } from '@/services/closing';
 import { getLegalFormProfile } from '@/services/legal-form';
+import { getPartnerCapital } from '@/services/partners';
 import { getPeriodStatus } from '@/services/reports';
 import { getVatPeriod } from '@/services/vat-period';
 import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, parseYear, qs } from '../shared';
 import { BelgianPeriods } from './belgian-periods';
 import { CloseQuarterButton, CloseYearButton, SetFiledOnButton } from './close-buttons';
+import { CloseYearDivision } from './close-year-division';
 import { Reopenings } from './reopenings';
 
 export const metadata: Metadata = { title: 'Periodes' };
@@ -109,6 +112,14 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
   const allVatLocked = status.quarters.every((q) => q.vatLocked);
+  // What a vof or maatschap divides when the year is closed, with the proposal on percentage.
+  const division = profile.hasPartners && !status.yearClosed ? await getPartnerCapital(ctx, { year }) : null;
+  const [canCloseQuarter, canCloseYear, canSetFiledOn, canAppropriate] = await Promise.all([
+    sessionCan('vat_quarter.close'),
+    sessionCan('fiscal_year.close'),
+    sessionCan('vat_return.set_filed_on'),
+    sessionCan('result_appropriation.create_draft'),
+  ]);
 
   return (
     <div className="max-w-5xl">
@@ -154,17 +165,17 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
                     {d.filedOn ? `; aangifte gedaan op ${formatDateNl(d.filedOn)}` : ''}.
                   </p>
                 )}
-                {d.closed && !d.filedOn && d.vatReturnId && <SetFiledOnButton vatReturnId={d.vatReturnId} quarter={q.quarter} />}
+                {d.closed && !d.filedOn && d.vatReturnId && canSetFiledOn && <SetFiledOnButton vatReturnId={d.vatReturnId} quarter={q.quarter} />}
                 {!d.closed && !q.vatLocked && (
                   <>
                     <p className="text-sm text-muted-foreground">Uiterste aangiftedatum: {formatDateNl(q.returnDueDate)}.</p>
                     {d.blockers && <Blockers b={d.blockers} year={year} quarter={q.quarter} />}
-                    <CloseQuarterButton
+                    {canCloseQuarter && <CloseQuarterButton
                       year={year}
                       quarter={q.quarter}
                       canClose={d.canClose}
                       payableLabel={`${(d.payableCents ?? 0) < 0 ? 'terug te vragen' : 'te betalen'}: ${new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(Math.abs(d.payableCents ?? 0) / 100)}`}
-                    />
+                    />}
                   </>
                 )}
                 <Reopenings items={status.reopenings.filter((r) => r.quarter === q.quarter)} />
@@ -189,15 +200,41 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
             {!appropriates && <>; {words.privateInline}: <Money cents={yearClosing.privateCents} /></>}.
           </p>
         )}
+        {yearClosing?.distribution && (
+          <div className="flex flex-col gap-1 text-sm" data-testid="year-distribution">
+            <h3 className="font-semibold">Verdeling van het resultaat</h3>
+            <dl>
+              {yearClosing.distribution.map((d) => (
+                <div key={d.partnerId} className="grid grid-cols-[1fr_auto] gap-x-4 border-b py-1">
+                  <dt className="min-w-0 wrap-anywhere">
+                    {d.name} <span className="text-muted-foreground">({formatSharePercentage(d.profitSharePpm)}%)</span>
+                  </dt>
+                  <dd className="text-right"><Money cents={d.amountCents} /></dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
         {appropriates && status.yearClosed && (
           <Link className="inline-flex min-h-10 items-center self-start font-semibold underline underline-offset-4" href={`/rapporten/resultaatbestemming${qs({ jaar: year })}`}>
-            Resultaat bestemmen
+            {canAppropriate ? 'Resultaat bestemmen' : 'Resultaatbestemming bekijken'}
           </Link>
         )}
         {!status.yearClosed && (
           <>
             {!allVatLocked && <p className="text-sm text-muted-foreground">Het jaar sluit pas als alle kwartalen vanaf de start van de boekhouding zijn afgesloten.</p>}
-            <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />
+            {canCloseYear &&
+              (division ? (
+                <CloseYearDivision
+                  key={year}
+                  year={year}
+                  explanation={words.closingExplanation}
+                  resultCents={division.undividedResultCents}
+                  partners={division.partners.map((p) => ({ id: p.partnerId, name: p.name, percentage: p.profitSharePercentage, proposedCents: p.proposedShareCents ?? 0 }))}
+                />
+              ) : (
+                <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />
+              ))}
           </>
         )}
         <Reopenings items={status.reopenings.filter((r) => r.kind === 'year')} />

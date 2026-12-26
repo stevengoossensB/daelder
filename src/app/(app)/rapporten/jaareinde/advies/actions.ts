@@ -3,12 +3,12 @@
 import type { FormOutcome } from '@/components/action-form';
 import { type ActionResult, runAction } from '@/lib/action';
 import { required, requiredCents, text } from '@/lib/form-values';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { saveTaxAdvice } from '@/services/belgium/tax-advice';
 import { ServiceError } from '@/services/context';
 
 export async function saveAdviceAction(form: FormData): Promise<ActionResult<FormOutcome>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(async () => {
     const recommendations = form.getAll('row').flatMap((row) => {
       const field = (name: string) => `${name}.${String(row)}`;

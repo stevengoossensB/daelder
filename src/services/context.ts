@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { MembershipRole } from '@/db/tenant';
+import type { MembershipRole } from './permissions';
 
 /** Who is acting, for which administration and through which channel. */
 export interface Ctx {
@@ -34,3 +34,6 @@ export const notFound = (what: string) => new ServiceError('not_found', `${what}
 
 /** Booking before the onboarding: the equity accounts come with the legal form (PLAN.md fase 9). */
 export const NOT_SET_UP = 'Deze administratie is nog niet ingericht. Open de app, kies de rechtsvorm en rond de inrichting af; daarna kun je boeken.';
+
+/** Some changes ask for the passkey again: a session that was left open or stolen is not enough. */
+export const RECENT_SIGN_IN_NEEDED = 'Bevestig eerst met je passkey dat jij het bent.';

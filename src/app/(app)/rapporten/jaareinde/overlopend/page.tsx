@@ -48,9 +48,9 @@ export default async function OverlopendPage({ searchParams }: { searchParams: P
             <Link className="underline underline-offset-4" href={`/memoriaal/${a.secondManualEntryId}`}>Boeking 1 januari {a.year + 1}</Link>
           </p>
           <div className="flex flex-wrap gap-3">
-            {a.status === 'draft' && !a.sourceReversed && <ActionForm action={postAccrualAction} submit="Beide definitief maken" testId="accrual-post"><input type="hidden" name="id" value={a.id} /></ActionForm>}
-            {a.status === 'draft' && <ActionForm action={deleteAccrualAction} submit="Concept verwijderen" variant="outline"><input type="hidden" name="id" value={a.id} /></ActionForm>}
-            {a.status === 'posted' && <ActionForm action={reverseAccrualAction} submit="Beide tegenboeken" variant="outline" testId="accrual-reverse"><input type="hidden" name="id" value={a.id} /></ActionForm>}
+            {a.status === 'draft' && !a.sourceReversed && <ActionForm action={postAccrualAction} needs="accrual.post" submit="Beide definitief maken" testId="accrual-post"><input type="hidden" name="id" value={a.id} /></ActionForm>}
+            {a.status === 'draft' && <ActionForm action={deleteAccrualAction} needs="accrual.delete_draft" submit="Concept verwijderen" variant="outline"><input type="hidden" name="id" value={a.id} /></ActionForm>}
+            {a.status === 'posted' && <ActionForm action={reverseAccrualAction} needs="accrual.reverse" submit="Beide tegenboeken" variant="outline" testId="accrual-reverse"><input type="hidden" name="id" value={a.id} /></ActionForm>}
           </div>
         </section>
       ))}

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { type ActionResult, runAction } from '@/lib/action';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import {
   type BankBookingInput,
   type BankImportResult,
@@ -31,7 +31,7 @@ export interface ImportOutcome {
 
 /** Imports one bank file. A broken file is reported per file, so a batch can go on with the others. */
 export async function importFile(formData: FormData): Promise<ImportOutcome> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const file = formData.get('file');
   const filename = file instanceof File ? file.name || 'bankbestand' : 'bankbestand';
   const r = await runAction(async () => {
@@ -54,7 +54,7 @@ export interface ConfirmAllOutcome {
 }
 
 export async function confirmAllProposals(bankAccountId?: string): Promise<ActionResult<ConfirmAllOutcome>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     const res = await confirmRuleProposals(ctx, { bankAccountId });
     const counts = new Map<string, number>();
@@ -66,7 +66,7 @@ export async function confirmAllProposals(bankAccountId?: string): Promise<Actio
 }
 
 export async function saveBankAccount(id: string, name: string, importStartDate: string): Promise<ActionResult<void>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     await updateBankAccount(ctx, { id, name, importStartDate: importStartDate.trim() === '' ? null : importStartDate });
   });
@@ -76,7 +76,7 @@ export async function saveBankAccount(id: string, name: string, importStartDate:
 
 /** Archives a bank account (or brings it back): an archived account is hidden and imports nothing. */
 export async function archiveBankAccount(id: string, archived: boolean): Promise<ActionResult<void>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     await updateBankAccount(ctx, { id, archived });
   });
@@ -85,17 +85,17 @@ export async function archiveBankAccount(id: string, archived: boolean): Promise
 }
 
 export async function listTransactions(status: 'unprocessed' | 'processed', cursor?: string, search?: string): Promise<ActionResult<{ items: BankTransactionSummary[]; nextCursor: string | null }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(() => listBankTransactions(ctx, { status, cursor, search: search?.trim() || undefined, limit: 100 }));
 }
 
 export async function loadTransaction(id: string): Promise<ActionResult<BankTransaction>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   return runAction(() => getBankTransaction(ctx, id));
 }
 
 export async function bookTransaction(id: string, booking: BankBookingInput): Promise<ActionResult<BankTransaction>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(() => bookBankTransaction(ctx, { id, booking }));
   if (r.ok) revalidatePath('/bank');
   return r;
@@ -103,7 +103,7 @@ export async function bookTransaction(id: string, booking: BankBookingInput): Pr
 
 /** Reverses the booking on the date of the transaction (B28). */
 export async function reverseTransaction(id: string): Promise<ActionResult<BankTransaction>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(() => reverseBankBooking(ctx, { id }));
   if (r.ok) revalidatePath('/bank');
   return r;
@@ -121,26 +121,29 @@ export interface RuleValues {
   action: BookingRule['action'];
   ledgerAccountId: string | null;
   vatCodeId: string | null;
+  partnerId: string | null;
   isActive: boolean;
 }
 
 export async function saveRule(id: string | null, values: RuleValues): Promise<ActionResult<BookingRule>> {
-  const ctx = await requireSessionCtx();
-  const data = values.action === 'private' ? { ...values, ledgerAccountId: null, vatCodeId: null } : values;
+  const ctx = await requireActionCtx();
+  const { partnerId, ...rest } = values;
+  // The partner only goes along with a private rule of a vof or maatschap.
+  const data = rest.action === 'private' ? { ...rest, ledgerAccountId: null, vatCodeId: null, ...(partnerId ? { partnerId } : {}) } : rest;
   const r = await runAction(() => (id ? updateBookingRule(ctx, { id, ...data }) : createBookingRule(ctx, data)));
   if (r.ok) revalidatePath('/bank/regels');
   return r;
 }
 
 export async function setRuleActive(id: string, isActive: boolean): Promise<ActionResult<BookingRule>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(() => updateBookingRule(ctx, { id, isActive }));
   if (r.ok) revalidatePath('/bank/regels');
   return r;
 }
 
 export async function removeRule(id: string): Promise<ActionResult<void>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     await deleteBookingRule(ctx, { id });
   });

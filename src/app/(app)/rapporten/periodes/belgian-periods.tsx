@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { type VatPeriod, vatPeriodLabel, vatPeriodName } from '@/core/belgium/periods';
+import { sessionCan } from '@/lib/session';
 import { listFixedAssets } from '@/services/belgium/fixed-assets';
 import { type ClosingBlockers, getVatPeriod } from '@/services/belgium/closing';
 import { listFiscalYearClosings } from '@/services/closing';
@@ -103,6 +104,7 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
   const missingDepreciation = register.dueCents + register.earlierYearsOpen.reduce((n, y) => n + y.amountCents, 0);
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
+  const [canClosePeriod, canCloseYear, canSetFiledOn] = await Promise.all([sessionCan('vat_period.close'), sessionCan('fiscal_year.close'), sessionCan('vat_return.set_filed_on')]);
   const allVatLocked = periods.every((p) => p.vatLocked);
 
   return (
@@ -145,7 +147,7 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
                   {d.filedOn ? `; aangifte gedaan op ${formatDateNl(d.filedOn)}` : ''}.
                 </p>
               )}
-              {d.closed && !d.filedOn && d.vatReturnId && <SetPeriodFiledOnButton vatReturnId={d.vatReturnId} period={ref} />}
+              {d.closed && !d.filedOn && d.vatReturnId && canSetFiledOn && <SetPeriodFiledOnButton vatReturnId={d.vatReturnId} period={ref} />}
               {d.closed && d.vatReturnId && grids && (
                 <IntervatButtons period={ref} credit={(d.payableCents ?? 0) < 0} lastOfYear={p.end.endsWith('-12-31')} hasIntra={grids['44'] !== 0 || grids['46'] !== 0 || grids['48'] !== 0} />
               )}
@@ -153,12 +155,12 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
                 <>
                   <p className="text-sm text-muted-foreground">Uiterste aangiftedatum: {formatDateNl(p.returnDueDate)}.</p>
                   {d.blockers && <Blockers b={d.blockers} id={id} label={vatPeriodLabel(p)} />}
-                  <ClosePeriodButton
+                  {canClosePeriod && <ClosePeriodButton
                     period={ref}
                     label={capital(vatPeriodLabel(p))}
                     canClose={d.canClose}
                     payableLabel={`${(d.payableCents ?? 0) < 0 ? 'terug te krijgen' : 'te betalen'}: ${new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(Math.abs(d.payableCents ?? 0) / 100)}`}
-                  />
+                  />}
                 </>
               )}
               <Reopenings items={status.reopenings.filter((r) => r.kind === p.kind && (r.month ?? r.quarter) === p.number)} />
@@ -196,7 +198,7 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
                 </Link>
               </p>
             )}
-            <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />
+            {canCloseYear && <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />}
           </>
         )}
         <Reopenings items={status.reopenings.filter((r) => r.kind === 'year')} />

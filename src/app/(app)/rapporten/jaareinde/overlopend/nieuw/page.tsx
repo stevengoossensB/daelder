@@ -27,7 +27,7 @@ export default async function NieuwOverlopendPage({ searchParams }: { searchPara
   return (
     <div className="max-w-2xl">
       <ReportHeader title="Over twee jaren verdelen" description={`Boeking ${source.entryNo} van ${formatDateNl(source.date)}: ${source.description}`} />
-      <ActionForm action={createAccrualAction} submit="Beide concepten maken" testId="accrual-form" className="flex flex-col gap-5 border-t border-rule pt-5 text-sm">
+      <ActionForm action={createAccrualAction} needs="accrual.create_draft" submit="Beide concepten maken" testId="accrual-form" className="flex flex-col gap-5 border-t border-rule pt-5 text-sm">
         <input type="hidden" name="entry" value={source.journalEntryId} />
         <Field label="Rekening" htmlFor="accrual-account" hint="Bedragen zonder de btw die je aftrekt. De btw-aangifte verandert niet.">
           <NativeSelect id="accrual-account" name="account" defaultValue={source.accounts[0]?.id}>

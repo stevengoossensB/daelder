@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { appropriatesResult } from '@/core/legal-form-profiles';
-import { requireSessionCtx } from '@/lib/session';
+import { RoleNotice } from '@/components/role-notice';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { todayInNetherlands } from '@/services/reports';
 import { getResultAppropriation } from '@/services/result-appropriation';
@@ -17,7 +18,7 @@ export default async function ResultaatbestemmingPage({ searchParams }: { search
   if (!appropriatesResult(await getLegalFormProfile(ctx))) notFound();
   // Without a year in the URL: the year that just ended, which is the one a decision is usually about.
   const year = parseYear(sp, currentYear() - 1);
-  const start = await getResultAppropriation(ctx, { year });
+  const [start, canCreate] = await Promise.all([getResultAppropriation(ctx, { year }), sessionCan('result_appropriation.create_draft')]);
   return (
     <div className="max-w-2xl">
       <ReportHeader title={`Resultaatbestemming ${year}`} description="Na het besluit van de aandeelhouders. Bedragen in EUR.">
@@ -54,14 +55,18 @@ export default async function ResultaatbestemmingPage({ searchParams }: { search
               </dd>
             </dl>
           )}
-          <AppropriationForm
-            key={year}
-            year={year}
-            resultCents={start.resultCents}
-            reserves={start.reserves}
-            draftId={start.draftId}
-            today={todayInNetherlands()}
-          />
+          {canCreate || start.draftId ? (
+            <AppropriationForm
+              key={year}
+              year={year}
+              resultCents={start.resultCents}
+              reserves={start.reserves}
+              draftId={start.draftId}
+              today={todayInNetherlands()}
+            />
+          ) : (
+            <RoleNotice back={{ href: `/rapporten/periodes${qs({ jaar: year })}`, label: 'Terug naar periodes' }} />
+          )}
         </div>
       )}
     </div>

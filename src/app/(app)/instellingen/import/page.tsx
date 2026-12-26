@@ -2,12 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { PageHeader } from '@/components/form-bits';
+import { RoleNotice } from '@/components/role-notice';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatDateNl } from '@/core/sales-invoice';
 import { VAT_ACCOUNT_ROLES } from '@/core/vat-period';
 import { allVatCodes } from '@/lib/lookups';
-import { requireSessionCtx } from '@/lib/session';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getBookkeepingCountry } from '@/services/country';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
 import { listLedgerImports } from '@/services/ledger-import';
@@ -21,6 +22,7 @@ export default async function ImportPage() {
   // The XAF auditfile is Dutch.
   if ((await getBookkeepingCountry(ctx)) !== 'NL') notFound();
   const [accounts, vatCodes, imports, vatPeriod] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), allVatCodes(ctx), listLedgerImports(ctx), getVatPeriod(ctx)]);
+  const canImport = await sessionCan('ledger_import.confirm');
   return (
     <div className="flex max-w-5xl flex-col gap-8">
       <PageHeader
@@ -28,11 +30,15 @@ export default async function ImportPage() {
         description="Neem de boekhouding van een vorig pakket over uit een auditfile (XAF 3.2 of 4.0): beginbalans, boekingen en openstaande posten."
         actions={<Button variant="outline" nativeButton={false} render={<Link href="/instellingen" />}>Terug naar instellingen</Button>}
       />
-      <ImportFlow
-        withVat={vatPeriod !== 'none'}
-        accounts={accounts.items.filter((a) => vatPeriod !== 'none' || !VAT_ACCOUNT_ROLES.has(a.systemRole)).map((a) => ({ id: a.id, label: `${a.code} - ${a.name}` }))}
-        vatCodes={vatCodes.map((c) => ({ id: c.id, label: `${c.code} - ${c.name}` }))}
-      />
+      {canImport ? (
+        <ImportFlow
+          withVat={vatPeriod !== 'none'}
+          accounts={accounts.items.filter((a) => vatPeriod !== 'none' || !VAT_ACCOUNT_ROLES.has(a.systemRole)).map((a) => ({ id: a.id, label: `${a.code} - ${a.name}` }))}
+          vatCodes={vatCodes.map((c) => ({ id: c.id, label: `${c.code} - ${c.name}` }))}
+        />
+      ) : (
+        <RoleNotice />
+      )}
       <section className="flex flex-col gap-3 border-t border-rule pt-5" aria-labelledby="prev-imports">
         <h2 id="prev-imports" className="text-lg">Eerdere imports</h2>
         <Table data-testid="previous-imports">

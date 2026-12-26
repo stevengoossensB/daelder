@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { type LegalFormWords } from '@/core/legal-form-profiles';
 import { RUBRICS } from '@/core/vat';
 import { type Ctx, ServiceError } from '@/services/context';
+import { auditLogItemSchema, listAuditLog } from '@/services/audit-log';
 import { EXPORT_KINDS, exportResultSchema, requestExport } from '@/services/export';
 import {
   SOURCE_TYPES,
@@ -168,6 +169,18 @@ export function registerReportTools(server: McpServer, ctx: Ctx, words: LegalFor
   );
 
   server.registerTool(
+    'list_audit_log',
+    {
+      title: 'Wie deed wat',
+      description: 'Alle wijzigingen in de administratie, nieuwste eerst: wanneer, door wie, via welk kanaal en wat. Met from en to beperk je de periode.',
+      inputSchema: z.object({ from: date.optional(), to: date.optional().describe('Tot en met deze dag.'), limit: limit(100, 50), cursor: z.uuid().optional().describe('nextCursor van de vorige pagina.') }).strict(),
+      outputSchema: page(auditLogItemSchema),
+      annotations: readOnly,
+    },
+    (a) => run(() => listAuditLog(ctx, { from: a.from, to: a.to, limit: a.limit, cursor: a.cursor })),
+  );
+
+  server.registerTool(
     'get_dashboard',
     {
       title: 'Dashboard',
@@ -208,11 +221,13 @@ export function registerReportTools(server: McpServer, ctx: Ctx, words: LegalFor
     {
       title: 'Export aanvragen',
       description:
-        'Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (winst-en-verlies, balans, btw per kwartaal) voor year. Alleen voor een Belgische administratie: intervat_vat_return en intervat_intra_listing, een XML-bestand voor Intervat over een afgesloten periode (year met quarter of month), en intervat_client_listing, de klantenlisting van year; annual_accounts_xbrl en annual_accounts_pdf, de jaarrekening van year voor de Nationale Bank en een leesbare versie (alleen een vennootschap; get_annual_accounts zegt wat nog ontbreekt). De gebruiker dient ze zelf in. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.',
+        'Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (winst-en-verlies, balans, btw per kwartaal) voor year. Voor een Nederlandse administratie is er ook een bestand met de hele boekhouding van een boekjaar voor een accountant, de Belastingdienst of een ander pakket: zie kind. Alleen voor een Belgische administratie: intervat_vat_return en intervat_intra_listing, een XML-bestand voor Intervat over een afgesloten periode (year met quarter of month), en intervat_client_listing, de klantenlisting van year; annual_accounts_xbrl en annual_accounts_pdf, de jaarrekening van year voor de Nationale Bank en een leesbare versie (alleen een vennootschap; get_annual_accounts zegt wat nog ontbreekt). De gebruiker dient ze zelf in. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.',
       inputSchema: z
         .object({
-          kind: z.enum(EXPORT_KINDS),
-          year: z.number().int().min(1900).max(9999).optional().describe('Verplicht bij year_overview_pdf, de bestanden voor Intervat en de jaarrekening.'),
+          kind: z
+            .enum(EXPORT_KINDS)
+            .describe('auditfile_xaf is de auditfile (XAF 4.0, alleen voor een Nederlandse administratie) van boekjaar year: beginbalans, alle boekingen, relaties, btw-codes en rekeningen. Een jaar dat nog niet is afgesloten mag ook; notices zegt dan dat het nog kan veranderen.'),
+          year: z.number().int().min(1900).max(9999).optional().describe('Verplicht bij year_overview_pdf, auditfile_xaf, de bestanden voor Intervat en de jaarrekening.'),
           quarter: periodArgs.quarter,
           month: periodArgs.month,
           ask_refund: z.boolean().optional().describe('Alleen intervat_vat_return: vraag de teruggaaf van het tegoed.'),

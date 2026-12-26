@@ -6,6 +6,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { type Grid, GRIDS } from '@/core/belgium/grids';
 import { type VatPeriodKind, periodsPerYear, vatPeriod, vatPeriodName } from '@/core/belgium/periods';
+import { sessionCan } from '@/lib/session';
 import { getBelgianVatReport } from '@/services/belgium/reports';
 import { type Ctx } from '@/services/context';
 import { todayInNetherlands as today } from '@/services/reports';
@@ -33,6 +34,7 @@ function selectedPeriod(value: string | undefined, kind: VatPeriodKind): { kind:
 
 /** The VAT report of a Belgian administration: grids instead of rubrics, months or quarters. */
 export async function BelgianVatReport({ ctx, sp, usual }: { ctx: Ctx; sp: Record<string, string | string[] | undefined>; usual: VatPeriodKind }) {
+  const mayCorrect = await sessionCan('vat_correction.create_draft');
   const year = parseYear(sp);
   const selected = selectedPeriod(param(sp, 'periode'), usual);
   const gridParam = param(sp, 'rooster');
@@ -125,9 +127,11 @@ export async function BelgianVatReport({ ctx, sp, usual }: { ctx: Ctx; sp: Recor
             </NativeSelect>
           </FilterField>
         </FilterForm>
-        <Button variant="outline" nativeButton={false} render={<Link href="/rapporten/btw/regularisatie" />}>
-          Btw-regularisatie
-        </Button>
+        {mayCorrect && (
+          <Button variant="outline" nativeButton={false} render={<Link href="/rapporten/btw/regularisatie" />}>
+            Btw-regularisatie
+          </Button>
+        )}
       </ReportHeader>
 
       {report.notices.length > 0 && (

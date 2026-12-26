@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { type ActionResult, runAction } from '@/lib/action';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { createContact, updateContact } from '@/services/contacts';
 import { getVatPeriod } from '@/services/vat-period';
 
@@ -52,7 +52,7 @@ function toInput(v: ContactValues, withVat: boolean) {
 }
 
 export async function saveContact(id: string | null, values: ContactValues, archived?: boolean): Promise<ActionResult<{ id: string }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const input = toInput(values, (await getVatPeriod(ctx)) !== 'none');
     const c = id ? await updateContact(ctx, { id, ...input, ...(archived === undefined ? {} : { archived }) }) : await createContact(ctx, input);
@@ -66,7 +66,7 @@ export async function saveContact(id: string | null, values: ContactValues, arch
 }
 
 export async function setContactArchived(id: string, archived: boolean): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     await updateContact(ctx, { id, archived });
     return undefined;

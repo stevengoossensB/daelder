@@ -70,16 +70,23 @@ export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/overlopend', title: 'Over twee jaren', text: 'Kosten en opbrengsten die deels bij het volgende of het vorige jaar horen.' },
 ];
 
-/** The reports of an administration; without VAT returns there is no VAT report and there are no quarters to close. */
-export function reportLinks(vatPeriod: VatPeriod, country: BookkeepingCountry = 'NL'): typeof REPORT_LINKS {
+const PARTNER_REPORT = { href: '/rapporten/vennoten', title: 'Kapitaal per vennoot', text: 'Begin, stortingen, opnamen, winstaandeel en eind van elke vennoot.' };
+
+
+/**
+ * The reports of an administration; without VAT returns there is no VAT report and there are no quarters to close.
+ * Only a vof or maatschap has the capital per partner.
+ */
+export function reportLinks(vatPeriod: VatPeriod, country: BookkeepingCountry = 'NL', hasPartners = false): typeof REPORT_LINKS {
   if (country === 'BE') {
     return REPORT_LINKS.flatMap((r) => {
       const link = { ...r, text: BELGIAN_REPORT_TEXTS[r.href] ?? r.text };
       return r.href === '/rapporten/btw' ? [link, CLIENT_LISTING_LINK] : r.href === '/rapporten/periodes' ? [link, YEAR_END_LINK] : [link];
     });
   }
-  if (vatPeriod !== 'none') return REPORT_LINKS;
-  return REPORT_LINKS.filter((r) => r.href !== '/rapporten/btw').map((r) => (r.href === '/rapporten/periodes' ? { ...r, text: 'Status per boekjaar: open of afgesloten.' } : r));
+  const links = hasPartners ? REPORT_LINKS.flatMap((r) => (r.href === '/rapporten/balans' ? [r, PARTNER_REPORT] : [r])) : REPORT_LINKS;
+  if (vatPeriod !== 'none') return links;
+  return links.filter((r) => r.href !== '/rapporten/btw').map((r) => (r.href === '/rapporten/periodes' ? { ...r, text: 'Status per boekjaar: open of afgesloten.' } : r));
 }
 
 export function isActive(item: Pick<NavItem, 'href'>, pathname: string): boolean {

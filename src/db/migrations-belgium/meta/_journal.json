@@ -92,6 +92,13 @@
       "when": 1798300000000,
       "tag": "0012_tax_advices",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798400000000,
+      "tag": "0013_legal_forms_of_both_countries",
+      "breakpoints": true
     }
   ]
 }

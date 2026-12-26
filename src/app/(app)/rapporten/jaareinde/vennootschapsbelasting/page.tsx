@@ -80,7 +80,7 @@ function Details({ v }: { v: TaxView }) {
   const i = v.input;
   const rows = i.adjustments.length + 3;
   return (
-    <ActionForm action={saveCorporateTaxAction} submit="Bewaren" testId="tax-form" keepValues className="mt-4 flex max-w-3xl flex-col gap-8 text-sm">
+    <ActionForm action={saveCorporateTaxAction} needs="corporate_tax.save" submit="Bewaren" testId="tax-form" keepValues className="mt-4 flex max-w-3xl flex-col gap-8 text-sm">
       <input type="hidden" name="year" value={v.year} />
       <fieldset className={GROUP}>
         <legend className="font-medium">Tarief</legend>

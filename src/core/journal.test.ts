@@ -52,5 +52,10 @@ describe('the date of an entry', () => {
     expect(lastEntryDate('2028-02-29')).toBe('2029-02-29');
     expect(() => assertEntryDate('2029-02-28', '2028-02-29')).not.toThrow();
     expect(() => assertEntryDate('2029-03-01', '2028-02-29')).toThrow(EntryDateError);
+    // A reversal: up to a year ahead, or up to the date of an original that is later.
+    expect(() => assertEntryDate('2027-12-26', '2026-12-26', '2026-03-01')).not.toThrow();
+    expect(() => assertEntryDate('2027-12-27', '2026-12-26', '2026-03-01')).toThrow(EntryDateError);
+    expect(() => assertEntryDate('2062-03-01', '2026-12-26', '2062-03-01')).not.toThrow();
+    expect(() => assertEntryDate('2062-03-02', '2026-12-26', '2062-03-01')).toThrow(EntryDateError);
   });
 });

@@ -1,0 +1,134 @@
+{
+  "_toelichting": {
+    "stukken": "Verzonnen vof met btw-aangifte per kwartaal, vennoten Anna (60%) en Bram (40%), zie tests/helpers/partnership.ts. Bedragen hieronder in euro's, de velden in centen. De balansen zijn van na de btw-aangiften en de jaarafsluiting. Op capital is wat het kapitaal verhoogt positief.",
+    "2024_winst": "Omzet 20000. Kosten: hosting 100, bank 35,53, afschrijving 200 = 335,53. Winst 19664,47.",
+    "2024_voorstel": "60% = 11798,682 en 40% = 7865,788. Afgekapt 11798,68 + 7865,78 = 19664,46; de cent die over is gaat naar het grootste restje, Bram: 7865,79.",
+    "2024_verdeling": "Aangepast: Bram krijgt eerst 5000 arbeidsbeloning. Over blijft 14664,47: 60% = 8798,68 en 40% = 5865,79. Bram 5000 + 5865,79 = 10865,79. Samen 19664,47.",
+    "2024_bank": "5000 Anna + 3000 Bram - 1210 laptop + 24200 klant + 231 btw terug - 1500 Anna - 2000,01 Bram - 4200 btw - 800 inkomstenbelasting Anna - 35,53 bank = 22685,46.",
+    "2024_kapitaal": "Anna 5000 - 1500 - 800 + 8798,68 = 11498,68. Bram 3000 bank + 121 bon zelf betaald = 3121 gestort, - 2000,01 opgenomen, + 400 eigen kast ingebracht, + 10865,79 = 12386,78. Samen 23885,46.",
+    "2024_balans": "Laptop 1000 - 200, kast 400, bank 22685,46: samen 23885,46. Geen schulden.",
+    "2025_verlies": "Omzet 3000. Kosten 8000 uitbesteed + 35,53 bank + 200 afschrijving = 8235,53. Verlies 5235,53.",
+    "2025_voorstel": "60% = 3141,318 en 40% = 2094,212. Afgekapt 3141,31 + 2094,21 = 5235,52; de cent gaat naar Anna: 3141,32.",
+    "2025_bank": "22685,46 + 3630 klant - 9680 leverancier + 1050 btw terug - 2400 Anna - 600 inkomstenbelasting Bram - 35,53 bank = 14649,93.",
+    "2025_kapitaal": "Anna 11498,68 - 2400 - 3141,32 = 5957,36. Bram 12386,78 - 600 - 2094,21 = 9692,57. Samen 15649,93 = laptop 1000 - 400, kast 400, bank 14649,93.",
+    "2025_heropend": "Heropend en opnieuw afgesloten: Bram draagt het hele verlies. Anna 11498,68 - 2400 = 9098,68. Bram 12386,78 - 600 - 5235,53 = 6551,25. Samen weer 15649,93."
+  },
+  "2024": {
+    "revenue": {
+      "8000": 2000000
+    },
+    "expenses": {
+      "4220": 10000,
+      "4520": 3553,
+      "4800": 20000
+    },
+    "resultCents": 1966447,
+    "assets": {
+      "0100": 100000,
+      "0110": -20000,
+      "0120": 40000,
+      "1000": 2268546
+    },
+    "assetsCents": 2388546,
+    "proposal": {
+      "Anna Voorbeeld": 1179868,
+      "Bram Voorbeeld": 786579
+    },
+    "distribution": {
+      "Anna Voorbeeld": 879868,
+      "Bram Voorbeeld": 1086579
+    },
+    "capital": {
+      "Anna Voorbeeld": {
+        "openingCents": 0,
+        "depositsCents": 500000,
+        "withdrawalsCents": -150000,
+        "incomeTaxCents": -80000,
+        "otherCents": 0,
+        "profitShareCents": 879868,
+        "closingCents": 1149868
+      },
+      "Bram Voorbeeld": {
+        "openingCents": 0,
+        "depositsCents": 312100,
+        "withdrawalsCents": -200001,
+        "incomeTaxCents": 0,
+        "otherCents": 40000,
+        "profitShareCents": 1086579,
+        "closingCents": 1238678
+      }
+    }
+  },
+  "2025": {
+    "revenue": {
+      "8000": 300000
+    },
+    "expenses": {
+      "4520": 3553,
+      "4700": 800000,
+      "4800": 20000
+    },
+    "resultCents": -523553,
+    "assets": {
+      "0100": 100000,
+      "0110": -40000,
+      "0120": 40000,
+      "1000": 1464993
+    },
+    "assetsCents": 1564993,
+    "proposal": {
+      "Anna Voorbeeld": -314132,
+      "Bram Voorbeeld": -209421
+    },
+    "distribution": {
+      "Anna Voorbeeld": -314132,
+      "Bram Voorbeeld": -209421
+    },
+    "capital": {
+      "Anna Voorbeeld": {
+        "openingCents": 1149868,
+        "depositsCents": 0,
+        "withdrawalsCents": -240000,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": -314132,
+        "closingCents": 595736
+      },
+      "Bram Voorbeeld": {
+        "openingCents": 1238678,
+        "depositsCents": 0,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": -60000,
+        "otherCents": 0,
+        "profitShareCents": -209421,
+        "closingCents": 969257
+      }
+    }
+  },
+  "2025_reclosed": {
+    "distribution": {
+      "Anna Voorbeeld": 0,
+      "Bram Voorbeeld": -523553
+    },
+    "capital": {
+      "Anna Voorbeeld": {
+        "openingCents": 1149868,
+        "depositsCents": 0,
+        "withdrawalsCents": -240000,
+        "incomeTaxCents": 0,
+        "otherCents": 0,
+        "profitShareCents": 0,
+        "closingCents": 909868
+      },
+      "Bram Voorbeeld": {
+        "openingCents": 1238678,
+        "depositsCents": 0,
+        "withdrawalsCents": 0,
+        "incomeTaxCents": -60000,
+        "otherCents": 0,
+        "profitShareCents": -523553,
+        "closingCents": 655125
+      }
+    }
+  }
+}

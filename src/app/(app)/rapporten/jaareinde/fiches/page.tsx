@@ -40,7 +40,7 @@ function Payee({ item: p, year, national, owner }: { item: FeeYear['items'][numb
       )}
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer underline underline-offset-4">{p.decision ? 'Keuze wijzigen' : 'Keuze bevestigen'}</summary>
-        <ActionForm key={year} action={saveDecisionAction} submit="Bevestigen" keepValues className="mt-3 flex max-w-2xl flex-col gap-5">
+        <ActionForm key={year} action={saveDecisionAction} needs="fee_slips.decide" submit="Bevestigen" keepValues className="mt-3 flex max-w-2xl flex-col gap-5">
           <input type="hidden" name="year" value={year} /><input type="hidden" name="contactId" value={id} />
           <div className={PAIR}>
             <Field label="Op de fiche" htmlFor={`${id}-slip`}><NativeSelect id={`${id}-slip`} name="slip" defaultValue={p.decision?.slip ?? 'auto'}><option value="auto">Alleen wat zonder factuur is betaald</option><option value="all">Alles</option><option value="none">Niets</option></NativeSelect></Field>
@@ -54,7 +54,7 @@ function Payee({ item: p, year, national, owner }: { item: FeeYear['items'][numb
       {owner && (
         <details className="mt-3 text-sm">
           <summary className="cursor-pointer underline underline-offset-4">Wie is dit</summary>
-          <ActionForm action={saveIdentityAction} submit="Bewaren" keepValues className="mt-3 flex max-w-2xl flex-col gap-5">
+          <ActionForm action={saveIdentityAction} needs="fee_slips.identity" submit="Bewaren" keepValues className="mt-3 flex max-w-2xl flex-col gap-5">
             <input type="hidden" name="contactId" value={id} />
             <div className={PAIR}>
               <Field label="Soort" htmlFor={`${id}-kind`}><NativeSelect id={`${id}-kind`} name="kind" defaultValue={i?.kind ?? 'individual'}><option value="individual">Natuurlijke persoon</option><option value="company">Vennootschap of vereniging</option></NativeSelect></Field>
@@ -70,7 +70,7 @@ function Payee({ item: p, year, national, owner }: { item: FeeYear['items'][numb
               {field('nationalNumber', 'Rijksregisternummer', national ?? '', 'Alleen voor een natuurlijke persoon. Alleen de eigenaar ziet dit nummer.')}
             </div>
           </ActionForm>
-          {i && <ActionForm action={deleteIdentityAction} submit="Persoonsgegevens verwijderen" variant="outline" className="mt-4"><input type="hidden" name="contactId" value={id} /></ActionForm>}
+          {i && <ActionForm action={deleteIdentityAction} needs="fee_slips.identity_delete" submit="Persoonsgegevens verwijderen" variant="outline" className="mt-4"><input type="hidden" name="contactId" value={id} /></ActionForm>}
         </details>
       )}
     </section>
@@ -100,7 +100,7 @@ export default async function FichesPage({ searchParams }: { searchParams: Promi
         </section>
       )}
       <details className="border-t border-rule py-5 text-sm"><summary className="cursor-pointer">Rekeningen met erelonen en commissies: {v.accounts.join(', ')}</summary>
-        <ActionForm key={year} action={setAccountsAction} submit="Bewaren" variant="outline" keepValues className="mt-3 flex max-w-xl flex-col gap-4">
+        <ActionForm key={year} action={setAccountsAction} needs="fee_slips.accounts" submit="Bewaren" variant="outline" keepValues className="mt-3 flex max-w-xl flex-col gap-4">
           <input type="hidden" name="year" value={year} />
           <Field label="Rekeningen" htmlFor="fee-accounts" hint="Codes met een komma ertussen. Bezoldigingen van bestuurders en personeel horen hier niet bij."><Input id="fee-accounts" name="accounts" defaultValue={v.accounts.join(', ')} /></Field>
         </ActionForm>

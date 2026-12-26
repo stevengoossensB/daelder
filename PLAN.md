@@ -41,9 +41,13 @@ de actuele documentatie. Fiscale keuzes met bron staan in docs/beslissingen.md
 - [x] Fase 11: bv en holding (26-12-2026). Afwijkingen staan onder "Fase 11: bv en holding" in paragraaf 9: de app weigert een
   resultaat twee keer te verdelen (B117), de grens voor excessief lenen loopt tot en met 2027 (O15), de afronding van
   dividendbelasting is een open vraag (O22), en migratie 0017. De boekhoud-reviewer heeft geen open bevindingen.
-- [ ] Fase 12: toegang voor de boekhouder
-- [ ] Fase 13: auditfile-export
-- [ ] Fase 14: vof en maatschap
+- [x] Fase 12: toegang voor de boekhouder (26-12-2026). Afwijkingen staan onder "Fase 12: toegang voor de boekhouder" in
+  paragraaf 9: wie uitnodigt, een rol wijzigt of accepteert, moet net hebben ingelogd (B124, B126), een uitnodiging geeft
+  hooguit Volledig (B127), en migratie 0018. De beveiligingsreview heeft geen open bevindingen van hoog of middel niveau.
+- [x] Fase 13: auditfile-export
+- [x] Fase 14: vof en maatschap (26-12-2026). Afwijkingen staan onder "Fase 14: vof en maatschap" in paragraaf 9: een vennoot kan
+  niet weg maar krijgt 0% (B144), een heropend jaar houdt zijn eigen percentages, de database controleert ook later toegevoegde
+  regels van een jaarafsluiting (voor elke rechtsvorm), en migraties 0019 en 0020. De boekhoud-reviewer heeft geen open bevindingen.
 - [ ] Fase 15: stichting en vereniging
 
 Fase 8 t/m 15 zijn uitgewerkt op 24-12-2026, met een goal-prompt per fase, onder "Fase 8 t/m 15" in paragraaf 9.
@@ -189,8 +193,11 @@ CREATE POLICY tenant_isolation ON t FOR ALL TO frugalbird_app
 - `administrations`: SELECT als `id` de actieve administratie is of de gebruiker er
   lid van is; UPDATE alleen de actieve; geen INSERT of DELETE voor de app-rol.
 - `memberships`: SELECT op de actieve administratie of op `user_id` van de gebruiker;
-  geen INSERT, UPDATE of DELETE voor de app-rol. Administraties en lidmaatschappen
+  geen INSERT, UPDATE of DELETE voor de app-rol. Administraties
   maak je met een script onder de owner-rol.
+- Wie toegang heeft verandert alleen via databasefuncties (migratie 0018, B124). Uitnodigen, rol wijzigen en intrekken
+  vragen het token van een geldige sessie van een eigenaar. De app-rol kan `app.user_id` zelf zetten maar geen sessies lezen,
+  dus alleen die instelling is niet genoeg. Accepteren loopt via de auth-rol. Op `invitations` heeft de app-rol alleen SELECT.
 
 Elke tenant-tabel heeft `UNIQUE (administration_id, id)`. Elke verwijzing is een
 samengestelde foreign key `(administration_id, x_id)` naar `(administration_id, id)`.
@@ -230,8 +237,11 @@ Teken in het journaal: positief is debet, negatief is credit.
 `kor_enabled` (check: `false`), `bookkeeping_start_date`, `legal_form` (check: `sole_proprietorship`, B70),
 `onboarded_at` (leeg: de eigenaar ziet eerst de onboarding).
 
-**memberships**: PK `(administration_id, user_id)`, `role` (`owner`, `viewer`).
-`viewer` mag alleen lezen; v1 gebruikt alleen `owner`.
+**memberships**: PK `(administration_id, user_id)`, `role` (`owner`, `bookkeeper`, `preparer`, `viewer`; in de app
+Eigenaar, Volledig, Klaarzetten en Alleen lezen). Wat elke rol mag staat in `src/services/permissions.ts`.
+
+**invitations**: `name`, `email` (kleine letters), `role` (niet `owner`), `token_hash` (sha256, uniek), `created_by_user_id`,
+`expires_at` (7 dagen), `accepted_at`, `accepted_by_user_id`, `revoked_at`.
 
 **ledger_accounts**: `code` (uniek per administratie), `name`,
 `type` (`asset`, `liability`, `equity`, `revenue`, `expense`),
@@ -244,6 +254,13 @@ jaarafsluiting naar nul; ligt vast bij elk type behalve `equity`),
 Trigger: `type`, `system_role` en `closes_at_year_end` wijzigen niet zodra er
 journaalregels zijn; verwijderen kan alleen zonder regels (foreign key). Zonder
 rekening met de rol `equity` weigert de database elke journaalpost.
+
+Een rekening van een vennoot heeft ook `partner_id` en `partner_role` (`capital`, `deposits`, `withdrawals`, `income_tax`),
+uniek per vennoot. Die liggen vast, en zo'n rekening kan niet weg.
+
+**partners** (alleen bij een vof of maatschap): `name` (uniek per administratie, hoofdletters tellen niet), `position` (1 t/m 9,
+ligt vast), `profit_share_ppm` (miljoensten). Bij het vastleggen van de transactie: twee tot negen vennoten, samen precies
+1.000.000, elk met vier rekeningen. Verwijderen kan niet.
 
 **vat_codes**: `code` (uniek per administratie), `name`, `direction` (`sales`,
 `purchase`), `rate_bps`, `mechanism` (`charged`, `reverse_charge`, `none`),
@@ -388,7 +405,7 @@ later `psd2`; voor Belgische banken `coda`, `kbc_csv`, `belfius_csv`, `argenta_x
 **booking_rules**: `name`, `priority`, `match_field` (`counterparty_name`,
 `counterparty_iban`, `description`), `match_operator` (`contains`, `equals`),
 `match_value`, `direction` (`in`, `out`, `any`), `action` (`book`, `private`),
-`ledger_account_id`, `vat_code_id`, `is_active`.
+`ledger_account_id`, `vat_code_id`, `partner_id` (alleen bij `private`), `is_active`.
 
 **Ontdubbeling.** `dedupe_key` is de hash van rekening, boekdatum, bedrag met teken
 en tegenrekening. Een tegenrekening die geen IBAN is, telt niet mee: de CSV geeft
@@ -420,6 +437,10 @@ Btw-afdracht en het afrondingsverschil naar Afrondingsverschillen btw-aangifte
 **fiscal_year_closings**: `year` (uniek per administratie), `closed_at`. De
 afsluitpost per 31-12 brengt het resultaat en de priverekeningen naar het eigen
 vermogen; daarna volgt het volledige slot.
+
+**profit_distributions** (alleen bij een vof of maatschap): `fiscal_year_closing_id`, `partner_id`, `amount_cents`,
+`profit_share_ppm` (het percentage van dat moment). Ontstaat in de transactie van de afsluiting en verandert nooit. Bij het
+vastleggen is de som precies het resultaat en krijgt elke vennoot in de afsluitpost precies dat deel (B141).
 
 **ledger_imports**: `document_id`, `format` (`xaf_3_2`, `xaf_4_0`), `fiscal_year`,
 `period_start`, `period_end`, `account_mapping`, `vat_code_mapping` (jsonb),
@@ -501,6 +522,16 @@ Een bv krijgt in plaats van 0500 t/m 0530 (B116):
 | 8700 | Resultaat deelnemingen | omzet | |
 | 8800 | Rentebaten | omzet | |
 | 9000 | Vennootschapsbelasting | kosten | corporate_income_tax |
+
+Een vof of maatschap krijgt in plaats van 0500 t/m 0530 (B141, B142), met `n` het nummer van de vennoot (1 t/m 9):
+
+| Code | Naam | Type | Rol |
+|---|---|---|---|
+| 0900 | Onverdeeld resultaat | eigen vermogen | equity |
+| 09n0 | Kapitaal (naam) | eigen vermogen | capital, van de vennoot |
+| 09n1 | Privéstortingen (naam) | eigen vermogen | deposits, van de vennoot |
+| 09n2 | Privé-opnamen (naam) | eigen vermogen | withdrawals, van de vennoot |
+| 09n3 | Privé: inkomstenbelasting en Zvw (naam) | eigen vermogen | income_tax, van de vennoot |
 
 Het resultaat van een niet afgesloten jaar staat niet op een rekening; de balans
 berekent het als "Resultaat lopend boekjaar".
@@ -589,13 +620,15 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 6 | `get_vat_report`, `get_profit_and_loss`, `get_balance_sheet`, `list_open_items`, `get_ledger_account_statement`, `list_journal_entries`, `get_dashboard`, `get_period_status`, `get_trial_balance`, `list_manual_entries`, `get_manual_entry`, `get_vat_quarter` | `create_manual_entry_draft`, `update_manual_entry_draft`, `request_export` |
 | 7 | | |
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
+| 12 | `list_audit_log` | |
+| 14 | `list_partners`, `get_partner_capital` | |
 | 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `start_document_review`, `save_tax_advice` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
 Niet via MCP: factuur definitief maken, memoriaal definitief maken, periode of jaar
 afsluiten, XAF-import, alles wat verwijdert, instellingen, grootboekschema en
-btw-codes wijzigen.
+btw-codes wijzigen, mensen en rollen beheren.
 
 ## 9. Fases
 
@@ -1255,6 +1288,12 @@ is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belg
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).
 
+**Samengevoegd met fase 12 tot 14 (26-12-2026, BE45 en BE46).** De Belgische onderdelen kennen nu de rollen: elke actie heeft een
+regel in `src/services/belgium/permissions.ts`, een naam in "Wie deed wat" en een test per rol, ook via MCP. De twee rijen voor België
+in de tabel van fase 12 horen daarbij. De auditfile-export (fase 13) en de vof en maatschap (fase 14) zijn er alleen voor een
+Nederlandse administratie. De Belgische migratie `0013` laat de rechtsvormen van beide landen toe. Aangepast aan tests van Daelder
+zelf: de twee tests met alle rollen slaan de Belgische acties over, want die hebben hun eigen test.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
@@ -1526,6 +1565,8 @@ ondernemers alles door hun boekhouder laten doen (B80).
 | Facturen en memoriaal definitief maken | ja | ja | nee | nee |
 | Kwartaal en jaar afsluiten, auditfile importeren | ja | ja | nee | nee |
 | Grootboekschema en btw-codes | ja | ja | nee | nee |
+| België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45) | ja | ja | ja | nee |
+| België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45) | ja | ja | nee | nee |
 | Bedrijfsgegevens, IBAN, logo, factuurnummering, onboarding | ja | nee | nee | nee |
 | Mensen uitnodigen, rol wijzigen, toegang intrekken | ja | nee | nee | nee |
 
@@ -1556,6 +1597,24 @@ Op te leveren:
 Tests: elke actie met elke rol, via service en MCP; iemand met een lagere rol kan zichzelf niet ophogen, ook niet met directe SQL
 onder de app-rol; een link werkt een keer, niet na intrekken en niet voor een andere administratie.
 
+Uitgevoerd (26-12-2026), met deze afwijkingen en keuzes (B124-B130, migratie 0018):
+- **Database** (B124): de functies die toegang wijzigen vragen het token van een geldige sessie van een eigenaar, omdat de app-rol
+  `app.user_id` zelf zet. Uitnodigen, een rol wijzigen en accepteren vragen een inlog van hooguit 10 minuten geleden;
+  intrekken niet, want dat moet altijd meteen kunnen.
+- **Rollen:** een bankrekening toevoegen of wijzigen hoort bij Volledig (B125). Een uitnodiging geeft hooguit Volledig; mede-eigenaar
+  wordt iemand door daarna de rol te wijzigen (B127).
+- **Uitnodigen** (B126): een account dat al een passkey of toegang heeft, of dat op de server is gemaakt, krijgt er via een link nooit
+  een passkey bij. Accepteren beëindigt de andere sessies van die persoon.
+- **Intrekken** (B128) verwijdert ook de gekoppelde apps van die persoon voor die administratie.
+- **`create-user`** vraagt een keuze (`--remove-passkeys` of `--keep-passkeys`) voor een account dat met een uitnodiging is gemaakt.
+- **Export:** de CSV-export laat de hash van uitnodigingen en opgeslagen antwoorden met tijdelijke links weg (B129).
+- **Bestaande tests:** alleen de regel over exporteren door een `viewer` in `tests/integration/connecting.test.ts` is aangepast, en
+  0.4.0 is toegevoegd aan `tests/docker/update.spec.ts`, zoals in de opdracht stond.
+- **Oud tabblad** (B130, niet in het plan): elke pagina en elke wijziging controleert of de administratie op het scherm nog de actieve
+  is. Dat werd nodig nu iemand bij meer administraties kan. Een nieuwe server action gebruikt daarom `requireActionCtx`.
+- **Beveiligingsreview:** acht rondes door een subagent die de code niet had geschreven. Wat laag is en open blijft staat in
+  SECURITY.md.
+
 ```text
 /goal Fase 12 uit PLAN.md is af: een eigenaar nodigt via een link iemand uit als Volledig, Klaarzetten of Alleen lezen, wijzigt die rol en trekt de toegang in, de rechten kloppen exact met de tabel bij fase 12 en zijn voor elke actie en elke rol getest via service en MCP, de app-rol kan zichzelf in de database geen toegang of hogere rol geven, intrekken werkt direct voor sessies en MCP-tokens, en een Playwright-test loopt van uitnodiging tot een door de boekhouder afgesloten kwartaal. Een onafhankelijke beveiligingsreview door een verse subagent heeft geen open bevindingen van hoog of middel niveau. De updatetest slaagt vanaf elke uitgebrachte versie. Bewijs: pnpm typecheck, pnpm lint, pnpm test en pnpm test:e2e tonen exit 0 in dit gesprek en fase 12 is afgevinkt in PLAN.md. Geen bestaande tests aangepast of verwijderd, behalve het fasecijfer in tests/mcp/mcp.test.ts als fase 11 dat nog niet deed. Of stop na 50 beurten en vat samen wat nog open staat.
 ```
@@ -1573,6 +1632,21 @@ Op te leveren:
 
 Tests: geldig volgens de officiële XSD; onze eigen import leest het bestand terug met dezelfde kolommenbalans; namen met `&`, `<`
 en accenten; een jaar met een heropening en tegenboekingen. Laat daarna een boekhouder een testbestand inlezen (O17).
+
+Uitgevoerd (26-12-2026), met deze afwijkingen en keuzes (B131-B137, open vragen O23-O25, geen migratie):
+- **Controle op de XSD:** de officiële XSD (4.0.3) staat ongewijzigd in `tests/fixtures/xaf/xsd` en de tests controleren elk bestand
+  ermee via `xmllint-wasm` (alleen voor de tests), zonder internet en dus ook op GitHub. Dezelfde helper controleert de tien regels
+  uit de functionele specificatie, zoals totalen en unieke nummers.
+- **Beginbalans** (B132, B133): gelijk aan de kolommenbalans, dus ook met het resultaat van een eerder jaar dat nog niet is
+  afgesloten. Een jaar zonder boekingen of een jaar dat nog niet is begonnen wordt geweigerd.
+- **Meldingen:** de export geeft `notices` terug, op het scherm en via MCP: het jaar is nog niet afgesloten, het btw-id ontbreekt, of
+  btw heeft geen plek bij een regel (O24).
+- **Import** (B137, niet in het plan): een auditfile uit Daelder herkent de import. Rekeningen en btw-codes worden op hun eigen code
+  voorgesteld en een betaling hoort bij de factuur die in het bestand staat. Voor bestanden van andere pakketten verandert er niets.
+- **MCP:** de uitleg over de auditfile staat bij de parameter `kind`, niet in de omschrijving van de tool. Een bestaande test keurt
+  het woord daar af, omdat de import niet via MCP mag.
+- **Scherm:** de jaarkeuze heet "Periode", omdat een bestaande e2e-test het veld "Jaar" op een deel van de tekst zoekt.
+- **Nog te doen:** een boekhouder een testbestand laten inlezen (O17).
 
 ```text
 /goal Fase 13 uit PLAN.md is af: request_export levert in de UI en via MCP een auditfile XAF 4.0 per boekjaar, het bestand is geldig volgens de officiële XSD van odb.belastingdienst.nl, onze eigen import leest het terug in een lege administratie met exact dezelfde kolommenbalans, en er staat niets in van een andere administratie. De boekhoud-reviewer heeft geen open bevindingen meer. De updatetest slaagt vanaf elke uitgebrachte versie. Bewijs: pnpm typecheck, pnpm lint, pnpm test en pnpm test:e2e tonen exit 0 in dit gesprek en fase 13 is afgevinkt in PLAN.md. Geen bestaande tests aangepast of verwijderd. Of stop na 30 beurten en vat samen wat nog open staat.
@@ -1601,6 +1675,24 @@ heropenen en opnieuw afsluiten met een andere verdeling.
 ```text
 /goal Fase 14 uit PLAN.md is af: een vof met twee en met drie vennoten werkt van onboarding tot jaarafsluiting in de UI en via MCP, elke privéboeking hoort bij een vennoot, de winstverdeling is bij het afsluiten aan te passen en de database weigert een verdeling die niet exact het resultaat is, en kapitaal per vennoot klopt met een met de hand uitgerekende testadministratie in tests/fixtures/verwacht. Heropenen en opnieuw afsluiten met een andere verdeling werkt. Andere rechtsvormen geven dezelfde cijfers als ervoor. De boekhoud-reviewer heeft geen open bevindingen meer. De updatetest slaagt vanaf elke uitgebrachte versie. Bewijs: pnpm typecheck, pnpm lint, pnpm test en pnpm test:e2e tonen exit 0 in dit gesprek en fase 14 is afgevinkt in PLAN.md. Van de bestaande tests zijn alleen de regels aangepast die het plan bij fase 14 noemt. Of stop na 50 beurten en vat samen wat nog open staat.
 ```
+
+Uitgevoerd (26-12-2026), met deze afwijkingen en keuzes (B138-B144, open vragen O26 en O27, migraties 0019 en 0020):
+- **Een keuze "Vof of maatschap"** (B138): schema, afsluiting en schermen zijn gelijk. De app zegt overal "vennoot".
+- **Percentages** hebben vier cijfers achter de komma en zijn samen precies 100% (B139). Een vennoot kan niet weg; wie uittreedt
+  krijgt 0% (B144, O26).
+- **Alleen de eigenaar** wijzigt vennoten, en alleen in de app. MCP leest ze met `list_partners` en `get_partner_capital`. Afsluiten
+  en dus verdelen blijft buiten MCP, zoals bij elke rechtsvorm; het voorstel en de vastgelegde verdeling zijn er wel te lezen.
+- **`partner_id`** staat bij andere rechtsvormen niet in het schema van de MCP-tools, zodat die tools daar precies gelijk blijven.
+- **Heropenen** (B141, B144): de oude verdeling blijft bewaard en het jaar houdt zijn eigen percentages, ook als er later een vennoot
+  bij kwam.
+- **Alle rechtsvormen, na de review:** de database controleert nu ook regels die binnen dezelfde transactie later aan een
+  jaarafsluiting worden toegevoegd (0020). De app deed dat nooit; er verandert geen boeking en geen cijfer.
+- **Import** (B143): een rekening van een vennoot wordt herkend op naam en anders op het nummer in de RGS-code. De import vraagt
+  altijd om te controleren of de juiste vennoot is gekozen.
+- **Tests:** van de bestaande tests zijn de asserties over een geweigerde vof aangepast, ook in `tests/mcp/legal-form.test.ts`. In de
+  drie rollentests (`tests/integration/roles.test.ts`, `tests/mcp/roles.test.ts`, `tests/helpers/roles.ts`) kwamen regels bij.
+- **Het punt bij fase 11 over `planEquityAccounts`** speelt hier niet: een administratie kiest haar rechtsvorm een keer, vanaf het
+  gewone schema, dus een vof heeft nooit de rekeningen van een bv.
 
 ### Fase 15: stichting en vereniging
 

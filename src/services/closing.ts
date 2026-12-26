@@ -4,14 +4,16 @@ import { vatPeriodName, vatPeriodsToClose } from '@/core/belgium/periods';
 import { FIRST_ENTRY_YEAR } from '@/core/journal';
 import { RUBRICS } from '@/core/vat';
 import { VatClosingError, buildVatClosing, buildYearClosing, quarterOf, quarterRange, quartersToClose, shiftDate } from '@/core/vat-closing';
+import { DistributionError, MAX_PARTNERS, type PartnerAccountRef, type PartnerAmount, type PartnerBalance, buildPartnershipClosing } from '@/core/partners';
 import { today } from '@/core/today';
 import { insertJournalEntry } from '@/db/journal-store';
-import { fiscalYearClosings, journalEntries, ledgerAccounts, periodLocks, vatReturns } from '@/db/schema/public';
+import { fiscalYearClosings, journalEntries, ledgerAccounts, periodLocks, profitDistributions, vatReturns } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { loadVatPeriods } from './belgium/periods';
-import { type Ctx, ServiceError } from './context';
+import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf, requireCountry } from './country';
 import { loadProfile, missingAccount } from './legal-form';
+import { type Partner, loadDistribution, loadPartnerAccounts, loadPartners, loadYearShares } from './partners';
 import { mutate, parseInput, read } from './run';
 import { loadVatPeriod, requireVatReturns } from './vat-period';
 
@@ -94,6 +96,8 @@ export const fiscalYearClosingSchema = z.object({
   privateCents: z.number().int(),
   journalEntryId: z.uuid().nullable(),
   closedAt: z.string(),
+  /** Only in a vof or maatschap: the result of the closing (with that of earlier years) per partner. */
+  distribution: z.array(z.object({ partnerId: z.uuid(), name: z.string(), amountCents: z.number().int(), profitSharePpm: z.number().int() })).optional(),
 });
 export type FiscalYearClosing = z.infer<typeof fiscalYearClosingSchema>;
 
@@ -366,7 +370,8 @@ async function yearView(tx: Tx, ctx: Ctx, c: typeof fiscalYearClosings.$inferSel
     return n === 0 ? 0 : n;
   };
   const priorYearsResultCents = await openingResult(tx, ctx, c.year);
-  return { id: c.id, year: c.year, resultCents: norm(r.rows[0]?.result) - priorYearsResultCents, priorYearsResultCents, privateCents: norm(r.rows[0]?.priv), journalEntryId: entryId, closedAt: c.closedAt.toISOString() };
+  const distribution = await loadDistribution(tx, ctx.administrationId, c.id);
+  return { id: c.id, year: c.year, resultCents: norm(r.rows[0]?.result) - priorYearsResultCents, priorYearsResultCents, privateCents: norm(r.rows[0]?.priv), journalEntryId: entryId, closedAt: c.closedAt.toISOString(), ...(distribution.length > 0 ? { distribution } : {}) };
 }
 
 /** Result of earlier years in an opening balance on 1 January of the year (B79), as in the reports. */
@@ -454,13 +459,21 @@ export async function closeVatQuarter(ctx: Ctx, input: z.input<typeof closeVatQu
 
 // ===== Close a fiscal year =====
 
-export const closeFiscalYearInput = z.object({ year, idempotencyKey }).strict();
+export const closeFiscalYearInput = z
+  .object({
+    year,
+    /** The result per partner, exactly the result together: required in a vof or maatschap, refused elsewhere. */
+    distribution: z.array(z.object({ partnerId: z.uuid(), amountCents: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER) }).strict()).max(MAX_PARTNERS).optional(),
+    idempotencyKey,
+  })
+  .strict();
 
 /**
  * Closes a fiscal year (PLAN.md 5.6, B32): the closing entry per 31-12 brings revenue, expenses and
  * every equity account that closes at year end to the account with the role equity, then a full lock. Requires the VAT locks of every quarter of
  * the year (from the quarter of the bookkeeping start date) and a closed previous year. A Belgian
- * administration needs its own VAT periods closed; a Belgian company keeps its equity accounts (BE7).
+ * administration needs its own VAT periods closed; a Belgian company keeps its equity accounts (BE7). In a vof or maatschap the
+ * result and the private accounts go to the capital of each partner instead, in the given division (B141).
  */
 export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFiscalYearInput>): Promise<FiscalYearClosing> {
   const { idempotencyKey: key, ...data } = parseInput(closeFiscalYearInput, input);
@@ -500,24 +513,35 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
     if (open.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-kwartalen af: ${open.join(', ')} ${data.year}.`, { openQuarters: open });
 
     const balancesOn = async (date: string) => {
-      const r = await tx.execute<{ id: string; type: string; system_role: string | null; closes: boolean; balance: string }>(sql`
-        select a.id, a.type, a.system_role, a.closes_at_year_end as closes, sum(l.amount_cents)::text as balance
+      const r = await tx.execute<{ id: string; type: string; system_role: string | null; closes: boolean; partner_id: string | null; balance: string }>(sql`
+        select a.id, a.type, a.system_role, a.closes_at_year_end as closes, a.partner_id, sum(l.amount_cents)::text as balance
           from journal_entries e
           join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
           join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
          where e.administration_id = ${ctx.administrationId} and e.date <= ${date}::date
-         group by a.id, a.type, a.system_role, a.closes_at_year_end, a.code
+         group by a.id, a.type, a.system_role, a.closes_at_year_end, a.partner_id, a.code
          order by a.code`);
-      return r.rows.map((b) => ({ accountId: b.id, type: b.type, systemRole: b.system_role, closesAtYearEnd: b.closes, balanceCents: Number(b.balance) }));
+      return r.rows.map((b) => ({ accountId: b.id, type: b.type, systemRole: b.system_role, closesAtYearEnd: b.closes, partnerId: b.partner_id, balanceCents: Number(b.balance) }));
     };
-    const { words } = await loadProfile(tx, ctx.administrationId);
+    const { words, hasPartners } = await loadProfile(tx, ctx.administrationId);
     const equity = await systemAccount(tx, ctx, 'equity', words.equity);
-    const closing = buildYearClosing({ balances: await balancesOn(last), equityAccountId: equity, closingLine: words.closingLine });
+    if (!hasPartners && data.distribution) throw new ServiceError('validation', 'Het resultaat verdelen kan alleen bij een vof of maatschap.');
+    const balances = await balancesOn(last);
+    const partners = hasPartners ? await loadPartners(tx, ctx.administrationId) : [];
+    const closing = hasPartners
+      ? closePartnership(balances, partners, await loadPartnerAccounts(tx, ctx.administrationId), data.distribution)
+      : buildYearClosing({ balances, equityAccountId: equity, closingLine: words.closingLine });
     const priorYearsResultCents = await openingResult(tx, ctx, data.year);
     const resultCents = closing.resultCents - priorYearsResultCents;
 
+    // Before this closing exists: a year that was reopened keeps the percentages it had.
+    const shares = await loadYearShares(tx, ctx.administrationId, data.year, partners);
     const [row] = await tx.insert(fiscalYearClosings).values({ administrationId: ctx.administrationId, year: data.year, closedByUserId: ctx.userId, createdVia: ctx.source }).returning();
     if (!row) throw new Error('fiscal year closing insert returned nothing');
+    const distribution = partners.map((p) => ({ partnerId: p.id, name: p.name, amountCents: data.distribution!.find((d) => d.partnerId === p.id)!.amountCents, profitSharePpm: shares.get(p.id)! }));
+    if (hasPartners) {
+      await tx.insert(profitDistributions).values(distribution.map(({ name: _name, ...d }) => ({ administrationId: ctx.administrationId, fiscalYearClosingId: row.id, ...d })));
+    }
     let entry: { id: string; entryNo: number } | null = null;
     if (closing.lines.length > 0) {
       entry = await insertJournalEntry(tx, ctx.administrationId, {
@@ -533,11 +557,23 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
     }
     await tx.insert(periodLocks).values({ administrationId: ctx.administrationId, kind: 'full', startDate: first, endDate: last, closedByUserId: ctx.userId });
     return {
-      result: { id: row.id, year: row.year, resultCents, priorYearsResultCents, privateCents: closing.privateCents, journalEntryId: entry?.id ?? null, closedAt: row.closedAt.toISOString() },
+      result: { id: row.id, year: row.year, resultCents, priorYearsResultCents, privateCents: closing.privateCents, journalEntryId: entry?.id ?? null, closedAt: row.closedAt.toISOString(), ...(hasPartners ? { distribution } : {}) },
       entityId: row.id,
-      summary: { year: data.year, resultCents, priorYearsResultCents, privateCents: closing.privateCents, entryNo: entry?.entryNo ?? null },
+      summary: { year: data.year, resultCents, priorYearsResultCents, privateCents: closing.privateCents, entryNo: entry?.entryNo ?? null, ...(hasPartners ? { distribution: data.distribution } : {}) },
     };
   });
+}
+
+function closePartnership(balances: PartnerBalance[], partners: Partner[], accounts: PartnerAccountRef[], distribution: PartnerAmount[] | undefined) {
+  if (!distribution) throw new ServiceError('validation', 'Verdeel eerst het resultaat: geef van elke vennoot het aandeel op.');
+  if (distribution.some((d) => !partners.some((p) => p.id === d.partnerId))) throw notFound('Vennoot');
+  const capitalAccounts = new Map(partners.map((p) => [p.id, accounts.find((a) => a.partnerId === p.id && a.role === 'capital')!.accountId]));
+  try {
+    return buildPartnershipClosing({ balances, capitalAccounts, distribution });
+  } catch (e) {
+    if (e instanceof DistributionError) throw new ServiceError('validation', e.message);
+    throw e;
+  }
 }
 
 /** The period locks that count, oldest first (for the closing screen). */

@@ -5,7 +5,6 @@ import { type ParsedUbl, UBL_MODEL, UBL_VERSION, UblError, isSameParty, looksLik
 import { type BookkeepingCountry } from '@/core/countries';
 import { detectUploadType, UPLOAD_EXTENSIONS } from '@/core/file-type';
 import { UnbalancedEntryError } from '@/core/journal';
-import { ownerBooking } from '@/core/legal-form-profiles';
 import { StatedVatError, buildPrivatePaymentEntry, buildSignedPurchaseEntry } from '@/core/postings';
 import {
   type ParsedExtraction,
@@ -35,8 +34,9 @@ import { checkVatId, contactFields } from './contacts';
 import { countryOf, getBookkeepingCountry } from './country';
 import { readDocument, storeDocument } from './documents';
 import { getLegalFormProfile, loadProfile, missingAccount } from './legal-form';
+import { ownerAccounts } from './partners';
 import { checkCodeFits, loadVatPeriod, noVatCode } from './vat-period';
-import { mutate, parseInput, read, requireOwner } from './run';
+import { mutate, parseInput, read, requirePermission } from './run';
 import { inUploadTurn, limitUploads } from './upload-limit';
 import { closedPeriods, directlyBooked, ibansOf } from './direct-payments';
 import { consume } from '@/lib/rate-limit';
@@ -574,7 +574,7 @@ export async function uploadPurchaseDocument(ctx: Ctx, input: z.input<typeof upl
 }
 
 async function storePurchaseFile(ctx: Ctx, data: { filename: string; bytes: Uint8Array }, key: string | undefined): Promise<{ id: string; duplicate: boolean; ubl: boolean }> {
-  await requireOwner(ctx);
+  await requirePermission(ctx, 'purchase_document.upload');
   // An e-invoice in UBL only in a Belgian administration (BE29).
   const ubl = looksLikeXml(data.bytes) && (await getBookkeepingCountry(ctx)) === 'BE' ? readUbl(data.bytes) : null;
   if (ubl) return storeUbl(ctx, data, key, ubl);
@@ -645,7 +645,7 @@ async function ownNumbers(tx: Tx, ctx: Ctx) {
  */
 export async function extractPurchaseDocument(ctx: Ctx, input: { id: string }): Promise<PurchaseDocument> {
   const { id } = parseInput(z.object({ id: z.uuid() }).strict(), input);
-  await requireOwner(ctx);
+  await requirePermission(ctx, 'purchase_document.extract');
   const wait = extractionWait(ctx);
   if (wait) throw new ServiceError('rate_limited', `Er zijn te veel bonnen achter elkaar uitgelezen. Probeer het over ${Math.ceil(wait / 60)} minuten opnieuw of vul de gegevens zelf in.`);
   return runExtraction(ctx, id);
@@ -754,11 +754,11 @@ async function extractOnce(ctx: Ctx, id: string): Promise<void> {
 
 /**
  * A one-time URL to upload a purchase document (MCP, PLAN.md 8), valid for 15 minutes. The same
- * idempotency key gives the same URL; the request is in the audit log.
+ * idempotency key gives the same user the same URL; the request is in the audit log.
  */
 export async function requestDocumentUpload(ctx: Ctx, input: { idempotencyKey?: string } = {}): Promise<{ uploadUrl: string; method: 'POST'; expiresAt: string; instructions: string }> {
   const { idempotencyKey: key } = parseInput(z.object({ idempotencyKey }).strict(), input);
-  return mutate(ctx, { action: 'purchase_document.request_upload', entityType: 'document', input: {}, idempotencyKey: key }, async () => {
+  return mutate(ctx, { action: 'purchase_document.request_upload', entityType: 'document', input: { userId: ctx.userId }, idempotencyKey: key }, async () => {
     const signed = signUploadUrl({ administrationId: ctx.administrationId, userId: ctx.userId, clientId: ctx.clientId });
     return {
       result: {
@@ -1000,28 +1000,25 @@ export async function bookPurchaseDocument(ctx: Ctx, input: { id: string; confir
   });
 }
 
-/** A booked document paid with private money: D Creditors; C Private deposits, for what is still open. */
-export async function registerPrivatePayment(ctx: Ctx, input: { id: string; date?: string; idempotencyKey?: string }): Promise<PurchaseDocument> {
-  const data = parseInput(z.object({ id: z.uuid(), date: z.iso.date().optional(), idempotencyKey }).strict(), input);
-  return mutate(ctx, { action: 'purchase_document.private_payment', entityType: 'purchase_document', input: { id: data.id, date: data.date }, idempotencyKey: data.idempotencyKey }, async (tx) => {
+/** A booked document paid with private money: D Creditors; C Private deposits (of the partner, in a vof or maatschap), for what is still open. */
+export async function registerPrivatePayment(ctx: Ctx, input: { id: string; date?: string; partnerId?: string; idempotencyKey?: string }): Promise<PurchaseDocument> {
+  const data = parseInput(z.object({ id: z.uuid(), date: z.iso.date().optional(), partnerId: z.uuid().optional(), idempotencyKey }).strict(), input);
+  return mutate(ctx, { action: 'purchase_document.private_payment', entityType: 'purchase_document', input: { id: data.id, date: data.date, partnerId: data.partnerId }, idempotencyKey: data.idempotencyKey }, async (tx) => {
     const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, data.id))).for('update');
     if (!d) throw notFound('Inkoopstuk');
-    const profile = await loadProfile(tx, ctx.administrationId);
-    const { words } = profile;
-    const privateBooking = ownerBooking(profile);
+    const { words } = await loadProfile(tx, ctx.administrationId);
     if (d.status !== 'booked') throw new ServiceError('validation', `Alleen een geboekt inkoopstuk kan ${words.privatePaidBy} betaald zijn.`);
     const books = await loadBooks(tx, ctx.administrationId);
     const { creditors } = books.roles;
-    if (!privateBooking) throw new ServiceError('validation', 'Deze rechtsvorm heeft geen privérekeningen.');
-    const privateDeposits = books.accountRows.find((a) => a.systemRole === privateBooking.deposits)?.id;
-    if (!creditors || !privateDeposits) throw missingAccount(`Crediteuren of die voor ${words.privateInline}`, books.accountRows.some((a) => a.systemRole === 'equity'));
+    if (!creditors) throw missingAccount('Crediteuren', books.accountRows.some((a) => a.systemRole === 'equity'));
+    const { deposits: privateDeposits, partner } = await ownerAccounts(tx, ctx, data.partnerId);
     const open = (await openAmounts(tx, ctx.administrationId, [d.id])).get(d.id) ?? 0;
     if (open <= 0) throw new ServiceError('validation', 'Er staat niets meer open op dit inkoopstuk.');
     const date = data.date ?? d.invoiceDate!;
     const lines = buildPrivatePaymentEntry({ amountCents: open, accounts: { creditors, privateDeposits } });
     const entry = await insertJournalEntry(tx, ctx.administrationId, {
       date,
-      description: `${words.privatePaid}: inkoop ${d.invoiceNumber ?? ''}`.trim().slice(0, 500),
+      description: `${words.privatePaid}${partner ? ` door ${partner.name}` : ''}: inkoop ${d.invoiceNumber ?? ''}`.trim().slice(0, 500),
       sourceType: 'private_payment',
       purchaseDocumentId: d.id,
       createdByUserId: ctx.userId,
@@ -1033,7 +1030,7 @@ export async function registerPrivatePayment(ctx: Ctx, input: { id: string; date
         purchaseDocumentId: l.accountId === creditors ? d.id : null,
       })),
     });
-    return { result: await loadView(tx, ctx, d.id), entityId: d.id, summary: { amountCents: open, entryNo: entry.entryNo } };
+    return { result: await loadView(tx, ctx, d.id), entityId: d.id, summary: { amountCents: open, entryNo: entry.entryNo, ...(partner ? { partnerId: partner.id } : {}) } };
   });
 }
 

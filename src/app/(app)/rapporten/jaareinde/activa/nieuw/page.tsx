@@ -22,7 +22,7 @@ export default async function NieuwActivumPage({ searchParams }: { searchParams:
   return (
     <div className="max-w-2xl">
       <ReportHeader title="Activum toevoegen" description="Een investering die je over meer jaren afschrijft. Bedragen in EUR." />
-      <ActionForm action={createAssetAction} submit="Toevoegen" testId="asset-form" className="flex flex-col gap-5 border-t border-rule pt-5 text-sm">
+      <ActionForm action={createAssetAction} needs="fixed_asset.create" submit="Toevoegen" testId="asset-form" className="flex flex-col gap-5 border-t border-rule pt-5 text-sm">
         <Field label="Naam" htmlFor="asset-name"><Input id="asset-name" name="name" maxLength={200} defaultValue={chosen?.description ?? ''} /></Field>
         <Field label="Inkoopstuk" htmlFor="asset-source" hint="Geboekte aankopen op een rekening van klasse 2 die nog niet volledig in het register staan.">
           <NativeSelect id="asset-source" name="source" defaultValue={chosen ? `${chosen.purchaseDocumentId}|${chosen.ledgerAccountId}` : ''}>

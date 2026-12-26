@@ -48,7 +48,7 @@ const lineInput = z
   })
   .strict();
 
-export function registerPurchaseTools(server: McpServer, ctx: Ctx, words: LegalFormWords): void {
+export function registerPurchaseTools(server: McpServer, ctx: Ctx, words: LegalFormWords, hasPartners: boolean): void {
   // ===== Read =====
   server.registerTool(
     'list_purchase_documents',
@@ -218,14 +218,14 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, words: LegalF
     {
       title: words.privatePaid,
       description: words.mcp.privatePayment,
-      inputSchema: z.object({ id: uuid, date: z.iso.date().optional().describe('Betaaldatum, standaard de datum van het stuk.'), idempotency_key: idempotencyKey }).strict(),
+      inputSchema: z.object({ id: uuid, date: z.iso.date().optional().describe('Betaaldatum, standaard de datum van het stuk.'), ...(hasPartners ? { partner_id: uuid.describe('De vennoot die betaalde (list_partners).') } : {}), idempotency_key: idempotencyKey }).strict(),
       outputSchema: purchaseDocumentSchema,
       annotations: write,
     },
     (a) =>
       run(() => {
         requireWrite(ctx);
-        return registerPrivatePayment(ctx, { id: a.id, date: a.date, idempotencyKey: a.idempotency_key });
+        return registerPrivatePayment(ctx, { id: a.id, date: a.date, partnerId: (a as { partner_id?: string }).partner_id, idempotencyKey: a.idempotency_key });
       }),
   );
 

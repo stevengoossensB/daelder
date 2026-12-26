@@ -18,6 +18,7 @@ const SOLE_PROPRIETORSHIP: LegalFormProfile = {
   ownEquityClosesAtYearEnd: true,
   privateBooking: { deposits: 'private_deposits', withdrawals: 'private_withdrawals' },
   ownerCurrentAccount: null,
+  hasPartners: false,
   words: {
     buyer: 'een Belgische eenmanszaak',
     private: 'Privé',
@@ -48,6 +49,7 @@ const COMPANY: LegalFormProfile = {
   ownEquityClosesAtYearEnd: false,
   privateBooking: null,
   ownerCurrentAccount: 'shareholder_current_account',
+  hasPartners: false,
   words: {
     buyer: 'een Belgische vennootschap',
     private: 'Rekening-courant bestuurder',

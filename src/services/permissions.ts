@@ -1,0 +1,120 @@
+/**
+ * Who may do what (PLAN.md fase 12, B80). Every action that `mutate` knows has a line here with the lowest role
+ * that may do it; an action without a line is refused. Also used in the browser, to leave out buttons, so this
+ * file imports nothing from the server.
+ */
+
+import { BELGIAN_PERMISSIONS } from './belgium/permissions';
+
+/** From few rights to many: every role may do what the one before it may. */
+export const ROLES = ['viewer', 'preparer', 'bookkeeper', 'owner'] as const;
+export type MembershipRole = (typeof ROLES)[number];
+
+/** The roles an invitation can give; an owner makes somebody co-owner by changing the role afterwards. */
+export const INVITABLE_ROLES = ['bookkeeper', 'preparer', 'viewer'] as const;
+export const DEFAULT_INVITED_ROLE = 'bookkeeper';
+
+export const PERMISSIONS = {
+  // Look at everything, reports and exports
+  'export.request': 'viewer',
+  // Keeps the PDF of a final invoice the first time somebody opens it
+  'sales_invoice.store_pdf': 'viewer',
+
+  // Contacts, products, drafts, uploading receipts and bank files
+  'contact.create': 'preparer',
+  'contact.update': 'preparer',
+  'product.create': 'preparer',
+  'product.update': 'preparer',
+  'sales_invoice.create_draft': 'preparer',
+  'sales_invoice.update_draft': 'preparer',
+  'sales_invoice.delete_draft': 'preparer',
+  'sales_invoice.create_credit_note_draft': 'preparer',
+  'manual_entry.create_draft': 'preparer',
+  'manual_entry.update_draft': 'preparer',
+  'manual_entry.delete_draft': 'preparer',
+  'result_appropriation.create_draft': 'preparer',
+  'purchase_document.request_upload': 'preparer',
+  'purchase_document.upload': 'preparer',
+  'purchase_document.extract': 'preparer',
+  'purchase_document.update': 'preparer',
+  'purchase_document.delete': 'preparer',
+  'bank_file.import': 'preparer',
+
+  // Booking and reversing receipts and bank transactions, booking rules
+  'purchase_document.book': 'bookkeeper',
+  'purchase_document.private_payment': 'bookkeeper',
+  'purchase_document.reverse_private_payment': 'bookkeeper',
+  'purchase_document.reverse': 'bookkeeper',
+  'bank_transaction.book': 'bookkeeper',
+  'bank_transaction.reverse': 'bookkeeper',
+  'bank_transaction.confirm_proposals': 'bookkeeper',
+  'booking_rule.create': 'bookkeeper',
+  'booking_rule.update': 'bookkeeper',
+  'booking_rule.delete': 'bookkeeper',
+  // Final invoices and manual entries
+  'sales_invoice.finalize': 'bookkeeper',
+  'manual_entry.post': 'bookkeeper',
+  'manual_entry.reverse': 'bookkeeper',
+  'journal_entry.post': 'bookkeeper',
+  'journal_entry.reverse': 'bookkeeper',
+  // Closing and importing an auditfile
+  'vat_quarter.close': 'bookkeeper',
+  'vat_return.set_filed_on': 'bookkeeper',
+  'fiscal_year.close': 'bookkeeper',
+  'ledger_file.upload': 'bookkeeper',
+  'ledger_import.confirm': 'bookkeeper',
+  // The ledger, with the bank accounts that belong to it (B125), and VAT codes
+  'ledger_account.create': 'bookkeeper',
+  'ledger_account.update': 'bookkeeper',
+  'ledger_account.delete': 'bookkeeper',
+  'vat_code.create': 'bookkeeper',
+  'vat_code.update': 'bookkeeper',
+  'bank_account.create': 'bookkeeper',
+  'bank_account.update': 'bookkeeper',
+
+  // Explaining a point of the yearly check
+  'year_check.explain': 'bookkeeper',
+  'year_check.withdraw': 'bookkeeper',
+
+  // Company details, IBAN, logo, invoice numbers, onboarding
+  'administration.update': 'owner',
+  'administration.upload_logo': 'owner',
+  'administration.remove_logo': 'owner',
+  'administration.invoice_numbering': 'owner',
+  'administration.onboard': 'owner',
+  // The partners of a vof or maatschap and their percentages; dividing a result is part of fiscal_year.close
+  'partner.update': 'owner',
+  // Who has access
+  'member.invite': 'owner',
+  'member.revoke_invitation': 'owner',
+  'member.change_role': 'owner',
+  'member.remove': 'owner',
+
+  // Belgium (BE45)
+  ...BELGIAN_PERMISSIONS,
+} as const satisfies Record<string, MembershipRole>;
+
+export type Action = keyof typeof PERMISSIONS;
+
+export function can(role: MembershipRole, action: Action): boolean {
+  const lowest: MembershipRole | undefined = Object.hasOwn(PERMISSIONS, action) ? PERMISSIONS[action] : undefined;
+  const have = ROLES.indexOf(role);
+  return lowest !== undefined && have >= 0 && have >= ROLES.indexOf(lowest);
+}
+
+export const ROLE_NAMES: Record<MembershipRole, string> = { owner: 'Eigenaar', bookkeeper: 'Volledig', preparer: 'Klaarzetten', viewer: 'Alleen lezen' };
+
+export const ROLE_DESCRIPTIONS: Record<MembershipRole, string> = {
+  owner: 'Alles, ook de bedrijfsgegevens en de toegang van anderen.',
+  bookkeeper: 'Alles in de boekhouding, ook definitief maken en afsluiten. Niet de bedrijfsgegevens en de toegang van anderen.',
+  preparer: 'Concepten maken, en bonnen en bankbestanden uploaden. Niets boeken of definitief maken.',
+  viewer: 'Alles bekijken en exporteren, niets wijzigen.',
+};
+
+/** What to tell somebody whose role is too low. */
+export function refusal(action: Action): string {
+  const lowest: MembershipRole | undefined = Object.hasOwn(PERMISSIONS, action) ? PERMISSIONS[action] : undefined;
+  if (lowest === undefined) return 'Deze actie is niet toegestaan.';
+  if (lowest === 'owner') return 'Alleen een eigenaar mag dit wijzigen.';
+  return `Hiervoor heb je de rol ${ROLE_NAMES[lowest]} of hoger nodig. Een eigenaar kan je rol wijzigen.`;
+}

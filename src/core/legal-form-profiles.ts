@@ -17,6 +17,11 @@ export interface LegalFormProfile {
   privateBooking: { deposits: SystemRole; withdrawals: SystemRole } | null;
   /** The current account that takes the place of the private accounts (a bv has no private); null when there is none. */
   ownerCurrentAccount: SystemRole | null;
+  /**
+   * Whether the equity belongs to partners (partners.ts): each has accounts of their own, a private booking names
+   * the partner, and closing a year divides the result over them. equityAccounts is then only what is not divided.
+   */
+  hasPartners: boolean;
   /** The accounts besides the shared chart and the equity, added with the legal form. */
   otherAccounts: readonly LedgerAccountDef[];
   /** Where the equity of an audit file goes: RGS prefixes (longest wins) and names, to codes of equityAccounts. */
@@ -63,6 +68,7 @@ const SOLE_PROPRIETORSHIP: LegalFormProfile = {
   ownEquityClosesAtYearEnd: true,
   privateBooking: { deposits: 'private_deposits', withdrawals: 'private_withdrawals' },
   ownerCurrentAccount: null,
+  hasPartners: false,
   otherAccounts: [],
   xafEquity: {
     rgs: [
@@ -115,6 +121,7 @@ const PRIVATE_LIMITED: LegalFormProfile = {
   ownEquityClosesAtYearEnd: false,
   privateBooking: null,
   ownerCurrentAccount: 'shareholder_current_account',
+  hasPartners: false,
   otherAccounts: other([
     { code: '0300', name: 'Deelnemingen', type: 'asset', systemRole: null },
     { code: '0310', name: 'Verstrekte leningen', type: 'asset', systemRole: null },
@@ -216,8 +223,48 @@ const PRIVATE_LIMITED: LegalFormProfile = {
   },
 };
 
+/**
+ * A vof or maatschap (B138-B142): the books are the same, and the law calls the people in both "vennoot". The
+ * accounts of the partners come from partners.ts; this one account is for a result that an older package left undivided.
+ */
+const PARTNERSHIP: LegalFormProfile = {
+  equityAccounts: [capital('0900', 'Onverdeeld resultaat', 'equity')],
+  ownEquityClosesAtYearEnd: false,
+  privateBooking: null,
+  ownerCurrentAccount: null,
+  hasPartners: true,
+  otherAccounts: [],
+  // The accounts per partner are matched in xaf.ts; other equity becomes an account of its own.
+  xafEquity: {
+    rgs: [['BEivOre', '0900']],
+    names: [
+      [/^(onverdeelde?|niet[- ]verdeelde?) (winst|resultaat)$/i, '0900'],
+      [/resultaat (openstaande|vorige|voorgaande) boekja/i, '0900'],
+    ],
+  },
+  xafOther: { rgs: [], names: [], liabilities: [], creditIsRevenue: false },
+  words: {
+    buyer: 'een Nederlandse vof of maatschap',
+    private: 'Privé',
+    privateInline: 'privé',
+    privatePaid: 'Privé betaald',
+    privatePaidBy: 'privé door een vennoot',
+    privatePayment: 'Privébetaling',
+    privateRuleHint: 'Een privéregel boekt op de rekeningen van de gekozen vennoot; laat rekening en btw-code leeg.',
+    equity: 'Eigen vermogen',
+    equityInline: 'eigen vermogen',
+    closingExplanation: 'Het resultaat wordt over de vennoten verdeeld en privé gaat naar het kapitaal van elke vennoot',
+    closingLine: 'Resultaat naar kapitaal van de vennoten',
+    mcp: {
+      privateBooking: 'Privé-opname (betaling) of privéstorting (ontvangst) van een vennoot; partner_id is verplicht (zie list_partners).',
+      privatePayment: 'Legt vast dat een vennoot een geboekt inkoopstuk met privégeld heeft betaald: het openstaande bedrag gaat van crediteuren naar de privéstortingen van die vennoot. partner_id is verplicht (zie list_partners).',
+      equityAccounts: 'Per vennoot kapitaal en privérekeningen, credit positief.',
+    },
+  },
+};
+
 const PROFILES: Record<BookkeepingCountry, Partial<Record<LegalForm, LegalFormProfile>>> = {
-  NL: { sole_proprietorship: SOLE_PROPRIETORSHIP, private_limited: PRIVATE_LIMITED },
+  NL: { sole_proprietorship: SOLE_PROPRIETORSHIP, partnership: PARTNERSHIP, private_limited: PRIVATE_LIMITED },
   BE: BELGIAN_PROFILES,
 };
 

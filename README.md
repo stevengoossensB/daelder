@@ -9,14 +9,15 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1b2833)](LICENSE)
 
 Self-hosted double-entry bookkeeping for Dutch businesses, with an MCP server so an AI assistant can work in the
-same books. It works for the *eenmanszaak* and the *bv* (also as a holding); the vof and other legal forms will follow.
+same books. It works for the *eenmanszaak*, the *vof*, the *maatschap* and the *bv* (also as a holding); the
+*stichting* and *vereniging* will follow.
 
 Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your installation keeps working](#installed-as-frugalbird).
 
 [Install](#install) · [What it does](#what-it-does) · [Your data](#your-data) · [Develop](#develop)
 
 > **Nederlands:** Daelder is een boekhoudapp voor Nederlandse bedrijven met btw-aangifte per kwartaal, nu voor de
-> eenmanszaak en de bv (ook als holding); de vof en andere rechtsvormen volgen. Je draait hem zelf, op je eigen
+> eenmanszaak, de vof, de maatschap en de bv (ook als holding); de stichting en vereniging volgen. Je draait hem zelf, op je eigen
 > computer. De app en de boekhoudkundige documentatie zijn in het Nederlands; deze README en de regels voor bijdragen zijn in het Engels.
 > Beginnen: [docs/deploy.md](docs/deploy.md). Waarom iets zo geboekt wordt, met bron:
 > [docs/beslissingen.md](docs/beslissingen.md).
@@ -51,10 +52,13 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Tax advice in Belgium**: an AI assistant can get all figures of a company's year in one call and save its advice next to them. Every recommendation needs a legal basis, an amount and a deadline, and your accountant still has to confirm it.
 - **Yearly check**: one page per year with what is missing per step, such as a month without bank data or a balance on a
   suspense account, each with a link to the screen that fixes it. Also through MCP.
-- **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. For a *bv*, a draft
-  that divides the result over reserves and dividend after the shareholders' decision.
-- **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV and all documents
-  as a zip.
+- **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. In a *vof* or
+  *maatschap* the result goes to the capital of each partner, in the proposed or your own division. For a *bv*, a draft that
+  divides the result over reserves and dividend after the shareholders' decision.
+- **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV, all documents
+  as a zip, and an audit file (XAF 4.0) per financial year.
+- **Access for others**: invite your bookkeeper with a link, to do everything, to prepare drafts or only to look. Change or
+  take back the access at any time, and see who did what.
 - **MCP server**: the same use cases as the interface, over OAuth, for Claude or another MCP client. Closing periods,
   making manual entries final and importing an audit file are deliberately left out.
 
@@ -96,7 +100,7 @@ The first setup asks for the country of your books. The Netherlands is the defau
 - costs and income spread over two years, as a pair of drafts on 31 December and 1 January
 - invoices with the enterprise number and a structured payment reference, which the bank import recognises
 
-Not supported for Belgium: importing an audit file, Peppol, CODA, the annual accounts for the NBB and the small businesses
+Not supported for Belgium: importing or exporting an audit file, Peppol, CODA, the annual accounts for the NBB and the small businesses
 exemption scheme. The XML files were checked against the Intervat schema, not on Intervat itself. The choices, sources and open questions are in
 [docs/beslissingen-belgie.md](docs/beslissingen-belgie.md) (BE and OE numbers, Dutch).
 

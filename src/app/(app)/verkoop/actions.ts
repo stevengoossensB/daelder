@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { parseEuro } from '@/core/money';
 import { parseQuantityMilli } from '@/core/sales-invoice';
 import { type ActionResult, runAction } from '@/lib/action';
-import { requireSessionCtx } from '@/lib/session';
+import { requireActionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import { DirectReceiptError, createCreditNoteDraft, createSalesInvoiceDraft, deleteSalesInvoiceDraft, finalizeSalesInvoice, updateSalesInvoiceDraft } from '@/services/sales-invoices';
 import { getVatPeriod } from '@/services/vat-period';
@@ -57,7 +57,7 @@ function toLines(lines: LineValues[], withVat: boolean) {
 }
 
 export async function createDraft(values: { contactId: string; invoiceDate: string }): Promise<ActionResult<{ id: string }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     if (!values.contactId) throw new ServiceError('validation', 'Kies een klant.');
     const inv = await createSalesInvoiceDraft(ctx, { contactId: values.contactId, ...(values.invoiceDate ? { invoiceDate: values.invoiceDate } : {}) });
@@ -72,7 +72,7 @@ export async function createDraft(values: { contactId: string; invoiceDate: stri
 
 /** `version` is the version of the draft the form was filled from; the result carries the new one. */
 export async function saveDraft(id: string, v: DraftValues, version: string): Promise<ActionResult<{ version: string }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     if (!v.invoiceDate) throw new ServiceError('validation', 'Vul de factuurdatum in.');
     const inv = await updateSalesInvoiceDraft(ctx, {
@@ -91,7 +91,7 @@ export async function saveDraft(id: string, v: DraftValues, version: string): Pr
 }
 
 export async function deleteDraft(id: string): Promise<ActionResult> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     await deleteSalesInvoiceDraft(ctx, { id });
     return undefined;
@@ -110,7 +110,7 @@ export async function deleteDraft(id: string): Promise<ActionResult> {
 export async function saveAndFinalize(id: string, v: DraftValues, version: string, confirmDirectReceipt?: boolean): Promise<ActionResult & { savedVersion?: string; directReceipt?: boolean }> {
   const saved = await saveDraft(id, v, version);
   if (!saved.ok) return saved;
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   let directReceipt = false;
   const result = await runAction(async () => {
     try {
@@ -129,7 +129,7 @@ export async function saveAndFinalize(id: string, v: DraftValues, version: strin
 }
 
 export async function createCreditNote(invoiceId: string): Promise<ActionResult<{ id: string }>> {
-  const ctx = await requireSessionCtx();
+  const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const c = await createCreditNoteDraft(ctx, { invoiceId });
     return { id: c.id };
