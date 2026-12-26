@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { formatDateNl, isIsoDate } from '@/core/sales-invoice';
+import { formatDateNl } from '@/core/sales-invoice';
+import { type SearchParams, param, yearParam } from '@/lib/query-params';
 import { todayInNetherlands } from '@/services/reports';
 
 /** Where a journal entry or line comes from, as a link to the page of that record when one exists. */
@@ -16,11 +17,10 @@ export function sourceHref(sourceType: string, sourceId: string | null | undefin
   return null;
 }
 
-export const SOURCE_LABELS: Record<string, string> = {
+const SOURCE_LABELS: Record<string, string> = {
   sales_invoice: 'Verkoopfactuur',
   purchase_document: 'Inkoopbon',
   bank_transaction: 'Banktransactie',
-  private_payment: 'Privébetaling',
   manual: 'Memoriaal',
   vat_return: 'Btw-aangifte',
   year_close: 'Jaarafsluiting',
@@ -28,13 +28,14 @@ export const SOURCE_LABELS: Record<string, string> = {
   ledger_import: 'Import',
 };
 
-export function sourceLabel(t: string): string {
-  return SOURCE_LABELS[t] ?? t;
+/** `privatePayment` is the word of the legal form for that source. */
+export function sourceLabel(t: string, privatePayment: string): string {
+  return t === 'private_payment' ? privatePayment : (SOURCE_LABELS[t] ?? t);
 }
 
-export function SourceLink({ sourceType, sourceId, children }: { sourceType: string; sourceId: string | null | undefined; children?: React.ReactNode }) {
+export function SourceLink({ sourceType, sourceId, privatePayment }: { sourceType: string; sourceId: string | null | undefined; privatePayment: string }) {
   const href = sourceHref(sourceType, sourceId);
-  const label = children ?? sourceLabel(sourceType);
+  const label = sourceLabel(sourceType, privatePayment);
   if (!href) return <span>{label}</span>;
   return (
     <Link href={href} className="underline-offset-4 hover:underline">
@@ -46,27 +47,15 @@ export function SourceLink({ sourceType, sourceId, children }: { sourceType: str
 export { Money } from '@/components/money';
 export { formatDateNl };
 
-type Params = Record<string, string | string[] | undefined>;
-
-export function param(p: Params, key: string): string | undefined {
-  const v = p[key];
-  const s = Array.isArray(v) ? v[0] : v;
-  return s && s.trim() !== '' ? s.trim() : undefined;
-}
+export { param };
 
 export function currentYear(): number {
   return Number(todayInNetherlands().slice(0, 4));
 }
 
-export function parseYear(p: Params, key = 'jaar'): number {
-  const v = Number(param(p, key));
-  return Number.isInteger(v) && v >= 1900 && v <= 9999 ? v : currentYear();
-}
-
-/** A date from the query string, or `fallback` when missing or not a real date. */
-export function parseDate(p: Params, key: string, fallback: string): string {
-  const v = param(p, key);
-  return v && isIsoDate(v) ? v : fallback;
+/** A year from the query string, or `fallback` (this year) when missing or not a year. */
+export function parseYear(p: SearchParams, fallback = currentYear()): number {
+  return yearParam(p) ?? fallback;
 }
 
 export function yearChoices(selected: number): number[] {

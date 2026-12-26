@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-25T11:14:13.389Z",
+  "database": {
+    "file": "database.dump",
+    "sha256": "268c9313ab96882158e072fa1c0def51016ee3aef312f2bbb36772c591c7c4dd",
+    "bytes": 298030
+  },
+  "documents": [
+    {
+      "key": "adm/01a2ace8-8cfb-7ca4-8cc1-40bc30312467/bank_file/137aa60ca731eebfffc3e5decf56f426eb5070bb5e14425ecde207b60d6e9265.csv",
+      "sha256": "137aa60ca731eebfffc3e5decf56f426eb5070bb5e14425ecde207b60d6e9265",
+      "bytes": 678,
+      "mimeType": "text/csv"
+    },
+    {
+      "key": "adm/01a2ace8-8cfb-7ca4-8cc1-40bc30312467/purchase/014dc38e9677116b1638f84eeb5a26b42ee5130b593346f6f1b48e7fbe0e1afd.pdf",
+      "sha256": "014dc38e9677116b1638f84eeb5a26b42ee5130b593346f6f1b48e7fbe0e1afd",
+      "bytes": 95,
+      "mimeType": "application/pdf"
+    },
+    {
+      "key": "adm/01a2ace8-8cfb-7ca4-8cc1-40bc30312467/purchase/76d89c0d3ece68f6739466ef17c0573c33d22d0a5c743b95e9ec3985754f0d55.pdf",
+      "sha256": "76d89c0d3ece68f6739466ef17c0573c33d22d0a5c743b95e9ec3985754f0d55",
+      "bytes": 101,
+      "mimeType": "application/pdf"
+    }
+  ]
+}

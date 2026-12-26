@@ -6,6 +6,8 @@ import { requireSessionCtx } from '@/lib/session';
 import { getAdministration } from '@/services/administration';
 import { getInvoiceNumbering } from '@/services/sales-invoices';
 import { getLogoDocumentId } from '@/services/settings';
+import { isVatPeriodFixed } from '@/services/vat-period';
+import { BackupStatus } from './backup-status';
 import { CompanyForm } from './company-form';
 import { LogoForm } from './logo-form';
 import { NumberingForm } from './numbering-form';
@@ -14,7 +16,7 @@ export const metadata: Metadata = { title: 'Instellingen' };
 
 export default async function InstellingenPage() {
   const ctx = await requireSessionCtx();
-  const [administration, numbering, logoId] = await Promise.all([getAdministration(ctx), getInvoiceNumbering(ctx), getLogoDocumentId(ctx)]);
+  const [administration, numbering, logoId, vatPeriodFixed] = await Promise.all([getAdministration(ctx), getInvoiceNumbering(ctx), getLogoDocumentId(ctx), isVatPeriodFixed(ctx)]);
   return (
     <div className="flex max-w-4xl flex-col">
       <PageHeader
@@ -34,9 +36,10 @@ export default async function InstellingenPage() {
           </>
         }
       />
-      <CompanyForm administration={administration} />
+      <CompanyForm administration={administration} vatPeriodFixed={vatPeriodFixed} />
       <LogoForm hasLogo={logoId !== null} />
       <NumberingForm numbering={numbering} />
+      <BackupStatus />
     </div>
   );
 }

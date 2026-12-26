@@ -4,8 +4,14 @@ import { type Browser, chromium } from 'playwright';
 
 const g = globalThis as unknown as { __daelderBrowser?: Promise<Browser> };
 
+/** What Chromium needs from the environment, and not the passwords and keys of the server. */
+function browserEnv(): Record<string, string> {
+  const keep = ['PATH', 'HOME', 'LANG', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'LD_LIBRARY_PATH', 'FONTCONFIG_PATH', 'FONTCONFIG_FILE'];
+  return Object.fromEntries(keep.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : [])));
+}
+
 function browser(): Promise<Browser> {
-  g.__daelderBrowser ??= chromium.launch({ headless: true }).then((b) => {
+  g.__daelderBrowser ??= chromium.launch({ headless: true, env: browserEnv() }).then((b) => {
     b.on('disconnected', () => {
       g.__daelderBrowser = undefined;
     });

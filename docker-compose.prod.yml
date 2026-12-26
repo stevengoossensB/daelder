@@ -5,10 +5,18 @@
 # The old name of the app: the volumes with your books carry it. Do not change it.
 name: frugalbird-prod
 
+# Docker keeps every line a container writes; this keeps the last 50 MB of each.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   db:
     image: postgres:18
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: postgres
@@ -25,6 +33,7 @@ services:
     build: .
     image: daelder:latest
     restart: unless-stopped
+    logging: *logging
     env_file: ${DAELDER_ENV_FILE:-${FRUGALBIRD_ENV_FILE:-.env.prod}}
     ports:
       # Only on this computer, not on the network.
@@ -40,6 +49,7 @@ services:
   backup:
     image: daelder:latest
     restart: unless-stopped
+    logging: *logging
     env_file: ${DAELDER_ENV_FILE:-${FRUGALBIRD_ENV_FILE:-.env.prod}}
     command: ["backup", "--every", "${BACKUP_EVERY_HOURS:-24}"]
     healthcheck:

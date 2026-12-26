@@ -14,12 +14,12 @@ import { startAppServer } from '../helpers/http-server';
 import { finalInvoice, germanCustomer } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
-// PLAN.md 8, fase 8: the tools for a Belgian administration with the real MCP client, next to the tools
+// PLAN.md 8, row 0: the tools for a Belgian administration with the real MCP client, next to the tools
 // that work for both countries. On a copy of the Belgian test administration the answers equal
 // tests/fixtures/belgie; a token of A never reads B.
 
 const READ_TOOLS = Object.entries(TOOL_MANIFEST)
-  .filter(([, t]) => t.phase === 8)
+  .filter(([, t]) => t.phase === 0)
   .map(([n]) => n);
 
 const ARGS: Record<string, Record<string, unknown>> = {

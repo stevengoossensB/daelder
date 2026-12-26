@@ -1,6 +1,6 @@
 {
   "name": "daelder",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Self-hosted double-entry bookkeeping for Dutch businesses, with an MCP server",
   "license": "AGPL-3.0-only",
@@ -14,6 +14,7 @@
     "start": "next start",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:docker": "playwright test -c playwright.docker.config.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "db:bootstrap": "tsx scripts/db-bootstrap.ts",
@@ -21,6 +22,7 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:generate": "drizzle-kit generate",
     "create-user": "tsx scripts/create-user.ts",
+    "release-fixture": "tsx scripts/release-fixture.ts",
     "eval:extractie": "tsx scripts/eval-extractie.ts",
     "anonymize:fixtures": "tsx scripts/anonymize-fixtures.ts",
     "anonymize:xaf": "tsx scripts/anonymize-xaf.ts",

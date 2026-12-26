@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
 import { CloseIcon, PlusIcon } from '@/components/icons';
 import { Money } from '@/components/money';
@@ -12,6 +12,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatEuro, parseEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
+import { today } from '@/core/today';
 import type { ErrorDetail } from '@/lib/action';
 import type { ManualEntry } from '@/services/manual-entries';
 import Link from 'next/link';
@@ -74,21 +75,31 @@ function lineCents(l: LineState): number | null {
 /** Nothing was filled in; such a line is left out when saving. */
 const isEmpty = (l: LineState) => !l.accountId && !l.debit.trim() && !l.credit.trim() && !l.description.trim() && !l.vatCodeId && !l.ref;
 
+/** A refused posting of a new entry, kept while the page changes to the draft that was saved. */
+let refusal: { id: string; error: string; details?: ErrorDetail[] } | null = null;
+
 export function EntryForm({ entry, options }: { entry: ManualEntry | null; options: FormOptions }) {
   const router = useRouter();
   const posted = entry?.status === 'posted';
-  const [date, setDate] = useState(entry?.date ?? new Date().toISOString().slice(0, 10));
+  const { withVat } = options;
+  const [date, setDate] = useState(entry?.date ?? today());
   const [description, setDescription] = useState(entry?.description ?? '');
   const [lines, setLines] = useState<LineState[]>(() => toState(entry));
   const [nextKey, setNextKey] = useState(100);
-  const [error, setError] = useState<string | null>(null);
-  const [details, setDetails] = useState<ErrorDetail[] | undefined>();
+  const [error, setError] = useState<string | null>(() => (refusal && refusal.id === entry?.id ? refusal.error : null));
+  const [details, setDetails] = useState<ErrorDetail[] | undefined>(() => (refusal && refusal.id === entry?.id ? refusal.details : undefined));
+  useEffect(() => {
+    if (entry) refusal = null;
+  }, [entry]);
+  // The version this form was filled from; our own saves move it along.
+  const [version, setVersion] = useState(entry?.version ?? '');
+  const [outdated, setOutdated] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<{ code: string; message: string }[]>([]);
   // The page also has the warnings that still hold: the state is lost when a new entry gets its own page.
   const shownWarnings = [...warnings, ...(entry?.warnings ?? []).filter((w) => !warnings.some((x) => x.code === w.code))];
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [reverseDate, setReverseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reverseDate, setReverseDate] = useState(today());
   const [reversing, setReversing] = useState(false);
   const [pending, run] = useTransition();
 
@@ -128,8 +139,9 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
     };
   }
 
-  function fail(r: { error: string; details?: ErrorDetail[] }) {
+  function fail(r: { error: string; code?: string; details?: ErrorDetail[] }) {
     setError(r.error);
+    setOutdated(r.code === 'conflict');
     setDetails(r.details);
     setSuccess(null);
   }
@@ -139,6 +151,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
     setDetails(undefined);
     setSuccess(null);
     setWarnings([]);
+    setOutdated(false);
     if (totals.invalid) {
       setError('Een bedrag is niet geldig. Gebruik bijvoorbeeld 1.234,56.');
       return;
@@ -149,19 +162,23 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
       return;
     }
     run(async () => {
-      const saved = await saveEntryDraft(entry?.id ?? null, values());
+      const saved = await saveEntryDraft(entry ? { id: entry.id, version } : null, values());
       if (!saved.ok) return fail(saved);
+      setVersion(saved.data.version);
       if (!thenPost) {
         setSuccess('Concept opgeslagen.');
         if (!entry) router.replace(`/memoriaal/${saved.data.id}`);
         else router.refresh();
         return;
       }
-      const posted = await postEntry(saved.data.id);
+      const posted = await postEntry(saved.data.id, saved.data.version);
       if (!posted.ok) {
         // The draft is saved; stay on its page so the user can fix what the post refused.
         fail(posted);
-        if (!entry) router.replace(`/memoriaal/${saved.data.id}`);
+        if (!entry) {
+          refusal = { id: saved.data.id, error: posted.error, details: posted.details };
+          router.replace(`/memoriaal/${saved.data.id}`);
+        }
         return;
       }
       if (posted.data.warnings.length > 0) {
@@ -194,7 +211,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
           </AlertDescription>
         </Alert>
       )}
-      {!posted && (
+      {withVat && !posted && (
         <p className="text-sm text-muted-foreground" data-testid="vat-transfer-hint">
           {options.country === 'BE'
             ? 'Tip: een memoriaalboeking met alleen regels zonder btw-code op 411000, 451000 en 451200 is een btw-overboeking. Daarmee boek je een meegenomen btw-saldo over naar de Btw-rekening.'
@@ -218,7 +235,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             <TableHead className="w-[12%] px-2 text-right">Debet (EUR)</TableHead>
             <TableHead className="w-[12%] px-2 text-right">Credit (EUR)</TableHead>
             <TableHead className="px-2">Omschrijving</TableHead>
-            <TableHead className="w-[14%] px-0">Btw-code</TableHead>
+            {withVat && <TableHead className="w-[14%] px-0">Btw-code</TableHead>}
             <TableHead className="w-[17%] px-0">Verwijzing</TableHead>
             {!posted && <TableHead className="w-10 px-0"><span className="sr-only">Verwijderen</span></TableHead>}
           </TableRow>
@@ -254,18 +271,20 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                   <LineLabel>Omschrijving</LineLabel>
                   <Input className={CELL_FIELD} aria-label={`Omschrijving regel ${n}`} value={l.description} onChange={(e) => patch(l.key, { description: e.target.value })} disabled={posted} />
                 </TableCell>
-                <TableCell className={LINE_CELL}>
-                  <LineLabel>Btw-code</LineLabel>
-                  <NativeSelect className={CELL_FIELD} aria-label={`Btw-code regel ${n}`} value={l.vatCodeId} onChange={(e) => patch(l.key, { vatCodeId: e.target.value })} disabled={posted}>
-                    <option value="">Geen</option>
-                    {options.vatCodes.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </TableCell>
-                <TableCell className={LINE_CELL}>
+                {withVat && (
+                  <TableCell className={LINE_CELL}>
+                    <LineLabel>Btw-code</LineLabel>
+                    <NativeSelect className={CELL_FIELD} aria-label={`Btw-code regel ${n}`} value={l.vatCodeId} onChange={(e) => patch(l.key, { vatCodeId: e.target.value })} disabled={posted}>
+                      <option value="">Geen</option>
+                      {options.vatCodes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </TableCell>
+                )}
+                <TableCell className={withVat ? LINE_CELL : `${LINE_CELL} col-span-2`}>
                   <LineLabel>Verwijzing</LineLabel>
                   <NativeSelect className={CELL_FIELD} aria-label={`Verwijzing regel ${n}`} value={l.ref} onChange={(e) => patch(l.key, { ref: e.target.value })} disabled={posted}>
                     <option value="">{needsSales ? 'Kies een factuur (verplicht)' : needsPurchase ? 'Kies een bon (verplicht)' : 'Geen'}</option>
@@ -342,6 +361,13 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
         </Alert>
       )}
       <FormError error={error} details={details} />
+      {outdated && (
+        <div>
+          <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+            Nieuwste versie laden
+          </Button>
+        </div>
+      )}
       <FormSuccess message={success} />
 
       {posted && entry && !entry.reversalEntryId && (

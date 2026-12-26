@@ -53,29 +53,36 @@ export interface MatchSuggestion {
 const compact = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The text of a transaction, prepared once to look for many document numbers. */
+function searchable(text: string) {
+  return { text, tokens: new Set(text.split(/\s+/).map(compact)) };
+}
+
+/** Looks for one document number, prepared once to look in many texts. Null when it is too short to look for. */
+function numberFinder(number: string): ((s: ReturnType<typeof searchable>) => boolean) | null {
+  const n = number.trim();
+  const c = compact(n);
+  if (c.length < 4) return null;
+  const whole = new RegExp(`(?<![A-Za-z0-9])${escape(n)}(?![A-Za-z0-9])`, 'i');
+  // The structured communication on the invoices of a Belgian administration (BE9).
+  const ogm = structuredCommunication(n)?.replace(/\D/g, '');
+  return (s) => s.tokens.has(c) || whole.test(s.text) || (ogm !== undefined && findStructuredCommunications(s.text).includes(ogm));
+}
+
 /**
  * Whether `text` contains the document number as a whole token (case-insensitive), or written without
  * separators ("20260001" for "2026-0001"). Numbers shorter than four characters are never looked for.
  */
 export function containsDocumentNumber(text: string, number: string): boolean {
-  const n = number.trim();
-  if (compact(n).length < 4 || !text) return false;
-  if (new RegExp(`(?<![A-Za-z0-9])${escape(n)}(?![A-Za-z0-9])`, 'i').test(text)) return true;
-  const c = compact(n);
-  // The structured communication on the invoices of a Belgian administration (BE9).
-  const ogm = structuredCommunication(n)?.replace(/\D/g, '');
-  if (ogm && findStructuredCommunications(text).includes(ogm)) return true;
-  return text.split(/\s+/).some((token) => compact(token) === c);
+  return numberFinder(number)?.(searchable(text)) ?? false;
 }
 
 function daysBetween(a: string, b: string): number {
   return Math.abs(Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) - Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10))) / 86_400_000;
 }
 
-function namesMatch(a: string | null, b: string | null): boolean {
-  if (!a || !b) return false;
-  const x = normalizeCompanyName(a);
-  const y = normalizeCompanyName(b);
+/** Both names normalized. */
+export function namesMatch(x: string, y: string): boolean {
   if (!x || !y) return false;
   if (x === y) return true;
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
@@ -85,36 +92,72 @@ function namesMatch(a: string | null, b: string | null): boolean {
 const ordered = (reasons: Set<MatchReason>) => REASON_ORDER.filter((r) => reasons.has(r));
 const scoreOf = (reasons: Set<MatchReason>, bonus = 0) => [...reasons].reduce((a, r) => a + WEIGHT[r], bonus);
 
+/** Longer text than a bank gives is not searched. */
+const MAX_TEXT_LENGTH = 2000;
+const cut = (s: string | null) => s?.slice(0, MAX_TEXT_LENGTH) ?? null;
+
 export function suggestMatches(tx: MatchTransaction, openItems: readonly OpenItem[], contactIbans: ReadonlyMap<string, string>, limit = 5): MatchSuggestion[] {
+  return matcher(openItems, contactIbans)(tx, limit);
+}
+
+/** suggestMatches for many transactions: the numbers and names of the open items are prepared once. */
+export function matcher(openItems: readonly OpenItem[], contactIbans: ReadonlyMap<string, string>): (tx: MatchTransaction, limit?: number) => MatchSuggestion[] {
+  const prepared = openItems
+    .filter((i) => i.openCents !== 0)
+    .map((item) => ({ item, hasNumber: item.number ? numberFinder(item.number) : null, name: item.contactName ? normalizeCompanyName(item.contactName) : '' }));
+  return (tx, limit = 5) => matchesFor(tx, prepared, contactIbans, limit);
+}
+
+interface PreparedItem {
+  item: OpenItem;
+  hasNumber: ReturnType<typeof numberFinder>;
+  name: string;
+}
+
+function matchesFor(tx: MatchTransaction, openItems: readonly PreparedItem[], contactIbans: ReadonlyMap<string, string>, limit: number): MatchSuggestion[] {
   if (tx.amountCents === 0) return [];
   const sign = Math.sign(tx.amountCents);
-  const text = [tx.description, tx.paymentReference, tx.endToEndId].filter(Boolean).join(' ');
+  const text = searchable([tx.description, tx.paymentReference, tx.endToEndId].map(cut).filter(Boolean).join(' '));
   const iban = normalizeIban(tx.counterpartyIban);
   const ibanContact = iban ? contactIbans.get(iban) : undefined;
-  const candidates = openItems.filter((i) => i.openCents !== 0 && Math.sign(i.openCents) === sign);
+  const name = tx.counterpartyName ? normalizeCompanyName(cut(tx.counterpartyName)!) : '';
 
-  const singles = candidates.flatMap((item) => {
+  const candidates: OpenItem[] = [];
+  const named: OpenItem[] = [];
+  let nameContact: string | null | undefined;
+  let nameFound = false;
+  const singles: { items: OpenItem[]; reasons: Set<MatchReason>; score: number }[] = [];
+  for (const { item, hasNumber, name: contactName } of openItems) {
+    if (Math.sign(item.openCents) !== sign) continue;
+    candidates.push(item);
     const reasons = new Set<MatchReason>();
-    if (item.number && containsDocumentNumber(text, item.number)) reasons.add('number');
+    if (hasNumber?.(text)) {
+      reasons.add('number');
+      named.push(item);
+    }
     if (item.openCents === tx.amountCents) reasons.add('amount');
     if (ibanContact && item.contactId === ibanContact) reasons.add('iban');
-    if (namesMatch(tx.counterpartyName, item.contactName)) reasons.add('name');
-    if (reasons.size === 0) return [];
+    if (namesMatch(name, contactName)) {
+      reasons.add('name');
+      if (!nameFound) nameContact = item.contactId;
+      nameFound = true;
+    }
+    if (reasons.size === 0) continue;
     if (daysBetween(item.dueDate ?? item.date, tx.bookingDate) <= DATE_WINDOW_DAYS) reasons.add('date');
-    return [{ items: [item], reasons, score: scoreOf(reasons) }];
-  });
+    singles.push({ items: [item], reasons, score: scoreOf(reasons) });
+  }
 
   const byDate = (a: OpenItem, b: OpenItem) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1);
   const combos: { items: OpenItem[]; reasons: Set<MatchReason>; score: number }[] = [];
   const total = (items: readonly OpenItem[]) => items.reduce((a, i) => a + i.openCents, 0);
   // Several document numbers in the text that together make the amount.
-  const named = candidates.filter((i) => i.number && containsDocumentNumber(text, i.number)).sort(byDate);
+  named.sort(byDate);
   if (named.length >= 2 && named.length <= MAX_COMBINATION_ITEMS && total(named) === tx.amountCents) {
     const reasons = new Set<MatchReason>(['number', 'amount']);
     combos.push({ items: named, reasons, score: scoreOf(reasons, COMBINATION_BONUS) });
   }
   // All open items of the contact behind the IBAN (or else the name) that together make the amount.
-  const contactId = ibanContact ?? candidates.find((i) => namesMatch(tx.counterpartyName, i.contactName))?.contactId;
+  const contactId = ibanContact ?? nameContact;
   if (contactId) {
     const ofContact = candidates.filter((i) => i.contactId === contactId).sort(byDate);
     const same = named.length === ofContact.length && named.every((i, k) => ofContact[k]?.id === i.id);
@@ -126,9 +169,16 @@ export function suggestMatches(tx: MatchTransaction, openItems: readonly OpenIte
 
   const distance = (items: readonly OpenItem[]) => Math.min(...items.map((i) => daysBetween(i.dueDate ?? i.date, tx.bookingDate)));
   const key = (items: readonly OpenItem[]) => items.map((i) => `${i.number ?? ''}\u0000${i.id}`).join('|');
-  return [...combos, ...singles]
-    .sort((a, b) => b.score - a.score || distance(a.items) - distance(b.items) || (key(a.items) < key(b.items) ? -1 : 1))
-    .slice(0, limit)
+  const compare = (a: (typeof singles)[number], b: (typeof singles)[number]) => b.score - a.score || distance(a.items) - distance(b.items) || (key(a.items) < key(b.items) ? -1 : 1);
+  // Only the best few are kept, so thousands of items with the same score are not all put in order.
+  const best: typeof singles = [];
+  for (const s of [...combos, ...singles]) {
+    if (best.length === limit && compare(best.at(-1)!, s) < 0) continue;
+    const at = best.findIndex((b) => compare(s, b) < 0);
+    best.splice(at < 0 ? best.length : at, 0, s);
+    if (best.length > limit) best.pop();
+  }
+  return best
     .map((s) => ({
       items: s.items.map((i) => ({ kind: i.kind, id: i.id, number: i.number, openCents: i.openCents })),
       totalCents: total(s.items),

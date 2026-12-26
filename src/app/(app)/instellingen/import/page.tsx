@@ -5,11 +5,13 @@ import { PageHeader } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatDateNl } from '@/core/sales-invoice';
+import { VAT_ACCOUNT_ROLES } from '@/core/vat-period';
+import { allVatCodes } from '@/lib/lookups';
 import { requireSessionCtx } from '@/lib/session';
 import { getBookkeepingCountry } from '@/services/country';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
 import { listLedgerImports } from '@/services/ledger-import';
-import { listVatCodes } from '@/services/vat-codes';
+import { getVatPeriod } from '@/services/vat-period';
 import { ImportFlow } from './import-flow';
 
 export const metadata: Metadata = { title: 'Boekhouding importeren (XAF)' };
@@ -18,7 +20,7 @@ export default async function ImportPage() {
   const ctx = await requireSessionCtx();
   // The XAF auditfile is Dutch.
   if ((await getBookkeepingCountry(ctx)) !== 'NL') notFound();
-  const [accounts, vatCodes, imports] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), listVatCodes(ctx, {}), listLedgerImports(ctx)]);
+  const [accounts, vatCodes, imports, vatPeriod] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), allVatCodes(ctx), listLedgerImports(ctx), getVatPeriod(ctx)]);
   return (
     <div className="flex max-w-5xl flex-col gap-8">
       <PageHeader
@@ -27,8 +29,9 @@ export default async function ImportPage() {
         actions={<Button variant="outline" nativeButton={false} render={<Link href="/instellingen" />}>Terug naar instellingen</Button>}
       />
       <ImportFlow
-        accounts={accounts.items.map((a) => ({ id: a.id, label: `${a.code} - ${a.name}` }))}
-        vatCodes={vatCodes.items.map((c) => ({ id: c.id, label: `${c.code} - ${c.name}` }))}
+        withVat={vatPeriod !== 'none'}
+        accounts={accounts.items.filter((a) => vatPeriod !== 'none' || !VAT_ACCOUNT_ROLES.has(a.systemRole)).map((a) => ({ id: a.id, label: `${a.code} - ${a.name}` }))}
+        vatCodes={vatCodes.map((c) => ({ id: c.id, label: `${c.code} - ${c.name}` }))}
       />
       <section className="flex flex-col gap-3 border-t border-rule pt-5" aria-labelledby="prev-imports">
         <h2 id="prev-imports" className="text-lg">Eerdere imports</h2>

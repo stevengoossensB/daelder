@@ -1,3 +1,4 @@
+import { EITHER_SIDE_ROLES } from './ledger-chart';
 import { type Cents } from './money';
 import { type AccountType } from './seed-data';
 import { type Rubric, type VatComponent, type VatTag, isDutchRubric } from './vat';
@@ -177,11 +178,17 @@ export interface AccountAmount {
   amountCents: Cents;
 }
 
+/** The side of the balance sheet an account is on; a current account follows its balance (B118). */
+function sideOf(a: ReportAccount, balance: Cents): AccountType {
+  if (a.systemRole && EITHER_SIDE_ROLES.has(a.systemRole)) return balance > 0 ? 'asset' : 'liability';
+  return a.type;
+}
+
 function rows(index: Map<string, ReportAccount>, sums: Sums, type: AccountType, sign: 1 | -1): AccountAmount[] {
   return sums
     .keys()
     .map((id) => accountOf(index, id))
-    .filter((a) => a.type === type)
+    .filter((a) => sideOf(a, sums.get(a.id)) === type)
     .map((a) => ({ accountId: a.id, code: a.code, name: a.name, amountCents: sign === 1 ? sums.get(a.id) : neg(sums.get(a.id)) }))
     .filter((r) => r.amountCents !== 0)
     .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
@@ -197,8 +204,14 @@ export interface ProfitAndLoss {
   expenses: AccountAmount[];
   revenueTotalCents: Cents;
   expenseTotalCents: Cents;
-  /** Revenue minus expenses: positive is profit. */
+  /** Revenue minus expenses (and minus corporate income tax): positive is profit. */
   resultCents: Cents;
+  /**
+   * Only with an account for corporate income tax (a bv): the result before that tax, and the tax (negative
+   * when it comes back). The tax is then not one of the expenses.
+   */
+  resultBeforeTaxCents?: Cents;
+  corporateIncomeTaxCents?: Cents;
 }
 
 /**
@@ -225,10 +238,15 @@ export function profitAndLoss(accounts: readonly ReportAccount[], lines: readonl
     if (a.type === 'revenue' || a.type === 'expense') sums.add(a.id, l.amountCents);
   }
   const revenue = rows(index, sums, 'revenue', -1);
-  const expenses = rows(index, sums, 'expense', 1);
+  const tax = accounts.find((a) => a.systemRole === 'corporate_income_tax');
+  const expenses = rows(index, sums, 'expense', 1).filter((r) => r.accountId !== tax?.id);
   const revenueTotalCents = sum(revenue.map((r) => r.amountCents));
   const expenseTotalCents = sum(expenses.map((r) => r.amountCents));
-  return { period, revenue, expenses, revenueTotalCents, expenseTotalCents, resultCents: revenueTotalCents - expenseTotalCents };
+  const beforeTax = revenueTotalCents - expenseTotalCents;
+  const totals = { period, revenue, expenses, revenueTotalCents, expenseTotalCents };
+  if (!tax) return { ...totals, resultCents: beforeTax };
+  const taxCents = sums.get(tax.id);
+  return { ...totals, resultCents: beforeTax - taxCents, resultBeforeTaxCents: beforeTax, corporateIncomeTaxCents: taxCents };
 }
 
 // ===== Balance sheet =====
@@ -259,6 +277,11 @@ export interface BalanceSheet {
   liabilitiesAndEquityCents: Cents;
   /** assets = liabilities + equity + result; false only if the lines themselves do not balance. */
   balanced: boolean;
+  /**
+   * Only for a legal form whose result is appropriated after the year (a bv): whether this balance sheet still
+   * has the result of a finished year that is not appropriated (B85, B117).
+   */
+  beforeAppropriation?: boolean;
 }
 
 /** The balance sheet as of `date` (inclusive), from every line up to that date. */
@@ -298,6 +321,11 @@ export function balanceSheet(accounts: readonly ReportAccount[], lines: readonly
   const resultCents = toCents(result);
   const currentYearResultCents = toCents(currentYear);
   const liabilitiesAndEquityCents = sum([liabilitiesCents, equityCents, resultCents]);
+  const priorYearsResultCents = toCents(result - currentYear);
+  const unappropriated = accounts.find((a) => a.systemRole === 'equity');
+  const appropriation = accounts.some((a) => a.systemRole === 'other_reserves')
+    ? { beforeAppropriation: (unappropriated !== undefined && sums.get(unappropriated.id) !== 0) || priorYearsResultCents !== 0 || (date.endsWith('-12-31') && currentYearResultCents !== 0) }
+    : {};
   return {
     date,
     assets,
@@ -309,10 +337,20 @@ export function balanceSheet(accounts: readonly ReportAccount[], lines: readonly
     equityCents,
     resultCents,
     currentYearResultCents,
-    priorYearsResultCents: toCents(result - currentYear),
+    priorYearsResultCents,
     liabilitiesAndEquityCents,
     balanced: assetsCents === liabilitiesAndEquityCents,
+    ...appropriation,
   };
+}
+
+/** Whether a result of before the year of `date` is still to be appropriated (B119). */
+export function hasUnappropriatedResult(accounts: readonly ReportAccount[], lines: readonly ReportLine[], date: string): boolean {
+  const start = `${date.slice(0, 4)}-01-01`;
+  // Without the closing of the year itself: its result is not of an earlier year.
+  const sheet = balanceSheet(accounts, lines.filter((l) => !(l.fiscalYearClosingId && l.date >= start)), date);
+  const code = accounts.find((a) => a.systemRole === 'equity')?.code;
+  return sheet.priorYearsResultCents !== 0 || (code !== undefined && (sheet.balances[code] ?? 0) !== 0);
 }
 
 // ===== VAT report =====

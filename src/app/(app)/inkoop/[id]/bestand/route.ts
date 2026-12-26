@@ -1,3 +1,4 @@
+import { contentDisposition } from '@/lib/content-disposition';
 import { requireSessionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import { readDocument } from '@/services/documents';
@@ -17,7 +18,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return new Response(Buffer.from(bytes), {
       headers: {
         'content-type': meta.mimeType,
-        'content-disposition': `inline; filename="${meta.originalFilename.replace(/["\\\r\n]/g, '_')}"`,
+        'content-disposition': contentDisposition('inline', meta.originalFilename),
         'cache-control': 'private, no-store',
         'x-content-type-options': 'nosniff',
       },

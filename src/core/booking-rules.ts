@@ -1,3 +1,4 @@
+import { DEFAULT_LEGAL_FORM, type LegalFormWords, legalFormProfile } from './legal-form-profiles';
 import { type Cents } from './money';
 import { normalizeIban } from './bank-statement';
 
@@ -40,14 +41,18 @@ function fieldValue(field: RuleField, tx: RuleTransaction): string {
   return text(field === 'counterparty_name' ? tx.counterpartyName : tx.description);
 }
 
-export function ruleMatches(rule: BookingRuleDef, tx: RuleTransaction): boolean {
-  if (!rule.isActive) return false;
-  if (rule.direction === 'in' && tx.amountCents <= 0) return false;
-  if (rule.direction === 'out' && tx.amountCents >= 0) return false;
-  const want = rule.matchField === 'counterparty_iban' ? (normalizeIban(rule.matchValue) ?? '') : text(rule.matchValue);
-  const have = fieldValue(rule.matchField, tx);
+const wantedValue = (rule: BookingRuleDef) => (rule.matchField === 'counterparty_iban' ? (normalizeIban(rule.matchValue) ?? '') : text(rule.matchValue));
+
+function fits(rule: BookingRuleDef, want: string, amountCents: Cents, haveOf: (field: RuleField) => string): boolean {
+  if (rule.direction === 'in' && amountCents <= 0) return false;
+  if (rule.direction === 'out' && amountCents >= 0) return false;
+  const have = haveOf(rule.matchField);
   if (!want || !have) return false;
   return rule.matchOperator === 'equals' ? have === want : have.includes(want);
+}
+
+export function ruleMatches(rule: BookingRuleDef, tx: RuleTransaction): boolean {
+  return rule.isActive && fits(rule, wantedValue(rule), tx.amountCents, (field) => fieldValue(field, tx));
 }
 
 export function sortRules<T extends Pick<BookingRuleDef, 'priority' | 'name' | 'id'>>(rules: readonly T[]): T[] {
@@ -55,15 +60,31 @@ export function sortRules<T extends Pick<BookingRuleDef, 'priority' | 'name' | '
 }
 
 export function findBookingRule<T extends BookingRuleDef>(tx: RuleTransaction, rules: readonly T[]): T | null {
-  return sortRules(rules).find((r) => ruleMatches(r, tx)) ?? null;
+  return ruleFinder(rules)(tx);
+}
+
+/** findBookingRule for many transactions: the rules are sorted and prepared once, the text of each transaction too. */
+export function ruleFinder<T extends BookingRuleDef>(rules: readonly T[]): (tx: RuleTransaction) => T | null {
+  const prepared = sortRules(rules.filter((r) => r.isActive)).map((rule) => ({ rule, want: wantedValue(rule) }));
+  return (tx) => {
+    const values = new Map<RuleField, string>();
+    const have = (field: RuleField) => {
+      const known = values.get(field);
+      if (known !== undefined) return known;
+      const value = fieldValue(field, tx);
+      values.set(field, value);
+      return value;
+    };
+    return prepared.find(({ rule, want }) => fits(rule, want, tx.amountCents, have))?.rule ?? null;
+  };
 }
 
 /** Dutch error messages; empty when the rule is valid. Account and VAT code ids are checked by the service. */
-export function validateBookingRule(rule: Pick<BookingRuleDef, 'priority' | 'matchValue' | 'action' | 'ledgerAccountId' | 'vatCodeId'>): string[] {
+export function validateBookingRule(rule: Pick<BookingRuleDef, 'priority' | 'matchValue' | 'action' | 'ledgerAccountId' | 'vatCodeId'>, words: LegalFormWords = legalFormProfile(DEFAULT_LEGAL_FORM).words): string[] {
   const errors: string[] = [];
   if (!rule.matchValue.trim()) errors.push('Vul in waarop de regel moet passen.');
   if (!Number.isSafeInteger(rule.priority) || rule.priority < 0 || rule.priority > 10000) errors.push('De prioriteit is een geheel getal van 0 tot en met 10000.');
   if (rule.action === 'book' && !rule.ledgerAccountId) errors.push('Kies de grootboekrekening.');
-  if (rule.action === 'private' && (rule.ledgerAccountId || rule.vatCodeId)) errors.push('Een privéregel boekt op de privérekeningen; laat rekening en btw-code leeg.');
+  if (rule.action === 'private' && (rule.ledgerAccountId || rule.vatCodeId)) errors.push(words.privateRuleHint);
   return errors;
 }

@@ -71,8 +71,9 @@ export interface BankBookingAccounts {
   vatPayable: string;
   vatReceivable: string;
   vatSettlement: string;
-  privateDeposits: string;
-  privateWithdrawals: string;
+  /** Empty when the booking is not private: not every legal form has these accounts. */
+  privateDeposits?: string;
+  privateWithdrawals?: string;
   transfers: string;
 }
 
@@ -114,8 +115,11 @@ export function buildBankBookingEntry(input: {
       if (!input.codes.has(booking.vatCode)) throw new BankBookingError(`Onbekende btw-code ${booking.vatCode}.`);
       return mergeLines(buildBankDirectEntry({ grossCents: amountCents, bankAccountId, accountId: booking.accountId, vatCode: booking.vatCode, codes: input.codes, accounts }));
     }
-    case 'private':
-      return buildPrivateBankEntry({ amountCents, bankAccountId, accounts });
+    case 'private': {
+      const { privateDeposits, privateWithdrawals } = accounts;
+      if (!privateDeposits || !privateWithdrawals) throw new BankBookingError('Er zijn geen rekeningen voor een privéboeking.');
+      return buildPrivateBankEntry({ amountCents, bankAccountId, accounts: { privateDeposits, privateWithdrawals } });
+    }
     case 'transfer':
       return buildSettlementEntry({ amountCents, bankAccountId, counterAccountId: accounts.transfers });
     case 'vat_payment':

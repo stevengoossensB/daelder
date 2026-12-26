@@ -235,6 +235,43 @@ export function dedupeKeyMaterial(accountIban: string, t: Pick<ParsedTransaction
   return [normalizeIban(accountIban) ?? '', t.bookingDate, String(t.amountCents), IBAN_SHAPE.test(counterparty) ? counterparty : ''].join('|');
 }
 
+/**
+ * Pairs the transactions of a file (`wanted`) with the stored ones that have the same key, by counter
+ * account. The same counter account goes first, then one that is missing on either side (CAMT), then any
+ * other; each time the first stored one that is left. Returns per wanted one the index of the stored one,
+ * or -1. Every index only moves forward, so thousands of equal transactions stay quick.
+ */
+export function pairWithStored(stored: readonly (string | null)[], wanted: readonly (string | null)[]): number[] {
+  const out = wanted.map(() => -1);
+  const taken = stored.map(() => false);
+  const queue = (indexes: readonly number[]) => {
+    let at = 0;
+    return () => {
+      while (at < indexes.length && taken[indexes[at]!]) at++;
+      return indexes[at] ?? -1;
+    };
+  };
+  const byAccount = new Map<string | null, number[]>();
+  stored.forEach((account, i) => {
+    const list = byAccount.get(account);
+    if (list) list.push(i);
+    else byAccount.set(account, [i]);
+  });
+  const same = new Map([...byAccount].map(([account, indexes]) => [account, queue(indexes)]));
+  const any = queue(stored.map((_, i) => i));
+  const missing = queue(stored.flatMap((account, i) => (account ? [] : [i])));
+  for (const next of [(account: string | null) => same.get(account)?.() ?? -1, (account: string | null) => (account ? missing() : any()), () => any()]) {
+    wanted.forEach((account, i) => {
+      if (out[i] !== -1) return;
+      const at = next(account);
+      if (at === -1) return;
+      out[i] = at;
+      taken[at] = true;
+    });
+  }
+  return out;
+}
+
 /** The sequence number of each key within one file: 0 for the first occurrence, then 1, 2, ... */
 export function assignDedupeSequence(keys: readonly string[]): number[] {
   const seen = new Map<string, number>();

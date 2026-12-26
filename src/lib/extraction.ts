@@ -40,7 +40,7 @@ export const DEFAULT_EXTRACTION_MODEL = 'claude-sonnet-5-5';
 /** Models that accept the server-side refusal fallback with `fallbacks: "default"`. */
 const SERVER_FALLBACK_MODELS = new Set(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-fable-5-2']);
 
-const SYSTEM_PROMPT = `Je leest inkoopstukken uit voor de boekhouding van een Nederlandse eenmanszaak (de koper).
+const systemPrompt = (buyer: string) => `Je leest inkoopstukken uit voor de boekhouding van ${buyer} (de koper).
 Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk staat; vul null in als een gegeven ontbreekt of onleesbaar is, en verzin niets.
 
 - Leverancier is de verkoper, nooit de koper. Btw-id en IBAN zonder spaties.
@@ -51,7 +51,7 @@ Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk 
 - customer_details_on_document is true als naam en adres van de koper op het stuk staan.
 - Datums als jjjj-mm-dd. Een creditfactuur is document_type "credit_note" met positieve bedragen.`;
 
-const BELGIAN_SYSTEM_PROMPT = `Je leest inkoopstukken uit voor de boekhouding van een Belgische onderneming (de koper).
+const belgianSystemPrompt = (buyer: string) => `Je leest inkoopstukken uit voor de boekhouding van ${buyer} (de koper).
 Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk staat; vul null in als een gegeven ontbreekt of onleesbaar is, en verzin niets.
 
 - Leverancier is de verkoper, nooit de koper. Btw-nummer en IBAN zonder spaties.
@@ -64,11 +64,11 @@ Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk 
 
 /** Instructions and schema per country of the administration. */
 const VARIANTS = {
-  NL: { promptVersion: EXTRACTION_PROMPT_VERSION, system: SYSTEM_PROMPT, schema: extractionAnswerSchema },
-  BE: { promptVersion: BELGIAN_EXTRACTION_PROMPT_VERSION, system: BELGIAN_SYSTEM_PROMPT, schema: belgianExtractionAnswerSchema },
+  NL: { promptVersion: EXTRACTION_PROMPT_VERSION, system: systemPrompt, schema: extractionAnswerSchema },
+  BE: { promptVersion: BELGIAN_EXTRACTION_PROMPT_VERSION, system: belgianSystemPrompt, schema: belgianExtractionAnswerSchema },
 };
 
-function claudeExtractor(model: string, country: BookkeepingCountry): Extractor {
+function claudeExtractor(model: string, buyer: string, country: BookkeepingCountry): Extractor {
   const variant = VARIANTS[country];
   const client = new Anthropic();
   return {
@@ -85,7 +85,7 @@ function claudeExtractor(model: string, country: BookkeepingCountry): Extractor 
         model,
         max_tokens: 16000,
         ...(withFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-        system: variant.system,
+        system: variant.system(buyer),
         output_config: { effort: 'high', format: betaZodOutputFormat<z.ZodType>(variant.schema) },
         messages: [{ role: 'user', content: [source, { type: 'text', text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
       });
@@ -106,7 +106,7 @@ function claudeExtractor(model: string, country: BookkeepingCountry): Extractor 
 export const DEFAULT_OPENAI_MODEL = 'gpt-6.1-terra';
 
 /** The same schema and instructions through the OpenAI Responses API with structured outputs. */
-function openAiExtractor(model: string, country: BookkeepingCountry): Extractor {
+function openAiExtractor(model: string, buyer: string, country: BookkeepingCountry): Extractor {
   const variant = VARIANTS[country];
   const client = new OpenAI();
   return {
@@ -120,7 +120,7 @@ function openAiExtractor(model: string, country: BookkeepingCountry): Extractor 
           : { type: 'input_image', image_url: `data:${input.mimeType};base64,${data}`, detail: 'high' };
       const response = await client.responses.create({
         model,
-        instructions: variant.system,
+        instructions: variant.system(buyer),
         input: [{ role: 'user', content: [file, { type: 'input_text', text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
         text: { format: zodTextFormat<z.ZodType>(variant.schema, 'inkoopstuk') },
       });
@@ -178,11 +178,12 @@ export function setExtractor(e: Extractor | null): void {
   override = e;
 }
 
-export function getExtractor(country: BookkeepingCountry = 'NL'): Extractor {
+/** `buyer` describes whose books these are, from the profile of the legal form; `country` decides the schema. */
+export function getExtractor(buyer: string, country: BookkeepingCountry = 'NL'): Extractor {
   if (override) return override;
   if (process.env.EXTRACTION_MOCK === '1') return mockExtractor(country === 'BE' ? BELGIAN_MOCK_ANSWER : MOCK_ANSWER);
   // Claude is the default (SPEC.md); OpenAI when chosen, or when only an OpenAI key is set.
   const provider = process.env.EXTRACTION_PROVIDER || (!process.env.ANTHROPIC_API_KEY && process.env.OPENAI_API_KEY ? 'openai' : 'anthropic');
-  if (provider === 'openai') return openAiExtractor(process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, country);
-  return claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, country);
+  if (provider === 'openai') return openAiExtractor(process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, buyer, country);
+  return claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, buyer, country);
 }

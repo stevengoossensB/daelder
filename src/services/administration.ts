@@ -1,18 +1,23 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isValidEnterpriseNumber, isValidVatId } from '@/core/belgium/identifiers';
 import { canSwitchVatPeriod } from '@/core/belgium/periods';
 import { BOOKKEEPING_COUNTRIES } from '@/core/countries';
+import { legalFormProfile } from '@/core/legal-form-profiles';
 import { BELGIAN_SUPPORTED_LEGAL_FORMS, SUPPORTED_LEGAL_FORMS, isSupportedLegalForm } from '@/core/legal-forms';
+import { BELGIAN_VAT_PERIODS, VAT_PERIODS } from '@/core/vat-period';
 import { administrations, vatReturns } from '@/db/schema/public';
 import { BELGIAN_DEFAULTS, seedStandardSchema } from '@/db/seed';
 import { type Tx } from '@/db/types';
 import { withUser } from '@/db/tenant';
 import { type Ctx, notFound, ServiceError } from './context';
 import { countryOf, getBookkeepingCountry } from './country';
+import { applyLegalForm, hasBookings } from './legal-form';
 import { mutate, parseInput, read } from './run';
+import { changeVatPeriod } from './vat-period';
 
 const LEGAL_FORM_IDS = [...new Set([...SUPPORTED_LEGAL_FORMS, ...BELGIAN_SUPPORTED_LEGAL_FORMS])] as const;
+const VAT_PERIOD_IDS = [...new Set([...VAT_PERIODS, ...BELGIAN_VAT_PERIODS])] as const;
 
 export const administrationSchema = z.object({
   id: z.uuid(),
@@ -34,7 +39,8 @@ export const administrationSchema = z.object({
   invoiceNumberFormat: z.string(),
   defaultPaymentTermDays: z.number().int(),
   invoiceFooter: z.string().nullable(),
-  vatPeriod: z.enum(['month', 'quarter']),
+  /** `none`: no VAT returns, so no VAT in the books (B82). `month` only in Belgium (BE5). */
+  vatPeriod: z.enum(VAT_PERIOD_IDS),
   korEnabled: z.boolean(),
   bookkeepingStartDate: z.string().nullable(),
 });
@@ -93,15 +99,15 @@ export const updateAdministrationInput = z
     invoiceNumberFormat: z.string().includes('{nnnn}').max(40).optional(),
     defaultPaymentTermDays: z.number().int().min(0).max(365).optional(),
     invoiceFooter: optionalText(1000),
-    /** How often the business files its VAT return: per month only in Belgium (BE5). */
-    vatPeriod: z.enum(['month', 'quarter']).optional(),
     bookkeepingStartDate: z.iso.date().nullable().optional(),
+    /** Whether VAT returns are filed; fixed after the first booking (B82). In Belgium how often: per quarter or per month (BE5). */
+    vatPeriod: z.enum(VAT_PERIOD_IDS).optional(),
   })
   .strict();
 
 type AdministrationChange = z.output<typeof updateAdministrationInput>;
 
-/** What depends on the country: monthly returns, and the check digits of a Belgian VAT number. */
+/** What depends on the country: monthly returns or none, and the check digits of a Belgian VAT number. */
 async function checkCountryRules(tx: Tx, ctx: Ctx, data: AdministrationChange, country: Administration['bookkeepingCountry']): Promise<void> {
   if (country === 'BE' && data.vatId && !isValidVatId(data.vatId)) throw new ServiceError('validation', 'Ongeldig btw-nummer.');
   if (!data.vatPeriod) return;
@@ -109,6 +115,7 @@ async function checkCountryRules(tx: Tx, ctx: Ctx, data: AdministrationChange, c
     if (data.vatPeriod === 'month') throw new ServiceError('validation', 'Aangifte per maand is er alleen voor een Belgische administratie.');
     return;
   }
+  if (data.vatPeriod === 'none') throw new ServiceError('validation', 'Een Belgische administratie zonder btw-aangifte wordt nog niet ondersteund.');
   const [last] = await tx
     .select({ end: vatReturns.periodEnd })
     .from(vatReturns)
@@ -124,6 +131,11 @@ export async function updateAdministration(ctx: Ctx, input: z.input<typeof updat
   const data = parseInput(updateAdministrationInput, input);
   return mutate(ctx, { action: 'administration.update', entityType: 'administration', input: data }, async (tx) => {
     await checkCountryRules(tx, ctx, data, await countryOf(tx, ctx.administrationId));
+    if (data.vatPeriod) {
+      // No booking until commit: whether something is booked decides whether the choice may change.
+      await tx.execute(sql`select app.lock_periods_for_closing()`);
+      await changeVatPeriod(tx, ctx.administrationId, data.vatPeriod);
+    }
     const [row] = await tx.update(administrations).set(data).where(eq(administrations.id, ctx.administrationId)).returning(columns);
     if (!row) throw notFound('Administratie');
     return { result: row, entityId: row.id, summary: { fields: Object.keys(data) } };
@@ -140,34 +152,50 @@ export async function needsOnboarding(ctx: Ctx): Promise<boolean> {
 }
 
 const COUNTRY_DEFAULTS = {
-  NL: { bookkeepingCountry: 'NL', countryCode: 'NL', defaultPaymentTermDays: 14 },
-  BE: BELGIAN_DEFAULTS,
+  NL: { bookkeepingCountry: 'NL', countryCode: 'NL', defaultPaymentTermDays: 14, vatPeriod: 'quarter' },
+  BE: { ...BELGIAN_DEFAULTS, vatPeriod: 'quarter' },
 } as const;
 
 export const completeOnboardingInput = updateAdministrationInput.extend({ country: z.enum(BOOKKEEPING_COUNTRIES).optional(), legalForm: z.enum(LEGAL_FORM_IDS) }).strict();
 
 /**
- * Saves the first setup, once per administration. Another country or legal form than the administration was
- * created with replaces the standard accounts and VAT codes; the database refuses that once there are bookings.
- * Later changes go through updateAdministration.
+ * Saves the first setup, once per administration: the legal form with its equity accounts, and the company
+ * details. The legal form is fixed after this; the other details change through updateAdministration.
+ * Another country than the administration was created with replaces the standard accounts and VAT codes.
  */
 export async function completeOnboarding(ctx: Ctx, input: z.input<typeof completeOnboardingInput>): Promise<Administration> {
   const { country: chosen, ...data } = parseInput(completeOnboardingInput, input);
   const country = chosen ?? (await getBookkeepingCountry(ctx));
   if (!isSupportedLegalForm(data.legalForm, country)) throw new ServiceError('validation', 'Deze rechtsvorm wordt nog niet ondersteund.', [{ path: ['legalForm'], message: 'Deze rechtsvorm wordt nog niet ondersteund.' }]);
   return mutate(ctx, { action: 'administration.onboard', entityType: 'administration', input: { country, ...data } }, async (tx) => {
+    // No booking until commit: whether something is booked decides what may still change.
+    await tx.execute(sql`select app.lock_periods_for_closing()`);
+    const [current] = await tx.select({ country: administrations.bookkeepingCountry, legalForm: administrations.legalForm, onboardedAt: administrations.onboardedAt }).from(administrations).where(eq(administrations.id, ctx.administrationId)).for('update');
+    if (!current) throw notFound('Administratie');
+    if (current.onboardedAt) throw new ServiceError('conflict', 'Deze administratie is al ingericht. Wijzig de gegevens bij Instellingen.');
+    const otherCountry = country !== current.country;
+    if ((otherCountry || data.legalForm !== current.legalForm) && (await hasBookings(tx, ctx.administrationId))) {
+      throw new ServiceError(
+        'validation',
+        otherCountry
+          ? 'In deze administratie is al geboekt, dus het land ligt vast. Voor een ander land maak je een nieuwe administratie.'
+          : 'In deze administratie is al geboekt, dus de rechtsvorm ligt vast. Voor een andere rechtsvorm maak je een nieuwe administratie.',
+      );
+    }
     await checkCountryRules(tx, ctx, data, country);
-    const [before] = await tx.select(columns).from(administrations).where(eq(administrations.id, ctx.administrationId));
-    const otherCountry = before?.bookkeepingCountry !== country;
+    if (data.vatPeriod && !otherCountry) await changeVatPeriod(tx, ctx.administrationId, data.vatPeriod);
+    // Another country, and another legal form in Belgium, get a new chart: the database removes the standard
+    // accounts and VAT codes of the earlier choice (migrations-belgium/0000_belgium.sql).
+    const newChart = otherCountry || (country === 'BE' && data.legalForm !== current.legalForm);
+    const accounts = newChart ? null : await applyLegalForm(tx, ctx.administrationId, legalFormProfile(data.legalForm, country), legalFormProfile(current.legalForm, country));
     const [row] = await tx
       .update(administrations)
       .set({ ...(otherCountry ? COUNTRY_DEFAULTS[country] : {}), ...data, onboardedAt: new Date() })
-      .where(and(eq(administrations.id, ctx.administrationId), isNull(administrations.onboardedAt)))
+      .where(eq(administrations.id, ctx.administrationId))
       .returning(columns);
-    if (!row) throw new ServiceError('conflict', 'Deze administratie is al ingericht. Wijzig de gegevens bij Instellingen.');
-    // The database removed the standard accounts and VAT codes of the earlier choice (0014_belgium.sql).
-    if (otherCountry || before?.legalForm !== data.legalForm) await seedStandardSchema(tx, ctx.administrationId);
-    return { result: row, entityId: row.id, summary: { fields: Object.keys(data) } };
+    if (!row) throw notFound('Administratie');
+    if (newChart) await seedStandardSchema(tx, ctx.administrationId, data.legalForm);
+    return { result: row, entityId: row.id, summary: { fields: Object.keys(data), ...(accounts ? { accountsAdded: accounts.added.map((a) => a.code), accountsArchived: accounts.archived } : { country }) } };
   });
 }
 

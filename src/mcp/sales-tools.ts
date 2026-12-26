@@ -85,7 +85,7 @@ const lineInput = z
     description: z.string().max(2000).optional(),
     quantity_milli: z.number().int().optional().describe('Aantal in duizendsten: 1 stuk = 1000, 1,5 uur = 1500. Standaard 1000.'),
     unit_price_cents: z.number().int().optional().describe('Prijs per eenheid excl. btw in centen.'),
-    vat_code_id: uuid.optional().describe('Btw-code voor verkoop (list_vat_codes).'),
+    vat_code_id: uuid.optional().describe('Btw-code voor verkoop (list_vat_codes). Weglaten in een administratie zonder btw-aangifte.'),
     revenue_account_id: uuid.optional().describe('Omzetrekening (list_ledger_accounts, type revenue).'),
   })
   .strict();
@@ -214,7 +214,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     description: z.string().max(2000).nullable().optional(),
     unit: z.string().max(20).nullable().optional(),
     unit_price_cents: z.number().int().describe('Prijs per eenheid excl. btw in centen.'),
-    vat_code_id: uuid.describe('Btw-code voor verkoop.'),
+    vat_code_id: uuid.optional().describe('Btw-code voor verkoop. Verplicht, behalve in een administratie zonder btw-aangifte: laat hem daar weg.'),
     revenue_account_id: uuid.describe('Omzetrekening.'),
   };
 
@@ -246,7 +246,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
           description: productFields.description,
           unit: productFields.unit,
           unit_price_cents: productFields.unit_price_cents.optional(),
-          vat_code_id: productFields.vat_code_id.optional(),
+          vat_code_id: productFields.vat_code_id,
           revenue_account_id: productFields.revenue_account_id.optional(),
           archived: z.boolean().optional(),
           idempotency_key: idempotencyKey,

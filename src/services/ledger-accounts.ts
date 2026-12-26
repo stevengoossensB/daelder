@@ -1,9 +1,12 @@
 import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { closesAtYearEnd } from '@/core/legal-form-profiles';
 import { ledgerAccounts } from '@/db/schema/public';
 import { type Ctx, ServiceError, notFound } from './context';
+import { loadProfile } from './legal-form';
 import { type ListInput, type Page, listInput } from './pagination';
 import { mutate, parseInput, read } from './run';
+import { acceptVatFields, vatDefaults } from './vat-period';
 
 export const ledgerAccountSchema = z.object({
   id: z.uuid(),
@@ -26,9 +29,11 @@ const columns = {
   archivedAt: ledgerAccounts.archivedAt,
 };
 
-function toDto(r: { archivedAt: Date | null; type: string } & Omit<LedgerAccount, 'archived' | 'type'>): LedgerAccount {
+type VatDefaults = Awaited<ReturnType<typeof vatDefaults>>;
+
+function toDto(r: { archivedAt: Date | null; type: string } & Omit<LedgerAccount, 'archived' | 'type'>, vat: VatDefaults): LedgerAccount {
   const { archivedAt, ...rest } = r;
-  return { ...rest, type: rest.type as LedgerAccount['type'], archived: archivedAt !== null };
+  return { ...rest, defaultVatCodeId: vat.stored ? rest.defaultVatCodeId : null, type: rest.type as LedgerAccount['type'], archived: archivedAt !== null };
 }
 
 /** Ledger accounts ordered by code; `cursor` is the last code of the previous page. */
@@ -41,7 +46,8 @@ export async function listLedgerAccounts(ctx: Ctx, input: ListInput = {}): Promi
       .where(and(eq(ledgerAccounts.administrationId, ctx.administrationId), q.includeArchived ? undefined : isNull(ledgerAccounts.archivedAt), q.cursor ? gt(ledgerAccounts.code, q.cursor) : undefined))
       .orderBy(asc(ledgerAccounts.code))
       .limit(q.limit + 1);
-    const items = rows.slice(0, q.limit).map(toDto);
+    const defaults = await vatDefaults(tx, ctx.administrationId);
+    const items = rows.slice(0, q.limit).map((r) => toDto(r, defaults));
     return { items, nextCursor: rows.length > q.limit ? (items.at(-1)?.code ?? null) : null };
   });
 }
@@ -50,7 +56,7 @@ export async function getLedgerAccount(ctx: Ctx, id: string): Promise<LedgerAcco
   return read(ctx, async (tx) => {
     const [row] = await tx.select(columns).from(ledgerAccounts).where(and(eq(ledgerAccounts.administrationId, ctx.administrationId), eq(ledgerAccounts.id, id)));
     if (!row) throw notFound('Grootboekrekening');
-    return toDto(row);
+    return toDto(row, await vatDefaults(tx, ctx.administrationId));
   });
 }
 
@@ -67,12 +73,13 @@ export const createLedgerAccountInput = z
 export async function createLedgerAccount(ctx: Ctx, input: z.input<typeof createLedgerAccountInput>): Promise<LedgerAccount> {
   const { idempotencyKey, ...data } = parseInput(createLedgerAccountInput, input);
   return mutate(ctx, { action: 'ledger_account.create', entityType: 'ledger_account', input: data, idempotencyKey }, async (tx) => {
+    const accepted = await acceptVatFields(tx, ctx.administrationId, data, ['defaultVatCodeId']);
     const [row] = await tx
       .insert(ledgerAccounts)
-      .values({ administrationId: ctx.administrationId, ...data })
+      .values({ administrationId: ctx.administrationId, ...accepted, closesAtYearEnd: closesAtYearEnd(await loadProfile(tx, ctx.administrationId), data.type) })
       .returning(columns);
     if (!row) throw new Error('insert returned nothing');
-    return { result: toDto(row), entityId: row.id, summary: { code: row.code } };
+    return { result: toDto(row, await vatDefaults(tx, ctx.administrationId)), entityId: row.id, summary: { code: row.code } };
   });
 }
 
@@ -89,13 +96,14 @@ export const updateLedgerAccountInput = z
 export async function updateLedgerAccount(ctx: Ctx, input: z.input<typeof updateLedgerAccountInput>): Promise<LedgerAccount> {
   const { idempotencyKey, id, archived, ...data } = parseInput(updateLedgerAccountInput, input);
   return mutate(ctx, { action: 'ledger_account.update', entityType: 'ledger_account', input: { id, archived, ...data }, idempotencyKey }, async (tx) => {
+    const accepted = await acceptVatFields(tx, ctx.administrationId, data, ['defaultVatCodeId']);
     const [row] = await tx
       .update(ledgerAccounts)
-      .set({ ...data, ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }) })
+      .set({ id, ...accepted, ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }) })
       .where(and(eq(ledgerAccounts.administrationId, ctx.administrationId), eq(ledgerAccounts.id, id)))
       .returning(columns);
     if (!row) throw notFound('Grootboekrekening');
-    return { result: toDto(row), entityId: row.id, summary: { fields: Object.keys(data), archived } };
+    return { result: toDto(row, await vatDefaults(tx, ctx.administrationId)), entityId: row.id, summary: { fields: Object.keys(data), archived } };
   });
 }
 

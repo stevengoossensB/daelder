@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { assertEntryDate } from '@/core/journal';
+import { today } from '@/core/today';
 import { type VatComponent, type VatTag } from '@/core/vat';
 import { journalEntries, journalLines } from './schema/public';
 import { type Tx } from './types';
@@ -39,7 +40,7 @@ export async function nextNumber(tx: Tx, administrationId: string, kind: 'sales_
   return Number(value);
 }
 
-/** Inserts an entry and its lines; refuses a date before 2000 (B74). Balance and locks are enforced by the database at commit. */
+/** Inserts an entry and its lines; refuses a date before 2000 (B74) or over a year ahead (B121). Balance and locks are enforced by the database at commit. */
 export async function insertJournalEntry(
   tx: Tx,
   administrationId: string,
@@ -61,8 +62,10 @@ export async function insertJournalEntry(
     lines: readonly StoredLineInput[];
   },
 ): Promise<{ id: string; entryNo: number }> {
-  assertEntryDate(input.date);
-  if (input.vatDate) assertEntryDate(input.vatDate);
+  // A reversal cannot be dated before its original, so one of an entry that is already far ahead has to be allowed.
+  const now = input.reversesEntryId ? '9998-12-31' : today();
+  assertEntryDate(input.date, now);
+  if (input.vatDate) assertEntryDate(input.vatDate, now);
   // Period guard first (shared), before any row lock, so booking and closing cannot deadlock.
   await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${administrationId}::uuid))`);
   const entryNo = await nextNumber(tx, administrationId, 'journal_entry', 'all');
@@ -88,21 +91,22 @@ export async function insertJournalEntry(
     })
     .returning({ id: journalEntries.id, entryNo: journalEntries.entryNo });
   if (!entry) throw new Error('journal entry insert returned nothing');
-  await tx.insert(journalLines).values(
-    input.lines.map((l, i) => ({
-      administrationId,
-      entryId: entry.id,
-      lineNo: i + 1,
-      ledgerAccountId: l.ledgerAccountId,
-      amountCents: l.amountCents,
-      description: l.description ?? null,
-      vatCodeId: l.vatCodeId ?? null,
-      vatRubric: l.vatRubric ?? null,
-      vatComponent: l.vatComponent ?? null,
-      contactId: l.contactId ?? null,
-      salesInvoiceId: l.salesInvoiceId ?? null,
-      purchaseDocumentId: l.purchaseDocumentId ?? null,
-    })),
-  );
+  const rows = input.lines.map((l, i) => ({
+    administrationId,
+    entryId: entry.id,
+    lineNo: i + 1,
+    ledgerAccountId: l.ledgerAccountId,
+    amountCents: l.amountCents,
+    description: l.description ?? null,
+    vatCodeId: l.vatCodeId ?? null,
+    vatRubric: l.vatRubric ?? null,
+    vatComponent: l.vatComponent ?? null,
+    contactId: l.contactId ?? null,
+    salesInvoiceId: l.salesInvoiceId ?? null,
+    purchaseDocumentId: l.purchaseDocumentId ?? null,
+  }));
+  if (rows.length === 0) throw new Error('journal entry without lines');
+  // Postgres takes 65,535 values in one statement; the balance is checked at the end of the transaction.
+  for (let i = 0; i < rows.length; i += 1000) await tx.insert(journalLines).values(rows.slice(i, i + 1000));
   return entry;
 }

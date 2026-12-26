@@ -16,7 +16,7 @@ import { type ProductValues, saveProduct, setProductArchived } from './actions';
 /** 10000 -> "100,00" */
 const plainEuro = (cents: number) => formatEuro(cents).replace('EUR ', '');
 
-export function ProductForm({ product, vatCodes, accounts }: { product?: Product; vatCodes: VatCode[]; accounts: LedgerAccount[] }) {
+export function ProductForm({ product, vatCodes, withVat, accounts }: { product?: Product; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[] }) {
   const salesCodes = vatCodes.filter((c) => c.direction === 'sales');
   const revenue = accounts.filter((a) => a.type === 'revenue');
   const [v, setV] = useState<ProductValues>({
@@ -64,11 +64,13 @@ export function ProductForm({ product, vatCodes, accounts }: { product?: Product
         <h2 className="text-lg font-semibold">Prijs en boeking</h2>
         <div className="flex flex-wrap items-start gap-x-5 gap-y-4">
           <Field label="Prijs (EUR)" htmlFor="price" className="w-36"><Input id="price" className="text-right" value={v.price} onChange={set('price')} inputMode="decimal" placeholder="0,00" required /></Field>
-          <Field label="Btw-code" htmlFor="vatCodeId" className="w-64 max-w-full">
-            <NativeSelect id="vatCodeId" value={v.vatCodeId} onChange={set('vatCodeId')}>
-              {salesCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-            </NativeSelect>
-          </Field>
+          {withVat && (
+            <Field label="Btw-code" htmlFor="vatCodeId" className="w-64 max-w-full">
+              <NativeSelect id="vatCodeId" value={v.vatCodeId} onChange={set('vatCodeId')}>
+                {salesCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+              </NativeSelect>
+            </Field>
+          )}
           <Field label="Omzetrekening" htmlFor="revenueAccountId" className="w-64 max-w-full">
             <NativeSelect id="revenueAccountId" value={v.revenueAccountId} onChange={set('revenueAccountId')}>
               {revenue.map((a) => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}

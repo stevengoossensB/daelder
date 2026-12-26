@@ -34,6 +34,8 @@ export async function resolveRegistrationToken(token: string): Promise<{ id: str
   return r.rows[0] ?? null;
 }
 
-export async function consumeRegistrationToken(token: string): Promise<void> {
-  await authPool().query('delete from auth.verifications where identifier = $1', [PREFIX + hash(token)]);
+/** Uses up the link. Returns false when it was used or expired in the meantime. */
+export async function consumeRegistrationToken(token: string): Promise<boolean> {
+  const r = await authPool().query('delete from auth.verifications where identifier = $1 and expires_at > now()', [PREFIX + hash(token)]);
+  return r.rowCount === 1;
 }

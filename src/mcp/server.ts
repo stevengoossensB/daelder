@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { type LegalFormWords } from '@/core/legal-form-profiles';
 import { administrationSchema, getAdministration } from '@/services/administration';
 import { type Ctx, ServiceError } from '@/services/context';
 import { ledgerAccountSchema, listLedgerAccounts } from '@/services/ledger-accounts';
@@ -8,6 +9,7 @@ import { registerBelgiumTools } from './belgium-tools';
 import { registerBankTools } from './bank-tools';
 import { registerPurchaseTools } from './purchase-tools';
 import { registerManualEntryTools } from './manual-entry-tools';
+import { registerResultAppropriationTools } from './result-appropriation-tools';
 import { registerReportTools } from './report-tools';
 import { registerSalesTools } from './sales-tools';
 
@@ -40,8 +42,9 @@ export async function run<T extends object>(fn: () => Promise<T>) {
   }
 }
 
-export function createMcpServer(ctx: Ctx): McpServer {
-  const server = new McpServer({ name: 'daelder', version: '0.2.0' });
+/** `words` are those of the legal form of the administration: the descriptions of the tools use them. */
+export function createMcpServer(ctx: Ctx, words: LegalFormWords): McpServer {
+  const server = new McpServer({ name: 'daelder', version: '0.4.0' });
 
   server.registerTool(
     'get_administration',
@@ -71,7 +74,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
     'list_vat_codes',
     {
       title: 'Btw-codes',
-      description: 'Btw-codes met tarief (basispunten), mechanisme en aangifterubrieken (bij een Belgische administratie: labels voor de roosters).',
+      description: 'Btw-codes met tarief (basispunten), mechanisme en aangifterubrieken (bij een Belgische administratie: labels voor de roosters). Een administratie zonder btw-aangifte heeft ze niet; de tool geeft dan een melding.',
       inputSchema: pageInput,
       outputSchema: page(vatCodeSchema),
       annotations: readOnly,
@@ -80,10 +83,11 @@ export function createMcpServer(ctx: Ctx): McpServer {
   );
 
   registerSalesTools(server, ctx);
-  registerPurchaseTools(server, ctx);
-  registerBankTools(server, ctx);
-  registerReportTools(server, ctx);
+  registerPurchaseTools(server, ctx, words);
+  registerBankTools(server, ctx, words);
+  registerReportTools(server, ctx, words);
   registerManualEntryTools(server, ctx);
+  registerResultAppropriationTools(server, ctx);
   registerBelgiumTools(server, ctx);
 
   return server;

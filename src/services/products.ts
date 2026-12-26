@@ -5,6 +5,7 @@ import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
 import { type Page } from './pagination';
 import { mutate, parseInput, read } from './run';
+import { acceptVatFields, checkCodeIdsFit, vatDefaults } from './vat-period';
 
 export const productSchema = z.object({
   id: z.uuid(),
@@ -29,9 +30,9 @@ const columns = {
   archivedAt: products.archivedAt,
 };
 
-function toDto(r: { archivedAt: Date | null } & Omit<Product, 'archived'>): Product {
+function toDto(r: { archivedAt: Date | null } & Omit<Product, 'archived'>, vat: Awaited<ReturnType<typeof vatDefaults>>): Product {
   const { archivedAt, ...rest } = r;
-  return { ...rest, archived: archivedAt !== null };
+  return { ...rest, vatCodeId: vat.salesId ?? rest.vatCodeId, archived: archivedAt !== null };
 }
 
 const optionalText = (max: number) => z.string().trim().max(max).transform((s) => (s === '' ? null : s)).nullable().optional();
@@ -42,7 +43,8 @@ export const createProductInput = z
     description: optionalText(2000),
     unit: optionalText(20),
     unitPriceCents: z.number().int().refine(Number.isSafeInteger),
-    vatCodeId: z.uuid(),
+    /** Required, except in an administration without VAT returns. */
+    vatCodeId: z.uuid().optional(),
     revenueAccountId: z.uuid(),
     idempotencyKey: z.string().min(1).max(200).optional(),
   })
@@ -66,9 +68,13 @@ export async function createProduct(ctx: Ctx, input: z.input<typeof createProduc
   const { idempotencyKey, ...data } = parseInput(createProductInput, input);
   return mutate(ctx, { action: 'product.create', entityType: 'product', input: data, idempotencyKey }, async (tx) => {
     await checkSalesRefs(tx, ctx.administrationId, data);
-    const [row] = await tx.insert(products).values({ administrationId: ctx.administrationId, ...data }).returning(columns);
+    await checkCodeIdsFit(tx, ctx.administrationId, [data.vatCodeId]);
+    const defaults = await vatDefaults(tx, ctx.administrationId);
+    const vatCodeId = data.vatCodeId ?? defaults.salesId;
+    if (!vatCodeId) throw new ServiceError('validation', 'Kies een btw-code voor verkoop.');
+    const [row] = await tx.insert(products).values({ administrationId: ctx.administrationId, ...data, vatCodeId }).returning(columns);
     if (!row) throw new Error('insert returned nothing');
-    return { result: toDto(row), entityId: row.id, summary: { name: row.name } };
+    return { result: toDto(row, defaults), entityId: row.id, summary: { name: row.name } };
   });
 }
 
@@ -91,13 +97,14 @@ export async function updateProduct(ctx: Ctx, input: z.input<typeof updateProduc
   const { idempotencyKey, id, archived, ...data } = parseInput(updateProductInput, input);
   return mutate(ctx, { action: 'product.update', entityType: 'product', input: { id, archived, ...data }, idempotencyKey }, async (tx) => {
     await checkSalesRefs(tx, ctx.administrationId, data);
+    const accepted = await acceptVatFields(tx, ctx.administrationId, data, ['vatCodeId']);
     const [row] = await tx
       .update(products)
-      .set({ ...data, ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }) })
+      .set({ id, ...accepted, ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }) })
       .where(and(eq(products.administrationId, ctx.administrationId), eq(products.id, id)))
       .returning(columns);
     if (!row) throw notFound('Product');
-    return { result: toDto(row), entityId: row.id, summary: { fields: Object.keys(data), archived } };
+    return { result: toDto(row, await vatDefaults(tx, ctx.administrationId)), entityId: row.id, summary: { fields: Object.keys(data), archived } };
   });
 }
 
@@ -106,7 +113,7 @@ export async function getProduct(ctx: Ctx, id: string): Promise<Product> {
   return read(ctx, async (tx) => {
     const [row] = await tx.select(columns).from(products).where(and(eq(products.administrationId, ctx.administrationId), eq(products.id, pid)));
     if (!row) throw notFound('Product');
-    return toDto(row);
+    return toDto(row, await vatDefaults(tx, ctx.administrationId));
   });
 }
 
@@ -135,7 +142,8 @@ export async function listProducts(ctx: Ctx, input: z.input<typeof listProductsI
       )
       .orderBy(asc(products.id))
       .limit(q.limit + 1);
-    const items = rows.slice(0, q.limit).map(toDto);
+    const defaults = await vatDefaults(tx, ctx.administrationId);
+    const items = rows.slice(0, q.limit).map((r) => toDto(r, defaults));
     return { items, nextCursor: rows.length > q.limit ? (items.at(-1)?.id ?? null) : null };
   });
 }

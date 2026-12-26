@@ -282,3 +282,26 @@ test('a rule proposes, "Bevestig alle voorstellen" books with the VAT warning, a
   await expect(page.getByTestId('bank-account')).toHaveCount(1);
   await expect(page.getByTestId('archived-account')).toHaveCount(0);
 });
+
+test('a key pressed at the moment a transaction appears counts', async ({ page }) => {
+  await signUp(page);
+  await importFile(page, 'ing-camt053.xml', 'application/xml', CAMT_FIXTURE);
+  await page.goto('/bank/verwerken');
+  await expect(page.getByTestId('tx-counterparty')).toBeVisible();
+
+  // Press d in the same task as the one that puts the next transaction on screen, sooner than anyone can.
+  await page.evaluate(() => {
+    const shown = () => document.querySelector('[data-testid="tx-counterparty"]');
+    let gone = false;
+    const observer = new MutationObserver(() => {
+      if (!shown()) gone = true;
+      else if (gone) {
+        observer.disconnect();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('direct-form')).toBeVisible();
+});

@@ -9,15 +9,15 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1b2833)](LICENSE)
 
 Self-hosted double-entry bookkeeping for Dutch businesses, with an MCP server so an AI assistant can work in the
-same books. It works for the *eenmanszaak* today; the vof, bv and other legal forms will follow soon.
+same books. It works for the *eenmanszaak* and the *bv* (also as a holding); the vof and other legal forms will follow.
 
 Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your installation keeps working](#installed-as-frugalbird).
 
 [Install](#install) · [What it does](#what-it-does) · [Your data](#your-data) · [Develop](#develop)
 
 > **Nederlands:** Daelder is een boekhoudapp voor Nederlandse bedrijven met btw-aangifte per kwartaal, nu voor de
-> eenmanszaak; de vof, bv en andere rechtsvormen volgen snel. Je draait hem zelf, op je eigen computer. De app en de
-> boekhoudkundige documentatie zijn in het Nederlands; deze README en de regels voor bijdragen zijn in het Engels.
+> eenmanszaak en de bv (ook als holding); de vof en andere rechtsvormen volgen. Je draait hem zelf, op je eigen
+> computer. De app en de boekhoudkundige documentatie zijn in het Nederlands; deze README en de regels voor bijdragen zijn in het Engels.
 > Beginnen: [docs/deploy.md](docs/deploy.md). Waarom iets zo geboekt wordt, met bron:
 > [docs/beslissingen.md](docs/beslissingen.md).
 
@@ -37,7 +37,8 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
   booking rules, always confirmed by you. For Belgian banks also CODA, the CSV of KBC/CBC and Belfius, the Excel
   export of Argenta and the PDF statement of a Belfius credit card.
 - **Reports**: VAT return per box (*rubriek*) with drill-down, profit and loss, balance sheet, trial balance, open items.
-- **Closing**: VAT quarters and financial years are locked in the database, not only in the interface.
+- **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. For a *bv*, a draft
+  that divides the result over reserves and dividend after the shareholders' decision.
 - **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV and all documents
   as a zip.
 - **MCP server**: the same use cases as the interface, over OAuth, for Claude or another MCP client. Closing periods,
@@ -137,7 +138,7 @@ Run these in the folder `daelder`:
 | To | Run |
 |---|---|
 | Update | `docker compose pull && docker compose up -d` |
-| Stay on one version | Set `DAELDER_VERSION=0.2.0` in `.env` |
+| Stay on one version | Set `DAELDER_VERSION=0.4.0` in `.env` |
 | Make a backup now | `docker compose exec backup daelder backup` |
 | Read receipts automatically | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
 | Connect Claude Code | `claude mcp add --transport http daelder http://localhost:3100/mcp` |
@@ -151,9 +152,11 @@ A backup is written to `backups/` at every start and once a day. Copy that folde
 Compose file by the new one: that one belongs to a new, empty database.
 
 **Other devices.** The app listens on `127.0.0.1` only, and passkeys work on `localhost` or over HTTPS, not on
-`http://192.168.x.x`. To reach it from other devices, put a reverse proxy with HTTPS in front and install with
-`curl ... | DAELDER_URL=https://books.example.com sh`. Preferably keep it inside your own network or VPN: the app has not been hardened or
-audited for the open internet.
+`http://192.168.x.x`. From version 0.3.0 you can run it on your own domain: point the domain to your server, open ports 80 and 443,
+and install with `curl ... | DAELDER_DOMAIN=books.example.com sh`. That adds Caddy with an automatic certificate. Do you have a reverse proxy
+already? Use `DAELDER_URL=https://books.example.com` instead, and set `TRUSTED_PROXIES`. Read
+[what you must do yourself](docs/deploy.md#wat-je-zelf-moet-doen) (Dutch) and [SECURITY.md](SECURITY.md) first: nobody outside this project has
+audited the app. For yourself alone, a VPN is safer than a public address.
 
 [docs/deploy.md](docs/deploy.md) (Dutch) covers restoring, reopening a period, building the image yourself and all settings.
 

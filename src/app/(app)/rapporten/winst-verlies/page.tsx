@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { requireSessionCtx } from '@/lib/session';
@@ -77,14 +78,46 @@ export default async function WinstVerliesPage({ searchParams }: { searchParams:
           {section('Kosten', pl.expenses, pl.expenseTotalCents, 'pl-expenses')}
         </TableBody>
         <TableFooter>
-          <TableRow>
-            <TableCell>{pl.resultCents < 0 ? 'Verlies' : 'Winst'}</TableCell>
-            <TableCell className="text-right" data-testid="pl-result">
-              <Money cents={pl.resultCents} bare />
-            </TableCell>
-          </TableRow>
+          {pl.resultBeforeTaxCents === undefined ? (
+            <TableRow>
+              <TableCell>{pl.resultCents < 0 ? 'Verlies' : 'Winst'}</TableCell>
+              <TableCell className="text-right" data-testid="pl-result">
+                <Money cents={pl.resultCents} bare />
+              </TableCell>
+            </TableRow>
+          ) : (
+            <>
+              <TableRow>
+                <TableCell>Resultaat voor belasting</TableCell>
+                <TableCell className="text-right" data-testid="pl-before-tax">
+                  <Money cents={pl.resultBeforeTaxCents} bare />
+                </TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell>Vennootschapsbelasting</TableCell>
+                <TableCell className="text-right" data-testid="pl-tax">
+                  <Money cents={pl.corporateIncomeTaxCents ?? 0} bare />
+                </TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell>Resultaat na belasting</TableCell>
+                <TableCell className="text-right" data-testid="pl-result">
+                  <Money cents={pl.resultCents} bare />
+                </TableCell>
+              </TableRow>
+            </>
+          )}
         </TableFooter>
       </Table>
+      {pl.resultBeforeTaxCents !== undefined && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          Daelder berekent de vennootschapsbelasting niet. Je boekt haar zelf via het{' '}
+          <Link className="text-foreground underline underline-offset-4" href="/memoriaal/nieuw">
+            memoriaal
+          </Link>
+          .
+        </p>
+      )}
     </div>
   );
 }

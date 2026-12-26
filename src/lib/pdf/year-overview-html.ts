@@ -21,6 +21,7 @@ export interface YearOverviewView {
   generatedOn: string;
   profitAndLoss: ProfitAndLoss;
   balanceSheet: BalanceSheet;
+  /** Empty when the administration files no VAT returns; then the page about VAT is left out. */
   vatQuarters: { quarter: number; rubrics: Record<Rubric, { baseCents: number; vatCents: number }>; due5aCents: number; input5bCents: number; totalCents: number }[];
   /** Belgian administration: VAT per period, by grid. Then `vatQuarters` is empty. */
   vatPeriods?: BelgianVatColumn[];
@@ -34,6 +35,16 @@ const eur = (cents: number) => esc(formatEuro(cents));
 function accountRows(rows: readonly AccountAmount[]): string {
   if (rows.length === 0) return '<tr><td colspan="2" class="muted">Geen boekingen</td></tr>';
   return rows.map((r) => `<tr><td>${esc(r.code)} ${esc(r.name)}</td><td class="num">${eur(r.amountCents)}</td></tr>`).join('');
+}
+
+/** One result line; for a bv the result before tax, the corporate income tax and the result after it. */
+function resultTable(pl: ProfitAndLoss): string {
+  if (pl.resultBeforeTaxCents === undefined) return `<table><tr class="total"><td>Resultaat</td><td class="num">${eur(pl.resultCents)}</td></tr></table>`;
+  return `<table>
+  <tr class="total"><td>Resultaat voor belasting</td><td class="num">${eur(pl.resultBeforeTaxCents)}</td></tr>
+  <tr><td>Vennootschapsbelasting</td><td class="num">${eur(pl.corporateIncomeTaxCents ?? 0)}</td></tr>
+  <tr class="total"><td>Resultaat na belasting</td><td class="num">${eur(pl.resultCents)}</td></tr>
+</table>`;
 }
 
 /** VAT rows of the return: [label, picker] in the order of the form. */
@@ -137,9 +148,10 @@ export function renderYearOverviewHtml(v: YearOverviewView): string {
   ${accountRows(pl.expenses)}
   <tr class="total"><td>Totaal kosten</td><td class="num">${eur(pl.expenseTotalCents)}</td></tr>
 </table>
-<table><tr class="total"><td>Resultaat</td><td class="num">${eur(pl.resultCents)}</td></tr></table>
+${resultTable(pl)}
 
 <h2>Balans per ${esc(formatDateNl(b.date))}</h2>
+${b.beforeAppropriation ? '<p>Deze balans is van voor de resultaatbestemming.</p>' : ''}
 <div class="cols">
   <div>
     <h3>Activa</h3>
@@ -158,14 +170,14 @@ export function renderYearOverviewHtml(v: YearOverviewView): string {
 </div>
 ${b.balanced ? '' : '<p class="note">Let op: de balans is niet in evenwicht.</p>'}
 
-<div class="vat">
-${v.vatPeriods ? belgianVatSection(v, v.vatPeriods) : `<h2>Btw per kwartaal (exacte bedragen, op btw-datum)</h2>
+${v.vatPeriods ? `<div class="vat">${belgianVatSection(v, v.vatPeriods)}</div>` : v.vatQuarters.length === 0 ? '' : `<div class="vat">
+<h2>Btw per kwartaal (exacte bedragen, op btw-datum)</h2>
 <table>
   <tr><th>Rubriek</th>${vatHead}<th class="num">Jaar</th></tr>
   ${vatRows}
   <tr><td class="muted">Status</td>${v.vatQuarters.map((q) => `<td class="num muted">${esc(status(q.quarter))}</td>`).join('')}<td></td></tr>
 </table>
-<p class="note">De aangifte zelf rondt af op hele euro's (B9); dit overzicht toont de exacte bedragen uit de administratie. Rubrieken 1c, 1d, 3a en 3c worden niet ondersteund.</p>`}
-</div>
+<p class="note">De aangifte zelf rondt af op hele euro's (B9); dit overzicht toont de exacte bedragen uit de administratie. Rubrieken 1c, 1d, 3a en 3c worden niet ondersteund.</p>
+</div>`}
 </body></html>`;
 }

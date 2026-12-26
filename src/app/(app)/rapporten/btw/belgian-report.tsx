@@ -8,6 +8,7 @@ import { type VatPeriodKind, periodsPerYear, vatPeriod, vatPeriodName } from '@/
 import { getBelgianVatReport } from '@/services/belgium/reports';
 import { type Ctx } from '@/services/context';
 import { todayInNetherlands as today } from '@/services/reports';
+import { getLegalFormProfile } from '@/services/legal-form';
 import { FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, param, parseYear, qs } from '../shared';
 
 const GRID_SET = new Set<string>(GRIDS);
@@ -37,6 +38,7 @@ export async function BelgianVatReport({ ctx, sp, usual }: { ctx: Ctx; sp: Recor
   const grid = gridParam && GRID_SET.has(gridParam) ? (gridParam as Grid) : undefined;
   const cursor = param(sp, 'cursor');
 
+  const { words } = await getLegalFormProfile(ctx);
   const report = await getBelgianVatReport(ctx, {
     year,
     ...(selected ? (selected.kind === 'month' ? { month: selected.number } : { quarter: selected.number }) : {}),
@@ -219,11 +221,11 @@ export async function BelgianVatReport({ ctx, sp, usual }: { ctx: Ctx; sp: Recor
                   <TableCell className={`${wrap} ${tight}`}>
                     {l.description ?? l.entryDescription}
                     <span className="block text-muted-foreground @xl/main:hidden">
-                      <SourceLink sourceType={l.sourceType} sourceId={l.sourceId} />
+                      <SourceLink sourceType={l.sourceType} sourceId={l.sourceId} privatePayment={words.privatePayment} />
                     </span>
                   </TableCell>
                   <TableCell className={bron}>
-                    <SourceLink sourceType={l.sourceType} sourceId={l.sourceId} />
+                    <SourceLink sourceType={l.sourceType} sourceId={l.sourceId} privatePayment={words.privatePayment} />
                   </TableCell>
                   <TableCell className={`tabular-nums ${extra}`}>{l.entryNo}</TableCell>
                   <TableCell className={`whitespace-normal ${extra}`}>

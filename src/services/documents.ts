@@ -86,7 +86,7 @@ export async function getDocument(ctx: Ctx, id: string): Promise<z.infer<typeof 
     if (!row) throw notFound('Document');
     return toDto(row);
   });
-  const signed = signDocumentUrl({ administrationId: ctx.administrationId, userId: ctx.userId, documentId: meta.id });
+  const signed = signDocumentUrl({ administrationId: ctx.administrationId, userId: ctx.userId, documentId: meta.id, clientId: ctx.clientId });
   return { ...meta, downloadUrl: signed.url, downloadUrlExpiresAt: signed.expiresAt };
 }
 

@@ -1,10 +1,14 @@
+"use client"
+
 import * as React from "react"
 import { Input as InputPrimitive } from "@base-ui/react/input"
 import { cn } from "cn"
+import { useEarlyInput } from "./early-input"
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+function Input({ className, type, ref, ...props }: React.ComponentProps<"input">) {
   return (
     <InputPrimitive
+      ref={useEarlyInput(ref, props)}
       type={type}
       data-slot="input"
       className={cn(

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getAuth } from '@/lib/auth';
 import { type Ctx, newRequestId } from '@/services/context';
 import { listMyAdministrations } from '@/services/administration';
+import { type AccessSession } from '@/services/access';
 
 /** The Better Auth session of the current request, or null. Deduplicated per request. */
 export const getSession = cache(async () => getAuth().api.getSession({ headers: await headers() }));
@@ -29,3 +30,9 @@ export async function requireSessionCtx(): Promise<Ctx> {
 }
 
 export const listMyAdministrationsCached = cache((userId: string) => listMyAdministrations(userId));
+
+/** The session of this request for "Mijn toegang". Redirects to /login without a session. */
+export async function requireAccessSession(): Promise<AccessSession> {
+  const { session } = await requireSession();
+  return { id: session.id, userId: session.userId, createdAt: new Date(session.createdAt) };
+}

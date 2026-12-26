@@ -20,7 +20,7 @@ import {
 import { ServiceError } from '../../src/services/context';
 import { reverseJournalEntry } from '../../src/services/journal';
 import { bookPurchaseDocument, getPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
-import { createCreditNoteDraft, finalizeSalesInvoice, getSalesInvoice } from '../../src/services/sales-invoices';
+import { DirectReceiptError, createCreditNoteDraft, createSalesInvoiceDraft, finalizeSalesInvoice, getSalesInvoice } from '../../src/services/sales-invoices';
 import { CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, csvFixtureRows, ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, inAppTransaction, vatCodeId } from '../helpers/db';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
@@ -621,6 +621,54 @@ describe('booking rules and the bulk confirmation', () => {
     expect(await confirmRuleProposals(T.ctx, { idempotencyKey: 'bulk-x' })).toEqual(r);
   });
 
+  it('a document whose payment a rule already booked needs confirmation; after reversing the payment it books once (B71)', async () => {
+    const T = await createTenant('Bank regel eerst');
+    const hosting = await accountId(T.administrationId, '4220');
+    await createBookingRule(T.ctx, { name: 'Hosting', matchField: 'counterparty_name', matchValue: 'voorbeeld hosting', direction: 'out', ledgerAccountId: hosting, vatCodeId: await vatCodeId(T.administrationId, 'I21') });
+    const { items } = await importTxs(T, [{ date: '2026-03-10', amountCents: -12100, name: 'Voorbeeld Hosting B.V.' }]);
+    const paymentId = items[0]!.id;
+    expect((await confirmRuleProposals(T.ctx)).booked).toHaveLength(1);
+    const inputVat = async () => (await asOwner<{ n: number }>(`select coalesce(sum(amount_cents), 0)::int as n from journal_lines where administration_id = $1 and vat_rubric = '5b'`, [T.administrationId])).rows[0]!.n;
+    const direct = (d: { warnings: { code: string; bankTransactionId?: string }[] }) => d.warnings.filter((w) => w.code === 'payment_booked_directly').map((w) => w.bankTransactionId);
+
+    // The warning is there before the supplier exists as a contact.
+    extractorAnswers(answer());
+    const up = await uploadPurchaseDocument(T.ctx, { filename: 'f.pdf', bytes: pdfBytes() });
+    expect(up.contactId).toBeNull();
+    expect(direct(up)).toEqual([paymentId]);
+    await updatePurchaseDocumentDraft(T.ctx, { id: up.id, newSupplier: { companyName: 'Voorbeeld Hosting B.V.' } });
+    expect(code(await bookPurchaseDocument(T.ctx, { id: up.id }).catch((x: unknown) => x))).toBe('conflict');
+    expect(await inputVat()).toBe(2100);
+
+    // As the warning says: reverse the payment, book the document, match the payment.
+    await reverseBankBooking(T.ctx, { id: paymentId });
+    expect(direct(await getPurchaseDocument(T.ctx, up.id))).toEqual([]);
+    const doc = await bookPurchaseDocument(T.ctx, { id: up.id });
+    await bookBankTransaction(T.ctx, { id: paymentId, booking: { type: 'match', items: [{ kind: 'purchase_document', id: doc.id }] } });
+    expect(await inputVat()).toBe(2100);
+    const paid = await getPurchaseDocument(T.ctx, doc.id);
+    expect([paid.paid, direct(paid)]).toEqual([true, []]);
+
+    // A confirmed booking goes through, is in the audit log, and keeps the warning while the document is open.
+    const next = await importTxs(T, [{ date: '2026-06-10', amountCents: -12100, name: 'Voorbeeld Hosting B.V.' }]);
+    await confirmRuleProposals(T.ctx);
+    extractorAnswers(answer({ invoice_number: 'VH-2026-0099', invoice_date: '2026-06-02', due_date: null }));
+    const second = await uploadPurchaseDocument(T.ctx, { filename: 'g.pdf', bytes: pdfBytes() });
+    const booked = await bookPurchaseDocument(T.ctx, { id: second.id, confirmDuplicate: true });
+    expect(direct(booked)).toEqual([next.items[0]!.id]);
+    const log = await asOwner<{ summary: { confirmedPaymentBookedDirectly?: string } }>(`select summary from audit_log where action = 'purchase_document.book' and entity_id = $1`, [second.id]);
+    expect(log.rows.map((r) => r.summary.confirmedPaymentBookedDirectly)).toEqual([next.items[0]!.id]);
+  });
+
+  it('a payment booked as private does not stop the document', async () => {
+    const T = await createTenant('Bank privé eerst');
+    const { items } = await importTxs(T, [{ date: '2026-03-10', amountCents: -12100, name: 'Voorbeeld Hosting B.V.' }]);
+    await bookBankTransaction(T.ctx, { id: items[0]!.id, booking: { type: 'private' } });
+    extractorAnswers(answer());
+    const up = await uploadPurchaseDocument(T.ctx, { filename: 'f.pdf', bytes: pdfBytes() });
+    expect(up.warnings.map((w) => w.code)).not.toContain('payment_booked_directly');
+  });
+
   it('the bulk action reports what cannot be booked and leaves it unprocessed', async () => {
     const T = await createTenant('Bank regels slot');
     await createBookingRule(T.ctx, { name: 'Alles privé', matchField: 'counterparty_name', matchValue: 'privé', action: 'private' });
@@ -739,5 +787,36 @@ describe('database rules on bank transactions (as the app role)', () => {
   it('import rows are append-only', async () => {
     expect(await app((c) => c.query('update bank_imports set inserted_count = 0').then(() => undefined))).toBeInstanceOf(Error);
     expect(await app((c) => c.query('delete from bank_imports').then(() => undefined))).toBeInstanceOf(Error);
+  });
+});
+
+describe('a receipt that is already booked as revenue when its invoice becomes final (B123)', () => {
+  it('asks first, and finalizes after a confirmation or after the reversal', async () => {
+    const T = await createTenant('Ontvangst eerst');
+    await completeSeller(T.ctx);
+    const c = await dutchCustomer(T.ctx, { companyName: 'Vroege Betaler BV' });
+    const { items } = await importTxs(T, [
+      { date: '2026-05-04', amountCents: 12100, name: 'Vroege Betaler' },
+      { date: '2026-05-05', amountCents: 12100, name: 'Iemand anders' },
+    ]);
+    const direct = { type: 'direct' as const, ledgerAccountId: await accountId(T.administrationId, '8000'), vatCodeId: await vatCodeId(T.administrationId, 'V21') };
+    for (const t of items) await bookBankTransaction(T.ctx, { id: t.id, booking: direct });
+    const { invoiceId, before } = await (async () => {
+      const d = await createSalesInvoiceDraft(T.ctx, { contactId: c.id, invoiceDate: '2026-05-20', lines: [{ description: 'Advies', unitPriceCents: 10000, vatCodeId: direct.vatCodeId, revenueAccountId: direct.ledgerAccountId }] });
+      return { invoiceId: d.id, before: d };
+    })();
+    expect(before.totalCents).toBe(12100);
+    const e = await finalizeSalesInvoice(T.ctx, { id: invoiceId }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(DirectReceiptError);
+    expect(e).toMatchObject({ code: 'conflict', bankTransactionId: items[0]!.id, message: expect.stringMatching(/04-05-2026 van EUR 121,00 \(Vroege Betaler\).*Boek die bankboeking eerst tegen/) });
+    expect(await getSalesInvoice(T.ctx, invoiceId)).toMatchObject({ status: 'draft', number: null });
+    const done = await finalizeSalesInvoice(T.ctx, { id: invoiceId, confirmDirectReceipt: true });
+    expect(done).toMatchObject({ status: 'final', openCents: 12100 });
+    // The next one is asked for the same receipt, until that is reversed.
+    const next = await createSalesInvoiceDraft(T.ctx, { contactId: c.id, invoiceDate: '2026-05-21', lines: [{ description: 'Advies', unitPriceCents: 10000, vatCodeId: direct.vatCodeId, revenueAccountId: direct.ledgerAccountId }] });
+    await expect(finalizeSalesInvoice(T.ctx, { id: next.id })).rejects.toBeInstanceOf(DirectReceiptError);
+    await reverseBankBooking(T.ctx, { id: items[0]!.id });
+    // Refusals used no number.
+    expect(Number((await finalizeSalesInvoice(T.ctx, { id: next.id })).number!.slice(-3))).toBe(Number(done.number!.slice(-3)) + 1);
   });
 });

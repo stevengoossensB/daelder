@@ -11,6 +11,7 @@ import {
   getPurchaseDocument,
   listPurchaseDocuments,
   registerPrivatePayment,
+  reversePrivatePayment,
   requestDocumentUpload,
   reversePurchaseDocument,
   updatePurchaseDocumentDraft,
@@ -533,6 +534,28 @@ describe('private payment and reversal', () => {
     await reverseJournalEntry(T.ctx, { entryId: paid.privatePaymentEntryIds[0]!, date: '2026-03-04' });
     const reopened = await getPurchaseDocument(T.ctx, doc.id);
     expect(reopened).toMatchObject({ openCents: 12100, paid: false, privatePaymentEntryIds: [] });
+  });
+
+  it('a private payment on the wrong document is taken back, after which the document can be reversed (B122)', async () => {
+    const doc = await uploadAndBook(T, answer({ invoice_number: 'PR-2' }), { supplier: 'Verkeerde Bon' });
+    const error = (e: unknown) => (e as Error).message;
+    expect(await reversePrivatePayment(T.ctx, { id: doc.id, date: '2026-03-10' }).catch(error)).toMatch(/geen boeking 'Privé betaald'/);
+    await registerPrivatePayment(T.ctx, { id: doc.id, date: '2026-03-05' });
+    expect(await reversePurchaseDocument(T.ctx, { id: doc.id, date: '2026-03-10' }).catch(error)).toMatch(/Draai eerst 'Privé betaald' terug/);
+    expect(await reversePrivatePayment(T.ctx, { id: doc.id, date: '2026-03-04' }).catch(error)).toMatch(/niet eerder gedateerd/);
+    const open = await reversePrivatePayment(T.ctx, { id: doc.id, date: '2026-03-06' });
+    expect(open).toMatchObject({ status: 'booked', openCents: 12100, paid: false, privatePaymentEntryIds: [] });
+    const lines = await asOwner<{ code: string; total: number; n: number }>(
+      `select a.code, sum(l.amount_cents)::int as total, count(*)::int as n from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts a on a.id = l.ledger_account_id
+        where e.purchase_document_id = $1 and e.source_type = 'private_payment' group by a.code order by a.code`,
+      [doc.id],
+    );
+    expect(lines.rows).toEqual([{ code: '0510', total: 0, n: 2 }, { code: '1600', total: 0, n: 2 }]);
+    expect(await reversePrivatePayment(T.ctx, { id: doc.id, date: '2026-03-10' }).catch(error)).toMatch(/geen boeking/);
+    // It can be paid privately again, and taken back again.
+    await registerPrivatePayment(T.ctx, { id: doc.id, date: '2026-03-07' });
+    expect((await reversePrivatePayment(T.ctx, { id: doc.id, date: '2026-03-07' })).openCents).toBe(12100);
+    expect((await reversePurchaseDocument(T.ctx, { id: doc.id, date: '2026-03-10' })).status).toBe('draft');
   });
 
   it('reversing makes a reversal entry and a new draft with the same file and lines', async () => {

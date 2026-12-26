@@ -1,29 +1,51 @@
 import { requireMcpAuth } from '@better-auth/mcp';
 import { createMcpHandler, type McpHttpHandler } from '@modelcontextprotocol/server';
+import { DEFAULT_LEGAL_FORM, type LegalFormWords, legalFormProfile } from '@/core/legal-form-profiles';
 import { env } from '@/env';
+import { BusyError, inRequestTurn } from '@/db/turns';
 import { ADMINISTRATION_CLAIM, getAuth } from '@/lib/auth';
-import { newRequestId } from '@/services/context';
+import { hasMcpConsent } from '@/lib/auth-memberships';
+import { consume, consumeForAddress, tooManyRequests } from '@/lib/rate-limit';
+import { tooLarge, withLimitedBody } from '@/lib/read-body';
+import { type Ctx, ServiceError, newRequestId } from '@/services/context';
+import { getLegalFormProfile } from '@/services/legal-form';
 import { WRITE_TOOLS } from './tool-manifest';
 import { createMcpServer } from './server';
+
+/** Room for a file of 5 MB as base64 in a tool call. */
+export const MAX_MCP_BODY_BYTES = 10 * 1024 * 1024;
+
+const rpcError = (code: number, message: string) => ({ jsonrpc: '2.0', error: { code, message }, id: null });
+
+/** Only for the descriptions of the tools. Without access the default will do: every tool then refuses by itself. */
+async function toolWords(ctx: Ctx): Promise<LegalFormWords> {
+  try {
+    return (await getLegalFormProfile(ctx)).words;
+  } catch (e) {
+    if (e instanceof ServiceError) return legalFormProfile(DEFAULT_LEGAL_FORM).words;
+    throw e;
+  }
+}
 
 let handler: McpHttpHandler | undefined;
 
 function mcpHandler(): McpHttpHandler {
   handler ??= createMcpHandler(
-    ({ authInfo }) => {
+    async ({ authInfo }) => {
       const extra = authInfo?.extra as { userId?: string; administrationId?: string; requestId?: string } | undefined;
       // userId and administrationId come only from the verified token.
       if (!extra?.userId || !extra.administrationId) throw new Error('MCP request without verified token context');
-      return createMcpServer({
+      const ctx = {
         userId: extra.userId,
         administrationId: extra.administrationId,
-        source: 'mcp',
+        source: 'mcp' as const,
         clientId: authInfo?.clientId || undefined,
         scopes: authInfo?.scopes ?? [],
         requestId: extra.requestId ?? newRequestId(),
-      });
+      };
+      return createMcpServer(ctx, await toolWords(ctx));
     },
-    { legacy: 'stateless', responseMode: 'json' },
+    { legacy: 'stateless', responseMode: 'json', maxRequestBodySize: MAX_MCP_BODY_BYTES },
   );
   return handler;
 }
@@ -55,26 +77,46 @@ function insufficientScope(): Response {
   });
 }
 
-/** POST /mcp: verify the token (signature, issuer, audience, expiry, scope), then serve MCP. */
+/**
+ * POST /mcp: verify the token (signature, issuer, audience, expiry, scope), check that the user did not
+ * disconnect the client, then read the body and serve MCP.
+ */
 export async function handleMcpPost(request: Request): Promise<Response> {
+  const wait = consumeForAddress('mcpAddress');
+  if (wait) return tooManyRequests(wait, rpcError(-32005, 'Too many requests'));
   const protectedHandler = requireMcpAuth(
     getAuth(),
-    async (req, claims) => {
+    async (unread, claims) => {
       const administrationId = claims[ADMINISTRATION_CLAIM];
       if (typeof administrationId !== 'string' || typeof claims.sub !== 'string') {
         return invalidToken('Token is not bound to an administration');
       }
-      const scope = typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [];
-      if (!scope.includes('write') && (await callsWriteTool(req))) return insufficientScope();
-      return mcpHandler().fetch(req, {
-        authInfo: {
-          token: '',
-          clientId: typeof claims.azp === 'string' ? claims.azp : '',
-          scopes: scope,
-          expiresAt: claims.exp,
-          extra: { userId: claims.sub, administrationId, requestId: newRequestId() },
-        },
-      });
+      const clientId = typeof claims.azp === 'string' ? claims.azp : '';
+      if (!clientId || !(await hasMcpConsent(clientId, claims.sub, administrationId))) return invalidToken('The user disconnected this client');
+      const userWait = consume('mcpUser', claims.sub);
+      if (userWait) return tooManyRequests(userWait, rpcError(-32005, 'Too many requests'));
+      const userId = claims.sub;
+      const serve = async (): Promise<Response> => {
+        const req = await withLimitedBody(unread, MAX_MCP_BODY_BYTES);
+        if (!req) return tooLarge(rpcError(-32600, 'Request too large (at most 10 MB)'));
+        const scope = typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [];
+        if (!scope.includes('write') && (await callsWriteTool(req))) return insufficientScope();
+        return mcpHandler().fetch(req, {
+          authInfo: {
+            token: '',
+            clientId,
+            scopes: scope,
+            expiresAt: claims.exp,
+            extra: { userId, administrationId, requestId: newRequestId() },
+          },
+        });
+      };
+      try {
+        return await inRequestTurn(userId, { length: unread.headers.get('content-length'), chunked: !unread.headers.has('content-length') }, serve);
+      } catch (e) {
+        if (e instanceof BusyError) return tooManyRequests(5, rpcError(-32005, 'Too many requests at the same time'));
+        throw e;
+      }
     },
     {
       resource: `${env().APP_URL}/mcp`,

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Archivo } from 'next/font/google';
+import { headers } from 'next/headers';
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -14,11 +15,13 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = { title: { default: 'Daelder', template: '%s | Daelder' }, description: 'Boekhouding op je eigen computer' };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // The theme is set by an inline script, which the content security policy only allows with this nonce.
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="nl" suppressHydrationWarning className={cn('font-sans', archivo.variable)}>
       <body className="min-h-svh bg-background text-foreground antialiased">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+        <ThemeProvider nonce={nonce} attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <TooltipProvider>{children}</TooltipProvider>
           <Toaster />
         </ThemeProvider>

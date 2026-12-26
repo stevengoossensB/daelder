@@ -8,7 +8,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import type { ExportKind } from '@/services/export';
 import { startExport } from './actions';
 
-export function ExportPanel({ years, defaultYear, belgian = false }: { years: number[]; defaultYear: number; belgian?: boolean }) {
+export function ExportPanel({ years, defaultYear, withVat, belgian = false }: { years: number[]; defaultYear: number; withVat: boolean; belgian?: boolean }) {
   const [year, setYear] = useState(defaultYear);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -55,7 +55,9 @@ export function ExportPanel({ years, defaultYear, belgian = false }: { years: nu
         <h2 className="text-lg">Jaaroverzicht</h2>
         <p className="text-sm text-muted-foreground">{belgian
             ? 'Winst en verlies, balans per 31 december en de btw per aangifteperiode. De bestanden voor Intervat staan bij Periodes en bij de Klantenlisting.'
-            : 'Winst en verlies, balans per 31 december en de btw per kwartaal.'}</p>
+            : withVat
+              ? 'Winst en verlies, balans per 31 december en de btw per kwartaal.'
+              : 'Winst en verlies en de balans per 31 december.'}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-2">
             <Label htmlFor="export-year">Jaar</Label>

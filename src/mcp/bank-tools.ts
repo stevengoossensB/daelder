@@ -1,5 +1,6 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { type LegalFormWords } from '@/core/legal-form-profiles';
 import {
   bankAccountSchema,
   bankImportResultSchema,
@@ -38,7 +39,7 @@ function requireWrite(ctx: Ctx) {
   if (!ctx.scopes?.includes('write')) throw new ServiceError('forbidden', 'insufficient_scope: deze tool vereist de scope write.');
 }
 
-const booking = z
+const bookingInput = (words: LegalFormWords) => z
   .discriminatedUnion('type', [
     z
       .object({
@@ -63,16 +64,16 @@ const booking = z
       .object({
         type: z.literal('direct'),
         ledger_account_id: uuid.describe('Kosten-, omzet- of balansrekening (list_ledger_accounts); niet debiteuren, crediteuren of btw.'),
-        vat_code_id: uuid.nullable().default(null).describe('Btw-code (list_vat_codes); de btw wordt uit het bedrag gehaald. Zonder factuur geeft btw een waarschuwing.'),
+        vat_code_id: uuid.nullable().default(null).describe('Btw-code (list_vat_codes); de btw wordt uit het bedrag gehaald. Zonder factuur geeft btw een waarschuwing. Weglaten in een administratie zonder btw-aangifte.'),
       })
       .strict(),
-    z.object({ type: z.literal('private') }).strict().describe('Privé-opname (betaling) of privéstorting (ontvangst); bij een Belgische vennootschap de rekening-courant van de bestuurder.'),
+    z.object({ type: z.literal('private') }).strict().describe(words.mcp.privateBooking),
     z.object({ type: z.literal('transfer') }).strict().describe('Overboeking tussen eigen rekeningen, via Kruisposten.'),
-    z.object({ type: z.literal('vat_payment') }).strict().describe('Betaling of teruggaaf van btw, op Btw-afdracht.'),
+    z.object({ type: z.literal('vat_payment') }).strict().describe('Betaling of teruggaaf van btw, op Btw-afdracht. Niet in een administratie zonder btw-aangifte.'),
   ])
   .describe('Hoe de transactie wordt geboekt.');
 
-export function registerBankTools(server: McpServer, ctx: Ctx): void {
+export function registerBankTools(server: McpServer, ctx: Ctx, words: LegalFormWords): void {
   // ===== Read =====
   server.registerTool(
     'list_bank_accounts',
@@ -163,8 +164,8 @@ export function registerBankTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Banktransactie boeken',
       description:
-        'Boekt een onverwerkte transactie: koppelen aan facturen of bonnen (match), direct op een rekening met btw-code (direct), privé, tussen eigen rekeningen (transfer) of als btw-betaling (vat_payment). Geeft de transactie met journaalpost en eventuele waarschuwingen terug.',
-      inputSchema: z.object({ id: uuid, booking, idempotency_key: idempotencyKey }).strict(),
+        `Boekt een onverwerkte transactie: koppelen aan facturen of bonnen (match), direct op een rekening met btw-code (direct), ${words.privateInline}, tussen eigen rekeningen (transfer) of als btw-betaling (vat_payment). Geeft de transactie met journaalpost en eventuele waarschuwingen terug.`,
+      inputSchema: z.object({ id: uuid, booking: bookingInput(words), idempotency_key: idempotencyKey }).strict(),
       outputSchema: bankTransactionSchema,
       annotations: write,
     },

@@ -4,6 +4,7 @@ import { CameraIcon, UploadIcon } from 'lucide-react';
 import { useRef, useState, useTransition } from 'react';
 import { FormError } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
+import { useEarlyInput } from '@/components/ui/early-input';
 import { uploadDocument } from './actions';
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -14,6 +15,8 @@ export function UploadArea() {
   const [pending, start] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
+  const fileRef = useEarlyInput(fileInput, {});
+  const cameraRef = useEarlyInput(cameraInput, {});
 
   function upload(file: File | undefined) {
     if (!file) return;
@@ -54,8 +57,8 @@ export function UploadArea() {
           <Button type="button" disabled={pending} onClick={() => fileInput.current?.click()}>Bestand kiezen</Button>
           <Button type="button" variant="outline" className="md:hidden" disabled={pending} onClick={() => cameraInput.current?.click()}><CameraIcon /> Foto maken</Button>
         </div>
-        <input ref={fileInput} data-testid="upload-input" aria-label="Bestand uploaden" className="sr-only" type="file" accept="application/pdf,image/*" onChange={onPick} disabled={pending} />
-        <input ref={cameraInput} data-testid="camera-input" aria-label="Foto maken" className="sr-only" type="file" accept="image/*" capture="environment" onChange={onPick} disabled={pending} tabIndex={-1} />
+        <input ref={fileRef} data-testid="upload-input" aria-label="Bestand uploaden" className="sr-only" type="file" accept="application/pdf,image/*" onChange={onPick} disabled={pending} />
+        <input ref={cameraRef} data-testid="camera-input" aria-label="Foto maken" className="sr-only" type="file" accept="image/*" capture="environment" onChange={onPick} disabled={pending} tabIndex={-1} />
       </div>
       <FormError error={error} />
     </div>

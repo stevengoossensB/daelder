@@ -8,7 +8,8 @@ import { createRegistrationToken } from '../src/lib/registration-tokens';
 import { required } from './env';
 
 // Creates a user (owner role) with an administration of their own, and prints a one-time link to register
-// the first passkey. The company name is asked in the app after the first sign-in. --administration adds
+// the first passkey. The company name and the legal form are asked in the app after the first sign-in; the
+// equity accounts follow from that choice, so nothing can be booked before it. --administration adds
 // another administration with that name; for a user who has one already, leaving it out only makes a new link.
 // Usage: pnpm create-user --email jij@example.nl --name "Jouw Naam" [--administration "Bedrijfsnaam"]
 const { values } = parseArgs({
@@ -36,7 +37,7 @@ try {
   if (administration) {
     const { db, close } = ownerDb(ownerUrl);
     try {
-      const id = await db.transaction((tx) => createAdministration(tx, { name: administration, ownerUserId: userId }));
+      const id = await db.transaction((tx) => createAdministration(tx, { name: administration, ownerUserId: userId, legalForm: null }));
       console.log(`Administration "${administration}" created: ${id}`);
     } finally {
       await close();

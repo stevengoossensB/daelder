@@ -261,6 +261,17 @@ describe('journal entries (paragraph 7) and credit notes', () => {
     expect((await getSalesInvoice(T.ctx, inv.id)).openCents).toBe(0);
   });
 
+  it('VAT that was never invoiced cannot be credited (B77)', async () => {
+    const c = await dutchCustomer(T.ctx, { companyName: 'Nultarief BV' });
+    const inv = await finalInvoice(T.ctx, c.id, { code: 'V0', amountCents: 121000 });
+    const cn = await createCreditNoteDraft(T.ctx, { invoiceId: inv.id });
+    const line = async (vat: string, unitPriceCents: number) => [{ description: 'Credit', quantityMilli: 1000, unitPriceCents, vatCodeId: await vatCodeId(T.administrationId, vat) }];
+    await updateSalesInvoiceDraft(T.ctx, { id: cn.id, lines: await line('V21', 100000) });
+    await expect(finalizeSalesInvoice(T.ctx, { id: cn.id })).rejects.toThrow('btw-code V21');
+    await updateSalesInvoiceDraft(T.ctx, { id: cn.id, lines: await line('V0', 121000) });
+    expect(await finalizeSalesInvoice(T.ctx, { id: cn.id })).toMatchObject({ vatCents: 0, totalCents: 121000 });
+  });
+
   it('a credit note on a paid invoice is its own negative open item', async () => {
     const c = await dutchCustomer(T.ctx, { companyName: 'Betaald BV' });
     const inv = await finalInvoice(T.ctx, c.id, { amountCents: 10000 });

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { type ActionResult, runAction } from '@/lib/action';
+import type { VatPeriod } from '@/core/vat-period';
 import { blank, parseCompanyIdentifiers } from '@/lib/company-input';
 import { requireSessionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
@@ -19,9 +20,8 @@ export interface CompanyValues {
   city: string;
   countryCode: string;
   kvkNumber: string;
-  /** Belgian administration only, like vatPeriod. */
+  /** Belgian administration only. */
   enterpriseNumber: string;
-  vatPeriod: string;
   vatId: string;
   iban: string;
   email: string;
@@ -29,6 +29,8 @@ export interface CompanyValues {
   defaultPaymentTermDays: string;
   invoiceFooter: string;
   bookkeepingStartDate: string;
+  /** Only sent when the user changed it. */
+  vatPeriod?: VatPeriod;
 }
 
 export async function saveCompany(values: CompanyValues): Promise<ActionResult> {
@@ -50,11 +52,11 @@ export async function saveCompany(values: CompanyValues): Promise<ActionResult> 
       city: blank(values.city),
       countryCode: country,
       ...parsed.data,
-      ...(bookkeepingCountry === 'BE' ? { vatPeriod: values.vatPeriod === 'month' ? ('month' as const) : ('quarter' as const) } : {}),
       phone: blank(values.phone),
       defaultPaymentTermDays: term,
       invoiceFooter: blank(values.invoiceFooter),
       bookkeepingStartDate: blank(values.bookkeepingStartDate),
+      ...(values.vatPeriod ? { vatPeriod: values.vatPeriod } : {}),
     });
     return undefined;
   });

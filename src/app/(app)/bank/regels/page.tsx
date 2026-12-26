@@ -2,16 +2,19 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageHeader } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
+import { ownerBooking } from '@/core/legal-form-profiles';
 import { allLedgerAccounts, allVatCodes } from '@/lib/lookups';
 import { requireSessionCtx } from '@/lib/session';
 import { listBookingRules } from '@/services/bank';
+import { getLegalFormProfile } from '@/services/legal-form';
+import { getVatPeriod } from '@/services/vat-period';
 import { RulesManager } from './rules-manager';
 
 export const metadata: Metadata = { title: 'Boekingsregels' };
 
 export default async function RegelsPage() {
   const ctx = await requireSessionCtx();
-  const [rules, ledger, vatCodes] = await Promise.all([listBookingRules(ctx), allLedgerAccounts(ctx), allVatCodes(ctx)]);
+  const [rules, ledger, vatCodes, profile, vatPeriod] = await Promise.all([listBookingRules(ctx), allLedgerAccounts(ctx), allVatCodes(ctx), getLegalFormProfile(ctx), getVatPeriod(ctx)]);
   return (
     <div className="flex max-w-5xl flex-col">
       <PageHeader
@@ -21,6 +24,9 @@ export default async function RegelsPage() {
       />
       <RulesManager
         rules={rules.items}
+        privateLabel={profile.words.private}
+        withVat={vatPeriod !== 'none'}
+        canBookPrivate={ownerBooking(profile) !== null}
         ledgerAccounts={ledger.filter((a) => !a.archived && !(a.systemRole && ['debtors', 'creditors', 'vat_payable', 'vat_receivable'].includes(a.systemRole))).map((a) => ({ id: a.id, code: a.code, name: a.name }))}
         vatCodes={vatCodes.filter((v) => !v.archived).map((v) => ({ id: v.id, code: v.code, name: v.name }))}
       />

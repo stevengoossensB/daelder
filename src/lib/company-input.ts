@@ -1,5 +1,7 @@
 import { isValidEnterpriseNumber, isValidVatId, normalizeEnterpriseNumber } from '@/core/belgium/identifiers';
 import { type BookkeepingCountry } from '@/core/countries';
+import { EU_COUNTRIES } from '@/core/purchase';
+import { isValidIban } from '@/core/xaf';
 
 /**
  * Cleaning and checking of the company details as typed into a form. Pure, so that the Settings
@@ -17,6 +19,13 @@ const compact = (s: string): string | null => {
   const t = s.replace(/[\s.]/g, '').toUpperCase();
   return t === '' ? null : t;
 };
+
+/** A Dutch btw-id has one form. Of other countries only the prefix (Greece uses EL) and the presence of digits are checked. */
+function isVatId(id: string): boolean {
+  if (id.startsWith('NL')) return /^NL\d{9}B\d{2}$/.test(id);
+  const country = id.slice(0, 2);
+  return (EU_COUNTRIES.has(country === 'EL' ? 'GR' : country) || ['GB', 'XI', 'CH', 'NO'].includes(country)) && /^[A-Z]{2}[0-9A-Z+*]{5,13}$/.test(id) && /\d{3}/.test(id);
+}
 
 export interface CompanyIdentifiers {
   /** The Netherlands. */
@@ -44,9 +53,9 @@ export function parseCompanyIdentifiers(values: CompanyIdentifiers, country: Boo
   if (kvkNumber !== null && !/^\d{8}$/.test(kvkNumber)) return fail('kvkNumber', 'Een KVK-nummer bestaat uit 8 cijfers.');
   const vatId = compact(values.vatId);
   if (belgian && vatId !== null && !isValidVatId(vatId)) return fail('vatId', 'Ongeldig btw-nummer, bijvoorbeeld BE0123456749.');
-  if (vatId !== null && !/^[A-Z]{2}[0-9A-Z+*]{2,13}$/.test(vatId)) return fail('vatId', 'Ongeldig btw-id, bijvoorbeeld NL123456789B01.');
+  if (vatId !== null && !isVatId(vatId)) return fail('vatId', 'Ongeldig btw-id, bijvoorbeeld NL123456789B01.');
   const iban = compact(values.iban);
-  if (iban !== null && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) return fail('iban', 'Ongeldig IBAN.');
+  if (iban !== null && !isValidIban(iban)) return fail('iban', 'Dit IBAN klopt niet. Controleer of je geen cijfers hebt verwisseld.');
   const email = blank(values.email);
   if (email !== null && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('email', 'Ongeldig e-mailadres.');
   return { ok: true, data: { ...(belgian ? { enterpriseNumber } : { kvkNumber }), vatId, iban, email } };

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_LEGAL_FORM, legalFormProfile } from '../src/core/legal-form-profiles';
 import { detectUploadType } from '../src/core/file-type';
 import { type ParsedExtraction, parseExtraction, proposePurchase } from '../src/core/purchase';
 import { STANDARD_VAT_CODES } from '../src/core/seed-data';
@@ -32,7 +33,7 @@ const dir = path.resolve(process.argv[2] ?? 'fixtures/bonnen');
 const expectedFile = path.join(dir, 'verwacht.json');
 const expected: Record<string, Expected> = existsSync(expectedFile) ? JSON.parse(readFileSync(expectedFile, 'utf8')) : {};
 const codes = vatCodeMap(STANDARD_VAT_CODES);
-const extractor = getExtractor();
+const extractor = getExtractor(legalFormProfile(DEFAULT_LEGAL_FORM).words.buyer);
 console.log(`Model: ${extractor.model}, prompt: ${extractor.promptVersion}, map: ${path.relative(process.cwd(), dir)}\n`);
 
 const files = readdirSync(dir).filter((f) => !f.startsWith('.') && f !== 'verwacht.json').sort();

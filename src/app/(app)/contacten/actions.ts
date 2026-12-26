@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { type ActionResult, runAction } from '@/lib/action';
 import { requireSessionCtx } from '@/lib/session';
 import { createContact, updateContact } from '@/services/contacts';
+import { getVatPeriod } from '@/services/vat-period';
 
 export interface ContactValues {
   companyName: string;
@@ -26,7 +27,7 @@ export interface ContactValues {
   externalRef: string;
 }
 
-function toInput(v: ContactValues) {
+function toInput(v: ContactValues, withVat: boolean) {
   const days = v.paymentTermDays.trim();
   return {
     companyName: v.companyName,
@@ -44,7 +45,8 @@ function toInput(v: ContactValues) {
     enterpriseNumber: v.enterpriseNumber.trim(),
     vatId: v.vatId,
     paymentTermDays: days === '' ? null : Number(days),
-    defaultSalesVatCodeId: v.defaultSalesVatCodeId === '' ? null : v.defaultSalesVatCodeId,
+    // Without VAT returns a stored code stays as it is.
+    ...(withVat ? { defaultSalesVatCodeId: v.defaultSalesVatCodeId === '' ? null : v.defaultSalesVatCodeId } : {}),
     externalRef: v.externalRef,
   };
 }
@@ -52,7 +54,8 @@ function toInput(v: ContactValues) {
 export async function saveContact(id: string | null, values: ContactValues, archived?: boolean): Promise<ActionResult<{ id: string }>> {
   const ctx = await requireSessionCtx();
   const result = await runAction(async () => {
-    const c = id ? await updateContact(ctx, { id, ...toInput(values), ...(archived === undefined ? {} : { archived }) }) : await createContact(ctx, toInput(values));
+    const input = toInput(values, (await getVatPeriod(ctx)) !== 'none');
+    const c = id ? await updateContact(ctx, { id, ...input, ...(archived === undefined ? {} : { archived }) }) : await createContact(ctx, input);
     return { id: c.id };
   });
   if (result.ok) {

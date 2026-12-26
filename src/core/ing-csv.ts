@@ -110,6 +110,18 @@ function dmyToIso(value: string | undefined): string | null {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
 }
 
+/** The notifications without a value date at the very end. No regex: one that backtracks can keep the server busy for minutes. */
+function withoutValueDate(notes: string): string {
+  const [at, label] = ['Value date:', 'Valutadatum:'].map((l) => [notes.lastIndexOf(l), l] as const).sort((a, b) => b[0] - a[0])[0]!;
+  if (at < 0) return notes;
+  const rest = notes.slice(at + label.length).trim();
+  return rest === '' || /\s/.test(rest) ? notes : notes.slice(0, at);
+}
+
+/** ING has 11 columns with short names. Every name is stored with every transaction, so they may not be anything. */
+const MAX_COLUMNS = 20;
+const MAX_HEADER_LENGTH = 40;
+
 export function parseIngCsv(text: string): ParsedStatement {
   const clean = text.replace(/^\uFEFF/, '');
   if (clean.trim() === '') throw new BankFileError('Het bestand is leeg.');
@@ -117,6 +129,7 @@ export function parseIngCsv(text: string): ParsedStatement {
   const sep = firstLine.includes(';') ? ';' : ',';
   const rows = readCsv(clean, sep);
   const header = rows[0]!.map((h) => h.trim().toLowerCase());
+  if (header.length > MAX_COLUMNS || rows[0]!.some((h) => h.length > MAX_HEADER_LENGTH)) throw new BankFileError('Onbekend CSV-formaat: te veel of te lange kolomnamen.');
   const index = {} as Record<Column, number>;
   for (const [col, names] of Object.entries(COLUMNS) as [Column, readonly string[]][]) {
     index[col] = header.findIndex((h) => names.includes(h));
@@ -145,7 +158,7 @@ export function parseIngCsv(text: string): ParsedStatement {
     const notes = cleanText(get('notes')) ?? '';
     const labels = labelsOf(notes);
     const valueDate = dmyToIso(labels.get('valueDate')) ?? bookingDate;
-    const description = labels.get('description') ?? cleanText(notes.replace(/\s*(Value date|Valutadatum):\s*\S+\s*$/, ''));
+    const description = labels.get('description') ?? cleanText(withoutValueDate(notes));
     const raw: Record<string, string> = {};
     rows[0]!.forEach((h, k) => {
       if (r[k]) raw[h.trim()] = r[k]!;

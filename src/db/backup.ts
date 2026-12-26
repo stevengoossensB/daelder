@@ -25,6 +25,13 @@ export interface BackupManifest {
   documents: { key: string; sha256: string; bytes: number; mimeType: string }[];
   /** Documents that could not be read from storage, or differ from the database. Left out when there are none. */
   missing?: MissingDocument[];
+  /** Made just before an update changed the database: the last migration that had run, and the one to go to. */
+  beforeMigration?: MigrationStep;
+}
+
+export interface MigrationStep {
+  from: string;
+  to: string;
 }
 
 export interface MissingDocument {
@@ -40,14 +47,18 @@ export interface MissingDocument {
  */
 export function pgTool(tool: 'pg_dump' | 'pg_restore'): { cmd: string; args: string[] } {
   const image = process.env.PG_TOOLS_DOCKER;
-  if (image) return { cmd: 'docker', args: ['run', '--rm', '-i', '--network', 'host', image, tool] };
+  if (image) return { cmd: 'docker', args: ['run', '--rm', '-i', '--network', 'host', '-e', 'PGPASSWORD', image, tool] };
   const dir = process.env.PG_BIN_DIR;
   return { cmd: dir ? path.join(dir, tool) : tool, args: [] };
 }
 
-async function runTool(tool: 'pg_dump' | 'pg_restore', args: string[], io: { stdin?: string; stdout?: string }): Promise<void> {
+async function runTool(tool: 'pg_dump' | 'pg_restore', url: string, args: string[], io: { stdin?: string; stdout?: string }): Promise<void> {
   const { cmd, args: prefix } = pgTool(tool);
-  const child = spawn(cmd, [...prefix, ...args], { stdio: [io.stdin ? 'pipe' : 'ignore', io.stdout ? 'pipe' : 'ignore', 'pipe'] });
+  // Every user of the computer can read the arguments of a process, so the password goes through the environment.
+  const target = new URL(url);
+  const password = decodeURIComponent(target.password);
+  target.password = '';
+  const child = spawn(cmd, [...prefix, ...args, `--dbname=${target}`], { env: { ...process.env, PGPASSWORD: password }, stdio: [io.stdin ? 'pipe' : 'ignore', io.stdout ? 'pipe' : 'ignore', 'pipe'] });
   let stderr = '';
   child.stderr!.on('data', (d: Buffer) => (stderr += d.toString()));
   const exited = new Promise<number | null>((resolve, reject) => {
@@ -59,7 +70,6 @@ async function runTool(tool: 'pg_dump' | 'pg_restore', args: string[], io: { std
     io.stdin ? pipeline(createReadStream(io.stdin), child.stdin!) : undefined,
   ]);
   const [code] = await Promise.all([exited, streams.catch((e: unknown) => e)]);
-  // Never echo the arguments: they hold the connection URL with its password.
   if (code !== 0) throw new Error(`${tool} failed (exit ${code}): ${stderr.trim()}`);
   const streamError = await streams.then(() => undefined, (e: unknown) => e);
   if (streamError) throw streamError;
@@ -94,7 +104,7 @@ function backupName(now: Date): string {
  * A document that is missing or damaged does not stop the backup, or one lost file would leave the books without
  * any backup: it is listed under `missing` in the manifest, and the caller reports it.
  */
-export async function createBackup(opts: { backupUrl: string; storage: Storage; dir: string; now?: Date }): Promise<{ path: string; manifest: BackupManifest }> {
+export async function createBackup(opts: { backupUrl: string; storage: Storage; dir: string; now?: Date; beforeMigration?: MigrationStep }): Promise<{ path: string; manifest: BackupManifest }> {
   const name = backupName(opts.now ?? new Date());
   const final = path.join(opts.dir, name);
   const partial = path.join(opts.dir, `.${name}.partial`);
@@ -108,7 +118,7 @@ export async function createBackup(opts: { backupUrl: string; storage: Storage; 
     await client.query('begin isolation level repeatable read read only');
     const snapshot = (await client.query<{ id: string }>('select pg_export_snapshot() as id')).rows[0]!.id;
     const dumpFile = path.join(partial, 'database.dump');
-    await runTool('pg_dump', ['--format=custom', `--snapshot=${snapshot}`, `--dbname=${opts.backupUrl}`], { stdout: dumpFile });
+    await runTool('pg_dump', opts.backupUrl, ['--format=custom', `--snapshot=${snapshot}`], { stdout: dumpFile });
     const docs = await client.query<{ storage_key: string; sha256: string; mime_type: string; original_filename: string }>(
       'select storage_key, sha256, mime_type, original_filename from documents order by storage_key',
     );
@@ -138,6 +148,7 @@ export async function createBackup(opts: { backupUrl: string; storage: Storage; 
       database: { file: 'database.dump', ...(await fileSha256(dumpFile)) },
       documents,
       ...(missing.length ? { missing } : {}),
+      ...(opts.beforeMigration ? { beforeMigration: opts.beforeMigration } : {}),
     };
     await writeFile(path.join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     await rename(partial, final);
@@ -151,24 +162,61 @@ export async function createBackup(opts: { backupUrl: string; storage: Storage; 
   }
 }
 
+async function readManifest(from: string): Promise<BackupManifest | null> {
+  try {
+    return JSON.parse(await readFile(path.join(from, 'manifest.json'), 'utf8')) as BackupManifest;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether every document is in the backup. A manifest that cannot be read counts as no. */
 async function hasAllDocuments(from: string): Promise<boolean> {
-  try {
-    return !(JSON.parse(await readFile(path.join(from, 'manifest.json'), 'utf8')) as BackupManifest).missing?.length;
-  } catch {
-    return false;
+  const manifest = await readManifest(from);
+  return manifest !== null && !manifest.missing?.length;
+}
+
+/** The names of the backups made before an update, oldest first. */
+async function migrationBackups(dir: string): Promise<{ name: string; step: MigrationStep; createdAt: string }[]> {
+  const out: { name: string; step: MigrationStep; createdAt: string }[] = [];
+  for (const name of sortedBackups(await readdir(dir))) {
+    const manifest = await readManifest(path.join(dir, name));
+    if (manifest?.beforeMigration) out.push({ name, step: manifest.beforeMigration, createdAt: manifest.createdAt });
   }
+  return out;
+}
+
+const RETRY_MS = 24 * 3_600_000;
+
+/**
+ * A backup before the update `step`. A migration that keeps failing makes the container start again and
+ * again: an earlier backup for the same step, made less than a day ago, is then replaced so the disk does
+ * not fill up. The earlier one goes only after the new one is complete.
+ */
+export async function createMigrationBackup(opts: { backupUrl: string; storage: Storage; dir: string; step: MigrationStep; now?: Date }): Promise<{ path: string; manifest: BackupManifest }> {
+  const now = opts.now ?? new Date();
+  await mkdir(opts.dir, { recursive: true });
+  const earlier = (await migrationBackups(opts.dir)).filter((b) => {
+    const age = now.getTime() - Date.parse(b.createdAt);
+    return b.step.from === opts.step.from && b.step.to === opts.step.to && age >= 0 && age < RETRY_MS;
+  });
+  const made = await createBackup({ ...opts, now, beforeMigration: opts.step });
+  // An earlier one may hold a document that is missing by now.
+  if (!made.manifest.missing?.length) for (const b of earlier) if (b.name !== path.basename(made.path)) await rm(path.join(opts.dir, b.name), { recursive: true, force: true });
+  return made;
 }
 
 /**
  * Removes the oldest backups in `dir` beyond `keep`. Returns the removed names. The newest backup with every
  * document always stays, also when it is older: it may hold the only copy of a document that is now missing.
+ * So does the last backup from before an update: it is the way back to the previous version.
  */
 export async function pruneBackups(dir: string, keep: number): Promise<string[]> {
   if (!Number.isInteger(keep) || keep < 1) throw new Error('keep must be a positive integer');
   const names = sortedBackups(await readdir(dir));
   const cut = Math.max(0, names.length - keep);
-  let remove = names.slice(0, cut);
+  const beforeUpdate = (await migrationBackups(dir)).at(-1)?.name;
+  let remove = names.slice(0, cut).filter((n) => n !== beforeUpdate);
   const kept = await Promise.all(names.slice(cut).map((n) => hasAllDocuments(path.join(dir, n))));
   if (!kept.includes(true)) {
     for (const n of [...remove].reverse()) {
@@ -238,7 +286,7 @@ export async function restoreBackup(opts: { from: string; urls: RoleUrls; storag
   }
 
   // As the owner role: objects become the owner's, the grants to the other roles come from the dump.
-  await runTool('pg_restore', ['--no-owner', '--exit-on-error', '--single-transaction', `--dbname=${opts.urls.ownerUrl}`], {
+  await runTool('pg_restore', opts.urls.ownerUrl, ['--no-owner', '--exit-on-error', '--single-transaction'], {
     stdin: path.join(opts.from, manifest.database.file),
   });
   return manifest;

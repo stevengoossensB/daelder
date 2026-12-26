@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { type VatPeriod, vatPeriodLabel, vatPeriodName } from '@/core/belgium/periods';
-import { type LegalForm } from '@/core/legal-forms';
 import { type ClosingBlockers, getVatPeriod } from '@/services/belgium/closing';
 import { listFiscalYearClosings } from '@/services/closing';
 import { type Ctx } from '@/services/context';
+import { getLegalFormProfile } from '@/services/legal-form';
 import { getPeriodStatus } from '@/services/reports';
 import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, qs } from '../shared';
 import { ClosePeriodButton, IntervatButtons, SetPeriodFiledOnButton } from './belgian-buttons';
@@ -94,8 +94,8 @@ function Blockers({ b, id, label }: { b: ClosingBlockers; id: string; label: str
 }
 
 /** The VAT periods and the year of a Belgian administration, with the files for Intervat. */
-export async function BelgianPeriods({ ctx, year, legalForm }: { ctx: Ctx; year: number; legalForm: LegalForm }) {
-  const status = await getPeriodStatus(ctx, { year });
+export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) {
+  const [status, { words, privateBooking }] = await Promise.all([getPeriodStatus(ctx, { year }), getLegalFormProfile(ctx)]);
   const periods = status.vatPeriods ?? [];
   const details = await Promise.all(periods.map((p) => getVatPeriod(ctx, { year, ...(p.kind === 'month' ? { month: p.number } : { quarter: p.number }) })));
   const { items: closings } = await listFiscalYearClosings(ctx);
@@ -174,9 +174,9 @@ export async function BelgianPeriods({ ctx, year, legalForm }: { ctx: Ctx; year:
         {yearClosing && (
           <p className="text-sm text-muted-foreground">
             Afgesloten op {formatDateNl(yearClosing.closedAt.slice(0, 10))}. Resultaat: <Money cents={yearClosing.resultCents} />
-            {legalForm === 'sole_proprietorship' && (
+            {privateBooking && (
               <>
-                ; privé: <Money cents={yearClosing.privateCents} />
+                ; {words.privateInline}: <Money cents={yearClosing.privateCents} />
               </>
             )}
             .
@@ -185,7 +185,7 @@ export async function BelgianPeriods({ ctx, year, legalForm }: { ctx: Ctx; year:
         {!status.yearClosed && (
           <>
             {!allVatLocked && <p className="text-sm text-muted-foreground">Het jaar sluit pas als alle btw-perioden vanaf de start van de boekhouding zijn afgesloten.</p>}
-            <CloseYearButton year={year} disabled={false} company={legalForm === 'company'} />
+            <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />
           </>
         )}
         <Reopenings items={status.reopenings.filter((r) => r.kind === 'year')} />

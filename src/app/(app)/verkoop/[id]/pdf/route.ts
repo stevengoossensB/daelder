@@ -1,3 +1,4 @@
+import { contentDisposition } from '@/lib/content-disposition';
 import { requireSessionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
 import { getSalesInvoicePdf } from '@/services/sales-invoices';
@@ -14,7 +15,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return new Response(Buffer.from(pdf.bytes), {
       headers: {
         'content-type': 'application/pdf',
-        'content-disposition': `${download ? 'attachment' : 'inline'}; filename="${pdf.filename}"`,
+        'content-disposition': contentDisposition(download ? 'attachment' : 'inline', pdf.filename),
         'cache-control': 'private, no-store',
       },
     });

@@ -4,8 +4,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { RUBRICS, type Rubric } from '@/core/vat';
+import { numberParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
 import { getAdministration } from '@/services/administration';
+import { getLegalFormProfile } from '@/services/legal-form';
 import { getVatReport, todayInNetherlands } from '@/services/reports';
 import { FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, param, parseYear, qs } from '../shared';
 import { BelgianVatReport } from './belgian-report';
@@ -22,20 +24,31 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
   const { bookkeepingCountry, vatPeriod } = await getAdministration(ctx);
-  if (bookkeepingCountry === 'BE') return <BelgianVatReport ctx={ctx} sp={sp} usual={vatPeriod} />;
+  if (bookkeepingCountry === 'BE') return <BelgianVatReport ctx={ctx} sp={sp} usual={vatPeriod === 'month' ? 'month' : 'quarter'} />;
+  if (vatPeriod === 'none') {
+    return (
+      <div className="max-w-3xl">
+        <ReportHeader title="Btw-overzicht" />
+        <p className="border-t border-rule pt-4" data-testid="no-vat-returns">
+          Deze administratie doet geen btw-aangifte, dus er is geen btw-overzicht. Btw op inkopen staat bij de kosten, die zie je in{' '}
+          <Link className="underline underline-offset-4" href="/rapporten/winst-verlies">Winst en verlies</Link>.
+        </p>
+      </div>
+    );
+  }
   const year = parseYear(sp);
   const kw = param(sp, 'kwartaal');
   const quarter = kw === 'jaar' ? null : kw && ['1', '2', '3', '4'].includes(kw) ? Number(kw) : currentQuarter();
   const rubricParam = param(sp, 'rubriek');
   const rubric = rubricParam && RUBRIC_SET.has(rubricParam) ? (rubricParam as Rubric) : undefined;
   const component = param(sp, 'onderdeel') === 'vat' ? 'vat' : param(sp, 'onderdeel') === 'base' ? 'base' : undefined;
-  const cursor = param(sp, 'cursor');
+  const cursor = numberParam(sp);
 
-  const report = await getVatReport(ctx, {
+  const [{ words }, report] = await Promise.all([getLegalFormProfile(ctx), getVatReport(ctx, {
     year,
     ...(quarter ? { quarter } : {}),
-    ...(rubric ? { drillDown: { rubric, ...(component ? { component } : {}), ...(cursor && /^\d+$/.test(cursor) ? { cursor } : {}) } } : {}),
-  });
+    ...(rubric ? { drillDown: { rubric, ...(component ? { component } : {}), ...(cursor ? { cursor } : {}) } } : {}),
+  })]);
   const base = { jaar: year, kwartaal: quarter ?? 'jaar' };
   const unsupported = new Set<string>(report.unsupportedRubrics);
   const dd = report.drillDown;
@@ -210,11 +223,11 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
                   <TableCell className={`${wrap} ${tight}`}>
                     {l.description ?? l.entryDescription}
                     <span className="block text-muted-foreground @xl/main:hidden">
-                      <SourceLink sourceType={l.sourceType} sourceId={l.sourceId} />
+                      <SourceLink sourceType={l.sourceType} sourceId={l.sourceId} privatePayment={words.privatePayment} />
                     </span>
                   </TableCell>
                   <TableCell className={bron}>
-                    <SourceLink sourceType={l.sourceType} sourceId={l.sourceId} />
+                    <SourceLink sourceType={l.sourceType} sourceId={l.sourceId} privatePayment={words.privatePayment} />
                   </TableCell>
                   <TableCell className={`tabular-nums ${extra}`}>{l.entryNo}</TableCell>
                   <TableCell className={`whitespace-normal ${extra}`}>

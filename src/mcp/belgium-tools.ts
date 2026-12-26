@@ -7,7 +7,7 @@ import { type Ctx } from '@/services/context';
 import { readOnly, run } from './server';
 
 /**
- * Phase 8 read tools (PLAN.md 8), for an administration with Belgian bookkeeping rules. They stand next
+ * Read tools (PLAN.md 8), for an administration with Belgian bookkeeping rules. They stand next
  * to `get_vat_report` and `get_vat_quarter`, which give the Dutch return. Closing a period is not
  * available through MCP; the files for Intervat come from `request_export`.
  */

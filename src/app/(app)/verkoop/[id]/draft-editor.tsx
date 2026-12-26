@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { formatEuro, parseEuro } from '@/core/money';
+import { formatEuro, parseEuro, sumCents } from '@/core/money';
 import { formatQuantity, invoiceTotals, lineTotalCents, parseQuantityMilli, signedAmount } from '@/core/sales-invoice';
 import { vatCodeMap } from '@/core/vat';
 import type { ErrorDetail } from '@/lib/action';
@@ -36,7 +36,7 @@ const hairline = 'border-x-transparent border-t-transparent px-1';
 const lineLabel = 'mb-1 @4xl/main:sr-only';
 const head = 'px-1';
 
-export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice: SalesInvoice; vatCodes: VatCode[]; accounts: LedgerAccount[]; products: Product[] }) {
+export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: { invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[] }) {
   const router = useRouter();
   const salesCodes = vatCodes.filter((c) => c.direction === 'sales');
   const [invoiceDate, setInvoiceDate] = useState(invoice.invoiceDate);
@@ -60,6 +60,8 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
   const [saved, setSaved] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<'finalize' | 'delete' | null>(null);
+  // The question before a receipt counts twice, with the values it was asked about: a change makes it void.
+  const [directReceipt, setDirectReceipt] = useState<{ message: string; about: string } | null>(null);
   const [pending, start] = useTransition();
   // False in the server HTML: what is typed before React runs would show on screen but never be saved.
   const ready = useSyncExternalStore(noSubscription, () => true, () => false);
@@ -74,19 +76,25 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
         const code = codeById.get(l.vatCodeId);
         const quantityMilli = parseQuantityMilli(l.quantity);
         const unitPriceCents = parseEuro(l.price);
-        if (!code) return null;
-        priced.push({ quantityMilli, unitPriceCents, vatCode: code.code });
+        if (withVat) {
+          if (!code) return null;
+          priced.push({ quantityMilli, unitPriceCents, vatCode: code.code });
+        }
         return lineTotalCents(quantityMilli, unitPriceCents);
       } catch {
         return null;
       }
     });
+    if (!withVat) {
+      const total = sumCents(amounts.filter((a) => a !== null));
+      return { totals: { subtotalCents: total, vatCents: 0, totalCents: total }, lineAmounts: amounts };
+    }
     try {
       return { totals: invoiceTotals(priced, defs, invoice.creditedBefore), lineAmounts: amounts };
     } catch {
       return { totals: null, lineAmounts: amounts };
     }
-  }, [lines, defs, codeById, invoice.creditedBefore]);
+  }, [lines, defs, codeById, invoice.creditedBefore, withVat]);
 
   const values = (): DraftValues => ({ invoiceDate, deliveryDate, reference, notes, lines });
   const setLine = (i: number, patch: Partial<LineValues>) => setLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -113,6 +121,7 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
     setDetails(undefined);
     setOutdated(false);
     setSaved(null);
+    setDirectReceipt(null);
   }
 
   function save() {
@@ -126,14 +135,16 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
     });
   }
 
-  function finalize() {
+  function finalize(confirmDirectReceipt?: boolean) {
     reset();
     setConfirming(null);
     start(async () => {
-      const r = await saveAndFinalize(invoice.id, values(), version);
+      const v = values();
+      const r = await saveAndFinalize(invoice.id, v, version, confirmDirectReceipt);
       // A refusal to finalize still leaves the draft saved.
       if (r.savedVersion) setVersion(r.savedVersion);
       if (r.ok) router.refresh();
+      else if (r.directReceipt) setDirectReceipt({ message: r.error, about: JSON.stringify(v) });
       else fail(r);
     });
   }
@@ -177,17 +188,17 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
           <TableHeader className="hidden @4xl/main:table-header-group">
             <TableRow>
               <TableHead className={`${head} w-[14%]`}>Product</TableHead>
-              <TableHead className={`${head} w-[20%]`}>Omschrijving</TableHead>
+              <TableHead className={`${head} ${withVat ? 'w-[20%]' : 'w-[38%]'}`}>Omschrijving</TableHead>
               <TableHead className={`${head} w-[7%] text-end`}>Aantal</TableHead>
               <TableHead className={`${head} w-[11%] text-end`}>Prijs (EUR)</TableHead>
-              <TableHead className={`${head} w-[18%]`}>Btw-code</TableHead>
+              {withVat && <TableHead className={`${head} w-[18%]`}>Btw-code</TableHead>}
               <TableHead className={`${head} w-[15%]`}>Omzetrekening</TableHead>
               <TableHead className={`${head} w-[11%] text-end`}>Bedrag (EUR)</TableHead>
               <TableHead className="w-[4%] px-0"><span className="sr-only">Verwijderen</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody className="block @4xl/main:table-row-group">
-            {lines.length === 0 && <TableRow className="block @4xl/main:table-row"><TableCell colSpan={8} className={`${cell} py-3 text-muted-foreground`}>Nog geen regels.</TableCell></TableRow>}
+            {lines.length === 0 && <TableRow className="block @4xl/main:table-row"><TableCell colSpan={withVat ? 8 : 7} className={`${cell} py-3 text-muted-foreground`}>Nog geen regels.</TableCell></TableRow>}
             {lines.map((l, i) => {
               const n = i + 1;
               const amount = lineAmounts[i];
@@ -212,14 +223,16 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
                     <Label htmlFor={`line-${i}-price`} className={lineLabel}>Prijs<span className="sr-only"> regel {n}</span></Label>
                     <Input id={`line-${i}-price`} className={`${hairline} text-right`} value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} inputMode="decimal" placeholder="0,00" />
                   </TableCell>
-                  <TableCell className={`${cell} col-span-6 @xl/main:col-span-3`}>
-                    <Label htmlFor={`line-${i}-vat`} className={lineLabel}>Btw-code<span className="sr-only"> regel {n}</span></Label>
-                    <NativeSelect id={`line-${i}-vat`} className={hairline} value={l.vatCodeId} onChange={(e) => setLine(i, { vatCodeId: e.target.value })}>
-                      {!salesCodes.some((c) => c.id === l.vatCodeId) && <option value={l.vatCodeId}>{codeById.get(l.vatCodeId)?.code ?? 'Kies een btw-code'}</option>}
-                      {salesCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-                    </NativeSelect>
-                  </TableCell>
-                  <TableCell className={`${cell} col-span-6 @xl/main:col-span-3`}>
+                  {withVat && (
+                    <TableCell className={`${cell} col-span-6 @xl/main:col-span-3`}>
+                      <Label htmlFor={`line-${i}-vat`} className={lineLabel}>Btw-code<span className="sr-only"> regel {n}</span></Label>
+                      <NativeSelect id={`line-${i}-vat`} className={hairline} value={l.vatCodeId} onChange={(e) => setLine(i, { vatCodeId: e.target.value })}>
+                        {!salesCodes.some((c) => c.id === l.vatCodeId) && <option value={l.vatCodeId}>{codeById.get(l.vatCodeId)?.code ?? 'Kies een btw-code'}</option>}
+                        {salesCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+                      </NativeSelect>
+                    </TableCell>
+                  )}
+                  <TableCell className={`${cell} col-span-6 ${withVat ? '@xl/main:col-span-3' : ''}`}>
                     <Label htmlFor={`line-${i}-account`} className={lineLabel}>Omzetrekening<span className="sr-only"> regel {n}</span></Label>
                     <NativeSelect id={`line-${i}-account`} className={hairline} value={l.revenueAccountId} onChange={(e) => setLine(i, { revenueAccountId: e.target.value })}>
                       {!accounts.some((a) => a.id === l.revenueAccountId) && <option value={l.revenueAccountId}>Kies een rekening</option>}
@@ -241,8 +254,8 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
         <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
           <Button type="button" variant="link" className="px-0 no-underline hover:underline" onClick={addLine}><PlusIcon /> Regel toevoegen</Button>
           <Totals data-testid="invoice-totals">
-            <TotalRow label="Subtotaal" testId="total-subtotal">{totals ? amountOf(totals.subtotalCents) : ''}</TotalRow>
-            <TotalRow label="Btw" testId="total-vat">{totals ? amountOf(totals.vatCents) : ''}</TotalRow>
+            {withVat && <TotalRow label="Subtotaal" testId="total-subtotal">{totals ? amountOf(totals.subtotalCents) : ''}</TotalRow>}
+            {withVat && <TotalRow label="Btw" testId="total-vat">{totals ? amountOf(totals.vatCents) : ''}</TotalRow>}
             <TotalRow label="Totaal" total testId="total-total">{totals ? amountOf(totals.totalCents) : ''}</TotalRow>
           </Totals>
         </div>
@@ -257,8 +270,21 @@ export function DraftEditor({ invoice, vatCodes, accounts, products }: { invoice
           <AlertDescription className="flex flex-col gap-3">
             <p>Na definitief maken krijgt de factuur een nummer, wordt de journaalpost geboekt en kan de factuur niet meer worden gewijzigd. Wijzigingen worden eerst opgeslagen.</p>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
-              <Button type="button" onClick={finalize} disabled={pending}>Ja, definitief maken</Button>
+              <Button type="button" onClick={() => finalize()} disabled={pending}>Ja, definitief maken</Button>
               <Button type="button" variant="link" onClick={() => setConfirming(null)}>Annuleren</Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+      {directReceipt && directReceipt.about === JSON.stringify(values()) && (
+        <Alert data-testid="confirm-direct-receipt" role="alert">
+          <AlertDescription className="flex flex-col gap-3">
+            <p className="font-semibold">Deze ontvangst lijkt al geboekt. Er is niets definitief gemaakt.</p>
+            <p>{directReceipt.message}</p>
+            <p><Link className="underline" href="/bank/verwerken">Naar de banktransacties</Link> (tabblad Verwerkt).</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <Button type="button" variant="outline" onClick={() => finalize(true)} disabled={pending}>Toch definitief maken</Button>
+              <Button type="button" variant="link" onClick={() => setDirectReceipt(null)}>Annuleren</Button>
             </div>
           </AlertDescription>
         </Alert>

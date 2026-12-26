@@ -35,7 +35,7 @@ function initialChoice(a: LedgerImportPreview['accounts'][number]): AccountChoic
   return { target: 'new', code: s.code, name: s.name, type: s.type };
 }
 
-export function ImportFlow({ accounts, vatCodes }: { accounts: Option[]; vatCodes: Option[] }) {
+export function ImportFlow({ accounts, vatCodes, withVat }: { accounts: Option[]; vatCodes: Option[]; withVat: boolean }) {
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<LedgerImportPreview | null>(null);
@@ -228,42 +228,44 @@ export function ImportFlow({ accounts, vatCodes }: { accounts: Option[]; vatCode
             </Table>
           </section>
 
-          <section className="flex flex-col gap-3 border-t border-rule pt-5" aria-labelledby="map-vat">
-            <h2 id="map-vat" className="text-lg">Btw-codes koppelen</h2>
-            <Table data-testid="vat-mapping">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>XAF-btw-code</TableHead>
-                  <TableHead className="@max-2xl/main:hidden">Rubrieken</TableHead>
-                  <TableHead className="@max-2xl/main:hidden">Regels</TableHead>
-                  <TableHead className="w-2/5">Koppelen aan</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {usedVat.length === 0 && (
-                  <TableRow><TableCell colSpan={4} className="text-muted-foreground">Geen btw-codes in gebruik.</TableCell></TableRow>
-                )}
-                {usedVat.map((v) => (
-                  <TableRow key={v.xafId} data-testid="vat-row">
-                    <TableCell className="whitespace-normal">
-                      <div className="font-medium">{v.xafId}</div>
-                      <div className="text-xs text-muted-foreground">{v.description}</div>
-                    </TableCell>
-                    <TableCell className="@max-2xl/main:hidden">{v.rubrics.join(', ') || '-'}</TableCell>
-                    <TableCell className="tabular-nums @max-2xl/main:hidden">{v.lineCount}</TableCell>
-                    <TableCell>
-                      <NativeSelect aria-label={`Koppeling btw-code ${v.xafId}`} value={vatChoices[v.xafId] ?? ''} onChange={(e) => setVatChoices((vs) => ({ ...vs, [v.xafId]: e.target.value }))}>
-                        <option value="">Kies een btw-code</option>
-                        {vatCodes.map((o) => (
-                          <option key={o.id} value={o.id}>{o.label}</option>
-                        ))}
-                      </NativeSelect>
-                    </TableCell>
+          {withVat && (
+            <section className="flex flex-col gap-3 border-t border-rule pt-5" aria-labelledby="map-vat">
+              <h2 id="map-vat" className="text-lg">Btw-codes koppelen</h2>
+              <Table data-testid="vat-mapping">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>XAF-btw-code</TableHead>
+                    <TableHead className="@max-2xl/main:hidden">Rubrieken</TableHead>
+                    <TableHead className="@max-2xl/main:hidden">Regels</TableHead>
+                    <TableHead className="w-2/5">Koppelen aan</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </section>
+                </TableHeader>
+                <TableBody>
+                  {usedVat.length === 0 && (
+                    <TableRow><TableCell colSpan={4} className="text-muted-foreground">Geen btw-codes in gebruik.</TableCell></TableRow>
+                  )}
+                  {usedVat.map((v) => (
+                    <TableRow key={v.xafId} data-testid="vat-row">
+                      <TableCell className="whitespace-normal">
+                        <div className="font-medium">{v.xafId}</div>
+                        <div className="text-xs text-muted-foreground">{v.description}</div>
+                      </TableCell>
+                      <TableCell className="@max-2xl/main:hidden">{v.rubrics.join(', ') || '-'}</TableCell>
+                      <TableCell className="tabular-nums @max-2xl/main:hidden">{v.lineCount}</TableCell>
+                      <TableCell>
+                        <NativeSelect aria-label={`Koppeling btw-code ${v.xafId}`} value={vatChoices[v.xafId] ?? ''} onChange={(e) => setVatChoices((vs) => ({ ...vs, [v.xafId]: e.target.value }))}>
+                          <option value="">Kies een btw-code</option>
+                          {vatCodes.map((o) => (
+                            <option key={o.id} value={o.id}>{o.label}</option>
+                          ))}
+                        </NativeSelect>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </section>
+          )}
 
           <section className="flex flex-col gap-3 border-t border-rule pt-5" aria-labelledby="open-items">
             <h2 id="open-items" className="text-lg">Openstaande posten die worden aangemaakt</h2>
@@ -302,7 +304,7 @@ export function ImportFlow({ accounts, vatCodes }: { accounts: Option[]; vatCode
                 Geïmporteerde historie is alleen-lezen: je kunt de boekingen niet meer wijzigen of verwijderen, en hetzelfde boekjaar kan niet nog een keer worden geïmporteerd. Correcties doe je met een memoriaalboeking.
               </AlertDescription>
             </Alert>
-            {!canConfirm && !blocked && <p className="text-sm text-muted-foreground">Koppel eerst alle rekeningen en btw-codes in gebruik.</p>}
+            {!canConfirm && !blocked && <p className="text-sm text-muted-foreground">Koppel eerst alle rekeningen{withVat ? ' en btw-codes' : ''} in gebruik.</p>}
             {!asking && (
               <div>
                 <Button type="button" disabled={!canConfirm || pending} onClick={() => setAsking(true)} data-testid="import-confirm">
