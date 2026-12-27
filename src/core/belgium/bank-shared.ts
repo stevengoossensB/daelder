@@ -52,7 +52,7 @@ export const readSemicolonCsv = (text: string) => readCsv(text, ';');
  * Rows of a separated export. Unlike the ING reader it accepts a quote in the middle of an
  * unquoted field: Belgian banks write descriptions without quotes around them. Empty rows are left out.
  */
-export function readCsv(text: string, separator: ';' | ','): { line: number; fields: string[] }[] {
+export function readCsv(text: string, separator: ';' | ',' | '\t'): { line: number; fields: string[] }[] {
   const rows: { line: number; fields: string[] }[] = [];
   let fields: string[] = [];
   let field = '';

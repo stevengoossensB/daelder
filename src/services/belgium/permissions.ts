@@ -40,6 +40,7 @@ export const BELGIAN_PERMISSIONS = {
   'fixed_asset.delete': 'bookkeeper',
   'payroll.explain': 'bookkeeper',
   'payroll.no_wages': 'bookkeeper',
+  'sales_invoice.import': 'bookkeeper',
 
   // Which part of the VAT on cars is deducted by default
   'administration.set_car_vat': 'owner',

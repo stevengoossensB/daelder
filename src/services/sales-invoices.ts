@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   type CreditedVat,
@@ -80,6 +80,8 @@ export const salesInvoiceSummarySchema = z.object({
   finalizedAt: z.string().nullable(),
   /** Created by an XAF import (open item at the import's year end): no lines and no PDF. */
   isImported: z.boolean(),
+  /** Read from an earlier program (Belgium, BE55): `reference` and `open` were in the old books, `booked` has its own entry here. Null: made here. */
+  importTreatment: z.enum(['reference', 'open', 'booked']).nullable(),
 });
 export type SalesInvoiceSummary = z.infer<typeof salesInvoiceSummarySchema>;
 
@@ -142,7 +144,7 @@ export const updateSalesInvoiceDraftInput = z
 
 type VatRow = typeof vatCodes.$inferSelect;
 
-function toDef(c: VatRow): VatCodeDef {
+export function toDef(c: VatRow): VatCodeDef {
   return {
     code: c.code,
     name: c.name,
@@ -160,11 +162,11 @@ function toDef(c: VatRow): VatCodeDef {
 }
 
 /** What the invoice of a Belgian seller shows on top of the rest; nothing for the Netherlands. */
-function belgianSeller(adm: typeof administrations.$inferSelect): Pick<SellerSnapshot, 'bookkeepingCountry' | 'enterpriseNumber' | 'legalForm'> {
+export function belgianSeller(adm: typeof administrations.$inferSelect): Pick<SellerSnapshot, 'bookkeepingCountry' | 'enterpriseNumber' | 'legalForm'> {
   return adm.bookkeepingCountry === 'BE' ? { bookkeepingCountry: 'BE', enterpriseNumber: adm.enterpriseNumber, legalForm: adm.legalForm } : {};
 }
 
-async function loadVatCodes(tx: Tx, administrationId: string): Promise<VatRow[]> {
+export async function loadVatCodes(tx: Tx, administrationId: string): Promise<VatRow[]> {
   return tx.select().from(vatCodes).where(eq(vatCodes.administrationId, administrationId));
 }
 
@@ -247,7 +249,7 @@ async function writeLines(tx: Tx, administrationId: string, invoiceId: string, c
 }
 
 /** Debtors balance per document. */
-async function openAmounts(tx: Tx, administrationId: string, ids: string[]): Promise<Map<string, number>> {
+export async function openAmounts(tx: Tx, administrationId: string, ids: string[]): Promise<Map<string, number>> {
   if (ids.length === 0) return new Map();
   const rows = await tx
     .select({ id: journalLines.salesInvoiceId, open: sql<number>`coalesce(sum(${journalLines.amountCents}), 0)::bigint` })
@@ -276,6 +278,7 @@ const summaryColumns = {
   finalizedAt: salesInvoices.finalizedAt,
   buyerSnapshot: salesInvoices.buyerSnapshot,
   isImported: salesInvoices.isImported,
+  importTreatment: salesInvoices.importTreatment,
 };
 
 type SummaryRow = {
@@ -724,6 +727,7 @@ async function numbering(tx: Tx, ctx: Ctx, invoiceDate: string) {
         eq(salesInvoices.administrationId, ctx.administrationId),
         eq(salesInvoices.status, 'final'),
         eq(salesInvoices.isImported, false),
+        isNull(salesInvoices.salesImportId),
         seriesKey === 'all' ? undefined : sql`extract(year from ${salesInvoices.invoiceDate}) = ${Number(seriesKey)}`,
       ),
     );
@@ -863,8 +867,10 @@ export async function getSalesInvoicePdf(ctx: Ctx, id: string): Promise<{ filena
       .from(documents)
       .where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.salesInvoiceId, iid), eq(documents.kind, 'sales_pdf')));
     const view = doc ? null : await invoiceView(tx, ctx, iid);
-    const [inv] = await tx.select({ kind: salesInvoices.kind, number: salesInvoices.number }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
+    const [inv] = await tx.select({ kind: salesInvoices.kind, number: salesInvoices.number, salesImportId: salesInvoices.salesImportId }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
     if (!inv) throw notFound('Factuur');
+    // The customer got the PDF of the old program; one made here would look like it but is another document.
+    if (!doc && inv.salesImportId) throw new ServiceError('validation', 'Deze factuur komt uit een vorig programma en haar pdf is niet mee ingelezen.');
     return { doc, view, inv, country: await countryOf(tx, ctx.administrationId) };
   });
   const filename = invoicePdfFilename(found.inv, found.country);

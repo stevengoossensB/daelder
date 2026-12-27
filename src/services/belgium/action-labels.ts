@@ -32,6 +32,7 @@ export const BELGIAN_ACTION_LABELS: Record<BelgianAction | 'vat_month.reopen', s
   'payroll.no_wages': 'Jaar zonder lonen vastgelegd',
   'payroll.save': 'Concept voor de lonen gemaakt',
   'pleo_receipt.attach': 'Bon van Pleo gekoppeld',
+  'sales_invoice.import': 'Verkoopfacturen uit een vorig programma ingelezen',
   'stripe_payout.create_drafts': 'Concepten voor uitbetalingen van Stripe gemaakt',
   'tax_advice.save': 'Fiscaal advies bewaard',
   'vat_correction.create_draft': 'Concept voor een btw-correctie gemaakt',
