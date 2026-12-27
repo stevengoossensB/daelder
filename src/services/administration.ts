@@ -44,6 +44,7 @@ export const administrationSchema = z.object({
   vatPeriod: z.enum(VAT_PERIOD_IDS),
   korEnabled: z.boolean(),
   bookkeepingStartDate: z.string().nullable(),
+  readOnlySince: z.string().optional().describe('Alleen als de administratie op alleen-lezen staat: sinds wanneer. Lezen en exporteren kan dan nog, wijzigen niet.'),
 });
 export type Administration = z.infer<typeof administrationSchema>;
 
@@ -73,10 +74,10 @@ const columns = {
 };
 
 export async function getAdministration(ctx: Ctx): Promise<Administration> {
-  return read(ctx, async (tx) => {
+  return read(ctx, async (tx, { readOnlySince }) => {
     const [row] = await tx.select(columns).from(administrations).where(eq(administrations.id, ctx.administrationId));
     if (!row) throw notFound('Administratie');
-    return row;
+    return readOnlySince ? { ...row, readOnlySince } : row;
   });
 }
 
@@ -143,10 +144,10 @@ export async function updateAdministration(ctx: Ctx, input: z.input<typeof updat
   });
 }
 
-/** Whether to show the first setup: only to an owner, since a viewer cannot save it. */
+/** Whether to show the first setup: only to an owner, since a viewer cannot save it, and not while the administration is read-only. */
 export async function needsOnboarding(ctx: Ctx): Promise<boolean> {
   return read(ctx, async (tx, rctx) => {
-    if (rctx.role !== 'owner') return false;
+    if (rctx.role !== 'owner' || rctx.readOnlySince) return false;
     const [row] = await tx.select({ onboardedAt: administrations.onboardedAt }).from(administrations).where(eq(administrations.id, ctx.administrationId));
     return row?.onboardedAt === null;
   });

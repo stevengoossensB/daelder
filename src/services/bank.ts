@@ -45,7 +45,7 @@ import {
   vatCodes,
 } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
-import { pdfTexts } from '@/lib/pdf-text';
+import { pdfTexts } from '@/lib/pdf-words';
 import { unzipText } from '@/lib/unzip';
 import { type Person, advancesAccount, loadPerson, owedTo } from './advances';
 import { type Ctx, type ResolvedCtx, ServiceError, notFound } from './context';

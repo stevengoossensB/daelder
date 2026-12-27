@@ -102,7 +102,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
     {
       title: 'Bon of inkoopfactuur uploaden',
       description:
-        'Uploadt een pdf of foto (jpeg, png, webp, heic; base64, tot 5 MB). De app leest het stuk uit (eerst op de eigen computer, met de tekst van de pdf of met OCR; wat niet gevonden is staat in warnings) en maakt een concept met een voorstel: leverancier, datum, regels met kostenrekening en btw-code. Er wordt niets geboekt; controleer het voorstel en boek met book_purchase_document. Hetzelfde bestand opnieuw geeft hetzelfde concept (duplicate: true). In een Belgische administratie kan het ook een e-factuur of creditnota in UBL 2.1 zijn (Peppol); die wordt zonder AI gelezen, en wat het bestand niet zegt staat in warnings.',
+        'Uploadt een pdf, foto (jpeg, png, webp, heic) of e-factuur (UBL, xml); base64, tot 5 MB. De app leest het stuk uit en maakt een concept met een voorstel: leverancier, datum, regels met kostenrekening en btw-code. De app leest zelf wat ze kan (e-factuur, tekst van een pdf, of OCR); wat daarbij niet gevonden is staat in warnings. Is extraction null, of extraction.totalCents null, dan kon de app het stuk niet of niet helemaal lezen: vul de rest aan met update_purchase_document_draft. Er wordt niets geboekt; controleer het voorstel en boek met book_purchase_document. Hetzelfde bestand opnieuw geeft hetzelfde concept (duplicate: true).',
       inputSchema: z
         .object({
           filename: z.string().min(1).max(255),

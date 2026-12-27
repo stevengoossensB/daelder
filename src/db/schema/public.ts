@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
-  check,
+  check, index,
   date,
   foreignKey,
   integer,
@@ -100,7 +100,43 @@ export const memberships = pgTable(
   ],
 );
 
-/** Written by the functions of 0018_access.sql only; the token itself is never stored. */
+/** Administrations nothing can be changed in (0023_read_only.sql). Only the owner role writes this: scripts/read-only.ts. */
+export const readOnlyAdministrations = pgTable('read_only_administrations', {
+  administrationId: uuid('administration_id')
+    .primaryKey()
+    .references(() => administrations.id),
+  since: timestamp('since', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** What is left of a deleted administration (0024_delete_administration.sql). Only the owner role writes this: scripts/delete-administration.ts. */
+export const deletedAdministrations = pgTable('deleted_administrations', {
+  administrationId: uuid('administration_id').primaryKey(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow(),
+  /** The transaction that deleted it; the triggers let only that one through. */
+  deletedXact: bigint('deleted_xact', { mode: 'bigint' }).notNull().default(sql`(pg_current_xact_id()::text)::bigint`),
+  /** Null while its files may still be in the document storage. */
+  filesDeletedAt: timestamp('files_deleted_at', { withTimezone: true }),
+});
+
+/** What the management link carried out (0025_management.sql), written by its functions only. Stays when the administration is deleted. */
+export const managementCommands = pgTable(
+  'management_commands',
+  {
+    key: text('key').primaryKey(),
+    administrationId: uuid('administration_id').notNull(),
+    command: text('command').notNull(),
+    createdAt: createdAt(),
+    /** What the command answered: read-only since, or deleted at. */
+    resultAt: timestamp('result_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('management_commands_administration_idx').on(t.administrationId, t.command),
+    check('management_commands_key_check', sql`${t.key} ~ '^[A-Za-z0-9_-]{16,100}$'`),
+    check('management_commands_command_check', sql`${t.command} in ('create', 'read_only_on', 'read_only_off', 'delete')`),
+  ],
+);
+
+/** Written by the functions of 0018_access.sql and 0025_management.sql only; the token itself is never stored. */
 export const invitations = pgTable(
   'invitations',
   {
@@ -110,7 +146,8 @@ export const invitations = pgTable(
     email: text('email').notNull(),
     role: text('role').notNull(),
     tokenHash: text('token_hash').notNull(),
-    createdByUserId: text('created_by_user_id').notNull(),
+    /** Null for a start link: that comes from the management link, not from somebody in the app. */
+    createdByUserId: text('created_by_user_id'),
     createdAt: createdAt(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
@@ -120,7 +157,8 @@ export const invitations = pgTable(
   (t) => [
     unique('invitations_administration_id_id_key').on(t.administrationId, t.id),
     unique('invitations_token_hash_key').on(t.tokenHash),
-    check('invitations_role_check', sql`${t.role} in ('bookkeeper', 'preparer', 'viewer')`),
+    check('invitations_role_check', sql`${t.role} in ('owner', 'bookkeeper', 'preparer', 'viewer')`),
+    check('invitations_start_link_check', sql`(${t.role} = 'owner') = (${t.createdByUserId} is null)`),
     check('invitations_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     check('invitations_name_check', sql`length(btrim(${t.name})) between 1 and 200 and ${t.name} !~ '[[:cntrl:]]'`),
     check('invitations_email_check', sql`length(${t.email}) between 3 and 320 and ${t.email} = lower(btrim(${t.email}))`),

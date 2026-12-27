@@ -52,6 +52,10 @@ de actuele documentatie. Fiscale keuzes met bron staan in docs/beslissingen.md
   voorgeschoten bon is een schuld per persoon op rekening 1650, er zijn geen nieuwe MCP-tools, wie iets aan een reserve of fonds
   toevoegt boekt dat zelf (B148), en migratie 0021. De boekhoud-reviewer heeft geen open bevindingen.
 
+- [x] Fase 16: alleen-lezen stand, administratie verwijderen en beheerkoppeling. Uitgewerkt en gebouwd op 27-12-2026.
+- [x] Fase 17: inkoop lezen zonder AI (27-12-2026). E-facturen (UBL) en pdf's met tekst. Foto's en scans vult de gebruiker zelf in
+  als er geen AI is ingesteld. Geen migratie. Zie "Fase 17" in paragraaf 9.
+
 Fase 8 t/m 15 zijn uitgewerkt op 24-12-2026, met een goal-prompt per fase, onder "Fase 8 t/m 15" in paragraaf 9.
 
 Per fase: afvinken met een korte notitie over wat afwijkt van dit plan.
@@ -136,7 +140,7 @@ keuze heb gemaakt die je anders kunt willen.
 | UI | shadcn CLI 4 met `-b base` (Base UI), Tailwind 4, cmdk, TanStack Table 9 | Base UI gebruikt `render={...}` in plaats van `asChild`. |
 | Tests | Vitest 5, Playwright 1.65 | Integratietests tegen een echte Postgres 18. Passkey in e2e via de virtuele WebAuthn-authenticator van Chromium. |
 | Pdf | Playwright (Chromium) rendert een HTML-sjabloon | Chromium moet in het Docker-image. |
-| Extractie | Anthropic SDK, model via `ANTHROPIC_MODEL` (standaard `claude-sonnet-5-5`), uitvoer volgens een strikt Zod-schema | Heic wordt eerst naar jpeg omgezet; de API-details opzoeken aan het begin van fase 4. |
+| Extractie | Anthropic SDK, model via `ANTHROPIC_MODEL` (standaard `claude-sonnet-5-5`), uitvoer volgens een strikt Zod-schema | Heic wordt eerst naar jpeg omgezet; de API-details opzoeken aan het begin van fase 4. Zonder sleutel leest de app zelf (fase 17), met `unpdf` voor de tekst in een pdf. |
 | Opslag | S3-compatibel met een lokale-map-adapter | Sleutels onder `adm/{administration_id}/`. |
 
 Mappen:
@@ -1328,6 +1332,11 @@ administratie; de Belgische migratie `0014` laat de rechtsvormen van beide lande
 betalingsverschillen, suppletie en de uiterste datum gelden niet voor België. De datum van diensten van buiten de EU is in België
 niet veranderd (OE26).
 
+**Samengevoegd met fase 16 en 17 (27-12-2026, BE49 tot BE51).** Alleen-lezen en verwijderen gelden ook voor de Belgische tabellen; de
+Belgische migratie `0015` zorgt daarvoor. Een Nederlandse administratie leest e-facturen en pdf's zoals in fase 17, met de OCR van BE47
+erbij als er geen sleutel is. Een Belgische houdt haar eigen lezers. Aangepast aan tests van Daelder zelf: de test die een volle
+administratie verwijdert en de MCP-test met alleen-lezen slaan de Belgische tabellen en tools over, want die hebben hun eigen test.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
@@ -1762,6 +1771,173 @@ Uitgevoerd (26-12-2026), met deze afwijkingen en keuzes (B145-B151, open vragen 
 /goal Fase 15 uit PLAN.md is af: een stichting zonder btw en een vereniging met btw werken van onboarding tot jaarafsluiting in de UI en via MCP, het resultaat gaat naar het vrije vermogen terwijl bestemmingsreserves en fondsen blijven staan, privé boeken is onmogelijk, een voorgeschoten bon staat als schuld op de balans, en de staat van baten en lasten en de balans kloppen met met de hand uitgerekende testadministraties in tests/fixtures/verwacht. Andere rechtsvormen geven dezelfde cijfers als ervoor. De boekhoud-reviewer heeft geen open bevindingen meer. De updatetest slaagt vanaf elke uitgebrachte versie. Bewijs: pnpm typecheck, pnpm lint, pnpm test en pnpm test:e2e tonen exit 0 in dit gesprek en fase 15 is afgevinkt in PLAN.md. Van de bestaande tests zijn alleen de regels aangepast die het plan bij fase 15 noemt. Of stop na 40 beurten en vat samen wat nog open staat.
 ```
 
+### Velden en knoppen (27-12-2026)
+
+Alle formulieren en knoppen zijn omgezet naar één stijl, als een kasboek. Voor nieuwe schermen:
+
+- **Velden** die bij elkaar horen staan samen in een `FieldSheet`, met het label in het vak (`Field`). In een `Field` staat één veld,
+  geen selectievakje of knop. Regels met bedragen staan met hun totalen in een `LineSheet`.
+- **Knoppen:** één gevulde knop per formulier. Andere acties zijn `outline`, en staan samen in een `ButtonGroup`. Verwijderen is
+  `remove`, met prullenbak. Onderstreept (`link`) is alleen voor wie naar een andere pagina gaat.
+- **In lange lijsten** hebben de knoppen per regel geen kader (`ghost`), anders wordt de lijst te druk.
+- Wat de knoppen doen en de tests zijn gelijk gebleven. Op de bankpagina zegt de hoofdknop nu wat er nog moet gebeuren ("Kies eerst waar
+  dit bij hoort"), en hij ontbreekt als er niets te kiezen is.
+
+### Fase 16: alleen-lezen stand, verwijderen en beheerkoppeling
+
+Opgesteld en gebouwd op 27-12-2026. Aanleiding: wie Daelder voor anderen draait, moet een administratie kunnen aanmaken,
+stilzetten en opruimen zonder zelf in de database te werken. Alles staat standaard uit. Wie Daelder voor zichzelf draait, merkt er
+niets van en krijgt er twee scripts bij. Aanmelden, abonnementen en betalen komen niet in deze repo.
+
+De regels onder "Geldt voor elke fase" en "Bestaande installaties (B93)" bij fase 8 t/m 15 gelden ook hier.
+
+SPEC.md: al bijgewerkt op 27-12-2026 (punten 14, 15 en 16, en de uitzonderingen op MCP).
+
+CLAUDE.md: een hele administratie verwijderen is sinds 27-12-2026, met akkoord van de eigenaar, de tweede uitzondering op de regel dat
+definitieve facturen en afgesloten perioden nooit worden gemuteerd. De eerste is heropenen.
+
+**1. Alleen-lezen stand**
+- **Eigen tabel** met `administration_id`, RLS en alleen SELECT voor de app-rol. Niet als kolom in `administrations`, want die mag de
+  app-rol wijzigen. Erin staat sinds wanneer de stand geldt.
+- **De database weigert** elke wijziging door de app-rol in een administratie die alleen-lezen is, met een trigger op elke tabel in
+  `public`. Uitzonderingen: het audit log, idempotency keys, en documenten van de soort `export` en `sales_pdf`. Een export en de pdf
+  van een definitieve factuur worden bij het openen namelijk bewaard. Een nieuwe test over `pg_catalog` faalt als een tabel de
+  trigger mist; de bestaande catalogustest blijft zoals hij is.
+- **De functies uit migratie 0018** draaien niet als app-rol en krijgen de controle dus apart. Toegang en uitnodigingen intrekken mag,
+  want dat is beveiliging. Eigen passkeys en sessies beheren ook. Uitnodigen, een uitnodiging accepteren en een rol wijzigen mag niet.
+- **In de services** controleert `mutate` de stand naast de rol, en `requirePermission` ook, zodat een bon niet eerst voor geld
+  wordt uitgelezen. Welke acties mogen staat in `src/services/permissions.ts`.
+- **Tegelijk boeken en stilzetten:** een boeking gaat in haar geheel door of wordt in haar geheel geweigerd.
+- **In de app** een balk bovenaan met sinds wanneer, en wat nog kan. Knoppen die niets meer doen verdwijnen, zoals bij de rol Alleen
+  lezen. Wie de server beheert kan een adres instellen waar iemand verder kan; zonder instelling staat er geen link.
+- **MCP:** geen nieuwe tools. Leestools en `request_export` blijven werken, schrijftools geven een duidelijke weigering.
+  `get_administration` krijgt een optioneel veld met de stand.
+- **Script** `scripts/read-only.ts`: aan of uit, met een regel in het audit log.
+
+Onderdeel 1 is gebouwd op 27-12-2026 (migratie 0023). Wat afwijkt van of komt bij het plan hierboven:
+- De functies uit 0018 zijn niet herschreven. De trigger kijkt wie er verbonden is (`session_user`) in plaats van onder welke rol een
+  functie draait, en houdt zo ook uitnodigen, accepteren en een rol wijzigen tegen. De eigenaarsrol zelf wordt niet tegengehouden.
+  Onderdeel 2 en 3 moeten daar rekening mee houden: een functie die via `frugalbird_management` draait, wordt wel tegengehouden.
+- De link van een open uitnodiging geeft tijdens alleen-lezen "ongeldig", zodat niemand eerst een passkey maakt en daarna wordt
+  geweigerd. Na het opheffen werkt hij weer, als hij niet is verlopen.
+- Een eigenaar die de inrichting nog niet had afgerond, ziet de app met de balk en niet de onboarding: die kan toch niet worden bewaard.
+- Het adres voor de link in de balk is `READ_ONLY_HELP_URL`.
+- `legal-form-migration.test.ts` leest een oude database met de code van nu en krijgt daarvoor tijdelijk een lege tabel.
+
+**2. Administratie verwijderen**
+- **Alles of niets in de database:** alle rijen in een transactie onder de eigenaarsrol, daarna de bestanden onder `adm/<id>/`. Stopt het
+  halverwege, dan maakt een herhaling het af. De opslag krijgt daarvoor een functie om een hele administratie te wissen, voor de
+  lokale map en voor S3. De app zelf gebruikt die nergens.
+- **Onveranderlijk blijft onveranderlijk:** de triggers op journaal, audit log, sloten en documenten laten verwijderen
+  alleen toe binnen deze ene functie, voor een hele administratie. De app-rol kan de functie niet uitvoeren.
+- **MCP-koppelingen en sessies:** koppelingen met deze administratie vervallen. Een gebruiker die nergens anders bij hoort en in geen
+  ander audit log staat, verdwijnt met passkeys en sessies. Anders blijft het account bestaan.
+- **Wat overblijft:** het id van de administratie en het moment van verwijderen. Geen naam en geen e-mailadres.
+- **Backups:** oude backups bevatten de administratie nog. Zet iemand zo een terug, dan komt ze ook terug. docs/deploy.md legt uit
+  hoe je haar dan opnieuw verwijdert.
+- **Script** `scripts/delete-administration.ts`: toont eerst wat er weggaat, vraagt de naam over te typen, en wacht geen 30 dagen.
+
+Onderdeel 2 is gebouwd op 27-12-2026 (migratie 0024). Wat afwijkt van of komt bij het plan hierboven:
+- Verwijderen kan alleen als de administratie op alleen-lezen staat; `app.delete_administration` weigert anders. Het script zet
+  haar na de bevestiging zelf op alleen-lezen. Zo is alles wat bezig was klaar en wacht niemand op elkaar.
+- "Alleen als geheel" dwingt de database af. De triggers laten verwijderen alleen toe in de transactie die de regel in
+  `deleted_administrations` schrijft, en die transactie kan niet slagen zolang de administratie zelf nog bestaat. De functies
+  achter de triggers zijn niet gewijzigd; verwijderen heeft per tabel een eigen trigger gekregen.
+- Het verslag staat in `public.deleted_administrations`, met `administration_id` en RLS zoals elke andere tabel. Een eigen schema en een
+  nieuwe regel in CLAUDE.md zijn daarvoor dus niet nodig. Er staat ook in of de bestanden al weg zijn.
+- Ook wie vroeger toegang had tot alleen deze administratie, verliest het account.
+- Onderdeel 3 kan de functie overnemen. De 30 dagen staan er bewust niet in: die gelden alleen voor de koppeling.
+
+**3. Beheerkoppeling**
+- **Een eigen proces** uit hetzelfde image (`daelder management`), zoals de backupservice. De app krijgt de sleutel en de rol dus nooit te
+  zien. In het Compose-bestand staat de service niet aan. Zonder sleutel van minstens 32 bytes start ze niet, en ze luistert alleen op
+  het interne netwerk.
+- **Databaserol `frugalbird_management`** zonder rechten op tabellen: alleen een paar functies met `SECURITY DEFINER` uitvoeren.
+  De rol ontstaat alleen als de koppeling is ingesteld. De migratie werkt ook zonder, want bestaande installaties hebben haar niet.
+- **Vier opdrachten:**
+
+| Opdracht | Invoer | Antwoord |
+|---|---|---|
+| Aanmaken | naam en e-mailadres van de eerste eigenaar | id van de administratie en een startlink |
+| Alleen-lezen | id, aan of uit | sinds wanneer |
+| Verwijderen | id | verwijderd op, of hoe lang het nog duurt |
+| Status | id | bestaat, startlink gebruikt, alleen-lezen sinds, verwijderd op, versie van de app |
+
+- **De startlink** is eenmalig, 24 uur geldig en hoort bij het e-mailadres. Nieuw adres: passkey registreren en beginnen bij de
+  onboarding. Heeft het adres al een account, dan moet die persoon eerst inloggen met de eigen passkey. De link opent dus nooit zelf een
+  bestaand account, ook niet als het andere programma is gehackt. Is de link verlopen, dan geeft dezelfde opdracht een nieuwe, zolang
+  niemand de administratie heeft aangenomen. Tot dat moment heeft ze geen eigenaar.
+- **Herhalen:** elke opdracht heeft een sleutel van de aanroeper. Dezelfde sleutel met dezelfde invoer geeft hetzelfde resultaat, met
+  andere invoer een weigering. Een startlink staat alleen als hash in de database; herhalen maakt een nieuwe en trekt de oude in.
+- **Vastleggen:** elke opdracht met moment, soort en id, zonder naam, e-mailadres of link. Alleen-lezen aan en uit komt ook in het audit
+  log van de administratie, zodat de eigenaar het ziet.
+- **Fouten** zijn vaste codes. Een logregel bevat nooit de sleutel, de link of persoonsgegevens.
+
+Onderdeel 3 is gebouwd op 27-12-2026 (migratie 0025). Uitleg voor wie hem aanzet: docs/beheerkoppeling.md. Wat afwijkt van of komt bij het plan
+hierboven:
+- **Alleen eigen administraties:** de koppeling kent alleen administraties die ermee zijn aangemaakt. Voor elke andere geeft ze `not_found`. Zo
+  kan een gestolen sleutel niet bij de boeken die iemand zelf op dezelfde server heeft.
+- **De startlink is een uitnodiging** voor de rol Eigenaar, zonder uitnodiger, voor 24 uur. Alles wat fase 12 daarvoor regelt, geldt dus ook hier. In de app
+  kan niemand zo'n uitnodiging maken.
+- **Herhalen:** er wordt geen invoer bewaard om te vergelijken. Bij aanmaken vergelijkt de database met de uitnodiging zelf. Een geweigerde opdracht verbruikt
+  de sleutel van de aanroeper niet, dus verwijderen kan elke dag met dezelfde sleutel worden geprobeerd tot het mag.
+- **Vastleggen:** wat iets verandert staat in `public.management_commands` (B179). Een vraag om de status en een weigering staan alleen in de log van het proces.
+- **De rechten van de rol** staan niet in een migratie, want de meeste installaties hebben de rol niet. `MANAGEMENT_FUNCTIONS` in src/db/admin.ts is de lijst;
+  het startscript deelt ze uit na de migraties. Een backup onthoudt dat de rol bestond, zodat terugzetten ook werkt op een server zonder koppeling.
+- **Verkeerde opslag:** ziet het proces geen bestanden terwijl er documenten zijn, dan verwijdert het niets.
+- `app.set_read_only` is nu de enige plek die de stand omzet, ook voor het script uit onderdeel 1.
+- **Uit een onafhankelijke beveiligingsreview**, verholpen: een export die bezig was terwijl de administratie werd verwijderd, kon nog een bestand achterlaten
+  (`storeDocument` houdt de administratie nu vast en schrijft niets als ze weg is); een fout in `DATABASE_MANAGEMENT_URL` hield de app tegen en kon het
+  wachtwoord in de log zetten; na uitzetten hield de databaserol haar rechten. Bewust zo gelaten: wie het databasewachtwoord van de koppeling heeft, kan met
+  locks het opslaan in de app ophouden, maar niets lezen of wijzigen buiten de vijf functies.
+
+**Volgorde:** 1, 2, 3. Elk onderdeel heeft zijn eigen migratie en is los te committen.
+
+Vooraf uit te zoeken, met bron in docs/beslissingen.md:
+- Opgelost (B178): wat wie Daelder voor anderen draait moet doen bij opzeggen, en of 30 dagen daarbij past.
+- Opgelost (B179): waar het verslag van de opdrachten staat.
+
+Te wijzigen bestaande tests: alleen regels erbij in de specificatie `src/db/app-privileges.ts` en in de rollentests.
+
+Tests:
+- Elke actie uit `permissions.ts` en elke MCP-schrijftool wordt geweigerd als de administratie alleen-lezen is, ook voor een
+  eigenaar. Rechtstreeks SQL als app-rol ook. Alle rapporten en alle vier de exports werken, en geven dezelfde cijfers als ervoor.
+- Vrijgeven maakt alles weer mogelijk. De app-rol kan de stand niet wijzigen.
+- Verwijderen van A laat B gelijk, tot op de cent en tot op het bestand. Na afloop heeft geen enkele tabel of map nog iets van A. Een
+  onderbreking tussen database en bestanden is te herstellen.
+- Via de koppeling: verwijderen na 29 dagen wordt geweigerd, na 30 dagen niet, en een onderbreking van de stand begint opnieuw te tellen.
+- Een verkeerde sleutel, een onbekende opdracht en een herhaling met andere invoer worden geweigerd. De databaserol kan geen enkele
+  tabel lezen.
+- Een startlink voor een bestaand adres geeft zonder passkey geen toegang.
+- e2e: aanmaken, startlink, onboarding, boeken, stilzetten, exporteren, vrijgeven en weer boeken.
+- De updatetest vanaf elke uitgebrachte versie, zonder nieuwe instellingen: er draait geen koppeling en er bestaat geen nieuwe rol.
+
+```text
+/goal Fase 16 uit PLAN.md is af: een administratie die op alleen-lezen staat weigert elke wijziging in de UI, via MCP en met rechtstreekse SQL als app-rol, terwijl alle rapporten en exports dezelfde cijfers geven als ervoor; een verwijderde administratie laat geen rij en geen bestand achter en de andere administraties zijn exact gelijk gebleven; en de beheerkoppeling staat standaard uit, kan alleen de vier opdrachten, geeft geen boekhoudgegevens terug en geeft nooit toegang tot een bestaand account. Een onafhankelijke beveiligingsreview (een verse subagent die de code niet heeft geschreven, op de databaserol, de databasefuncties, de startlink, de sleutel en het verwijderen) heeft geen open bevindingen van hoog of middel niveau. De updatetest slaagt vanaf elke uitgebrachte versie met ongewijzigde instellingen. Bewijs: pnpm typecheck, pnpm lint, pnpm test en pnpm test:e2e tonen exit 0 in dit gesprek en fase 16 is afgevinkt in PLAN.md. Van de bestaande tests zijn alleen de regels aangepast die het plan bij fase 16 noemt. Zet niets online en push niets. Of stop na 50 beurten en vat samen wat nog open staat.
+```
+
+### Fase 17: inkoop lezen zonder AI
+
+Gebouwd op 27-12-2026. Aanleiding: zonder sleutel van een AI-aanbieder mislukte het uitlezen bij elke upload, met een foutmelding.
+Nu leest de app zelf wat zonder model te lezen is. Er gaat niets naar buiten en het kost niets.
+
+- **E-factuur (UBL)**, ook in een Peppol-envelop: uit de velden (`src/core/ubl.ts`). Zit er een pdf in, dan staat die naast het
+  formulier. Een e-factuur gaat ook met een sleutel nooit naar een AI. Ander xml wordt geweigerd.
+- **Pdf met tekst**: met vaste regels (`src/core/purchase-text.ts`). De tekst komt uit een aparte thread met een tijd- en
+  geheugengrens (`src/lib/pdf-text.ts`), want het bestand komt van een ander.
+- **Foto, scan of pdf zonder factuur**: geen uitlezing en geen foutmelding. De gebruiker vult de velden in.
+- **Is er een sleutel**, dan gaan pdf's en foto's naar de AI, zoals voorheen. `EXTRACTION_PROVIDER=local` zet dat uit.
+- **Bij twijfel blijft het leeg** (B180-B182). Een totaal kan nu dus ontbreken; de regel krijgt dan geen bedrag, en boeken wordt geweigerd.
+- **Aftrek alleen met bewijs:** er moet een Nederlands btw-id of KVK-nummer van de leverancier op staan (B181). Dit kwam uit de review
+  door de boekhoud-reviewer, net als de grenzen aan grote pdf's en de controle op onbekende valuta's.
+- De velden, het voorstel en de MCP-tools zijn dezelfde als bij de AI. In `extractions.model` staat `daelder-ubl` of `daelder-pdf`.
+
+Getest op de eigen inkoopstukken uit `fixtures/` (12 e-facturen en 25 pdf's, 11 leveranciers): totaal en datum overal goed, 2 keer geen
+factuurnummer. De regels zijn op diezelfde stukken gemaakt en twee leveranciers zijn samen driekwart, dus nieuwe stukken kunnen slechter
+uitvallen. `EXTRACTION_PROVIDER=local pnpm eval:extractie` meet het op stukken met bekende bedragen.
+
+Nog niet gebouwd: tekst uit foto's en scans halen zonder AI.
+
 ## 10. Risico's
 
 | Risico | Gevolg | Waar opgelost |
@@ -1776,4 +1952,5 @@ Uitgevoerd (26-12-2026), met deze afwijkingen en keuzes (B145-B151, open vragen 
 | De app wordt op internet gezet terwijl hij daar nog niet op is beoordeeld (staat in SECURITY.md) | Anderen kunnen bij de boekhouding | Fase 8, als eerste |
 | Een update maakt een bestaande installatie stuk | Iemand kan niet bij zijn boekhouding | Regels voor bestaande installaties (paragraaf 9) en de updatetest van fase 8 |
 | Een nieuwe rechtsvorm verandert de cijfers van bestaande eenmanszaken | Verkeerde balans na een update | Fase 9: vergelijking voor en na de migratie, op elke volgende fase herhaald |
+| Via de beheerkoppeling worden administraties gewist die nog in gebruik zijn, door een fout of een gestolen sleutel | Klanten zijn hun boekhouding kwijt | Fase 16: pas na 30 dagen alleen-lezen, zichtbaar in de app, en een backup |
 | Een bv-eigenaar denkt dat de app ook de Vpb-aangifte en de jaarrekening doet | Te late of ontbrekende aangifte | Fase 11: vooraf melden in onboarding en README |

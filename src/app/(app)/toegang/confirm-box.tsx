@@ -7,9 +7,9 @@ export function ConfirmBox({ testId, question, confirmLabel, pending, onConfirm,
     <Alert data-testid={testId}>
       <AlertDescription className="flex flex-col gap-3 wrap-anywhere">
         <p>{question}</p>
-        <div className="flex flex-wrap gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button type="button" variant="destructive" onClick={onConfirm} disabled={pending}>{confirmLabel}</Button>
-          <Button type="button" variant="link" onClick={onCancel} disabled={pending}>Annuleren</Button>
+          <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>Annuleren</Button>
         </div>
       </AlertDescription>
     </Alert>

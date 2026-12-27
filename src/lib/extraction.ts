@@ -152,7 +152,7 @@ function unknownProvider(provider: string, country: Variant): Extractor {
     model: 'onbekend',
     promptVersion: VARIANTS[country].promptVersion,
     async extract() {
-      throw new ExtractionError(`EXTRACTION_PROVIDER moet anthropic of openai zijn, niet "${provider}".`);
+      throw new ExtractionError(`EXTRACTION_PROVIDER moet anthropic, openai of local zijn, niet "${provider}".`);
     },
   };
 }
@@ -199,13 +199,17 @@ export function setExtractor(e: Extractor | null, options: { afterLocal?: boolea
   overrideAfterLocal = options.afterLocal ?? false;
 }
 
-/** Documents are read on this computer first (BE47); a fixed answer for tests replaces that too. */
+/** A Belgian document is read on this computer first (BE47); a fixed answer for tests replaces that too. */
 export function localReadingFirst(): boolean {
   return override ? overrideAfterLocal : process.env.EXTRACTION_MOCK !== '1';
 }
 
-/** `buyer` describes whose books these are, from the profile of the legal form; `country` decides the schema. */
-export function getExtractor(buyer: string, country: BookkeepingCountry = 'NL'): Extractor {
+/**
+ * The AI that reads documents; null when none is chosen, and then the app reads what it can by itself (services/
+ * purchase-reader.ts). `buyer` describes whose books these are, from the profile of the legal form; `country`
+ * decides the schema.
+ */
+export function getExtractor(buyer: string, country: BookkeepingCountry = 'NL'): Extractor | null {
   if (override) return override;
   if (process.env.EXTRACTION_MOCK === '1') return mockExtractor(country === 'BE' ? BELGIAN_MOCK_ANSWER : MOCK_ANSWER);
   return providerExtractor(buyer, country);
@@ -215,27 +219,34 @@ export function getExtractor(buyer: string, country: BookkeepingCountry = 'NL'):
 export function getReviewExtractor(buyer: string): Extractor {
   if (override) return override;
   if (process.env.EXTRACTION_MOCK === '1') return mockExtractor({ ...BELGIAN_MOCK_ANSWER, buyer: { name: null, vat_id: null } });
-  return providerExtractor(buyer, 'BE_REVIEW');
+  // Without AI this is only the model that the screen names; `extractionConfigured` stops the review itself.
+  return providerExtractor(buyer, 'BE_REVIEW') ?? claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, buyer, 'BE_REVIEW');
 }
 
-/** Whether documents can be read at all: a key for the chosen provider. */
+/** Whether AI can read documents: one is chosen, with its key. */
 export function extractionConfigured(): boolean {
   if (override || process.env.EXTRACTION_MOCK === '1') return true;
   const provider = extractionProvider();
+  if (provider === null) return false;
   // An unknown provider counts as configured: reading a document then says what is wrong with the setting.
   if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'claude') return true;
-  return !!(provider === 'openai' ? process.env.OPENAI_API_KEY : process.env.ANTHROPIC_API_KEY);
+  return !!(provider === 'openai' ? process.env.OPENAI_API_KEY : process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 }
 
-/** Claude is the default (SPEC.md); OpenAI when chosen, or when only an OpenAI key is set. */
-function extractionProvider(): string {
+/** Claude is the default (SPEC.md); OpenAI when chosen, or when only an OpenAI key is set. Null: no AI. */
+function extractionProvider(): string | null {
   // Quotes stay in the value when they are in a Compose list.
   const chosen = process.env.EXTRACTION_PROVIDER?.replace(/["']/g, '').trim().toLowerCase();
-  return chosen || (!process.env.ANTHROPIC_API_KEY && process.env.OPENAI_API_KEY ? 'openai' : 'anthropic');
+  if (chosen === 'local') return null;
+  // A choice without its key is a mistake in the settings, and every upload says so. No choice and no key is not.
+  const anthropic = process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN;
+  if (!chosen && !anthropic && !process.env.OPENAI_API_KEY) return null;
+  return chosen || (anthropic ? 'anthropic' : 'openai');
 }
 
-function providerExtractor(buyer: string, country: Variant): Extractor {
+function providerExtractor(buyer: string, country: Variant): Extractor | null {
   const provider = extractionProvider();
+  if (provider === null) return null;
   if (provider === 'openai') return openAiExtractor(process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, buyer, country);
   // "claude" worked in the versions up to 0.4.0 and is clear, so it keeps working (B93).
   if (provider !== 'anthropic' && provider !== 'claude') return unknownProvider(provider, country);

@@ -23,7 +23,7 @@ async function update(i: Installation): Promise<void> {
   expect(await files()).toEqual(before);
 }
 
-for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0']) {
+for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.5.0']) {
   test(`${version}: the books, the passkey and the MCP connection survive the update, and there is a way back`, async () => {
     const fixture = JSON.parse(await readFile(path.join(RELEASES, version, 'fixture.json'), 'utf8')) as ReleaseFixture;
     const i = await installRelease(version, fixture);
@@ -39,6 +39,9 @@ for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0']) {
       expect((await browser.signIn(fixture.passkey)).status).toBe(200);
 
       await update(i);
+      // Nothing in the old settings asks for the management link, so there is none.
+      expect((await i.compose(['ps', '--all', '--services'])).trim().split('\n').sort()).toEqual(['app', 'backup', 'db']);
+      expect((await i.sql(`select count(*) from pg_roles where rolname like '%management%'`)).trim()).toBe('0');
       const made = [];
       for (const name of await backupsOf(i)) if ((await manifest(i, name)).beforeMigration) made.push(name);
       expect(made).toHaveLength(1);

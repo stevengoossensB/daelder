@@ -29,12 +29,19 @@ const PNG = { bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/png' };
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
 const json = JSON.stringify(answer());
 
+/** The AI that is set up; these tests always choose one. */
+function ai() {
+  const extractor = getExtractor(BUYER);
+  if (!extractor) throw new Error('no AI is set up');
+  return extractor;
+}
+
 const useClaude = () => vi.stubEnv('ANTHROPIC_API_KEY', 'test-anthropic-key');
 const useOpenAi = () => vi.stubEnv('OPENAI_API_KEY', 'test-openai-key');
 
 describe('which provider and model read a document', () => {
   it.each([
-    ['no key at all', {}, DEFAULT_EXTRACTION_MODEL],
+    ['no key, but Claude chosen', { EXTRACTION_PROVIDER: 'anthropic' }, DEFAULT_EXTRACTION_MODEL],
     ['only an Anthropic key', { ANTHROPIC_API_KEY: 'a' }, DEFAULT_EXTRACTION_MODEL],
     ['only an OpenAI key', { OPENAI_API_KEY: 'o' }, DEFAULT_OPENAI_MODEL],
     ['both keys', { ANTHROPIC_API_KEY: 'a', OPENAI_API_KEY: 'o' }, DEFAULT_EXTRACTION_MODEL],
@@ -51,11 +58,19 @@ describe('which provider and model read a document', () => {
     expect(getExtractor(BUYER)).toMatchObject({ model, promptVersion: EXTRACTION_PROMPT_VERSION });
   });
 
+  it.each([
+    ['no key at all', {}],
+    ['reading in the app chosen, next to a key', { ANTHROPIC_API_KEY: 'a', OPENAI_API_KEY: 'o', EXTRACTION_PROVIDER: 'local' }],
+  ])('%s: no AI, the app reads by itself', (_, env) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    expect(getExtractor(BUYER)).toBeNull();
+  });
+
   it('an unknown provider reads nothing: the document goes to neither API', async () => {
     useClaude();
     useOpenAi();
     vi.stubEnv('EXTRACTION_PROVIDER', 'opnai');
-    const extractor = getExtractor(BUYER);
+    const extractor = ai();
     await expect(extractor.extract(PDF)).rejects.toThrow(/EXTRACTION_PROVIDER.*opnai/);
     expect(api.requests).toEqual([]);
   });
@@ -66,7 +81,7 @@ describe('Claude', () => {
 
   it('sends a pdf with the schema, the instructions for the buyer and the refusal fallback', async () => {
     api.replies(claudeMessage(json));
-    const out = await getExtractor(BUYER).extract(PDF);
+    const out = await ai().extract(PDF);
     expect(out).toEqual({ raw: answer(), model: 'claude-sonnet-5-5', inputTokens: 11, outputTokens: 22 });
     expect(api.requests).toHaveLength(1);
     const [{ path, headers, body }] = api.requests as [(typeof api.requests)[0]];
@@ -81,14 +96,14 @@ describe('Claude', () => {
 
   it('sends a photo as an image', async () => {
     api.replies(claudeMessage(json));
-    await getExtractor(BUYER).extract(PNG);
+    await ai().extract(PNG);
     expect(api.requests[0]!.body.messages[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: base64(PNG.bytes) } });
   });
 
   it('asks for no fallback on a model that is not known to have one', async () => {
     vi.stubEnv('ANTHROPIC_MODEL', 'claude-test');
     api.replies(claudeMessage(json));
-    await getExtractor(BUYER).extract(PDF);
+    await ai().extract(PDF);
     expect(api.requests[0]!.body).not.toHaveProperty('fallbacks');
     expect(api.requests[0]!.headers['anthropic-beta'] ?? '').not.toContain('fallback');
   });
@@ -99,7 +114,7 @@ describe('Claude', () => {
     ['text that is not JSON', claudeMessage('Dit is een bon.'), /geen JSON/],
   ])('%s is an ExtractionError', async (_, message, expected) => {
     api.replies(message);
-    const failure = getExtractor(BUYER).extract(PDF);
+    const failure = ai().extract(PDF);
     await expect(failure).rejects.toBeInstanceOf(ExtractionError);
     await expect(failure).rejects.toThrow(expected);
   });
@@ -110,7 +125,7 @@ describe('Claude', () => {
     [529, 'overloaded_error', 3],
   ])('HTTP %i fails with %s after %i request(s)', async (status, type, attempts) => {
     api.replies({ type: 'error', error: { type, message: 'test' } }, status);
-    await expect(getExtractor(BUYER).extract(PDF)).rejects.toMatchObject({ status });
+    await expect(ai().extract(PDF)).rejects.toMatchObject({ status });
     expect(api.requests).toHaveLength(attempts);
   });
 });
@@ -120,7 +135,7 @@ describe('OpenAI', () => {
 
   it('sends a pdf with the strict schema and the instructions for the buyer', async () => {
     api.replies(openAiResponse(json));
-    const out = await getExtractor(BUYER).extract(PDF);
+    const out = await ai().extract(PDF);
     expect(out).toEqual({ raw: answer(), model: 'gpt-6.1-terra-2026-10-01', inputTokens: 33, outputTokens: 44 });
     expect(api.requests).toHaveLength(1);
     const [{ path, headers, body }] = api.requests as [(typeof api.requests)[0]];
@@ -134,13 +149,13 @@ describe('OpenAI', () => {
 
   it('sends a photo as an image', async () => {
     api.replies(openAiResponse(json));
-    await getExtractor(BUYER).extract(PNG);
+    await ai().extract(PNG);
     expect(api.requests[0]!.body.input[0].content[0]).toEqual({ type: 'input_image', image_url: `data:image/png;base64,${base64(PNG.bytes)}`, detail: 'high' });
   });
 
   it('missing usage gives unknown token counts', async () => {
     api.replies(openAiResponse(json, { usage: null }));
-    expect(await getExtractor(BUYER).extract(PDF)).toMatchObject({ inputTokens: null, outputTokens: null });
+    expect(await ai().extract(PDF)).toMatchObject({ inputTokens: null, outputTokens: null });
   });
 
   const refusal = [{ type: 'message', id: 'out_test', role: 'assistant', status: 'completed', content: [{ type: 'refusal', refusal: 'no' }] }];
@@ -152,7 +167,7 @@ describe('OpenAI', () => {
     ['text that is not JSON', openAiResponse('Dit is een bon.'), /geen JSON/],
   ])('%s is an ExtractionError', async (_, response, expected) => {
     api.replies(response);
-    const failure = getExtractor(BUYER).extract(PDF);
+    const failure = ai().extract(PDF);
     await expect(failure).rejects.toBeInstanceOf(ExtractionError);
     await expect(failure).rejects.toThrow(expected);
   });
@@ -163,7 +178,7 @@ describe('OpenAI', () => {
     [503, 3],
   ])('HTTP %i fails after %i request(s)', async (status, attempts) => {
     api.replies({ error: { message: 'test', type: 'test', code: null, param: null } }, status);
-    await expect(getExtractor(BUYER).extract(PDF)).rejects.toMatchObject({ status });
+    await expect(ai().extract(PDF)).rejects.toMatchObject({ status });
     expect(api.requests).toHaveLength(attempts);
   });
 });

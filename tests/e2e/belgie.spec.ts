@@ -176,7 +176,7 @@ test('a VAT correction with its document, and the VAT code for cars', async ({ p
   await page.getByTestId('upload-input').setInputFiles({ name: 'peppol.xml', mimeType: 'text/xml', buffer: Buffer.from(ublBytes({ issueDate: `${YEAR}-02-10`, buyer: { name: administration } })) });
   await expect(page).toHaveURL(/\/inkoop\/[0-9a-f-]{36}$/, { timeout: 20_000 });
   await expect(page.getByTestId('extraction-succeeded')).toBeVisible();
-  await expect(page.getByTestId('document-preview')).toContainText('E-factuur downloaden');
+  await expect(page.getByTestId('document-preview')).toContainText('E-factuur zonder pdf');
 
   // The flat rate for cars is the owner's choice.
   await page.goto('/instellingen');

@@ -133,7 +133,10 @@ describe('an update with legal forms that only one of the two series knows (BE46
     const c = new pg.Client({ connectionString: inDatabase(testRoleUrls(), database).ownerUrl });
     await c.connect();
     try {
-      return (await c.query(`select conrelid::regclass::text as on_table, conname, pg_get_constraintdef(oid) as definition from pg_constraint where connamespace = 'public'::regnamespace order by 1, 2`)).rows;
+      return (await c.query(`select conrelid::regclass::text as on_table, conname, pg_get_constraintdef(oid) as definition from pg_constraint where connamespace = 'public'::regnamespace
+        union all
+        select tgrelid::regclass::text, tgname::text, pg_get_triggerdef(t.oid) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relnamespace = 'public'::regnamespace and not tgisinternal
+        order by 1, 2, 3`)).rows;
     } finally {
       await c.end();
     }

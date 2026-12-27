@@ -102,6 +102,16 @@ export function can(role: MembershipRole, action: Action): boolean {
   return lowest !== undefined && have >= 0 && have >= ROLES.indexOf(lowest);
 }
 
+/** What still can be done in an administration that is read-only (SPEC.md point 14): taking data out and access away. */
+export const READ_ONLY_ACTIONS: readonly Action[] = ['export.request', 'sales_invoice.store_pdf', 'member.revoke_invitation', 'member.remove'];
+
+/** `can`, but also with the state of the administration. For the screens; run.ts asks both by itself. */
+export function canNow(access: { role: MembershipRole; readOnly: boolean }, action: Action): boolean {
+  return can(access.role, action) && (!access.readOnly || READ_ONLY_ACTIONS.includes(action));
+}
+
+export const READ_ONLY_REFUSAL = 'Deze administratie staat op alleen-lezen. Bekijken, exporteren en downloaden kan nog, wijzigen niet.';
+
 export const ROLE_NAMES: Record<MembershipRole, string> = { owner: 'Eigenaar', bookkeeper: 'Volledig', preparer: 'Klaarzetten', viewer: 'Alleen lezen' };
 
 export const ROLE_DESCRIPTIONS: Record<MembershipRole, string> = {

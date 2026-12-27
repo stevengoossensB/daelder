@@ -4,7 +4,8 @@ import { type MembershipRole } from '@/services/permissions';
 
 /**
  * The link of an invitation (PLAN.md fase 12). The database keeps a hash only. What a link gives is decided by
- * the functions of 0018_access.sql: once, for seven days, for one address and one administration.
+ * the functions of 0018_access.sql: once, for seven days, for one address and one administration. A start link of
+ * the management link (management.ts) is an invitation too: for the first owner, and for 24 hours.
  */
 export const INVITATION_TTL_DAYS = 7;
 

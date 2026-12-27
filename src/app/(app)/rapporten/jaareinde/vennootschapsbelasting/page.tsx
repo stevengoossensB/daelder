@@ -21,7 +21,7 @@ const PAIR = 'grid gap-5 @2xl/main:grid-cols-2';
 const euro = (cents: number | null) => (cents === null ? '' : formatEuro(cents).slice(4));
 
 function Amount({ name, label, cents, hint }: { name: string; label: string; cents: number | null; hint?: string }) {
-  return <Field label={label} htmlFor={name} hint={hint}><Input id={name} name={name} inputMode="decimal" defaultValue={euro(cents)} className="max-w-56 text-right" /></Field>;
+  return <Field label={label} htmlFor={name} hint={hint}><Input id={name} name={name} inputMode="decimal" defaultValue={euro(cents)} className="text-right" /></Field>;
 }
 
 function Choice({ name, label, value, hint }: { name: string; label: string; value: boolean | null; hint?: string }) {

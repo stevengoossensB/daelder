@@ -1,7 +1,8 @@
 'use client';
 
-import { Field } from '@/components/form-bits';
-import { Button } from '@/components/ui/button';
+import { Field, FieldSheet } from '@/components/form-bits';
+import { RemoveIcon } from '@/components/icons';
+import { Button, ButtonGroup } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { equalShares, formatSharePercentage, FULL_SHARE_PPM, MAX_PARTNERS, parseSharePercentage } from '@/core/partners';
 
@@ -25,16 +26,18 @@ export function PartnerFields({ rows, onChange, canRemove }: { rows: PartnerRow[
   return (
     <div className="flex flex-col gap-3 text-sm" data-testid="partner-fields">
       {rows.map((r, i) => (
-        <div key={r.key} className="flex flex-wrap items-end gap-x-4 gap-y-2" data-testid="partner-row">
-          <Field label={`Naam vennoot ${i + 1}`} htmlFor={`partner-name-${i}`} className="min-w-40 flex-1">
-            <Input id={`partner-name-${i}`} value={r.name} maxLength={100} onChange={(e) => set(r.key, { name: e.target.value })} />
-          </Field>
-          <Field label={`Aandeel vennoot ${i + 1} (%)`} htmlFor={`partner-share-${i}`} className="w-44">
-            <Input id={`partner-share-${i}`} value={r.percentage} inputMode="decimal" onChange={(e) => set(r.key, { percentage: e.target.value })} />
-          </Field>
+        <div key={r.key} className="flex flex-wrap items-center gap-2.5" data-testid="partner-row">
+          <FieldSheet className="flex-[1_1_18rem]">
+            <Field label={`Naam vennoot ${i + 1}`} htmlFor={`partner-name-${i}`} className="flex-[2_1_11rem]">
+              <Input id={`partner-name-${i}`} value={r.name} maxLength={100} onChange={(e) => set(r.key, { name: e.target.value })} />
+            </Field>
+            <Field label={`Aandeel vennoot ${i + 1} (%)`} htmlFor={`partner-share-${i}`} className="flex-[1_1_10rem]">
+              <Input id={`partner-share-${i}`} value={r.percentage} inputMode="decimal" onChange={(e) => set(r.key, { percentage: e.target.value })} />
+            </Field>
+          </FieldSheet>
           {canRemove(r) && (
-            <Button type="button" variant="link" className="px-0 text-destructive" aria-label={`Vennoot ${i + 1} verwijderen`} onClick={() => onChange(rows.filter((x) => x.key !== r.key))}>
-              Verwijderen
+            <Button type="button" variant="remove" className="ml-auto" aria-label={`Vennoot ${i + 1} verwijderen`} onClick={() => onChange(rows.filter((x) => x.key !== r.key))}>
+              <RemoveIcon className="size-4.5" /> Verwijderen
             </Button>
           )}
         </div>
@@ -47,7 +50,7 @@ export function PartnerFields({ rows, onChange, canRemove }: { rows: PartnerRow[
             : `Samen ${formatSharePercentage(total)}%; dat moet precies 100% zijn.`}
       </p>
       {shares.includes(0) && <p data-testid="partner-zero-hint">0% is bedoeld voor een vennoot die is uitgetreden. Wie nog meedoet, mag je niet blijvend van alle winst uitsluiten, ook niet met drie of meer vennoten: de hele vof kan dan ongeldig zijn. Een klein percentage mag wel.</p>}
-      <div className="flex flex-wrap gap-x-4 gap-y-2">
+      <ButtonGroup className="self-start">
         {rows.length < MAX_PARTNERS && (
           <Button type="button" variant="outline" onClick={() => onChange([...rows, newRow()])}>
             Vennoot toevoegen
@@ -63,7 +66,7 @@ export function PartnerFields({ rows, onChange, canRemove }: { rows: PartnerRow[
         >
           Gelijk verdelen
         </Button>
-      </div>
+      </ButtonGroup>
     </div>
   );
 }

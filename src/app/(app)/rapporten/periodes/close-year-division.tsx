@@ -103,9 +103,9 @@ export function CloseYearDivision({ year, explanation, resultCents, partners }: 
           <p role="status" data-testid="division-difference" className={difference === 0 ? undefined : 'font-semibold text-destructive'}>
             {difference === null ? 'Vul bij elke vennoot een geldig bedrag in, bijvoorbeeld 1.250,00.' : `Nog te verdelen: ${formatEuro(difference)}`}
           </p>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button type="submit" disabled={pending || difference !== 0}>Ja, jaar afsluiten</Button>
-            <Button type="button" variant="link" className="px-0" onClick={() => setAmounts(null)}>Annuleren</Button>
+            <Button type="button" variant="outline" onClick={() => setAmounts(null)}>Annuleren</Button>
           </div>
         </form>
       )}

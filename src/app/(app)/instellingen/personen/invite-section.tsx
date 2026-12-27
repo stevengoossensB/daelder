@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { useCan } from '@/components/access-provider';
+import { Field, FieldSheet, FormError, FormSuccess } from '@/components/form-bits';
+import { RemoveIcon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Choice } from '@/components/ui/choice';
@@ -41,6 +43,7 @@ export function InviteSection({ administration, invitations, sessionId }: { admi
   const [pending, setPending] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
+  const mayInvite = useCan()('member.invite');
   const identity = useConfirmIdentity(sessionId);
 
   async function invite(values: { name: string; email: string; role: MembershipRole }): Promise<void> {
@@ -94,53 +97,57 @@ export function InviteSection({ administration, invitations, sessionId }: { admi
 
   return (
     <>
-      <SettingsSection
-        title="Iemand uitnodigen"
-        description="Geef je iemand buiten je bedrijf toegang, bijvoorbeeld je boekhouder, dan kan een verwerkersovereenkomst nodig zijn."
-      >
-        <div className="flex flex-col gap-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              identity.cancel();
-              void invite({ name, email, role });
-            }}
-            className="grid gap-4 @lg:grid-cols-2"
-          >
-            <Field label="Naam" htmlFor="invite-name"><Input id="invite-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" required /></Field>
-            <Field label="E-mailadres" htmlFor="invite-email"><Input id="invite-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={320} autoComplete="off" required /></Field>
-            <fieldset className="flex flex-col gap-1 @lg:col-span-2">
-              <legend className="mb-1 text-sm font-medium">Rol</legend>
-              {INVITABLE_ROLES.map((r) => (
-                <label key={r} className="flex min-h-11 items-start gap-3 py-1.5">
-                  <Choice type="radio" name="role" value={r} checked={role === r} onChange={() => setRole(r)} className="mt-1 size-4 shrink-0 accent-primary" aria-describedby={`role-${r}`} aria-label={ROLE_NAMES[r]} />
-                  <span className="flex flex-col">
-                    <span className="font-semibold">{ROLE_NAMES[r]}</span>
-                    <span id={`role-${r}`} className="text-sm text-muted-foreground">{ROLE_DESCRIPTIONS[r]}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            <div className="flex flex-col gap-3 @lg:col-span-2">
-              <FormError error={error} details={details} />
-              <div><Button type="submit" disabled={pending}>{pending ? 'Bezig...' : 'Uitnodigen'}</Button></div>
-            </div>
-          </form>
-          {identity.box}
-          {made && (
-            <div className="flex flex-col gap-3 border-t border-rule pt-4" data-testid="invite-result">
-              <p>
-                Uitnodiging van {made.name} voor {administration.name} gemaakt. De app verstuurt geen e-mail: stuur deze link zelf, en alleen aan deze persoon. Hij werkt één keer, tot en met {made.expiresOn}, en je ziet hem hierna niet meer.
-              </p>
-              <Input aria-label="Uitnodigingslink" value={made.url} readOnly onFocus={(e) => e.target.select()} />
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" variant="outline" onClick={() => void copy(made.url)}>Link kopiëren</Button>
-                <FormSuccess message={copied} />
+      {mayInvite && (
+        <SettingsSection
+          title="Iemand uitnodigen"
+          description="Geef je iemand buiten je bedrijf toegang, bijvoorbeeld je boekhouder, dan kan een verwerkersovereenkomst nodig zijn."
+        >
+          <div className="flex flex-col gap-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                identity.cancel();
+                void invite({ name, email, role });
+              }}
+              className="flex flex-col gap-4"
+            >
+              <FieldSheet>
+                <Field label="Naam" htmlFor="invite-name" className="flex-[1_1_14rem]"><Input id="invite-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" required /></Field>
+                <Field label="E-mailadres" htmlFor="invite-email" className="flex-[1_1_14rem]"><Input id="invite-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={320} autoComplete="off" required /></Field>
+              </FieldSheet>
+              <fieldset className="flex flex-col gap-1">
+                <legend className="mb-1 text-sm font-medium">Rol</legend>
+                {INVITABLE_ROLES.map((r) => (
+                  <label key={r} className="flex min-h-11 items-start gap-3 py-1.5">
+                    <Choice type="radio" name="role" value={r} checked={role === r} onChange={() => setRole(r)} className="mt-1 size-4 shrink-0 accent-primary" aria-describedby={`role-${r}`} aria-label={ROLE_NAMES[r]} />
+                    <span className="flex flex-col">
+                      <span className="font-semibold">{ROLE_NAMES[r]}</span>
+                      <span id={`role-${r}`} className="text-sm text-muted-foreground">{ROLE_DESCRIPTIONS[r]}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <div className="flex flex-col gap-3">
+                <FormError error={error} details={details} />
+                <div><Button type="submit" disabled={pending}>{pending ? 'Bezig...' : 'Uitnodigen'}</Button></div>
               </div>
-            </div>
-          )}
-        </div>
-      </SettingsSection>
+            </form>
+            {identity.box}
+            {made && (
+              <div className="flex flex-col gap-3 border-t border-rule pt-4" data-testid="invite-result">
+                <p>
+                  Uitnodiging van {made.name} voor {administration.name} gemaakt. De app verstuurt geen e-mail: stuur deze link zelf, en alleen aan deze persoon. Hij werkt één keer, tot en met {made.expiresOn}, en je ziet hem hierna niet meer.
+                </p>
+                <Input aria-label="Uitnodigingslink" value={made.url} readOnly onFocus={(e) => e.target.select()} />
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="button" variant="outline" onClick={() => void copy(made.url)}>Link kopiëren</Button>
+                  <FormSuccess message={copied} />
+                </div>
+              </div>
+            )}
+          </div>
+        </SettingsSection>
+      )}
       <SettingsSection title="Open uitnodigingen" description="Nog niet geaccepteerd.">
         <div className="flex flex-col gap-3">
           {invitations.length === 0 ? (
@@ -165,8 +172,8 @@ export function InviteSection({ administration, invitations, sessionId }: { admi
                     </>
                   }
                   action={
-                    <Button type="button" variant="link" className="px-0 text-destructive" disabled={pending} onClick={() => setRevoking(i.id)}>
-                      Intrekken
+                    <Button type="button" variant="remove" size="sm" disabled={pending} onClick={() => setRevoking(i.id)}>
+                      <RemoveIcon className="size-4.5" /> Intrekken
                     </Button>
                   }
                 >

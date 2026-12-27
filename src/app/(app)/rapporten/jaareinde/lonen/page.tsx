@@ -79,7 +79,7 @@ export default async function LonenPage({ searchParams }: { searchParams: Promis
           <ActionForm key={year} action={savePayrollAction} needs="payroll.save" submit="Boeking klaarzetten" testId="payroll-form" className="mt-4 flex max-w-2xl flex-col gap-5 text-sm">
             <input type="hidden" name="year" value={year} />
             <Field label="Periode" htmlFor="payroll-month" hint="Per maand of in één keer voor het hele jaar, niet allebei."><NativeSelect id="payroll-month" name="month" defaultValue=""><option value="">Heel {year}</option>{MONTHS.map((m, i) => <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>)}</NativeSelect></Field>
-            <div className="grid gap-5 @2xl/main:grid-cols-2">{FIELDS.map(([name, label, hint]) => <Field key={name} label={label} htmlFor={`payroll-${name}`} hint={hint}><Input id={`payroll-${name}`} name={name} inputMode="decimal" className="max-w-56 text-right" /></Field>)}</div>
+            <div className="grid gap-5 @2xl/main:grid-cols-2">{FIELDS.map(([name, label, hint]) => <Field key={name} label={label} htmlFor={`payroll-${name}`} hint={hint}><Input id={`payroll-${name}`} name={name} inputMode="decimal" className="text-right" /></Field>)}</div>
           </ActionForm>
         </details>
       )}

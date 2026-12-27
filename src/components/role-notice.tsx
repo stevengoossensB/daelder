@@ -1,10 +1,15 @@
-import Link from 'next/link';
+'use client';
 
-/** Shown where a form or button was left out because the role does not allow it. */
-export function RoleNotice({ back, children = 'Je rol mag dit niet. Een eigenaar kan je rol wijzigen.' }: { back?: { href: string; label: string }; children?: React.ReactNode }) {
+import Link from 'next/link';
+import { useReadOnly } from '@/components/access-provider';
+import { READ_ONLY_REFUSAL } from '@/services/permissions';
+
+/** Shown where a form or button was left out because the role, or the state of the administration, does not allow it. */
+export function RoleNotice({ back, children }: { back?: { href: string; label: string }; children?: React.ReactNode }) {
+  const readOnly = useReadOnly();
   return (
     <p className="text-sm text-muted-foreground" data-testid="role-notice">
-      {children}
+      {readOnly ? READ_ONLY_REFUSAL : (children ?? 'Je rol mag dit niet. Een eigenaar kan je rol wijzigen.')}
       {back && (
         <>
           {' '}

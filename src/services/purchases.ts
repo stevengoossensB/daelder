@@ -8,11 +8,14 @@ import { detectUploadType, UPLOAD_EXTENSIONS } from '@/core/file-type';
 import { UnbalancedEntryError } from '@/core/journal';
 import { StatedVatError, buildPrivatePaymentEntry, buildSignedPurchaseEntry } from '@/core/postings';
 import {
+  type ExtractionParseResult,
   type ParsedExtraction,
   type PurchaseLineDraft,
   type PurchaseWarning,
+  type Reading,
   matchSupplier,
   parseExtraction,
+  parseReading,
   proposePurchase,
   purchaseTotals,
   purchaseVatDate,
@@ -30,7 +33,7 @@ import { administrations, contacts, documents, extractions, journalEntries, jour
 import { type Tx } from '@/db/types';
 import { extractionConfigured, getExtractor, localReadingFirst } from '@/lib/extraction';
 import { heicToJpeg, prepareForExtraction } from '@/lib/images';
-import { readLocally } from '@/lib/local-reader';
+import { readLocally as readOnThisComputer } from '@/lib/local-reader';
 import { signUploadUrl } from '@/lib/upload-url';
 import { type PersonInput, advancesAccount, checkAdvanceLines, newPersonNameField, refusePerson, requirePerson } from './advances';
 import { type Ctx, ServiceError, notFound } from './context';
@@ -42,6 +45,7 @@ import { ownerAccounts, requirePartner } from './partners';
 import { checkCodeFits, loadVatPeriod, noVatCode } from './vat-period';
 import { mutate, parseInput, read, requirePermission } from './run';
 import { inUploadTurn, limitUploads } from './upload-limit';
+import { LOCAL_READERS, READER_VERSION, isLocalType, readLocally } from './purchase-reader';
 import { closedPeriods, directlyBooked, ibansOf } from './direct-payments';
 import { consume } from '@/lib/rate-limit';
 
@@ -286,11 +290,7 @@ async function openAmounts(tx: Tx, administrationId: string, ids: string[]): Pro
 
 function parsedResult(result: unknown, country: BookkeepingCountry): ParsedExtraction | null {
   if (result === null || result === undefined) return null;
-  const ubl = country === 'BE' ? storedUblSchema.safeParse(result) : null;
-  if (ubl?.success) return ublExtraction(ubl.data);
-  const local = storedLocalSchema.safeParse(result);
-  if (local.success) return localExtraction(local.data, country);
-  const r = parseExtraction(result, country);
+  const r = parseStored(result, country);
   return r.ok ? r.value : null;
 }
 
@@ -411,7 +411,7 @@ async function loadView(tx: Tx, ctx: Ctx, id: string): Promise<PurchaseDocument>
     .orderBy(asc(journalEntries.entryNo));
   const [replacement] = await tx.select({ id: purchaseDocuments.id }).from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.replacesId, id)));
   const [preview] = d.documentId
-    ? await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.derivedFromDocumentId, d.documentId)))
+    ? await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.derivedFromDocumentId, d.documentId))).orderBy(asc(documents.createdAt), asc(documents.id)).limit(1)
     : [];
   const open = await openAmounts(tx, ctx.administrationId, [id]);
   const parsed = ext?.status === 'succeeded' ? parsedResult(ext.result, books.country) : null;
@@ -439,7 +439,7 @@ async function loadView(tx: Tx, ctx: Ctx, id: string): Promise<PurchaseDocument>
       if (e instanceof StatedVatError) warnings.push({ code: 'totals_mismatch', message: 'Het btw-bedrag op een regel wijkt meer af dan een afrondingsverschil van de berekende btw. Controleer de btw.' });
     }
   }
-  if (parsed && d.currency === 'EUR' && parsed.currency === 'EUR' && d.totalCents !== null) {
+  if (parsed && parsed.totalCents !== null && d.currency === 'EUR' && parsed.currency === 'EUR' && d.totalCents !== null) {
     const expected = parsed.documentType === 'credit_note' ? -Math.abs(parsed.amountDueCents ?? parsed.totalCents) : (parsed.amountDueCents ?? parsed.totalCents);
     if (expected !== 0 && expected !== d.totalCents) {
       warnings.push({ code: 'totals_mismatch', message: 'Het totaal van de regels wijkt af van het totaal op het stuk. Controleer de bedragen.' });
@@ -575,62 +575,90 @@ export const uploadPurchaseDocumentInput = z
   .strict();
 
 /**
- * Stores a receipt or purchase invoice (pdf or photo) and creates a draft. The same bytes give the
- * same document and the same draft. A HEIC photo is kept and converted to JPEG. Then the extraction
- * (on this computer, and with AI when that falls short and a key is set) fills the draft with a proposal; nothing is booked.
+ * Stores a receipt or purchase invoice (pdf, photo or e-invoice) and creates a draft. The same bytes give the
+ * same document and the same draft. A HEIC photo is kept and converted to JPEG. Then the draft is filled with a
+ * proposal; nothing is booked. An e-invoice is always read here. A pdf or photo goes to the AI, if one is set up;
+ * otherwise the app reads the text in a pdf, and a scan or photo with OCR. What cannot be read has no extraction:
+ * the user fills it in. In a Belgian administration the app always reads first, and AI only adds to it (BE49).
  */
 export async function uploadPurchaseDocument(ctx: Ctx, input: z.input<typeof uploadPurchaseDocumentInput>): Promise<PurchaseDocument & { duplicate: boolean }> {
   const { idempotencyKey: key, extract, ...data } = parseInput(uploadPurchaseDocumentInput, input);
   if (data.bytes.byteLength > MAX_UPLOAD_BYTES) throw new ServiceError('validation', 'Het bestand is groter dan 20 MB.');
   limitUploads(ctx);
-  const out = await inUploadTurn(ctx, () => storePurchaseFile(ctx, data, key));
+  const out = await inUploadTurn(ctx, () => storePurchaseFile(ctx, data, extract, key));
   // Past the limit the file is kept and waits as 'Wordt uitgelezen', to be read later or filled in by hand.
-  // An e-invoice is read without AI and costs nothing.
-  if (extract && !out.duplicate && (out.ubl || !extractionWait(ctx))) await runExtraction(ctx, out.id);
+  if (extract && !out.duplicate && (out.reading || out.readsHere || (out.takesTurn && !extractionWait(ctx)))) await runExtraction(ctx, out.id, out.reading);
   return { ...(await getPurchaseDocument(ctx, out.id)), duplicate: out.duplicate };
 }
 
-async function storePurchaseFile(ctx: Ctx, data: { filename: string; bytes: Uint8Array }, key: string | undefined): Promise<{ id: string; duplicate: boolean; ubl: boolean }> {
+/** What the app read by itself: an e-invoice or the text of a pdf (fase 17), or a scan or photo with OCR (BE49). */
+type OwnReading = Reading | StoredLocal;
+
+interface StoredFile {
+  id: string;
+  duplicate: boolean;
+  /** Already read while the file was stored. */
+  reading: OwnReading | null;
+  /** Reading it still has to happen, without AI and at no cost. */
+  readsHere?: boolean;
+  /** Reading it still has to happen and counts for the limit: AI, or OCR in a Belgian administration. */
+  takesTurn: boolean;
+}
+
+async function storePurchaseFile(ctx: Ctx, data: { filename: string; bytes: Uint8Array }, extract: boolean, key: string | undefined): Promise<StoredFile> {
   await requirePermission(ctx, 'purchase_document.upload');
   // An e-invoice in UBL only in a Belgian administration (BE29).
-  const ubl = looksLikeXml(data.bytes) && (await getBookkeepingCountry(ctx)) === 'BE' ? readUbl(data.bytes) : null;
+  const ubl = looksLikeXml(data.bytes) && (await getBookkeepingCountry(ctx)) === 'BE' ? readBelgianUbl(data.bytes) : null;
   if (ubl) return storeUbl(ctx, data, key, ubl);
   const type = detectUploadType(data.bytes);
-  if (!type) throw new ServiceError('validation', 'Upload een pdf of een foto (jpeg, png, webp of heic).');
+  if (!type) throw new ServiceError('validation', 'Upload een pdf, een foto (jpeg, png, webp of heic) of een e-factuur (UBL, xml).');
   const jpeg = type === 'image/heic' ? await heicToJpeg(data.bytes) : null;
+  const country = await getBookkeepingCountry(ctx);
+  // A Belgian document is read after it is stored: here first, and by AI for what is missing (BE47).
+  const belgian = country === 'BE' && localReadingFirst();
+  const ai = belgian || type === 'application/xml' ? null : getExtractor((await getLegalFormProfile(ctx)).words.buyer, country);
+  const local = !belgian && !ai && isLocalType(type) ? { type, ...(await readLocally(ctx, data.bytes, type)) } : null;
+  // What nothing can read has no extraction, so it also has nothing that failed. When it is too busy it waits as 'Wordt uitgelezen'.
+  const scan = belgian || ai || type === 'application/xml' || local?.answer || local?.busy ? null : await readScan(ctx, jpeg ?? data.bytes, jpeg ? 'image/jpeg' : type);
+  const extractor =
+    ai ??
+    (belgian || scan ? { model: LOCAL_MODEL, promptVersion: LOCAL_VERSION } : local && (local.answer || local.busy) ? { model: LOCAL_READERS[local.type], promptVersion: READER_VERSION } : null);
   const sha256 = createHash('sha256').update(data.bytes).digest('hex');
   const stored = await mutate<{ id: string; duplicate: boolean }>(ctx, { action: 'purchase_document.upload', entityType: 'purchase_document', input: { sha256, filename: data.filename }, idempotencyKey: key }, async (tx) => {
-    const extractor = localReadingFirst()
-      ? { model: LOCAL_MODEL, promptVersion: LOCAL_VERSION }
-      : getExtractor((await loadProfile(tx, ctx.administrationId)).words.buyer, await countryOf(tx, ctx.administrationId));
     const base = data.filename.replace(/\.[^.]*$/, '') || 'bon';
     const original = await storeDocument(tx, ctx, { kind: 'purchase', filename: `${base}.${UPLOAD_EXTENSIONS[type]}`, mimeType: type, bytes: data.bytes });
     let extractDocId = original.id;
     if (jpeg) extractDocId = (await storeDocument(tx, ctx, { kind: 'purchase', filename: `${base}.jpg`, mimeType: 'image/jpeg', bytes: jpeg, derivedFromDocumentId: original.id })).id;
-    return draftFor(tx, ctx, { documentId: original.id, extractDocumentId: extractDocId, filename: data.filename, model: extractor.model, promptVersion: extractor.promptVersion });
+    const inside = local?.pdf ? await storeDocument(tx, ctx, { kind: 'purchase', filename: `${base}.pdf`, mimeType: 'application/pdf', bytes: local.pdf, derivedFromDocumentId: original.id }) : null;
+    return draftFor(tx, ctx, { documentId: original.id, insideId: inside?.id, extractDocumentId: extractDocId, filename: data.filename, extractor });
   });
-  return { ...stored, ubl: false };
+  return { ...stored, reading: extract ? (local?.answer ?? scan) : null, takesTurn: ai !== null || belgian };
 }
 
-/** The draft with its pending extraction, or the draft that this file already has. */
-async function draftFor(tx: Tx, ctx: Ctx, f: { documentId: string; extractDocumentId: string; filename: string; model: string; promptVersion: string }) {
+/** The draft with its pending extraction, if something can read it, or the draft that this file already has. */
+async function draftFor(tx: Tx, ctx: Ctx, f: { documentId: string; insideId?: string; extractDocumentId: string; filename: string; extractor: { model: string; promptVersion: string } | null }) {
+  // The pdf from an e-invoice and that e-invoice are the same purchase, whichever came first.
+  const [source] = await tx.select({ id: documents.derivedFromDocumentId }).from(documents).where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.id, f.documentId)));
+  const sameFile = [f.documentId, source?.id, f.insideId].filter((x): x is string => !!x);
   const [existing] = await tx
     .select({ id: purchaseDocuments.id })
     .from(purchaseDocuments)
-    .where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.documentId, f.documentId), ne(purchaseDocuments.status, 'reversed')));
+    .where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), inArray(purchaseDocuments.documentId, sameFile), ne(purchaseDocuments.status, 'reversed')));
   if (existing) return { result: { id: existing.id, duplicate: true }, entityId: existing.id, summary: { duplicate: true, documentId: f.documentId } };
-  const [ext] = await tx
-    .insert(extractions)
-    .values({ administrationId: ctx.administrationId, documentId: f.extractDocumentId, model: f.model, promptVersion: f.promptVersion })
-    .returning({ id: extractions.id });
+  const [ext] = f.extractor
+    ? await tx
+        .insert(extractions)
+        .values({ administrationId: ctx.administrationId, documentId: f.extractDocumentId, model: f.extractor.model, promptVersion: f.extractor.promptVersion })
+        .returning({ id: extractions.id })
+    : [];
   const [doc] = await tx
     .insert(purchaseDocuments)
-    .values({ administrationId: ctx.administrationId, documentId: f.documentId, extractionId: ext!.id })
+    .values({ administrationId: ctx.administrationId, documentId: f.documentId, extractionId: ext?.id ?? null })
     .returning({ id: purchaseDocuments.id });
   return { result: { id: doc!.id, duplicate: false }, entityId: doc!.id, summary: { documentId: f.documentId, filename: f.filename } };
 }
 
-function readUbl(bytes: Uint8Array): ParsedUbl {
+function readBelgianUbl(bytes: Uint8Array): ParsedUbl {
   try {
     return parseUbl(bytes);
   } catch (e) {
@@ -640,16 +668,16 @@ function readUbl(bytes: Uint8Array): ParsedUbl {
 }
 
 /** Stores an e-invoice, with the pdf inside it as the preview. An invoice of this administration itself is no purchase. */
-async function storeUbl(ctx: Ctx, data: { filename: string; bytes: Uint8Array }, key: string | undefined, ubl: ParsedUbl): Promise<{ id: string; duplicate: boolean; ubl: boolean }> {
+async function storeUbl(ctx: Ctx, data: { filename: string; bytes: Uint8Array }, key: string | undefined, ubl: ParsedUbl): Promise<StoredFile> {
   const sha256 = createHash('sha256').update(data.bytes).digest('hex');
   const stored = await mutate<{ id: string; duplicate: boolean }>(ctx, { action: 'purchase_document.upload', entityType: 'purchase_document', input: { sha256, filename: data.filename }, idempotencyKey: key }, async (tx) => {
     if (isSameParty(ubl.invoice.supplier, await ownNumbers(tx, ctx))) throw new ServiceError('validation', 'Dit is een e-factuur van je eigen onderneming, dus een verkoop en geen inkoop.');
     const base = data.filename.replace(/\.[^.]*$/, '') || 'e-factuur';
     const original = await storeDocument(tx, ctx, { kind: 'purchase', filename: `${base}.xml`, mimeType: 'application/xml', bytes: data.bytes });
-    if (ubl.pdf) await storeDocument(tx, ctx, { kind: 'purchase', filename: `${ubl.pdf.filename.replace(/\.[^.]*$/, '') || base}.pdf`, mimeType: 'application/pdf', bytes: ubl.pdf.bytes, derivedFromDocumentId: original.id });
-    return draftFor(tx, ctx, { documentId: original.id, extractDocumentId: original.id, filename: data.filename, model: UBL_MODEL, promptVersion: UBL_VERSION });
+    const inside = ubl.pdf ? await storeDocument(tx, ctx, { kind: 'purchase', filename: `${ubl.pdf.filename.replace(/\.[^.]*$/, '') || base}.pdf`, mimeType: 'application/pdf', bytes: ubl.pdf.bytes, derivedFromDocumentId: original.id }) : null;
+    return draftFor(tx, ctx, { documentId: original.id, insideId: inside?.id, extractDocumentId: original.id, filename: data.filename, extractor: { model: UBL_MODEL, promptVersion: UBL_VERSION } });
   });
-  return { ...stored, ubl: true };
+  return { ...stored, reading: null, readsHere: true, takesTurn: false };
 }
 
 async function ownNumbers(tx: Tx, ctx: Ctx) {
@@ -665,12 +693,17 @@ async function ownNumbers(tx: Tx, ctx: Ctx) {
 export async function extractPurchaseDocument(ctx: Ctx, input: { id: string }): Promise<PurchaseDocument> {
   const { id } = parseInput(z.object({ id: z.uuid() }).strict(), input);
   await requirePermission(ctx, 'purchase_document.extract');
-  const wait = extractionWait(ctx);
+  const xml = await read(ctx, async (tx) => {
+    const [d] = await tx.select({ type: documents.mimeType }).from(purchaseDocuments).innerJoin(documents, and(eq(documents.administrationId, purchaseDocuments.administrationId), eq(documents.id, purchaseDocuments.documentId))).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, id)));
+    return d?.type === 'application/xml';
+  });
+  const country = await getBookkeepingCountry(ctx);
+  const wait = !xml && (country === 'BE' || getExtractor((await getLegalFormProfile(ctx)).words.buyer, country)) ? extractionWait(ctx) : 0;
   if (wait) throw new ServiceError('rate_limited', `Er zijn te veel bonnen achter elkaar uitgelezen. Probeer het over ${Math.ceil(wait / 60)} minuten opnieuw of vul de gegevens zelf in.`);
   return runExtraction(ctx, id);
 }
 
-/** Counts one extraction. Reading a receipt costs computing time, and money when AI does it, so there is a limit per administration. */
+/** Counts one extraction by an AI, or by OCR in a Belgian administration. That costs money or computing time, so there is a limit per administration. */
 function extractionWait(ctx: Ctx): number {
   return consume('extractionHour', ctx.administrationId) || consume('extractionDay', ctx.administrationId);
 }
@@ -678,11 +711,11 @@ function extractionWait(ctx: Ctx): number {
 /** Receipts being read at this moment. One process serves the app, so asking twice does not pay twice. */
 const extracting = new Map<string, Promise<void>>();
 
-async function runExtraction(ctx: Ctx, id: string): Promise<PurchaseDocument> {
+async function runExtraction(ctx: Ctx, id: string, reading: OwnReading | null = null): Promise<PurchaseDocument> {
   const key = `${ctx.administrationId} ${id}`;
   let busy = extracting.get(key);
   if (!busy) {
-    busy = extractOnce(ctx, id).finally(() => extracting.delete(key));
+    busy = extractOnce(ctx, id, reading).finally(() => extracting.delete(key));
     extracting.set(key, busy);
   }
   await busy;
@@ -702,7 +735,25 @@ async function readerContext(tx: Tx, ctx: Ctx, country: BookkeepingCountry): Pro
   return { country, own: { names: [a.name, a.legalName], vatId: a.vatId, number: country === 'BE' ? a.enterpriseNumber : a.kvkNumber, iban: a.iban, postalCode: a.postalCode }, contacts: known };
 }
 
-async function extractOnce(ctx: Ctx, id: string): Promise<void> {
+/** A scan or photo of a Dutch administration without AI. Null when OCR finds nothing, or is not installed: the user fills it in. */
+async function readScan(ctx: Ctx, bytes: Uint8Array, mimeType: string): Promise<StoredLocal | null> {
+  const context = await read(ctx, (tx) => readerContext(tx, ctx, 'NL'));
+  return readOnThisComputer(bytes, mimeType, context).catch(() => null);
+}
+
+/** Any stored result of a reading, by the app itself or by an AI. */
+function parseStored(result: unknown, country: BookkeepingCountry): ExtractionParseResult {
+  const local = storedLocalSchema.safeParse(result);
+  if (local.success) return { ok: true, value: localExtraction(local.data, country) };
+  if (country !== 'BE') return parseReading(result);
+  const ubl = storedUblSchema.safeParse(result);
+  return ubl.success ? { ok: true, value: ublExtraction(ubl.data) } : parseExtraction(result, country);
+}
+
+const outcomeOf = (raw: unknown, parsed: ExtractionParseResult): Outcome => (parsed.ok ? { ok: true, raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` });
+
+/** `reading` is what the app already read while it stored the file. */
+async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Promise<void> {
   const pending = await read(ctx, async (tx) => {
     const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, id)));
     if (!d) throw notFound('Inkoopstuk');
@@ -720,40 +771,61 @@ async function extractOnce(ctx: Ctx, id: string): Promise<void> {
   let ai: { model: string; promptVersion: string } | null = null;
   let local: StoredLocal | null = null;
   try {
-    const file = await readDocument(ctx, pending.documentId);
-    if (pending.model === UBL_MODEL) {
-      const { invoice } = parseUbl(file.bytes);
-      const raw = { ...invoice, otherBuyer: isSameParty(invoice.buyer, await read(ctx, (tx) => ownNumbers(tx, ctx))) === false };
-      outcome = { ok: true, raw, parsed: ublExtraction(raw) };
-    } else {
-      let localError: unknown = null;
-      if (localReadingFirst()) {
-        const context = await read(ctx, (tx) => readerContext(tx, ctx, country));
-        local = await readLocally(file.bytes, file.meta.mimeType, context).catch((e: unknown) => {
-          localError = e;
-          return null;
-        });
-      }
-      if (local && (local.certain || !extractionConfigured())) outcome = localOutcome(local, country);
-      else if (localError && !extractionConfigured()) throw localError;
-      else {
-        try {
-          const extractor = getExtractor((await getLegalFormProfile(ctx)).words.buyer, country);
-          if (pending.model === LOCAL_MODEL) ai = { model: extractor.model, promptVersion: extractor.promptVersion };
-          const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);
-          const res = await extractor.extract(prepared);
+    if (reading) outcome = outcomeOf(reading, parseStored(reading, country));
+    else {
+      const file = await readDocument(ctx, pending.documentId);
+      if (pending.model === UBL_MODEL) {
+        const { invoice } = parseUbl(file.bytes);
+        const raw = { ...invoice, otherBuyer: isSameParty(invoice.buyer, await read(ctx, (tx) => ownNumbers(tx, ctx))) === false };
+        outcome = { ok: true, raw, parsed: ublExtraction(raw) };
+      } else if (country !== 'BE') {
+        const type = file.meta.mimeType;
+        const extractor = type === 'application/xml' ? null : getExtractor((await getLegalFormProfile(ctx)).words.buyer);
+        if (extractor) {
+          const res = await extractor.extract(await prepareForExtraction(file.bytes, type));
           answeredModel = res.model;
           tokens = { input: res.inputTokens, output: res.outputTokens };
-          const parsed = parseExtraction(res.raw, country);
-          outcome = parsed.ok ? { ok: true, raw: res.raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` };
-        } catch (e) {
-          outcome = failed(e);
+          outcome = outcomeOf(res.raw, parseExtraction(res.raw));
+        } else {
+          // The file waited for its turn, or for an AI that is no longer set up.
+          const own = isLocalType(type) ? await readLocally(ctx, file.bytes, type) : null;
+          // Too busy again: it keeps waiting.
+          if (own?.busy) return;
+          const raw = own?.answer ?? (type === 'application/xml' ? null : await readScan(ctx, file.bytes, type));
+          if (raw === null) throw new Error('er staat geen tekst in die Daelder zelf kan lezen');
+          answeredModel = own?.answer && isLocalType(type) ? LOCAL_READERS[type] : LOCAL_MODEL;
+          outcome = outcomeOf(raw, parseStored(raw, country));
         }
-        // AI is an extra: when it fails, what was read here still counts.
-        if (!outcome.ok && local) {
-          outcome = localOutcome({ ...local, aiError: outcome.error.slice(0, 200) }, country);
-          ai = null;
-          answeredModel = null;
+      } else {
+        let localError: unknown = null;
+        if (localReadingFirst()) {
+          const context = await read(ctx, (tx) => readerContext(tx, ctx, country));
+          local = await readOnThisComputer(file.bytes, file.meta.mimeType, context).catch((e: unknown) => {
+            localError = e;
+            return null;
+          });
+        }
+        if (local && (local.certain || !extractionConfigured())) outcome = localOutcome(local, country);
+        else if (localError && !extractionConfigured()) throw localError;
+        else {
+          try {
+            const extractor = getExtractor((await getLegalFormProfile(ctx)).words.buyer, country);
+            if (!extractor) throw new Error('er is geen AI ingesteld');
+            if (pending.model === LOCAL_MODEL) ai = { model: extractor.model, promptVersion: extractor.promptVersion };
+            const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);
+            const res = await extractor.extract(prepared);
+            answeredModel = res.model;
+            tokens = { input: res.inputTokens, output: res.outputTokens };
+            outcome = outcomeOf(res.raw, parseExtraction(res.raw, country));
+          } catch (e) {
+            outcome = failed(e);
+          }
+          // AI is an extra: when it fails, what was read here still counts.
+          if (!outcome.ok && local) {
+            outcome = localOutcome({ ...local, aiError: outcome.error.slice(0, 200) }, country);
+            ai = null;
+            answeredModel = null;
+          }
         }
       }
     }
@@ -836,7 +908,7 @@ export async function requestDocumentUpload(ctx: Ctx, input: { idempotencyKey?: 
         uploadUrl: signed.url,
         method: 'POST' as const,
         expiresAt: signed.expiresAt,
-        instructions: 'POST de bytes van de pdf of foto als body naar deze URL, met de bestandsnaam in de query-parameter filename. Het antwoord bevat het inkoopstuk. De URL werkt voor één bestand.',
+        instructions: 'POST de bytes van de pdf, foto of e-factuur (UBL) als body naar deze URL, met de bestandsnaam in de query-parameter filename. Het antwoord bevat het inkoopstuk. De URL werkt voor één bestand.',
       },
       summary: { expiresAt: signed.expiresAt },
     };

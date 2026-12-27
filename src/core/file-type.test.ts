@@ -12,6 +12,9 @@ describe('detectUploadType', () => {
     ['image/webp', bytes('RIFF', [0, 0, 0, 0], 'WEBPVP8 ')],
     ['image/heic', bytes([0, 0, 0, 0x18], 'ftypheic')],
     ['image/heic', bytes([0, 0, 0, 0x18], 'ftypmif1')],
+    ['application/xml', bytes('<?xml version="1.0" encoding="UTF-8"?>')],
+    ['application/xml', bytes([0xef, 0xbb, 0xbf], '<?xml version="1.0"?>')],
+    ['application/xml', bytes('\n<ubl:Invoice xmlns:ubl="x">')],
   ])('%s', (type, b) => expect(detectUploadType(b)).toBe(type));
 
   it('refuses everything else, whatever the name says', () => {

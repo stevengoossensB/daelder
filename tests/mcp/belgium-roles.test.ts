@@ -4,10 +4,11 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePools } from '../../src/db/pools';
 import { TOOL_MANIFEST, type ToolName } from '../../src/mcp/tool-manifest';
-import { type Action, ROLES, refusal } from '../../src/services/permissions';
+import { type Action, type MembershipRole, READ_ONLY_REFUSAL, ROLES, refusal } from '../../src/services/permissions';
 import { accountId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { tenantWithRoles } from '../helpers/members';
+import { switchReadOnly } from '../helpers/read-only';
 import { PLANNED } from '../helpers/roles';
 import { signAccessToken } from '../helpers/tokens';
 
@@ -69,6 +70,13 @@ afterAll(async () => {
   await closePools();
 });
 
+async function connect(role: MembershipRole): Promise<Client> {
+  const token = await signAccessToken({ userId: T.people[role].userId, administrationId: T.administrationId });
+  const client = new Client({ name: 'daelder-test', version: '1.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+  return client;
+}
+
 it('covers every Belgian tool that writes', () => {
   const writes = Object.entries(TOOL_MANIFEST).filter(([, t]) => t.phase === 0 && t.access === 'write').map(([n]) => n);
   expect(Object.keys(WRITES).sort()).toEqual(writes.sort());
@@ -76,11 +84,7 @@ it('covers every Belgian tool that writes', () => {
 
 describe.each(ROLES)('as %s', (role) => {
   let client: Client;
-  beforeAll(async () => {
-    const token = await signAccessToken({ userId: T.people[role].userId, administrationId: T.administrationId });
-    client = new Client({ name: 'daelder-test', version: '1.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
-  });
+  beforeAll(async () => void (client = await connect(role)));
   afterAll(() => client.close());
 
   it.each(Object.keys(WRITES) as WriteTool[])('%s', async (tool) => {
@@ -102,5 +106,23 @@ describe.each(ROLES)('as %s', (role) => {
       const res = await client.callTool({ name: tool, arguments: READ_ARGS[tool] ?? { year: 2025 } });
       expect(res.isError, `${tool}: ${JSON.stringify(res.content)}`).toBeFalsy();
     }
+  });
+});
+
+// BE50, as in roles.test.ts for the other tools.
+describe('in a read-only administration', () => {
+  let client: Client;
+  beforeAll(async () => {
+    await switchReadOnly(T.administrationId, true);
+    client = await connect('owner');
+  });
+  afterAll(async () => {
+    await client.close();
+    await switchReadOnly(T.administrationId, false);
+  });
+
+  it.each(Object.keys(WRITES) as WriteTool[])('%s is refused', async (tool) => {
+    const res = await client.callTool({ name: tool, arguments: { ...WRITES[tool][1](), idempotency_key: randomUUID() } });
+    expect([res.isError, JSON.stringify(res.content)]).toEqual([true, expect.stringContaining(`forbidden: ${READ_ONLY_REFUSAL}`)]);
   });
 });

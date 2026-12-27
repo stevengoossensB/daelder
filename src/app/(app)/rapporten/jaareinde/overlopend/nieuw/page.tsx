@@ -40,10 +40,10 @@ export default async function NieuwOverlopendPage({ searchParams }: { searchPara
             <option value="previous">{`${year - 1}: achteraf gefactureerd`}</option>
           </NativeSelect>
         </Field>
-        <Field label="Bedrag voor dat jaar" htmlFor="accrual-amount" hint="Of laat dit leeg en vul de periode in: dan telt Daelder de dagen."><Input id="accrual-amount" name="amount" inputMode="decimal" className="max-w-56 text-right" /></Field>
+        <Field label="Bedrag voor dat jaar" htmlFor="accrual-amount" hint="Of laat dit leeg en vul de periode in: dan telt Daelder de dagen."><Input id="accrual-amount" name="amount" inputMode="decimal" className="text-right" /></Field>
         <div className="grid gap-5 @2xl/main:grid-cols-2">
-          <Field label="Periode van" htmlFor="accrual-from"><Input id="accrual-from" name="from" type="date" className="max-w-56" /></Field>
-          <Field label="Periode tot en met" htmlFor="accrual-to"><Input id="accrual-to" name="to" type="date" className="max-w-56" /></Field>
+          <Field label="Periode van" htmlFor="accrual-from"><Input id="accrual-from" name="from" type="date" /></Field>
+          <Field label="Periode tot en met" htmlFor="accrual-to"><Input id="accrual-to" name="to" type="date" /></Field>
         </div>
       </ActionForm>
       <p className="mt-4 text-sm text-muted-foreground">Er wordt nog niets geboekt. Je maakt beide boekingen daarna samen definitief.</p>

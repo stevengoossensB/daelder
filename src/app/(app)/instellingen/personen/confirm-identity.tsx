@@ -54,9 +54,9 @@ export function useConfirmIdentity(sessionId: string) {
         <AlertDescription className="flex flex-col gap-3">
           <p>Om de toegang te wijzigen, bevestig je eerst dat jij het bent.</p>
           <FormError error={error} />
-          <div className="flex flex-wrap gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button type="button" onClick={() => void confirm(retry)} disabled={pending}>Bevestig met je passkey</Button>
-            <Button type="button" variant="link" onClick={() => setRetry(null)} disabled={pending}>Annuleren</Button>
+            <Button type="button" variant="outline" onClick={() => setRetry(null)} disabled={pending}>Annuleren</Button>
           </div>
         </AlertDescription>
       </Alert>

@@ -1,13 +1,7 @@
 import { z } from 'zod';
 
-const schema = z.object({
-  DATABASE_APP_URL: z.string().min(1),
-  DATABASE_AUTH_URL: z.string().min(1),
-  DATABASE_OWNER_URL: z.string().optional(),
-  APP_URL: z.url(),
-  /** Where the server reaches itself, when that differs from APP_URL (Docker port mapping). */
-  INTERNAL_APP_URL: z.url().optional(),
-  BETTER_AUTH_SECRET: z.string().min(32),
+/** Apart, because the management link needs the files and gets none of the app's secrets (scripts/management.ts). */
+const storageSchema = z.object({
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   STORAGE_DIR: z.string().default('./storage'),
   S3_ENDPOINT: z.url().optional(),
@@ -15,6 +9,21 @@ const schema = z.object({
   S3_BUCKET: z.string().optional(),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
+});
+
+export const storageEnv = () => storageSchema.parse(process.env);
+
+const schema = z.object({
+  ...storageSchema.shape,
+  DATABASE_APP_URL: z.string().min(1),
+  DATABASE_AUTH_URL: z.string().min(1),
+  DATABASE_OWNER_URL: z.string().optional(),
+  APP_URL: z.url(),
+  /** Where the server reaches itself, when that differs from APP_URL (Docker port mapping). */
+  INTERNAL_APP_URL: z.url().optional(),
+  /** Where somebody can go when their administration is read-only; without it the app shows no link. */
+  READ_ONLY_HELP_URL: z.url({ protocol: /^https?$/ }).optional(),
+  BETTER_AUTH_SECRET: z.string().min(32),
 });
 
 export type Env = z.infer<typeof schema>;

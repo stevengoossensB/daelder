@@ -26,6 +26,7 @@ if (values.database) {
   urls.appUrl = withDb(urls.appUrl);
   urls.authUrl = withDb(urls.authUrl);
   urls.backupUrl = withDb(urls.backupUrl);
+  if (urls.managementUrl) urls.managementUrl = withDb(urls.managementUrl);
 }
 const storage = values['storage-dir'] ? new LocalStorage(path.resolve(values['storage-dir'])) : getStorage();
 const manifest = await restoreBackup({ from: path.resolve(values.from), urls, storage });

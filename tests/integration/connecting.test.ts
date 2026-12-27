@@ -255,9 +255,10 @@ describe('somebody who may only look', () => {
 
   it('a receipt that is being read is paid for once', async () => {
     const { ctx } = await createTenant('Eenmaal');
-    const doc = await uploadPurchaseDocument(ctx, { filename: 'bon.pdf', bytes: pdf(), extract: false });
     let paid = 0;
     const base = mockExtractor(answer());
+    setExtractor(base);
+    const doc = await uploadPurchaseDocument(ctx, { filename: 'bon.pdf', bytes: pdf(), extract: false });
     setExtractor({ ...base, extract: async (f) => { paid++; await new Promise((r) => setTimeout(r, 100)); return base.extract(f); } } satisfies Extractor);
     const results = await Promise.all([1, 2, 3].map(() => extractPurchaseDocument(ctx, { id: doc.id })));
     expect(results.map((r) => r.extraction?.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);

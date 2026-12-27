@@ -61,6 +61,26 @@ services:
       app:
         condition: service_healthy
 
+  # Lets another program on this server make, freeze and delete administrations. Off unless you add it to the
+  # profiles; it also needs two lines in .env. Not for the internet, so it has no ports. See
+  # docs/beheerkoppeling.md.
+  management:
+    image: daelder:latest
+    profiles: ["management"]
+    restart: unless-stopped
+    logging: *logging
+    env_file: ${DAELDER_ENV_FILE:-${FRUGALBIRD_ENV_FILE:-.env.prod}}
+    environment:
+      MANAGEMENT_HOST: 0.0.0.0
+    command: ["management"]
+    healthcheck:
+      disable: true
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      app:
+        condition: service_healthy
+
 volumes:
   pgdata:
   storage:

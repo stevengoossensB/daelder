@@ -160,7 +160,7 @@ hetzelfde e-mailadres en zonder `--administration`; je krijgt een nieuwe registr
   `.env` en `backups/` in staan.
 - **Een backup buiten de server.** Kopieer `backups/` en `.env` naar een andere plek, en zet er af en toe een terug om te
   controleren of het werkt.
-- **Een limiet bij de AI-provider.** Laat je bonnen uitlezen, stel dan bij de provider een maximumbedrag per maand in.
+- **Een limiet bij de AI-provider.** Laat je bonnen uitlezen met AI, stel dan bij de provider een maximumbedrag per maand in.
 - **Toegang tot de server.** Wie daar in kan, kan bij alle boekingen en kan een registratielink maken.
 
 ### Iemand toegang geven, zoals je boekhouder
@@ -231,7 +231,7 @@ scripts/init-prod-env.sh
 
 Dit schrijft `.env.prod` met willekeurige wachtwoorden voor de vijf databaserollen en een
 `BETTER_AUTH_SECRET`. Een andere poort: `scripts/init-prod-env.sh 3200`. Vul eventueel
-`ANTHROPIC_API_KEY` in voor het uitlezen van bonnen. `.env.prod` staat in `.gitignore`.
+`ANTHROPIC_API_KEY` in om foto's en scans te laten uitlezen. `.env.prod` staat in `.gitignore`.
 
 ```bash
 pnpm prod up -d --build
@@ -274,12 +274,13 @@ Gebruik nooit `pnpm prod down -v`: `-v` verwijdert de database- en documentvolum
 | Rol | Gebruikt door | In de serveromgeving |
 |---|---|---|
 | `postgres` (superuser) | aanmaken van rollen en database bij de start | nee |
-| `frugalbird_owner` | migraties, `create-user`, `restore`, `reopen` | nee |
+| `frugalbird_owner` | migraties, `create-user`, `restore`, `reopen`, `read-only`, `delete-administration` | nee |
 | `frugalbird_app` | de app (RLS, geen BYPASSRLS, geen eigenaar) | ja |
 | `frugalbird_auth` | Better Auth, alleen schema `auth` | ja |
 | `frugalbird_backup` | `pg_dump` (alleen lezen, BYPASSRLS) | nee |
+| `frugalbird_management` | de [beheerkoppeling](beheerkoppeling.md): vijf functies en geen enkele tabel. Bestaat alleen als je die aanzet | nee |
 
-Het startscript haalt de superuser-, owner- en backup-URL uit de omgeving voordat de server
+Het startscript haalt de superuser-, owner- en backup-URL en de gegevens van de beheerkoppeling uit de omgeving voordat de server
 start. Dat voorkomt vergissingen, het is geen harde grens: ze staan wel in de instellingen van de container, en wie eigen code
 in de container kan uitvoeren kan ze vinden. De server weigert te starten als de app-rol superuser is, BYPASSRLS heeft of eigenaar
 is van een tabel.
@@ -297,7 +298,10 @@ is van een tabel.
 | `DAELDER_DOMAIN`, `COMPOSE_PROFILES=https` | alleen bij het kant-en-klare image: Caddy met een certificaat voor dit domein |
 | `BACKUP_EVERY_HOURS` | interval van de backupservice (standaard 24) |
 | `BACKUP_KEEP` | aantal backups dat blijft staan (standaard 30) |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | bon-extractie (optioneel). Zonder sleutel leest de app een stuk op deze computer, met de tekst van de pdf of met OCR (BE47) |
+| `DATABASE_MANAGEMENT_URL`, `MANAGEMENT_KEY` | alleen voor de [beheerkoppeling](beheerkoppeling.md); de app zelf krijgt ze niet te zien |
+| `READ_ONLY_HELP_URL` | adres waar iemand verder kan als de administratie [op alleen-lezen staat](#een-administratie-op-alleen-lezen-zetten) (optioneel) |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | pdf's en foto's uitlezen met AI (optioneel). Zonder sleutel leest de app zelf e-facturen (UBL) en pdf's met tekst, en scans en foto's met OCR op deze computer. Een Belgische administratie leest altijd eerst zelf (BE47, BE49) |
+| `EXTRACTION_PROVIDER` | `anthropic`, `openai`, of `local`: niets naar een AI sturen, ook niet als er een sleutel staat (optioneel) |
 | `DAELDER_BACKUP_DIR` | backupmap op de computer (standaard `./backups`) |
 | `DAELDER_ENV_FILE` | ander env-bestand voor de containers (standaard `.env.prod`) |
 
@@ -378,7 +382,8 @@ rollen komen uit de dump), controleert elk bestand op sha256 en zet de documente
 gaan eerst en de database als laatste. Stopt het halverwege, los dan de oorzaak op en voer `restore` opnieuw uit.
 
 Ook wie toegang had komt terug zoals het was op het moment van de backup, met sessies, gekoppelde apps en open uitnodigingen. Heb je
-daarna iemand de toegang ontnomen, doe dat dan meteen opnieuw onder **Instellingen**, **Mensen met toegang**.
+daarna iemand de toegang ontnomen, doe dat dan meteen opnieuw onder **Instellingen**, **Mensen met toegang**. Ook een administratie die je
+daarna hebt verwijderd is er weer: [verwijder haar opnieuw](#een-administratie-verwijderen).
 
 ## Een afgesloten periode heropenen
 
@@ -409,6 +414,62 @@ aangifte niet is ingediend. Boek daarna de correctie en sluit de periode opnieuw
 Voor een Belgische administratie met maandaangifte: `--month 2027-01` in plaats van `--quarter`, ook met `--not-filed`.
 Een Belgische administratie met kwartaalaangifte gebruikt `--quarter`, net als een Nederlandse.
 
+## Een administratie op alleen-lezen zetten
+
+Bijvoorbeeld als je Daelder voor iemand anders draait en die stopt, of als een administratie klaar is. Iedereen met toegang
+kan dan nog alles bekijken, exporteren en downloaden, en een eigenaar kan anderen de toegang ontnemen. Al het andere weigert
+de database, ook via MCP. Bovenaan elke pagina staat sinds wanneer dat zo is.
+
+Zonder opties toont het commando je administraties met hun id:
+
+```bash
+pnpm prod exec app daelder read-only
+```
+
+```bash
+pnpm prod exec app daelder read-only --administration <id> --on
+```
+
+Met `--off` kan er weer worden geboekt. Beide staan daarna bij **Instellingen**, **Wie deed wat**. Boekingen die op dat moment
+bezig zijn, worden eerst afgemaakt. `read-only` wijzigt verder niets en heeft geen backup nodig.
+
+Met `READ_ONLY_HELP_URL` in je env-bestand komt er in de app een link bij naar een pagina waar iemand verder kan.
+
+## Een administratie verwijderen
+
+Dit haalt een hele administratie voorgoed weg: alle boekingen, facturen, documenten en instellingen, de toegang van iedereen en
+de gekoppelde apps. Een account dat nergens anders bij hoort en in geen ander logboek staat, verdwijnt ook, met passkeys en
+sessies. Andere administraties veranderen niet. In de app en via MCP kan dit niet.
+
+Een ondernemer moet de administratie zeven jaar bewaren, voor onroerende zaken langer, en in België tien jaar (BE51). Download dus eerst alles bij **Rapporten**: de
+tabellen, alle documenten, en per jaar het jaaroverzicht en de auditfile. Draai je Daelder voor iemand anders, zet de administratie dan eerst
+een tijd [op alleen-lezen](#een-administratie-op-alleen-lezen-zetten), bijvoorbeeld 30 dagen, zodat diegene dat zelf kan doen.
+
+Zonder opties toont het commando je administraties met hun id:
+
+```bash
+pnpm prod exec app daelder delete-administration
+```
+
+```bash
+pnpm prod exec app daelder delete-administration --administration <id>
+```
+
+Je ziet eerst wat er weggaat. Pas als je de naam van de administratie hebt overgetypt, wordt er verwijderd. Eerst gaat ze op
+alleen-lezen, dan gaan in een keer alle gegevens weg, en daarna de bestanden. Stopt het halverwege, voer dan dezelfde opdracht
+opnieuw uit: die ruimt op wat er nog staat. Alleen het id en het moment van verwijderen blijven bewaard. Schrijf het id op, voor als je later een oude
+backup terugzet.
+
+- **Backups:** in backups van daarvoor staat de administratie nog, tot ze zijn opgeruimd. Bij de standaard van 30 backups, elke dag een,
+  is dat na ongeveer een maand. De laatste backup van voor een databaseupdate en de nieuwste backup waarin alle documenten zitten
+  blijven langer staan, en kopieën die je zelf ergens anders hebt neergezet ook. Verwijder die met de hand als dat nodig is.
+- **Een oude backup terugzetten** brengt ook de administratie terug, met wie er toegang had. Verwijder haar dan meteen opnieuw, met
+  hetzelfde id.
+- **Opslag in S3:** de sleutel heeft dan ook het recht nodig om de bucket te bekijken en bestanden te verwijderen (`s3:ListBucket` en
+  `s3:DeleteObject`). Bewaart je bucket oude versies van bestanden, dan blijven die staan tot je ze daar opruimt.
+
+Moet een ander programma dit kunnen vragen, dan is er de [beheerkoppeling](beheerkoppeling.md). Die staat standaard uit.
+
 ## MCP-server
 
 Het endpoint is `http://localhost:3100/mcp` (OAuth via Better Auth). Claude Code op dezelfde computer
@@ -426,7 +487,7 @@ de connector is dan `https://boeken.example.nl/mcp`.
 
 [Dockerfile](../Dockerfile): Next.js `output: 'standalone'`, Chromium (headless shell) voor de
 pdf's, de Postgres 18-client voor `pg_dump` en `pg_restore`, en de gebundelde scripts in
-`/app/ops`. Commando's in de container: `daelder init | serve | migrate | create-user | backup | restore | reopen`.
+`/app/ops`. Commando's in de container: `daelder init | serve | migrate | create-user | backup | restore | reopen | read-only | delete-administration | management`.
 `fixtures/`, `tests/` en `.env*` gaan niet mee in de build-context (`.dockerignore`).
 
 ### Een versie uitbrengen

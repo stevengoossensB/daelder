@@ -14,6 +14,8 @@ export interface Ctx {
 
 export interface ResolvedCtx extends Ctx {
   role: MembershipRole;
+  /** Since when nothing can be changed in the administration; null when that is not so. */
+  readOnlySince: string | null;
 }
 
 export function newRequestId(): string {

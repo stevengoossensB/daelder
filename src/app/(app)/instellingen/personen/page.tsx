@@ -23,7 +23,7 @@ export default async function PersonenPage() {
       actions={<Button variant="outline" nativeButton={false} render={<Link href="/instellingen" />}>Terug naar instellingen</Button>}
     />
   );
-  if (!(await sessionCan('member.invite'))) {
+  if (!(await sessionCan('member.remove'))) {
     return (
       <div className="flex max-w-4xl flex-col">
         {header}

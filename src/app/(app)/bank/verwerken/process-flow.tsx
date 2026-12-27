@@ -6,10 +6,10 @@ import { toast } from 'sonner';
 import { useCan } from '@/components/access-provider';
 import { FormError, PageHeader } from '@/components/form-bits';
 import { RoleNotice } from '@/components/role-notice';
-import { ChevronRightIcon, CloseIcon } from '@/components/icons';
+import { CheckIcon, ChevronRightIcon, CloseIcon } from '@/components/icons';
 import { Money } from '@/components/money';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonGroup } from '@/components/ui/button';
 import { Choice } from '@/components/ui/choice';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -77,7 +77,7 @@ function isEditable(el: EventTarget | null): boolean {
 
 /** A key hint: a small plain letter behind the label. Hidden on a phone. */
 function Key({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <kbd className={cn('font-sans text-xs font-semibold text-muted-foreground max-md:hidden', className)}>{children}</kbd>;
+  return <kbd className={cn('min-w-5 rounded-md bg-muted px-1.5 text-center dark:bg-border font-sans text-xs leading-5 font-medium text-muted-foreground max-md:hidden', className)}>{children}</kbd>;
 }
 
 const counterpartyOf = (t: BankTransactionSummary) => t.counterpartyName ?? t.counterpartyIban ?? 'Onbekend';
@@ -101,8 +101,7 @@ const PROPOSAL_CELL = '@max-2xl/main:w-0 @max-2xl/main:overflow-hidden @max-2xl/
 const AMOUNT_HEAD = 'w-28 text-right @max-2xl/main:w-24 @max-2xl/main:px-2';
 const CELL = 'px-3 py-2.5 align-top max-md:hidden first:pl-3';
 const HEAD = 'h-auto px-3 pb-2 align-bottom first:pl-3';
-const UNDERLINE = 'underline-offset-4 group-hover/button:decoration-2 md:underline';
-const ACTION = 'max-md:h-12 max-md:border-input max-md:px-2 max-md:whitespace-normal no-underline md:px-0';
+const ACTION = 'max-md:h-12 max-md:px-2 max-md:whitespace-normal';
 
 export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookPrivate, partners, people, withVat }: FlowProps) {
   const may = useCan();
@@ -431,7 +430,7 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
       type="button"
       role="tab"
       aria-selected={tab === value}
-      className={cn('min-h-11 cursor-pointer outline-none focus-visible:ring-3 focus-visible:ring-ring/50', tab === value ? 'font-bold' : 'text-muted-foreground hover:text-foreground')}
+      className={cn('min-h-10.5 cursor-pointer border-b-2 focus-visible:outline-2 focus-visible:outline-foreground', tab === value ? 'border-foreground font-semibold' : 'border-transparent ' + 'text-muted-foreground hover:text-foreground')}
       onClick={() => void switchTab(value)}
     >
       {label}
@@ -489,41 +488,45 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2" data-testid="reverse-form">
                   <p className="w-full text-sm">De tegenboeking krijgt de datum van de transactie ({formatDateNl(detail.bookingDate)}); die periode moet open zijn.</p>
                   <Button type="button" variant="destructive" disabled={busy} onClick={() => void reverse()}>Tegenboeking bevestigen</Button>
-                  <Button type="button" variant="link" className="px-0" onClick={() => setReversing(false)}>Annuleren</Button>
+                  <Button type="button" variant="outline" onClick={() => setReversing(false)}>Annuleren</Button>
                 </div>
               )}
             </section>
           ) : (
             <>
               <section aria-label="Suggesties" className="flex flex-col">
-                <h2 className="border-rule text-sm font-bold [font-stretch:normal] max-md:border-b max-md:pb-2 md:mb-1">Hoort bij</h2>
+                <h2 className="text-sm font-semibold [font-stretch:normal] mb-2">Hoort bij</h2>
                 {suggestions.length === 0 && <p className="text-sm text-muted-foreground max-md:pt-2" data-testid="no-suggestions">Geen openstaande facturen of bonnen die passen.</p>}
-                <ol>
+                <ol className={cn(suggestions.length > 0 && 'overflow-clip rounded-lg border border-input bg-field')}>
                   {suggestions.map((s, i) => (
                     <li
                       key={s.items.map((x) => x.id).join('+')}
                       data-testid="suggestion"
                       aria-current={chosen === i}
-                      className={cn('flex min-h-11 cursor-pointer items-baseline gap-4 border-b py-2.5 text-sm max-md:gap-3 max-md:px-3', chosen === i && 'max-md:bg-mark max-md:text-mark-foreground', !canBook && 'cursor-default')}
+                      className={cn('flex min-h-11 cursor-pointer items-start gap-3.5 border-b px-4 py-3.5 text-sm transition-colors last:border-b-0 hover:bg-field-hover max-md:gap-3 max-md:px-3', chosen === i && 'bg-field-focus shadow-[inset_4px_0_0_var(--foreground)] hover:bg-field-focus', !canBook && 'cursor-default hover:bg-transparent')}
                       onClick={() => {
                         if (!canBook) return;
                         setChosen(i);
                         setDifference('leave_open');
                       }}
                     >
-                      {canBook && <Key className={cn('w-6.5 shrink-0 text-center text-sm leading-6.5 font-bold text-foreground', chosen === i && 'bg-mark text-mark-foreground')}>{i + 1}</Key>}
+                      {canBook && (
+                        <span aria-hidden className={cn('flex size-5.5 shrink-0 items-center justify-center rounded-full border-[1.5px]', chosen === i ? 'border-primary bg-primary text-mark dark:text-primary-foreground' : 'border-input')}>
+                          {chosen === i && <CheckIcon strokeWidth={2.4} className="size-3.5" />}
+                        </span>
+                      )}
                       <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-0.5">
                         <div className="w-44 max-md:w-full">
                           {s.items.map((it) => (
                             <div key={it.id} className="font-semibold">{it.kind === 'sales_invoice' ? 'Verkoopfactuur' : 'Inkoopstuk'} {it.number ?? 'zonder nummer'}</div>
                           ))}
                         </div>
-                        <div className={cn('min-w-56 flex-1 text-muted-foreground', chosen === i && 'max-md:text-mark-foreground')}>
+                        <div className={'min-w-56 flex-1 text-muted-foreground'}>
                           {s.items.map((it) => (
                             <div key={it.id}>
                               {it.contactName ? `${it.contactName} · ` : ''}{formatDateNl(it.date)}
                               {it.dueDate ? ` · vervalt ${formatDateNl(it.dueDate)}` : ''}
-                              {s.items.length > 1 && <> · openstaand <Money bare cents={signed(it.openCents)} className={chosen === i ? 'max-md:text-mark-foreground' : undefined} /></>}
+                              {s.items.length > 1 && <> · openstaand <Money bare cents={signed(it.openCents)} /></>}
                             </div>
                           ))}
                           <div>Waarom: {s.reasons.map((r) => REASONS[r]).join(', ')}.</div>
@@ -531,8 +534,9 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
                       </div>
                       <span className="font-semibold">
                         <span className="sr-only">{s.items.length > 1 ? 'Totaal ' : 'openstaand '}</span>
-                        <Money bare cents={signed(s.totalCents)} className={chosen === i ? 'max-md:text-mark-foreground' : undefined} />
+                        <Money bare cents={signed(s.totalCents)} />
                       </span>
+                      {canBook && <Key>{i + 1}</Key>}
                     </li>
                   ))}
                 </ol>
@@ -540,7 +544,7 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
 
               {needsDifference && chosenSuggestion && (
                 <fieldset className="flex flex-col text-sm" data-testid="difference">
-                  <legend className="mb-1 font-bold [font-stretch:normal]">
+                  <legend className="mb-1 font-semibold [font-stretch:normal]">
                     Het bedrag ({formatEuro(Math.abs(detail.amountCents))}) wijkt af van het openstaande bedrag ({formatEuro(Math.abs(chosenSuggestion.totalCents))})
                   </legend>
                   {(Object.keys(DIFFERENCE_LABELS) as Difference[]).map((d) => (
@@ -565,7 +569,7 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
 
               {directOpen && (
                 <form
-                  className="grid max-w-3xl gap-3 border-t border-rule pt-3 @2xl/main:grid-cols-2"
+                  className="grid max-w-3xl gap-3 @2xl/main:grid-cols-2"
                   data-testid="direct-form"
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -577,7 +581,7 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
                       Direct boeken<span className="font-normal text-muted-foreground max-md:hidden">: typ om te filteren, Enter bevestigt, Esc sluit</span>
                     </h2>
                     {/* Above the fields: the open option list covers what is below them. */}
-                    <Button type="button" variant="link" className="px-0 md:hidden" onClick={() => setDirectOpen(false)}>Annuleren</Button>
+                    <Button type="button" variant="outline" className="md:hidden" onClick={() => setDirectOpen(false)}>Annuleren</Button>
                   </div>
                   <Combobox
                     id="direct-account"
@@ -603,7 +607,7 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
                   tabIndex={-1}
                   aria-labelledby="choice-title"
                   aria-describedby="choice-hint"
-                  className="flex flex-col gap-2 border-t border-rule px-2 pt-3 pb-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="flex flex-col gap-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground"
                   data-testid={choice.testId}
                 >
                   <h2 id="choice-title" className="text-sm font-bold [font-stretch:normal]">{choice.title}</h2>
@@ -615,26 +619,33 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
                         {o.note && <span className="text-muted-foreground tabular-nums">{o.note}</span>}
                       </Button>
                     ))}
-                    <Button type="button" variant="link" className="px-0" onClick={closeChoice}>Annuleren</Button>
+                    <Button type="button" variant="outline" className="max-md:min-h-12" onClick={closeChoice}>Annuleren</Button>
                   </div>
                 </div>
               )}
 
               {canBook && (
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 max-md:mt-auto max-md:grid max-md:grid-cols-2 max-md:gap-2">
-                  <Button
-                    type="button"
-                    className="max-md:order-last max-md:col-span-2 max-md:h-14 max-md:text-base"
-                    disabled={busy || (!chosenSuggestion && !(suggestions.length === 0 && proposal))}
-                    onClick={() => (chosenSuggestion ? bookChosen() : bookProposal())}
-                  >
-                    {bookLabel(chosenSuggestion)} <Key className="text-sm font-normal text-primary-foreground">Enter</Key>
-                  </Button>
-                  {canBookPrivate && <Button type="button" variant="link" className={ACTION} disabled={busy} aria-expanded={partners.length > 0 ? choosing : undefined} onClick={bookPrivate}><span className={UNDERLINE}>{words.private}</span> <Key>P</Key></Button>}
-                  {canRepay && <Button type="button" variant="link" className={ACTION} disabled={busy} aria-expanded={choosing} onClick={() => patch({ choosing: true, directOpen: false })}><span className={UNDERLINE}>Terugbetaling voorschot</span> <Key>S</Key></Button>}
-                  <Button type="button" variant="link" className={ACTION} disabled={busy} onClick={() => void book({ type: 'transfer' }, 'Tussen eigen rekeningen')}><span className={UNDERLINE}>Tussen eigen rekeningen</span> <Key>T</Key></Button>
-                  {withVat && <Button type="button" variant="link" className={ACTION} disabled={busy} onClick={() => void book({ type: 'vat_payment' }, 'Btw-betaling')}><span className={UNDERLINE}>Btw-betaling</span> <Key>B</Key></Button>}
-                  <Button type="button" variant="link" className={ACTION} disabled={busy} onClick={openDirect}><span className={UNDERLINE}>Direct boeken</span> <Key>D</Key></Button>
+                <div className="flex flex-col items-start gap-6 max-md:mt-auto max-md:items-stretch max-md:gap-4">
+                  {(suggestions.length > 0 || proposal) && (
+                    <Button
+                      type="button"
+                      className="px-5.5 max-md:h-14 max-md:text-base"
+                      disabled={busy || (!chosenSuggestion && !(suggestions.length === 0 && proposal))}
+                      onClick={() => (chosenSuggestion ? bookChosen() : bookProposal())}
+                    >
+                      {!chosenSuggestion && suggestions.length > 0 ? 'Kies eerst waar dit bij hoort' : bookLabel(chosenSuggestion)} <Key className={cn((chosenSuggestion || suggestions.length === 0) && 'bg-primary-foreground/15 text-primary-foreground dark:bg-primary-foreground/15')}>Enter</Key>
+                    </Button>
+                  )}
+                  <div className="flex flex-col gap-2">
+                    <p id="book-as" className="text-sm text-muted-foreground">{suggestions.length > 0 || proposal ? 'Of boek als' : 'Boek als'}</p>
+                    <ButtonGroup role="group" aria-labelledby="book-as" className="max-md:flex">
+                      {canBookPrivate && <Button type="button" variant="outline" className={ACTION} disabled={busy} aria-expanded={partners.length > 0 ? choosing : undefined} onClick={bookPrivate}>{words.private} <Key>P</Key></Button>}
+                      {canRepay && <Button type="button" variant="outline" className={ACTION} disabled={busy} aria-expanded={choosing} onClick={() => patch({ choosing: true, directOpen: false })}>Terugbetaling voorschot <Key>S</Key></Button>}
+                      <Button type="button" variant="outline" className={ACTION} disabled={busy} onClick={() => void book({ type: 'transfer' }, 'Tussen eigen rekeningen')}>Tussen eigen rekeningen <Key>T</Key></Button>
+                      {withVat && <Button type="button" variant="outline" className={ACTION} disabled={busy} onClick={() => void book({ type: 'vat_payment' }, 'Btw-betaling')}>Btw-betaling <Key>B</Key></Button>}
+                      <Button type="button" variant="outline" className={ACTION} disabled={busy} onClick={openDirect}>Direct boeken <Key>D</Key></Button>
+                    </ButtonGroup>
+                  </div>
                 </div>
               )}
             </>
@@ -759,7 +770,7 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
                   }}
                 >
                   <TableCell className="block p-0 first:pl-0 md:hidden">
-                    <button type="button" className="flex w-full items-center gap-3 py-3 text-left text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                    <button type="button" className="flex w-full items-center gap-3 py-3 text-left text-base focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground">
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold">{counterpartyOf(t)}</span>
                         <span className="block truncate text-sm text-muted-foreground">

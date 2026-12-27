@@ -42,10 +42,10 @@ export function CorrectionForm({ accounts, today }: { accounts: { id: string; la
         </NativeSelect>
       </Field>
       <Field label="Datum" htmlFor="correction-date" hint="Bepaalt in welke aangifte de correctie komt. Een afgesloten btw-periode kan niet meer.">
-        <Input id="correction-date" name="date" type="date" defaultValue={today} className="max-w-56 dark:[color-scheme:dark]" />
+        <Input id="correction-date" name="date" type="date" defaultValue={today} className="dark:[color-scheme:dark]" />
       </Field>
       <Field label="Btw-bedrag" htmlFor="correction-amount">
-        <Input id="correction-amount" name="amount" inputMode="decimal" className="max-w-56 text-right" />
+        <Input id="correction-amount" name="amount" inputMode="decimal" className="text-right" />
       </Field>
       <Field label="Tegenrekening" htmlFor="correction-account" hint="Meestal de kosten- of opbrengstenrekening waar het verschil hoort.">
         <NativeSelect id="correction-account" name="account" defaultValue="">

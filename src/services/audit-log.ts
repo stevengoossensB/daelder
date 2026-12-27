@@ -10,8 +10,8 @@ import { userNames } from './user-names';
 
 /** Who did what (PLAN.md fase 12): every change is in the audit log, with the person and the channel. */
 
-/** Written outside `mutate`: accepting an invitation (0018_access.sql) and scripts/reopen.ts. */
-type OtherAction = 'member.join' | 'fiscal_year.reopen' | 'vat_quarter.reopen' | 'vat_month.reopen';
+/** Written outside `mutate`: accepting an invitation (0018_access.sql), scripts/reopen.ts and scripts/read-only.ts. */
+type OtherAction = 'member.join' | 'fiscal_year.reopen' | 'vat_quarter.reopen' | 'vat_month.reopen' | 'administration.read_only_on' | 'administration.read_only_off';
 
 export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'export.request': 'Export gemaakt',
@@ -70,6 +70,8 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'administration.remove_logo': 'Logo verwijderd',
   'administration.invoice_numbering': 'Factuurnummering gewijzigd',
   'administration.onboard': 'Administratie ingericht',
+  'administration.read_only_on': 'Administratie op alleen-lezen gezet',
+  'administration.read_only_off': 'Alleen-lezen opgeheven',
   'partner.update': 'Vennoten gewijzigd',
   'member.invite': 'Iemand uitgenodigd',
   'member.revoke_invitation': 'Uitnodiging ingetrokken',

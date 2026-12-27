@@ -140,7 +140,7 @@ export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { acc
           <section className="flex flex-col gap-3 border-t border-rule pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg">Voorbeeld: {preview.filename}</h2>
-              <Button type="button" variant="link" className="px-0" onClick={() => { setPreview(null); if (fileInput.current) fileInput.current.value = ''; }}>
+              <Button type="button" variant="outline" onClick={() => { setPreview(null); if (fileInput.current) fileInput.current.value = ''; }}>
                 Ander bestand kiezen
               </Button>
             </div>
@@ -314,10 +314,10 @@ export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { acc
               </div>
             )}
             {asking && (
-              <div role="alertdialog" aria-label="Import bevestigen" className="flex flex-wrap items-center gap-x-6 gap-y-2 border-y border-rule py-4" data-testid="import-confirm-box">
+              <div role="alertdialog" aria-label="Import bevestigen" className="flex flex-wrap items-center gap-2.5 border-y border-rule py-4" data-testid="import-confirm-box">
                 <span className="text-sm">Boekjaar {preview.fiscalYear} nu importeren?</span>
                 <Button type="button" disabled={pending} onClick={confirm}>{pending ? 'Bezig...' : 'Ja, importeren'}</Button>
-                <Button type="button" variant="link" className="px-0" disabled={pending} onClick={() => setAsking(false)}>Annuleren</Button>
+                <Button type="button" variant="outline" disabled={pending} onClick={() => setAsking(false)}>Annuleren</Button>
               </div>
             )}
           </section>

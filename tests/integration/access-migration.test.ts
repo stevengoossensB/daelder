@@ -73,10 +73,10 @@ describe.each(versions.sort())('an installation of %s', (version) => {
     const { getAdministration } = await import('../../src/services/administration');
     const { createContact } = await import('../../src/services/contacts');
     const { requestExport } = await import('../../src/services/export');
-    const { getMyRole } = await import('../../src/services/members');
-    expect(await getMyRole(ctx(fixture.userId))).toBe('owner');
+    const { getMyRights } = await import('../../src/services/members');
+    expect(await getMyRights(ctx(fixture.userId))).toMatchObject({ role: 'owner', readOnlySince: null });
     await createContact(ctx(fixture.userId), { companyName: 'Na de update' });
-    expect(await getMyRole(ctx(viewer))).toBe('viewer');
+    expect(await getMyRights(ctx(viewer))).toMatchObject({ role: 'viewer', readOnlySince: null });
     expect((await getAdministration(ctx(viewer))).id).toBe(fixture.administrationId);
     await expect(createContact(ctx(viewer), { companyName: 'x' })).rejects.toMatchObject({ code: 'forbidden' });
     expect(await requestExport(ctx(viewer), { kind: 'tables_csv' })).toMatchObject({ exportKind: 'tables_csv' });

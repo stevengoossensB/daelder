@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { documents } from '@/db/schema/public';
+import { administrations, documents } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { signDocumentUrl } from '@/lib/signed-url';
 import { getStorage, storageKey } from '@/lib/storage';
@@ -46,7 +46,8 @@ function toDto(r: { createdAt: Date; storageKey: string } & Omit<DocumentMeta, '
 /**
  * Stores bytes under the administration's prefix and records the document, inside the caller's
  * transaction. Content-addressed: the same bytes give the same document. A rolled back transaction
- * leaves at most an unreferenced file.
+ * leaves at most an unreferenced file. An administration that is being deleted gets no file any more: its files
+ * are removed right after its rows, and nobody would look for a later one.
  */
 export async function storeDocument(
   tx: Tx,
@@ -56,6 +57,8 @@ export async function storeDocument(
   const sha256 = createHash('sha256').update(input.bytes).digest('hex');
   const [existing] = await tx.select(columns).from(documents).where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.sha256, sha256)));
   if (existing) return toDto(existing);
+  const [present] = await tx.select({ id: administrations.id }).from(administrations).where(eq(administrations.id, ctx.administrationId)).for('key share');
+  if (!present) throw notFound('Administratie');
   const key = storageKey(ctx.administrationId, input.kind, sha256, EXTENSIONS[input.mimeType]);
   await getStorage().put(key, input.bytes, input.mimeType);
   const [row] = await tx

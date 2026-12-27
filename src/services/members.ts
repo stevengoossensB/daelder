@@ -41,9 +41,9 @@ export interface InvitationListItem {
   expired: boolean;
 }
 
-/** The role of this user in the active administration, to leave out what they may not do. */
-export function getMyRole(ctx: Ctx): Promise<MembershipRole> {
-  return read(ctx, async (_tx, rctx) => rctx.role);
+/** The role of this user and whether the administration is read-only, to leave out what cannot be done. */
+export function getMyRights(ctx: Ctx): Promise<{ role: MembershipRole; readOnlySince: string | null }> {
+  return read(ctx, async (_tx, { role, readOnlySince }) => ({ role, readOnlySince }));
 }
 
 /** The people with access and the invitations nobody accepted yet. */

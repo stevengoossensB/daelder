@@ -45,8 +45,8 @@ function Payee({ item: p, year, national, owner }: { item: FeeYear['items'][numb
           <div className={PAIR}>
             <Field label="Op de fiche" htmlFor={`${id}-slip`}><NativeSelect id={`${id}-slip`} name="slip" defaultValue={p.decision?.slip ?? 'auto'}><option value="auto">Alleen wat zonder factuur is betaald</option><option value="all">Alles</option><option value="none">Niets</option></NativeSelect></Field>
             <Field label="Soort" htmlFor={`${id}-box`}><NativeSelect id={`${id}-box`} name="box" defaultValue={p.decision?.box ?? 'fee'}><option value="fee">Erelonen</option><option value="commission">Commissies</option></NativeSelect></Field>
-            <Field label="Voordelen van alle aard" htmlFor={`${id}-benefit`}><Input id={`${id}-benefit`} name="benefit" inputMode="decimal" defaultValue={euro(p.decision?.benefitCents ?? 0)} className="max-w-56 text-right" /></Field>
-            <Field label="Kosten voor rekening van de begunstigde" htmlFor={`${id}-expense`}><Input id={`${id}-expense`} name="expense" inputMode="decimal" defaultValue={euro(p.decision?.expenseCents ?? 0)} className="max-w-56 text-right" /></Field>
+            <Field label="Voordelen van alle aard" htmlFor={`${id}-benefit`}><Input id={`${id}-benefit`} name="benefit" inputMode="decimal" defaultValue={euro(p.decision?.benefitCents ?? 0)} className="text-right" /></Field>
+            <Field label="Kosten voor rekening van de begunstigde" htmlFor={`${id}-expense`}><Input id={`${id}-expense`} name="expense" inputMode="decimal" defaultValue={euro(p.decision?.expenseCents ?? 0)} className="text-right" /></Field>
           </div>
           {field('reason', 'Reden', p.decision?.reason ?? '', 'Nodig als alles of niets op de fiche komt.')}
         </ActionForm>

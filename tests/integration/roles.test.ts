@@ -28,7 +28,7 @@ import { removeLogo, uploadLogo } from '../../src/services/settings';
 import * as vat from '../../src/services/vat-codes';
 import { explainFinding, withdrawExplanation } from '../../src/services/year-check';
 import { FIXTURE_IBAN, ingCsv } from '../helpers/bank';
-import { accountId, asOwner, vatCodeId } from '../helpers/db';
+import { accountId, forgetInvoicePdfs, vatCodeId } from '../helpers/db';
 import { type Person, tenantWithRoles } from '../helpers/members';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
 import { PLANNED } from '../helpers/roles';
@@ -72,9 +72,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'export.request': ({ ctx }) => requestExport(ctx, { kind: 'tables_csv' }),
   'sales_invoice.store_pdf': async ({ ctx }) => {
     // Kept once per invoice; without the document every role is the first to open it.
-    await asOwner(`alter table documents disable trigger user`);
-    await asOwner(`delete from documents where administration_id = $1 and kind = 'sales_pdf'`, [T.administrationId]);
-    await asOwner(`alter table documents enable trigger user`);
+    await forgetInvoicePdfs(T.administrationId);
     const pdf = await sales.getSalesInvoicePdf(ctx, invoiceId);
     expect(pdf.documentId).not.toBeNull();
   },

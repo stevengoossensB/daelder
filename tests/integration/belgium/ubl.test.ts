@@ -82,9 +82,11 @@ describe('isolation and the Netherlands', () => {
     expect(theirs.id).not.toBe(mine.id);
   });
 
-  it('a Dutch administration still takes a pdf or a photo only', async () => {
+  it('a Dutch administration reads an e-invoice in its own way (fase 17), without Belgian VAT to deduct', async () => {
     const nl = await createTenant('E-factuur NL');
-    await expect(uploadPurchaseDocument(nl.ctx, { filename: 'factuur.xml', bytes: ublBytes() })).rejects.toMatchObject({ code: 'validation', message: 'Upload een pdf of een foto (jpeg, png, webp of heic).' });
+    const doc = await uploadPurchaseDocument(nl.ctx, { filename: 'factuur.xml', bytes: ublBytes() });
+    expect(doc).toMatchObject({ extraction: { model: 'daelder-ubl', totalCents: 12100 }, lines: [{ vatCode: 'IGEEN', amountCents: 12100 }] });
+    expect(doc.warnings.map((w) => w.code)).toContain('foreign_vat');
   });
 });
 

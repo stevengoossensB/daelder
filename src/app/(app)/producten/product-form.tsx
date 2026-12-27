@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCan } from '@/components/access-provider';
 import { ReadOnly } from '@/components/role-notice';
 import { useState, useTransition } from 'react';
-import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { Field, FieldSheet, FormError, FormSuccess } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -60,36 +60,36 @@ export function ProductForm({ product, vatCodes, withVat, accounts, revenueWord 
   return (
     <form onSubmit={submit} className="flex max-w-3xl flex-col gap-8">
       <ReadOnly when={!canSave}>
-      <div className="flex flex-wrap items-start gap-x-5 gap-y-4 border-t border-rule pt-5">
-        <Field label="Naam" htmlFor="name" className="flex-[1_1_16rem] max-w-md"><Input id="name" value={v.name} onChange={set('name')} required /></Field>
-        <Field label="Eenheid" htmlFor="unit" hint="Bijvoorbeeld uur of stuk." className="w-44"><Input id="unit" value={v.unit} onChange={set('unit')} /></Field>
-        <Field label="Omschrijving" htmlFor="description" className="w-full max-w-[39rem]"><Textarea id="description" value={v.description} onChange={set('description')} /></Field>
-      </div>
-      <div className="flex flex-col gap-4 border-t border-rule pt-4">
+      <FieldSheet>
+        <Field label="Naam" htmlFor="name" className="flex-[2_1_16rem]"><Input id="name" value={v.name} onChange={set('name')} required /></Field>
+        <Field label="Eenheid" htmlFor="unit" className="flex-[1_1_11rem]" hint="Bijvoorbeeld uur of stuk."><Input id="unit" value={v.unit} onChange={set('unit')} /></Field>
+        <Field label="Omschrijving" htmlFor="description" className="w-full"><Textarea id="description" value={v.description} onChange={set('description')} /></Field>
+      </FieldSheet>
+      <div className="flex flex-col gap-3 border-t border-rule pt-4">
         <h2 className="text-lg font-semibold">Prijs en boeking</h2>
-        <div className="flex flex-wrap items-start gap-x-5 gap-y-4">
-          <Field label="Prijs (EUR)" htmlFor="price" className="w-36"><Input id="price" className="text-right" value={v.price} onChange={set('price')} inputMode="decimal" placeholder="0,00" required /></Field>
+        <FieldSheet>
+          <Field label="Prijs (EUR)" htmlFor="price" className="flex-[1_1_9rem]"><Input id="price" className="text-right" value={v.price} onChange={set('price')} inputMode="decimal" placeholder="0,00" required /></Field>
           {withVat && (
-            <Field label="Btw-code" htmlFor="vatCodeId" className="w-64 max-w-full">
+            <Field label="Btw-code" htmlFor="vatCodeId" className="flex-[1_1_14rem]">
               <NativeSelect id="vatCodeId" value={v.vatCodeId} onChange={set('vatCodeId')}>
                 {salesCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
               </NativeSelect>
             </Field>
           )}
-          <Field label={`${revenueWord}rekening`} htmlFor="revenueAccountId" className="w-64 max-w-full">
+          <Field label={`${revenueWord}rekening`} htmlFor="revenueAccountId" className="flex-[1_1_14rem]">
             <NativeSelect id="revenueAccountId" value={v.revenueAccountId} onChange={set('revenueAccountId')}>
               {revenue.map((a) => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
             </NativeSelect>
           </Field>
-        </div>
+        </FieldSheet>
       </div>
       </ReadOnly>
       <div className="flex flex-col gap-3 border-t border-rule pt-5">
         <FormError error={error} />
         <FormSuccess message={saved} />
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           {canSave && <Button type="submit" disabled={pending}>{product ? 'Product opslaan' : 'Product aanmaken'}</Button>}
-          {product && canSave && <Button type="button" variant="link" className="px-0" disabled={pending} onClick={toggleArchive}>{archived ? 'Herstellen' : 'Archiveren'}</Button>}
+          {product && canSave && <Button type="button" variant="outline" disabled={pending} onClick={toggleArchive}>{archived ? 'Herstellen' : 'Archiveren'}</Button>}
           <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/producten" />}>Terug naar producten</Button>
         </div>
         {archived && <p className="text-sm text-muted-foreground">Dit product is gearchiveerd.</p>}

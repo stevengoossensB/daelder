@@ -50,7 +50,7 @@ function db() {
  */
 export async function withAdministration<T>(
   ctx: { userId: string; administrationId: string },
-  fn: (tx: Tx, membership: { role: MembershipRole }) => Promise<T>,
+  fn: (tx: Tx, membership: { role: MembershipRole; readOnlySince: string | null }) => Promise<T>,
 ): Promise<T> {
   await ensureSafeRole();
   if (!/^[0-9a-f-]{36}$/i.test(ctx.administrationId)) throw new NoMembershipError();
@@ -59,12 +59,14 @@ export async function withAdministration<T>(
       await tx.execute(
         sql`select set_config('app.user_id', ${ctx.userId}, true), set_config('app.administration_id', ${ctx.administrationId}, true)`,
       );
-      const m = await tx.execute<{ role: MembershipRole }>(
-        sql`select role from memberships where administration_id = app.current_administration_id() and user_id = app.current_user_id()`,
+      const m = await tx.execute<{ role: MembershipRole; readOnlySince: string | null }>(
+        sql`select m.role, to_char(r.since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "readOnlySince"
+              from memberships m left join read_only_administrations r on r.administration_id = m.administration_id
+             where m.administration_id = app.current_administration_id() and m.user_id = app.current_user_id()`,
       );
-      const role = m.rows[0]?.role;
-      if (!role) throw new NoMembershipError();
-      return fn(tx, { role });
+      const membership = m.rows[0];
+      if (!membership) throw new NoMembershipError();
+      return fn(tx, membership);
     }),
   );
 }

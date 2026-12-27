@@ -96,8 +96,12 @@ describe.each(versions)('an installation of %s', (version) => {
     await query(`alter table administrations add column bookkeeping_country text not null default 'NL', add column enterprise_number text`);
     // The reports read no column of 0015, so the same code answers before and after the migration. Only the
     // list of year closings does; for that the answer of the release itself is in the fixture.
+    // Every service does ask whether the administration is read-only (0023), so that table is there, empty, until the migrations.
+    await query('create table read_only_administrations (administration_id uuid, since timestamptz)');
+    await query('grant select on read_only_administrations to frugalbird_app');
     const closings = (fixture.expected as { closings: Awaited<ReturnType<typeof services.listFiscalYearClosings>> }).closings;
     before = { figures: await figures(), view: await releaseView(ctx(), { ...services, listFiscalYearClosings: async () => closings }), accounts: await accounts() };
+    await query('drop table read_only_administrations');
     expect((await pendingMigrations(urls.ownerUrl))?.from).toBe(fixture.migration);
     await runMigrations(urls.ownerUrl);
   }, 120_000);
