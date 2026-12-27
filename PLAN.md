@@ -646,7 +646,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
 | 12 | `list_audit_log` | |
 | 14 | `list_partners`, `get_partner_capital` | |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `start_document_review`, `save_tax_advice` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1342,6 +1342,13 @@ API-sleutel per administratie kiest, voor beide landen. De tabel `ai_settings` s
 de migraties van Daelder zelf gelijk blijven; de sleutel wordt versleuteld in `src/lib/secret-box.ts`. Zonder rij werkt alles zoals
 voorheen met de omgevingsvariabelen. De rij in de tabel van fase 12 hoort hierbij. Er is bewust geen MCP-tool. Getest met een nagebootste
 aanbieder, niet met een echte sleutel. Niet gebouwd: andere aanbieders of een eigen adres, zoals Ollama.
+
+**Oude verkoopfacturen inlezen (27-12-2026, BE55 en BE56).** Verkoop heeft in een Belgische administratie een pagina die facturen en
+creditnota's uit een vorig programma leest (UBL, csv of Excel, met pdf's), eerst als voorbeeld en daarna in één keer. De nieuwe tabel
+`sales_invoice_imports` en drie kolommen op `sales_invoices` staan in de Belgische migratie `0018_sales_invoice_imports`; die vervangt ook de
+controles op ingelezen facturen, met dezelfde regels voor de auditfile. MCP: `preview_past_sales_invoices` en `store_past_sales_invoices`, de
+tweede zonder boekingen. In de tabel van fase 12 hoort inlezen bij de regel met de registers. Niet gebouwd: andere munten, betalingen mee inlezen, en facturen uit een pdf zelf lezen. Alleen getest met
+verzonnen facturen.
 
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 

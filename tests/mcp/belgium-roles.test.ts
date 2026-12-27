@@ -45,6 +45,7 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   create_currency_valuation_draft: ['currency.valuation', () => ({ year: 2025, currency: 'USD', rate })],
   create_stripe_payout_drafts: ['stripe_payout.create_drafts', () => ({ content_base64: b64('geen rapport'), sales_account_id: id(), sales_vat_code_id: id(), fees_account_id: id(), fees_vat_code_id: id() })],
   attach_pleo_receipts: ['pleo_receipt.attach', () => ({ files: [{ filename: '1.pdf', content_base64: b64('%PDF-1.4') }] })],
+  store_past_sales_invoices: ['sales_invoice.import', () => ({ files: [{ filename: 'facturen.csv', content_base64: b64('geen tabel') }], token: '0'.repeat(64), numbers: ['1'] })],
   start_document_review: ['document_review.start', () => ({ year: 2025, sample_size: 1 })],
   save_tax_advice: ['tax_advice.save', () => ({ year: 2025, summary: 'Samenvatting van het advies', assumptions: '', recommendations: [{ title: 'Voorafbetalen', text: 'Betaal op tijd vooraf.', legal_basis: 'art. 218 WIB 92', amount_cents: 100, deadline: '2026-04-10' }] })],
   save_car: ['car.save', () => ({ id: id(), name: 'Auto', fuel: 'electric', ordered_on: '2025-01-01', in_use_from: '2025-01-01' })],
@@ -58,6 +59,7 @@ const READ_ARGS: Partial<Record<Belgian, Record<string, unknown>>> = {
   get_belgian_vat_period: { year: 2026, quarter: 2 },
   get_intra_listing: { year: 2026, quarter: 2 },
   list_filed_accounts: {},
+  preview_past_sales_invoices: { files: [{ filename: 'facturen.csv', content_base64: b64('geen tabel') }] },
 };
 
 beforeAll(async () => {

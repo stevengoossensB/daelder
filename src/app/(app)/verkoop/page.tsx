@@ -7,6 +7,7 @@ import { Money } from '@/components/money';
 import { formatDateNl, signedAmount } from '@/core/sales-invoice';
 import { type SearchParams, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
+import { getBookkeepingCountry } from '@/services/country';
 import { todayInNetherlands } from '@/services/reports';
 import { listSalesInvoices } from '@/services/sales-invoices';
 import { ImportedBadge } from '@/components/imported-badge';
@@ -20,9 +21,13 @@ export default async function VerkoopPage({ searchParams }: { searchParams: Prom
   const ctx = await requireSessionCtx();
   const { items, nextCursor } = await listSalesInvoices(ctx, { cursor });
   const today = todayInNetherlands();
+  const canImport = (await getBookkeepingCountry(ctx)) === 'BE' && (await sessionCan('sales_invoice.import'));
   return (
     <div className="flex max-w-5xl flex-col">
-      <PageHeader title="Verkoop" description="Verkoopfacturen en creditfacturen." actions={(await sessionCan('sales_invoice.create_draft')) && <Button nativeButton={false} render={<Link href="/verkoop/nieuw" />}>Nieuwe factuur</Button>} />
+      <PageHeader title="Verkoop" description="Verkoopfacturen en creditfacturen." actions={<>
+        {canImport && <Button variant="outline" nativeButton={false} render={<Link href="/verkoop/importeren" />}>Oude facturen inlezen</Button>}
+        {(await sessionCan('sales_invoice.create_draft')) && <Button nativeButton={false} render={<Link href="/verkoop/nieuw" />}>Nieuwe factuur</Button>}
+      </>} />
       <Table data-testid="invoice-list">
         <TableHeader>
           <TableRow className="max-md:flex max-md:justify-between">
@@ -44,7 +49,7 @@ export default async function VerkoopPage({ searchParams }: { searchParams: Prom
               <TableCell className="max-md:hidden">{formatDateNl(i.invoiceDate)}</TableCell>
               <TableCell className="whitespace-normal max-md:row-start-2 max-md:col-start-1 max-md:p-0">{i.contactName}</TableCell>
               <TableCell className="text-right max-md:border-l-0! max-md:row-start-1 max-md:col-start-2 max-md:justify-self-end max-md:p-0"><Money cents={signedAmount(i.kind, i.totalCents)} bare /></TableCell>
-              <TableCell className="max-md:row-start-2 max-md:col-start-2 max-md:justify-self-end max-md:p-0"><div className="flex flex-wrap gap-1 max-md:justify-end"><StatusBadge status={i.status} paid={i.paid} overdue={i.kind === 'invoice' && i.dueDate !== null && i.dueDate < today} />{isImportedInvoice(i) && <ImportedBadge />}</div></TableCell>
+              <TableCell className="max-md:row-start-2 max-md:col-start-2 max-md:justify-self-end max-md:p-0"><div className="flex flex-wrap gap-1 max-md:justify-end"><StatusBadge status={i.status} paid={i.paid} overdue={i.kind === 'invoice' && i.dueDate !== null && i.dueDate < today} />{(isImportedInvoice(i) || i.importTreatment !== null) && <ImportedBadge />}</div></TableCell>
             </TableRow>
           ))}
         </TableBody>
