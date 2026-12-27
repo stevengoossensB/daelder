@@ -302,6 +302,7 @@ is van een tabel.
 | `READ_ONLY_HELP_URL` | adres waar iemand verder kan als de administratie [op alleen-lezen staat](#een-administratie-op-alleen-lezen-zetten) (optioneel) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | pdf's en foto's uitlezen met AI (optioneel). Zonder sleutel leest de app zelf e-facturen (UBL) en pdf's met tekst, en scans en foto's met OCR op deze computer. Een Belgische administratie leest altijd eerst zelf (BE47, BE49) |
 | `EXTRACTION_PROVIDER` | `anthropic`, `openai`, of `local`: niets naar een AI sturen, ook niet als er een sleutel staat (optioneel) |
+| `EXPERTM_ACCEPT_EULA` | `Y` om de licentie van Microsoft SQL Server Express te aanvaarden; alleen nodig om een back-up van [Expert/M](expertm.md) om te zetten |
 | `DAELDER_BACKUP_DIR` | backupmap op de computer (standaard `./backups`) |
 | `DAELDER_ENV_FILE` | ander env-bestand voor de containers (standaard `.env.prod`) |
 
@@ -311,7 +312,7 @@ Die keuze gaat voor op de variabelen hierboven, en geldt vanaf het volgende stuk
 sleutel opnieuw in (BE52).
 
 In het image zijn al gezet: `STORAGE_DRIVER=local`, `STORAGE_DIR=/data/storage`,
-`BACKUP_DIR=/backups`, `PORT=3000` en `INTERNAL_APP_URL=http://127.0.0.1:3000` (het adres waarop de
+`BACKUP_DIR=/backups`, `EXPERTM_DIR=/data/expertm`, `PORT=3000` en `INTERNAL_APP_URL=http://127.0.0.1:3000` (het adres waarop de
 app zichzelf bereikt voor de tokencontrole van MCP; `APP_URL` werkt binnen de container niet).
 
 ## Backups

@@ -283,6 +283,13 @@ async function blockersFor(tx: Tx, ctx: Ctx, d: ExpertmDossier, p: ExpertmPlan):
      where administration_id = ${ctx.administrationId} and released_at is null and start_date <= ${p.periodEnd}::date and end_date >= ${p.periodStart}::date
      order by start_date`);
   for (const l of locks.rows) add(`Er is al een afgesloten periode ${nl(l.start_date)} t/m ${nl(l.end_date)} in de gekozen jaren.`);
+  // Sales invoices from files (BE55) that were booked as still open: these years hold the same receivables.
+  const [open] = await tx
+    .select({ number: salesInvoices.number })
+    .from(salesInvoices)
+    .where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.importTreatment, 'open'), lte(salesInvoices.invoiceDate, p.periodEnd)))
+    .limit(1);
+  if (open) add(`Bij Verkoop zijn al openstaande facturen uit een eerder programma ingelezen, zoals ${open.number}. Met deze import zouden ze dubbel tellen. Lees in een nieuwe administratie eerst Expert/M in en daarna die facturen.`);
   // Its opening balance says the same as the balance at the end of this import.
   const opening = await tx.execute(sql`
     select 1 from filed_accounts f
@@ -541,14 +548,36 @@ async function importOpenItems(tx: Tx, ctx: Ctx, p: ExpertmPlan, ledgerImportId:
     unknown.set(side, row!.id);
     return row!.id;
   };
-  const taken = new Set((await tx.select({ number: salesInvoices.number }).from(salesInvoices).where(eq(salesInvoices.administrationId, ctx.administrationId))).map((r) => r.number));
+  const present = await tx
+    .select({ id: salesInvoices.id, number: salesInvoices.number, kind: salesInvoices.kind, contactId: salesInvoices.contactId, date: salesInvoices.invoiceDate, totalCents: salesInvoices.totalCents, treatment: salesInvoices.importTreatment })
+    .from(salesInvoices)
+    .where(eq(salesInvoices.administrationId, ctx.administrationId));
+  const taken = new Set(present.map((r) => r.number));
+  // Invoices that were read from files before (BE55), without journal lines so far. Each stands for one open item.
+  const onFile = present.filter((r) => r.treatment === 'reference' && r.kind === 'invoice');
+  const claimed = new Set<string>();
+  const items = p.openItems.map((item) => ({ item, contactId: (item.relation && contactIds.get(item.relation)) || null, existing: null as (typeof onFile)[number] | null }));
+  const claim = (x: (typeof items)[number], same: (r: (typeof onFile)[number]) => boolean) => {
+    if (x.existing || x.item.side !== 'debtors') return;
+    const found = onFile.filter((r) => !claimed.has(r.id) && r.date === x.item.date && r.totalCents === x.item.totalCents && same(r));
+    if (found.length !== 1) return;
+    x.existing = found[0]!;
+    claimed.add(found[0]!.id);
+  };
+  // The number first, for all of them: another invoice of that customer can have the same date and amount.
+  for (const x of items) claim(x, (r) => r.number === x.item.number);
+  for (const x of items) claim(x, (r) => r.contactId === x.contactId);
   const seller = {
     name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode,
     kvkNumber: adm.kvkNumber, vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId,
   };
   const count = { sales: 0, purchases: 0 };
-  for (const item of p.openItems) {
-    const contactId = (item.relation && contactIds.get(item.relation)) || (await nobody(item.side));
+  for (const { item, contactId: known, existing } of items) {
+    if (existing) {
+      refs.set(item.document, { kind: 'sales', id: existing.id, contactId: existing.contactId });
+      continue;
+    }
+    const contactId = known ?? (await nobody(item.side));
     const amounts = { subtotalCents: item.subtotalCents, vatCents: item.vatCents, totalCents: item.totalCents };
     if (item.side === 'creditors') {
       const [row] = await tx

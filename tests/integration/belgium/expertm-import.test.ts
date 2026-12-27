@@ -7,14 +7,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { updateAdministration } from '../../../src/services/administration';
 import { listBankAccounts } from '../../../src/services/bank';
 import { type ExpertmPreview, compareExpertmBalance, confirmExpertmImport, expertmProgress, getExpertmHistory, previewExpertmImport, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
+import { importSalesInvoices, previewSalesImport } from '../../../src/services/belgium/sales-import';
 import { closeFiscalYear } from '../../../src/services/closing';
 import { createContact, listContacts } from '../../../src/services/contacts';
 import { type Ctx, ServiceError } from '../../../src/services/context';
+import { createLedgerAccount } from '../../../src/services/ledger-accounts';
 import { createManualEntryDraft, postManualEntry } from '../../../src/services/manual-entries';
 import { uploadLedgerFile } from '../../../src/services/ledger-import';
 import { getBalanceSheet, getProfitAndLoss, getTrialBalance, listOpenItems } from '../../../src/services/reports';
 import { TOOL_MANIFEST } from '../../../src/mcp/tool-manifest';
-import { createBelgianTenant } from '../../helpers/belgium';
+import { completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
 import { accountId, asOwner, createTenant, inAppTransaction } from '../../helpers/db';
 import { exampleDossier } from '../../helpers/expertm';
 
@@ -211,6 +213,60 @@ describe('other dossiers', () => {
 
   it('is not an MCP tool, like the XAF import (BE59)', () => {
     expect(Object.keys(TOOL_MANIFEST).join()).not.toMatch(/expertm|expert_m/i);
+  });
+});
+
+describe('together with sales invoices from files (BE55)', () => {
+  const HEADER = 'Factuurnummer;Datum;Vervaldatum;Klant;Btw-nummer;Excl. btw;Btw;Totaal;Openstaand';
+  // The second one has another number than in the dossier.
+  const files = (open: [string, string]) => [{
+    filename: 'facturen.csv',
+    bytes: new TextEncoder().encode([HEADER, `2023-01;10/03/2023;09/04/2023;Bakkerij Janssens;BE0403170701;1000,00;210,00;1210,00;${open[0]}`, `AZ-7;02/05/2024;01/06/2024;Atelier Zuid;;2000,00;420,00;2420,00;${open[1]}`].join('\r\n')),
+  }];
+  const tenant = async (name: string) => {
+    const T = await createBelgianTenant(name, 'owner', { legalForm: 'company' });
+    await completeBelgianSeller(T.ctx, 'Voorbeeld BV');
+    await updateAdministration(T.ctx, { enterpriseNumber: '0123456749', vatId: 'BE0123456749', bookkeepingStartDate: '2025-01-01' });
+    return T;
+  };
+  const invoices = async (id: string) =>
+    (await asOwner<{ number: string; open: number }>(
+      `select s.number, (select coalesce(sum(l.amount_cents), 0)::int from journal_lines l where l.sales_invoice_id = s.id) as open from sales_invoices s where s.administration_id = $1 order by 1`,
+      [id],
+    )).rows.map((r) => [r.number, r.open]);
+
+  it('uses the invoices that were read from files before', async () => {
+    const T = await tenant('Expert/M na verkoop');
+    const f = files(['0', '0']);
+    const p = await previewSalesImport(T.ctx, { files: f });
+    expect(p.rows.map((r) => r.treatment)).toEqual(['reference', 'reference']);
+    await importSalesInvoices(T.ctx, { files: f, token: p.token, numbers: ['2023-01', 'AZ-7'] });
+    const { result } = await importAll(T.ctx, await upload(T.ctx));
+    expect(result).toMatchObject({ salesInvoicesImported: 0, purchaseDocumentsImported: 1 });
+    expect(await invoices(T.administrationId)).toEqual([['2023-01', 21000], ['AZ-7', 242000]]);
+    expect(await balances(T.administrationId, '2024-12-31')).toMatchObject({ '400000': 250900 });
+  });
+
+  it('is recognised by a later import of those files', async () => {
+    const T = await tenant('Expert/M voor verkoop');
+    await importAll(T.ctx, await upload(T.ctx));
+    const p = await previewSalesImport(T.ctx, { files: files(['210,00', '2420,00']) });
+    expect(p.rows.map((r) => r.treatment)).toEqual(['existing', 'existing']);
+    expect(p.rows[1]!.notes.join(' ')).toContain('2024001');
+  });
+
+  it('refuses when those files already booked what is open', async () => {
+    const T = await tenant('Expert/M dubbel');
+    await createLedgerAccount(T.ctx, { code: '400900', name: 'Handelsdebiteuren uit de vorige boekhouding', type: 'asset' });
+    const debts = await accountId(T.administrationId, '400900');
+    const line = (ledgerAccountId: string, amountCents: number) => ({ ledgerAccountId, amountCents });
+    await postManualEntry(T.ctx, { id: (await createManualEntryDraft(T.ctx, { date: '2025-01-01', description: 'Beginbalans', lines: [line(debts, 21000), line(await accountId(T.administrationId, '100000'), -21000)] })).id });
+    const f = files(['210,00', '0']);
+    const p = await previewSalesImport(T.ctx, { files: f });
+    await importSalesInvoices(T.ctx, { files: f, token: p.token, numbers: ['2023-01', 'AZ-7'], openAccountId: debts });
+    const preview = await previewExpertmImport(T.ctx, { documentId: await upload(T.ctx) });
+    expect(preview.blockers).toHaveLength(1);
+    expect(preview.blockers[0]).toContain('zoals 2023-01');
   });
 });
 
