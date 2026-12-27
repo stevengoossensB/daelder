@@ -406,7 +406,7 @@ describe('matching the supplier to a contact', () => {
   });
 });
 
-describe('purchaseVatDate for Belgian codes (OE25)', () => {
+describe('purchaseVatDate for Belgian codes (OE26)', () => {
   const date = (...vatCodes: string[]) => purchaseVatDate({ invoiceDate: '2026-04-02', deliveryDate: '2026-03-31', vatCodes, codes });
   it('a service from the EU counts on its own date, from outside the EU on the invoice date', () => {
     expect(date('IEUD')).toBe('2026-03-31');

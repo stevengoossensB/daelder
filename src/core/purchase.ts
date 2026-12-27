@@ -480,7 +480,7 @@ export function toEuroCents(foreignCents: Cents, fxRateE6: number): Cents {
  * Services from abroad with reverse-charged VAT use the delivery date, everything else the invoice date (B166).
  * IBEUD counts by its name: administrations from before 0.5.0 have that code with the invoice date, and a code that
  * is in use cannot change. A line without VAT has no VAT date to disagree on. A credit note uses its own date (B167).
- * The Belgian IBEUD (grid 87) keeps the invoice date (OE25), and there a purchase without VAT is on the return too.
+ * The Belgian IBEUD (grid 87) keeps the invoice date (OE26), and there a purchase without VAT is on the return too.
  */
 export function purchaseVatDate(input: { invoiceDate: string; deliveryDate: string | null; vatCodes: readonly string[]; codes: ReadonlyMap<string, VatCodeDef>; creditNote?: boolean }): string {
   if (!isIsoDate(input.invoiceDate)) throw new Error(`Not a date: ${input.invoiceDate}`);

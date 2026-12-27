@@ -4,7 +4,7 @@ import { bankBookingWarnings } from '../bank-booking';
 const warn = (differenceCents: number, purchase: boolean, received = false) =>
   bankBookingWarnings({ type: 'match', vatCode: null, codes: new Map(), writtenOff: { differenceCents, purchase, received }, country: 'BE' });
 
-describe('payment difference in a Belgian administration (BE47)', () => {
+describe('payment difference in a Belgian administration (BE48)', () => {
   it.each([
     ['sales invoice paid less', -100, false, ['sales_underpaid']],
     ['purchase paid less', 100, true, ['purchase_underpaid']],

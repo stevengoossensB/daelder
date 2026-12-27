@@ -2,7 +2,7 @@ import { type BankBookingWarning } from '../bank-booking';
 import { type Cents } from '../money';
 
 /**
- * A payment difference in a Belgian administration (docs/beslissingen-belgie.md BE47). Daelder books it without VAT, as in
+ * A payment difference in a Belgian administration (docs/beslissingen-belgie.md BE48). Daelder books it without VAT, as in
  * the Netherlands. The Dutch texts name terms and exceptions of Dutch law, so these say less: what to look at, and that a
  * credit note changes the VAT.
  */

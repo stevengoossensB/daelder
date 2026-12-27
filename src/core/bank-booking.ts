@@ -153,7 +153,7 @@ export function bankBookingWarnings(input: {
   codes: ReadonlyMap<string, VatCodeDef>;
   /** For a match: the written-off difference (bank direction), whether the items are purchases, and whether money came in. */
   writtenOff?: { differenceCents: Cents; purchase: boolean; received?: boolean };
-  /** Belgium has its own texts about a difference (BE47). */
+  /** Belgium has its own texts about a difference (BE48). */
   country?: BookkeepingCountry;
 }): BankBookingWarning[] {
   // B27: a payment difference is booked without VAT. When the VAT does change, the user corrects it (B158).

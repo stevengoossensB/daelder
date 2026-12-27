@@ -1319,10 +1319,10 @@ in de tabel van fase 12 horen daarbij. De auditfile-export (fase 13) en de vof e
 Nederlandse administratie. De Belgische migratie `0013` laat de rechtsvormen van beide landen toe. Aangepast aan tests van Daelder
 zelf: de twee tests met alle rollen slaan de Belgische acties over, want die hebben hun eigen test.
 
-**Samengevoegd met 0.5.0 (27-12-2026, BE47 en OE25).** De stichting en vereniging (fase 15) zijn er alleen voor een Nederlandse
+**Samengevoegd met 0.5.0 (27-12-2026, BE48 en OE26).** De stichting en vereniging (fase 15) zijn er alleen voor een Nederlandse
 administratie; de Belgische migratie `0014` laat de rechtsvormen van beide landen toe. Nieuwe Nederlandse teksten over
 betalingsverschillen, suppletie en de uiterste datum gelden niet voor België. De datum van diensten van buiten de EU is in België
-niet veranderd (OE25).
+niet veranderd (OE26).
 
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
