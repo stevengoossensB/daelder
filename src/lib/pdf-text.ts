@@ -1,4 +1,5 @@
 import { getDocumentProxy } from 'unpdf';
+import { type PageWord } from '@/core/document-layout';
 
 const MAX_PAGES = 50;
 
@@ -33,6 +34,34 @@ export async function pdfTexts(bytes: Uint8Array): Promise<string[]> {
       await pdf.loadingTask.destroy();
     }
     return [byPosition.join('\n'), inOrder];
+  } catch {
+    return [];
+  }
+}
+
+/** The words of a PDF with their place, per page. Without a text layer, or when it cannot be read, there are none. */
+export async function pdfWords(bytes: Uint8Array): Promise<PageWord[][]> {
+  try {
+    const pdf = await getDocumentProxy(new Uint8Array(bytes));
+    const pages: PageWord[][] = [];
+    try {
+      for (let n = 1; n <= Math.min(pdf.numPages, MAX_PAGES); n++) {
+        const page = await pdf.getPage(n);
+        const { height } = page.getViewport({ scale: 1 });
+        const { items } = await page.getTextContent();
+        pages.push(
+          items.flatMap((i) => {
+            if (!('str' in i) || i.str.trim() === '') return [];
+            const [x, y] = [i.transform[4] as number, i.transform[5] as number];
+            const size = i.height || Math.abs(i.transform[3] as number) || 10;
+            return [{ text: i.str, x0: x, x1: x + i.width, y: height - y - size / 2, height: size }];
+          }),
+        );
+      }
+    } finally {
+      await pdf.loadingTask.destroy();
+    }
+    return pages;
   } catch {
     return [];
   }

@@ -177,10 +177,17 @@ export function mockExtractor(answer: unknown = MOCK_ANSWER): Extractor {
 }
 
 let override: Extractor | null = null;
+let overrideAfterLocal = false;
 
-/** Tests replace the extractor; null restores the default. */
-export function setExtractor(e: Extractor | null): void {
+/** Tests replace the extractor; null restores the default. With `afterLocal` the document is first read without AI, as in the app. */
+export function setExtractor(e: Extractor | null, options: { afterLocal?: boolean } = {}): void {
   override = e;
+  overrideAfterLocal = options.afterLocal ?? false;
+}
+
+/** Documents are read on this computer first (BE47); a fixed answer for tests replaces that too. */
+export function localReadingFirst(): boolean {
+  return override ? overrideAfterLocal : process.env.EXTRACTION_MOCK !== '1';
 }
 
 /** `buyer` describes whose books these are, from the profile of the legal form; `country` decides the schema. */

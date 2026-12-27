@@ -1288,6 +1288,10 @@ is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belg
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).
 
+**Inkoop lezen zonder AI (26-12-2026, BE47).** `src/core/document-reader.ts` leest een factuur of bon uit woorden met hun plaats,
+`src/lib/ocr.ts` haalt die met Tesseract en Poppler uit een scan of foto. AI wordt alleen nog gevraagd als er een sleutel is en
+de eigen lezing iets mist. Er is geen migratie: vraagt de app AI, dan krijgt dat antwoord een eigen rij in `extractions`.
+
 **Samengevoegd met fase 12 tot 14 (26-12-2026, BE45 en BE46).** De Belgische onderdelen kennen nu de rollen: elke actie heeft een
 regel in `src/services/belgium/permissions.ts`, een naam in "Wie deed wat" en een test per rol, ook via MCP. De twee rijen voor België
 in de tabel van fase 12 horen daarbij. De auditfile-export (fase 13) en de vof en maatschap (fase 14) zijn er alleen voor een
