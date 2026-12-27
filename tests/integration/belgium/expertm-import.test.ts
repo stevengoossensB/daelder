@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { updateAdministration } from '../../../src/services/administration';
 import { listBankAccounts } from '../../../src/services/bank';
 import { type ExpertmPreview, compareExpertmBalance, confirmExpertmImport, expertmProgress, getExpertmHistory, previewExpertmImport, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
+import { getPayroll } from '../../../src/services/belgium/payroll';
 import { importSalesInvoices, previewSalesImport } from '../../../src/services/belgium/sales-import';
+import { getAnnualAccounts } from '../../../src/services/belgium/annual-accounts';
 import { closeFiscalYear } from '../../../src/services/closing';
 import { createContact, listContacts } from '../../../src/services/contacts';
 import { type Ctx, ServiceError } from '../../../src/services/context';
@@ -15,10 +17,11 @@ import { createLedgerAccount } from '../../../src/services/ledger-accounts';
 import { createManualEntryDraft, postManualEntry } from '../../../src/services/manual-entries';
 import { uploadLedgerFile } from '../../../src/services/ledger-import';
 import { getBalanceSheet, getProfitAndLoss, getTrialBalance, listOpenItems } from '../../../src/services/reports';
+import { setInvoiceNumbering } from '../../../src/services/sales-invoices';
 import { TOOL_MANIFEST } from '../../../src/mcp/tool-manifest';
 import { completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
 import { accountId, asOwner, createTenant, inAppTransaction } from '../../helpers/db';
-import { exampleDossier } from '../../helpers/expertm';
+import { bookingLine, exampleDossier } from '../../helpers/expertm';
 
 // BE57 to BE59: financial years from Expert/M, with an invented dossier (tests/helpers/expertm.ts).
 
@@ -142,8 +145,18 @@ describe('all closed years of a company', () => {
     expect(seen).toBeUndefined();
   });
 
+  it('has the same result in the annual accounts', async () => {
+    const rubric = (a: Awaited<ReturnType<typeof getAnnualAccounts>>, code: string) => a.rubrics.filter((r) => r.code === code).map((r) => [r.currentCents, r.priorCents]);
+    const a = await getAnnualAccounts(T.ctx, { year: 2024 });
+    expect([rubric(a, '9905'), rubric(a, '14P'), rubric(a, '14')]).toEqual([[[150000, 150000]], [[120000, -30000]], [[270000, 120000]]]);
+    expect(a.missing.join(' ')).not.toContain('overgedragen winst');
+    expect(rubric(await getAnnualAccounts(T.ctx, { year: 2025 }), '9905')).toEqual([[0, 150000]]);
+  });
+
   it('lets the user close the years afterwards, oldest first', async () => {
-    for (const year of [2022, 2023, 2024]) await closeFiscalYear(T.ctx, { year });
+    const closed = [];
+    for (const year of [2022, 2023, 2024]) closed.push((await closeFiscalYear(T.ctx, { year })).resultCents);
+    expect(closed).toEqual([-30000, 150000, 150000]);
     // Nothing moves at the end: Expert/M had already brought every result to equity.
     expect(await balances(T.administrationId, '2024-12-31')).toEqual({ '100000': -1000000, '140000': -270000, '400000': 250900, '411000': 14700, '440000': -48400, '451000': -71400, '550000': 1124200 });
     expect((await getProfitAndLoss(T.ctx, { year: 2024 })).resultCents).toBe(150000);
@@ -183,6 +196,28 @@ describe('other dossiers', () => {
     await postManualEntry(T.ctx, { id: (await createManualEntryDraft(T.ctx, { date: '2023-06-01', description: 'Eigen boeking', lines })).id });
     expect((await previewExpertmImport(T.ctx, { documentId })).blockers.join(' ')).toContain('Er staan al boekingen op of voor 31-12-2024');
     expect((await asOwner('select 1 from ledger_imports where administration_id = $1', [T.administrationId])).rowCount).toBe(0);
+  });
+
+  it('shows the wages of an imported year in the payroll comparison', async () => {
+    const T = await createBelgianTenant('Expert/M lonen', 'owner', { legalForm: 'company' });
+    const d = exampleDossier();
+    d.add(...['453000', '455000', '620000'].map((a) => ({ t: 'account', code: a, name: a })));
+    d.entry('M12', 2, 3, '2024-03-31', 'D', [bookingLine('620000', 100000), bookingLine('453000', -30000), bookingLine('455000', -70000)]);
+    d.entry('B9', 2, 4, '2024-04-02', 'K', [bookingLine('455000', 70000), bookingLine('550000', -70000)]);
+    await importAll(T.ctx, await upload(T.ctx, d.text()));
+    const { rows } = await getPayroll(T.ctx, { year: 2024 });
+    expect(rows.filter((r) => ['620000', '453000', '455000'].includes(r.key)).map((r) => [r.key, r.bookedCents, r.openingCents])).toEqual([['620000', 100000, 0], ['453000', 0, 0], ['455000', 70000, 0]]);
+  });
+
+  it('refuses numbers that the app itself would still give', async () => {
+    const T = await createBelgianTenant('Expert/M nummers', 'owner', { legalForm: 'company' });
+    await setInvoiceNumbering(T.ctx, { format: '{nnnn}', nextValue: 1 });
+    const d = exampleDossier();
+    for (const r of d.rows) if (r.t === 'doc' && r.id === 'S3') r.nr = '0017';
+    const documentId = await upload(T.ctx, d.text());
+    expect((await previewExpertmImport(T.ctx, { documentId })).blockers).toEqual([expect.stringContaining('op 18 of hoger')]);
+    await setInvoiceNumbering(T.ctx, { format: '{nnnn}', nextValue: 18 });
+    expect((await previewExpertmImport(T.ctx, { documentId })).blockers).toEqual([]);
   });
 
   it('refuses a mapping that breaks the books, and stores nothing of it', async () => {
@@ -267,6 +302,7 @@ describe('together with sales invoices from files (BE55)', () => {
     const preview = await previewExpertmImport(T.ctx, { documentId: await upload(T.ctx) });
     expect(preview.blockers).toHaveLength(1);
     expect(preview.blockers[0]).toContain('zoals 2023-01');
+    expect(preview.warnings.join(' ')).toContain('De memoriaalboeking "Beginbalans" van 01-01-2025');
   });
 });
 

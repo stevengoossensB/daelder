@@ -17,13 +17,14 @@ import {
   vatHistory,
 } from '@/core/belgium/expertm';
 import { isValidEnterpriseNumber, isValidVatId, normalizeEnterpriseNumber } from '@/core/belgium/identifiers';
+import { seriesValue } from '@/core/belgium/sales-import';
 import { closesAtYearEnd } from '@/core/legal-form-profiles';
-import { addDays, formatDateNl } from '@/core/sales-invoice';
+import { addDays, formatDateNl, invoiceSeriesKey } from '@/core/sales-invoice';
 import { type AccountType } from '@/core/seed-data';
 import { today } from '@/core/today';
 import { isValidIban } from '@/core/xaf';
 import { insertJournalEntry } from '@/db/journal-store';
-import { administrations, bankAccounts, contacts, documents, filedAccounts, journalEntries, ledgerAccounts, ledgerImports, purchaseDocuments, salesInvoices } from '@/db/schema/public';
+import { administrations, bankAccounts, contacts, documents, filedAccounts, journalEntries, ledgerAccounts, ledgerImports, numberSequences, purchaseDocuments, salesInvoices } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { type ConversionError, ExchangeError, MAX_BACKUP_BYTES, MAX_RECORD_BYTES, conversion, converterRuns, forget, handOver, isSqlServerBackup } from '@/lib/expertm-exchange';
 import { getStorage } from '@/lib/storage';
@@ -290,6 +291,12 @@ async function blockersFor(tx: Tx, ctx: Ctx, d: ExpertmDossier, p: ExpertmPlan):
     .where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.importTreatment, 'open'), lte(salesInvoices.invoiceDate, p.periodEnd)))
     .limit(1);
   if (open) add(`Bij Verkoop zijn al openstaande facturen uit een eerder programma ingelezen, zoals ${open.number}. Met deze import zouden ze dubbel tellen. Lees in een nieuwe administratie eerst Expert/M in en daarna die facturen.`);
+  // An open invoice keeps its number, and the app itself must not give that one again (as in BE55). Only without a year in it.
+  if (adm && invoiceSeriesKey(adm.invoiceNumberFormat, p.periodEnd) === 'all') {
+    const highest = Math.max(0, ...p.openItems.filter((i) => i.side === 'debtors').map((i) => seriesValue(adm.invoiceNumberFormat, i.date, i.number) ?? 0));
+    const [seq] = await tx.select({ next: numberSequences.nextValue }).from(numberSequences).where(and(eq(numberSequences.administrationId, ctx.administrationId), eq(numberSequences.kind, 'sales_invoice'), eq(numberSequences.seriesKey, 'all')));
+    if ((seq?.next ?? 1) <= highest) add(`Openstaande facturen in dit dossier gebruiken nummers die Daelder zelf nog zou geven. Zet bij Instellingen het volgende factuurnummer eerst op ${highest + 1} of hoger, of kies een ander nummerformaat.`);
+  }
   // Its opening balance says the same as the balance at the end of this import.
   const opening = await tx.execute(sql`
     select 1 from filed_accounts f
@@ -311,6 +318,15 @@ async function warningsFor(tx: Tx, ctx: Ctx, d: ExpertmDossier, p: ExpertmPlan, 
   for (const code of p.accounts.filter((a) => a.code.startsWith('0')).map((a) => a.code)) out.push(`Rekening ${code} is een rekening buiten balans (klasse 0). Ze komt als actief op de balans; de tegenrekening houdt haar in evenwicht.`);
   const [draft] = await tx.select({ id: filedAccounts.id }).from(filedAccounts).where(and(eq(filedAccounts.administrationId, ctx.administrationId), sql`${filedAccounts.openingEntryId} is not null`)).limit(1);
   if (draft) out.push('Er staat een concept voor een beginbalans uit een neergelegde jaarrekening klaar bij Memoriaal. Maak dat na de import niet definitief.');
+  const start = await tx.execute<{ description: string; date: string }>(sql`
+    select m.description, e.date::text from journal_entries e
+      join manual_entries m on m.administration_id = e.administration_id and m.id = e.manual_entry_id
+     where e.administration_id = ${ctx.administrationId} and e.date > ${p.periodEnd}::date and e.reverses_entry_id is null
+       and not exists (select 1 from journal_entries r where r.administration_id = e.administration_id and r.reverses_entry_id = e.id)
+       and exists (select 1 from journal_lines l join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
+                    where l.administration_id = e.administration_id and l.entry_id = e.id and (a.code ~ '^1[0-4]' or a.code in ('400900', '440900')))
+     order by e.date, e.entry_no limit 3`);
+  for (const e of start.rows) out.push(`De memoriaalboeking "${e.description}" van ${nl(e.date)} raakt het eigen vermogen of de openstaande posten. Is dat een beginbalans, boek ze dan eerst tegen: met deze import zou ze dubbel tellen.`);
   const skipped = new Map(d.skipped.map((s) => [s.what, s.count]));
   if (skipped.has('assets')) out.push(`De ${skipped.get('assets')} vaste activa uit het afschrijvingsregister komen niet mee, hun boekingen wel. Voeg wat je nog afschrijft toe bij Vaste activa.`);
   if (skipped.has('analytical')) out.push('Analytische boekingen (kostenplaatsen) komen niet mee.');

@@ -29,12 +29,12 @@ CREATE TABLE tdbtw (tdbtw_prime int, tdbtw_datum datetime, tdbtw_definitief bit,
 INSERT tddossier VALUES ('26.0.0', 'EUR');
 INSERT tdjaar VALUES (1, '2024-01-01', '2024-12-31', '2024', 1, 0, 1);
 INSERT tdboekper VALUES (1, 1, '2024-01-01', '2024-03-31'), (1, 2, '2024-04-01', '2024-06-30');
-INSERT tdalgrek VALUES (100000, 'Kapitaal', ''), (400000, 'Klanten', ''), (411000, 'Btw', ''), (440000, 'Leveranciers', ''), (451000, 'Btw', ''), (550000, 'Bank', ''), (612000, 'Kantoor', ''), (700000, 'Omzet', ''), (999999, 'Niet gebruikt', '');
+INSERT tdalgrek VALUES (10000, 'Waarborg', ''), (100000, 'Kapitaal', ''), (400000, 'Klanten', ''), (411000, 'Btw', ''), (440000, 'Leveranciers', ''), (451000, 'Btw', ''), (550000, 'Bank', ''), (612000, 'Kantoor', ''), (700000, 'Omzet', ''), (999999, 'Niet gebruikt', '');
 INSERT tdklant VALUES (1, N'Crèmerie Voorbeeld', 'Kerkstraat', '1', '2', '9000', 'Gent', 'BE', 'BE', '0403.170.701', 'info@voorbeeld.example', '', '0470');
 INSERT tdlev VALUES (1, 'Kantoorhuis', 'Markt', '3', '', '3000', 'Leuven', 'BE', 'BE', '', '', '', '');
 INSERT tddagbaan VALUES (1, 'Aankoop'); INSERT tddagbver VALUES (1, 'Verkoop'); INSERT tddagbfin VALUES (550000, 'Bank', 'BE68 5390 0754 7034', 'EUR'); INSERT tddagbdiv VALUES (1, 'Opening', 1), (2, 'Diversen', 0);
 INSERT tddivers VALUES (1, 1, 0, '2024-01-01', 1, 1);
-INSERT tddivdet VALUES (1, 1, 550000, 1000, 0, 1000, 0, '', NULL, NULL, NULL, NULL, 'EUR'), (2, 1, 100000, 0, 1000, 0, 1000, '', NULL, NULL, NULL, NULL, 'EUR');
+INSERT tddivdet VALUES (1, 1, 550000, 1000, 0, 1000, 0, '', NULL, NULL, NULL, NULL, 'EUR'), (2, 1, 100000, 0, 1010, 0, 1010, '', NULL, NULL, NULL, NULL, 'EUR'), (3, 1, 10000, 10, 0, 10, 0, '', NULL, NULL, NULL, NULL, 'EUR');
 INSERT tdverkoop VALUES (1, 1, 1, '2024-02-01', 1, 2024001, '2024-01', 'EUR', 1, 121, 21);
 INSERT tdverdet VALUES (1, 1, 400000, 121, 0, 121, 0, '', ''), (2, 1, 700000, 0, 100, 0, 100, '', 'IJs "vanille"'), (3, 1, 451000, 0, 21, 0, 21, '', '');
 INSERT tddockla VALUES (1, 1, 400000, 1, NULL, NULL, 2024001, '2024-01', '2024-02-01', '2024-03-02', 121, 0);

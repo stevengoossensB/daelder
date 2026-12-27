@@ -61,7 +61,7 @@ test('converts a backup, says what is wrong with others, and needs the licence t
     const plan = planExpertm(dossier, 1, 1);
     expect(plan.problems).toEqual([]);
     expect(plan.openItems.map((i) => [i.number, i.totalCents, i.vatCents, i.openCents])).toEqual([['2024-01', 12100, 2100, 6100], ['KH-1', 6050, 1050, 6050]]);
-    expect(Object.fromEntries(plan.accounts.map((a) => [a.code, a.closingCents]))).toEqual({ '100000': -100000, '400000': 6100, '411000': 1050, '440000': -6050, '451000': -2100, '550000': 106000, '612000': 5000, '700000': -10000 });
+    expect(Object.fromEntries(plan.accounts.map((a) => [a.code, a.closingCents]))).toEqual({ '010000': 1000, '100000': -101000, '400000': 6100, '411000': 1050, '440000': -6050, '451000': -2100, '550000': 106000, '612000': 5000, '700000': -10000 });
     expect(plan.relations.find((r) => r.id === 'C1')).toMatchObject({ name: 'Crèmerie Voorbeeld', street: 'Kerkstraat 1 bus 2' });
     expect(plan.entries.flatMap((e) => e.lines).map((l) => l.text).filter(Boolean).sort()).toEqual(['(USD -65,25)', 'IJs "vanille"', 'Papier']);
 

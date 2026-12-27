@@ -74,6 +74,8 @@ IF EXISTS (SELECT 1 FROM #l WHERE a IS NULL OR deb IS NULL OR cre IS NULL) THROW
 IF EXISTS (SELECT 1 FROM #l WHERE deb <> ROUND(deb, 2) OR cre <> ROUND(cre, 2)) THROW 50005, N'CENTS', 1;
 
 -- ===== The records =====
+-- Expert/M keeps the account as a number, so class 0 (010000) lost its zero. All accounts of a dossier are equally long.
+DECLARE @len int = (SELECT MAX(LEN(CAST(tdalgrek_prime AS varchar(20)))) FROM dbo.tdalgrek);
 DECLARE @vat varchar(50), @company nvarchar(200);
 SELECT TOP 1 @vat = tdbtw_btwnr, @company = tdbtw_naam FROM dbo.tdbtw WHERE tdbtw_btwnr <> '' ORDER BY tdbtw_prime DESC;
 SELECT (SELECT 'header' t, 'daelder-expertm' format, 1 version, CAST(tddossier_expversion AS varchar(30)) program, tdmunt_prime currency, @company company, @vat vat FROM dbo.tddossier FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
@@ -82,12 +84,12 @@ SELECT (SELECT 'year' t, y.tdjaar_prime id, y.tdjaar_alfa label, CONVERT(char(10
   FROM dbo.tdjaar y ORDER BY y.tdjaar_vandat;
 SELECT (SELECT 'period' t, p.tdjaar_prime y, p.tdboekper_boekper nr, CONVERT(char(10), p.tdboekper_vandat, 23) [from], CONVERT(char(10), p.tdboekper_totdat, 23) [to] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
   FROM dbo.tdboekper p WHERE p.tdjaar_prime IS NOT NULL AND p.tdboekper_vandat IS NOT NULL AND p.tdboekper_totdat IS NOT NULL ORDER BY p.tdjaar_prime, p.tdboekper_boekper;
-SELECT (SELECT 'account' t, CAST(a.tdalgrek_prime AS varchar(20)) code, COALESCE(NULLIF(LTRIM(a.tdalgrek_oms1), ''), NULLIF(LTRIM(a.tdalgrek_oms2), ''), CAST(a.tdalgrek_prime AS varchar(20))) name FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+SELECT (SELECT 'account' t, RIGHT(REPLICATE('0', @len) + CAST(a.tdalgrek_prime AS varchar(20)), @len) code, COALESCE(NULLIF(LTRIM(a.tdalgrek_oms1), ''), NULLIF(LTRIM(a.tdalgrek_oms2), ''), CAST(a.tdalgrek_prime AS varchar(20))) name FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
   FROM dbo.tdalgrek a WHERE a.tdalgrek_prime IN (SELECT a FROM #l) ORDER BY a.tdalgrek_prime;
 SELECT (SELECT 'journal' t, j.id, j.name, j.kind, j.iban, j.account, j.currency FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) FROM (
   SELECT CONCAT('P', tddagbaan_prime) id, tddagbaan_alfa name, 'purchase' kind, NULL iban, NULL account, NULL currency FROM dbo.tddagbaan
   UNION ALL SELECT CONCAT('S', tddagbver_prime), tddagbver_alfa, 'sales', NULL, NULL, NULL FROM dbo.tddagbver
-  UNION ALL SELECT CONCAT('B', tddagbfin_prime), tddagbfin_alfa, 'bank', NULLIF(tddagbfin_banknr, ''), CAST(tddagbfin_prime AS varchar(20)), tdmunt_prime FROM dbo.tddagbfin
+  UNION ALL SELECT CONCAT('B', tddagbfin_prime), tddagbfin_alfa, 'bank', NULLIF(tddagbfin_banknr, ''), RIGHT(REPLICATE('0', @len) + CAST(tddagbfin_prime AS varchar(20)), @len), tdmunt_prime FROM dbo.tddagbfin
   UNION ALL SELECT CONCAT('M', tddagbdiv_prime), tddagbdiv_alfa, CASE tddagbdiv_type WHEN 1 THEN 'opening' WHEN 2 THEN 'closing' ELSE 'general' END, NULL, NULL, NULL FROM dbo.tddagbdiv) j;
 SELECT (SELECT 'relation' t, CONCAT('C', k.tdklant_prime) id, k.tdklant_naam name, LTRIM(RTRIM(CONCAT(k.tdklant_straat, ' ', k.tdklant_huisnr, CASE WHEN k.tdklant_busnr <> '' THEN ' bus ' + k.tdklant_busnr END))) street, k.tdklant_postnr postal, k.tdklant_woonplaats city, k.tdland_prime country, k.tdland_prime_btwnr vatCountry, k.tdklant_btwnr vat, k.tdklant_email email, COALESCE(NULLIF(k.tdklant_telnr, ''), k.tdklant_gsmnr) phone FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
   FROM dbo.tdklant k ORDER BY k.tdklant_prime;
@@ -103,7 +105,7 @@ SELECT (SELECT 'doc' t, CONCAT('P', o.tddoclev_prime) id, CONCAT('S', o.tdlev_pr
                CAST(ROUND((o.tddoclev_bedragbasd - o.tddoclev_bedragbasc + ISNULL((SELECT SUM(b.tdbetlev_bedragbasd - b.tdbetlev_bedragbasc) FROM dbo.tdbetlev b WHERE b.tddoclev_prime = o.tddoclev_prime), 0)) * 100, 0) AS bigint) [open] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
   FROM dbo.tddoclev o LEFT JOIN dbo.tdaankoop v ON v.tdaankoop_prime = o.tdaankoop_prime ORDER BY o.tddoclev_prime;
 SELECT (SELECT 'entry' t, e.id, e.y, e.p, CONVERT(char(10), e.dt, 23) date, e.j, CAST(e.nr AS varchar(20)) nr, e.ref FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) FROM #e e ORDER BY e.ord;
-SELECT (SELECT 'line' t, l.e, CAST(l.a AS varchar(20)) a, CAST((l.deb - l.cre) * 100 AS bigint) c, l.doc d, l.rel r, NULLIF(LTRIM(l.txt), '') x,
+SELECT (SELECT 'line' t, l.e, RIGHT(REPLICATE('0', @len) + CAST(l.a AS varchar(20)), @len) a, CAST((l.deb - l.cre) * 100 AS bigint) c, l.doc d, l.rel r, NULLIF(LTRIM(l.txt), '') x,
                CASE WHEN l.cur <> h.cur THEN l.cur END cu, CASE WHEN l.cur <> h.cur THEN CAST(ROUND(l.curamt * 100, 0) AS bigint) END cc FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
   FROM #l l JOIN #e e ON e.id = l.e CROSS JOIN (SELECT tdmunt_prime cur FROM dbo.tddossier) h WHERE l.deb <> l.cre ORDER BY e.ord, l.n;
 SELECT (SELECT 'vat' t, b.tdbtw_prime period, CONVERT(char(10), b.tdbtw_datum, 23) date, CAST(CASE WHEN b.tdbtw_definitief = 1 THEN 1 ELSE 0 END AS bit) final, CAST(ROUND(ISNULL(b.tdbtw_vak71, 0) * 100, 0) AS bigint) due, CAST(ROUND(ISNULL(b.tdbtw_vak72, 0) * 100, 0) AS bigint) refund FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)

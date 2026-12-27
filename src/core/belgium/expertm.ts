@@ -297,7 +297,9 @@ const isOpening = (d: ExpertmDossier, e: ExpertmEntry) => d.journals.get(e.journ
 
 /** The VAT returns up to a day, newest first. Expert/M numbers them 202403: the third quarter, or the third month for who files every month. */
 export function vatHistory(d: ExpertmDossier, until: string): (ExpertmVatReturn & { label: string })[] {
-  const monthly = new Set(d.vatReturns.filter((v) => Number(v.period.slice(4)) > 4).map((v) => v.period.slice(0, 4)));
+  // A second return that was made in March cannot be the second quarter.
+  const isMonth = (year: string, n: number, date: string | null) => n > 4 || (date !== null && date < `${year}-${String(n * 3).padStart(2, '0')}-01`);
+  const monthly = new Set(d.vatReturns.filter((v) => isMonth(v.period.slice(0, 4), Number(v.period.slice(4)), v.date)).map((v) => v.period.slice(0, 4)));
   return d.vatReturns
     .map((v) => {
       const [year, n] = [v.period.slice(0, 4), Number(v.period.slice(4))];
@@ -452,6 +454,8 @@ export function planExpertm(d: ExpertmDossier, first: number, last: number): Exp
   const orderOf = new Map(d.years.map((y, i) => [y.id, i]));
   const openings = new Map<number, Map<string, Cents>>();
   const booked = new Map<number, ExpertmEntry[]>(d.years.map((y) => [y.id, []]));
+  // The very first opening is where documents of an earlier program come in; later ones repeat what is there.
+  const firstOpening: ExpertmEntry[] = [];
   for (const e of d.entries) {
     if (!isOpening(d, e)) {
       booked.get(e.year)!.push(e);
@@ -460,6 +464,7 @@ export function planExpertm(d: ExpertmDossier, first: number, last: number): Exp
     const m = openings.get(e.year) ?? new Map<string, Cents>();
     for (const l of e.lines) add(m, l.account, l.cents);
     openings.set(e.year, m);
+    if (orderOf.get(e.year) === 0) firstOpening.push(e);
   }
 
   // What is left of each document, at the start and at the end of the chosen years.
@@ -468,8 +473,8 @@ export function planExpertm(d: ExpertmDossier, first: number, last: number): Exp
   const everything = new Map<string, Cents>();
   const documentAccounts = new Map<string, 'debtors' | 'creditors'>();
   const mixed = new Set<string>();
-  for (const e of [...booked.values()].flat()) {
-    const at = orderOf.get(e.year)!;
+  for (const e of [...firstOpening, ...[...booked.values()].flat()]) {
+    const at = firstOpening.includes(e) ? -1 : orderOf.get(e.year)!;
     for (const l of e.lines) {
       if (!l.document) continue;
       add(everything, l.document, l.cents);
@@ -618,7 +623,6 @@ function splitOpening(opening: Map<string, Cents>, openStart: Map<string, Map<st
   for (const [document, accounts] of openStart) {
     const doc = d.documents.get(document)!;
     for (const [account, cents] of accounts) {
-      if (!opening.has(account)) continue;
       add(rest, account, -cents);
       if (items.has(document)) own.push({ account, cents, document, relation: doc.relation, text: doc.reference ?? doc.number });
       else {
@@ -629,7 +633,8 @@ function splitOpening(opening: Map<string, Cents>, openStart: Map<string, Map<st
     }
   }
   const lines: PlannedLine[] = [];
-  for (const account of [...opening.keys()].sort()) {
+  // Also an account that is at zero: an open invoice and a payment on account can cancel out.
+  for (const account of [...new Set([...opening.keys(), ...[...openStart.values()].flatMap((m) => [...m.keys()])])].sort()) {
     lines.push(...own.filter((l) => l.account === account));
     for (const [relation, cents] of perRelation.get(account) ?? []) lines.push({ account, cents, document: null, relation: relation || null, text: null });
     const left = rest.get(account);
@@ -667,9 +672,10 @@ export function suggestExpertmAccounts(accounts: readonly PlannedAccount[], char
     else if (same.type === a.type && !same.archived && !OWN_MEANING.has(same.systemRole ?? '') && !same.systemRole?.match(/^(debtors|creditors)$/) && (same.iban === null || same.iban === a.iban)) out.set(a.code, { kind: 'existing', code: same.code });
     else {
       let n = Number(a.code) + 1;
-      while (taken.has(String(n))) n++;
-      taken.add(String(n));
-      out.set(a.code, { kind: 'new', code: String(n), name: a.name.slice(0, 200), type: a.type });
+      const free = () => String(n).padStart(a.code.length, '0');
+      while (taken.has(free())) n++;
+      taken.add(free());
+      out.set(a.code, { kind: 'new', code: free(), name: a.name.slice(0, 200), type: a.type });
     }
   }
   return out;

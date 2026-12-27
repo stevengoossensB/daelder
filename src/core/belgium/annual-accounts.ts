@@ -187,7 +187,10 @@ export interface AppropriationFacts {
 export function appropriationRubrics(f: AppropriationFacts): Rubrics {
   const r: Rubrics = { '691': 0, '6920': 0, '6921': 0, '694/7': 0, '791/2': 0, '794': 0 };
   const add = (code: string, amount: Cents) => (r[code] = (r[code] ?? 0) + amount);
+  // An entry that names the destination on 69 or 79 is counted there; 693 and 793 only carry the rest to 14.
+  const named = new Set(f.movements.filter((l) => starts(l.code, APPROPRIATION_ACCOUNTS) && !starts(l.code, ['693', '793'])).map((l) => l.entryId));
   for (const l of f.movements) {
+    if (named.has(l.entryId)) continue;
     if (l.code.startsWith(CARRIED) || starts(l.code, ['6', '7'])) continue;
     const out = -l.amountCents; // credit on the other side: 14 gave it away
     if (starts(l.code, ['10', '11', '12', '13'])) add(out < 0 ? '791/2' : l.code.startsWith('130') ? '6920' : starts(l.code, ['10', '11']) ? '691' : '6921', Math.abs(out));

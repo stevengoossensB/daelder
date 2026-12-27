@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DossierBuilder, bookingLine as l, exampleDossier } from '../../../tests/helpers/expertm';
-import { type ExpertmPlan, accountTypeOf, compareTrialBalance, expertmYears, parseExpertm, parseTrialBalance, planExpertm, suggestExpertmAccounts, suggestedYears } from './expertm';
+import { type ExpertmPlan, accountTypeOf, compareTrialBalance, expertmYears, parseExpertm, parseTrialBalance, planExpertm, suggestExpertmAccounts, suggestedYears, vatHistory } from './expertm';
 
 const example = (o?: Parameters<typeof exampleDossier>[0]) => parseExpertm(exampleDossier(o).text());
 const account = (p: ExpertmPlan, code: string) => p.accounts.find((a) => a.code === code)!;
@@ -130,6 +130,48 @@ describe('planExpertm', () => {
     for (const r of none.rows) if (r.t === 'entry' && r.id === 'M10') r.j = 'D';
     for (const r of none.rows) if (r.t === 'year') r.opening = null;
     expect(planExpertm(parseExpertm(none.text()), 2, 2).problems[0]).toContain('geen beginbalans');
+  });
+
+  it('keeps an open invoice of the opening balance when the account of the customers is at zero', () => {
+    const d = new DossierBuilder().year(1, '2023-01-01', '2023-12-31', true).year(2, '2024-01-01', '2024-12-31', true, 'M2');
+    d.add(...['400000', '550000', '700000', '140000', '693000'].map((code) => ({ t: 'account', code, name: code })));
+    d.add({ t: 'journal', id: 'V', name: 'V', kind: 'sales' }, { t: 'journal', id: 'K', name: 'K', kind: 'bank' }, { t: 'journal', id: 'D', name: 'D', kind: 'general' }, { t: 'journal', id: 'O', name: 'O', kind: 'opening' }, { t: 'relation', id: 'C1', name: 'Klant' });
+    d.add({ t: 'doc', id: 'S1', rel: 'C1', nr: '1', date: '2023-05-01', total: 100000, vat: 0, open: 60000 }, { t: 'doc', id: 'S2', rel: 'C1', nr: '2', date: '2023-06-01', total: -100000, vat: 0, open: -100000 });
+    d.entry('S1', 1, 5, '2023-05-01', 'V', [l('400000', 100000, { d: 'S1' }), l('700000', -100000)]);
+    d.entry('B1', 1, 6, '2023-06-01', 'K', [l('550000', 100000), l('400000', -100000, { d: 'S2' })]);
+    d.entry('M1', 1, 12, '2023-12-31', 'D', [l('693000', 100000), l('140000', -100000)]);
+    d.entry('M2', 2, 0, '2024-01-01', 'O', [l('550000', 100000), l('140000', -100000)]);
+    d.entry('B2', 2, 2, '2024-02-01', 'K', [l('550000', 40000), l('400000', -40000, { d: 'S1' })]);
+    const p = planExpertm(parseExpertm(d.text()), 2, 2);
+    expect(p.problems).toEqual([]);
+    expect(p.openItems.map((i) => [i.number, i.openCents])).toEqual([['1', 60000]]);
+    expect(p.opening!.lines.filter((x) => x.account === '400000').map((x) => [x.document, x.relation, x.cents])).toEqual([['S1', 'C1', 100000], [null, 'C1', -100000]]);
+    expect(perAccount(p)).toEqual({ '400000': -40000, '550000': 140000, '140000': -100000 });
+  });
+
+  it('knows an open invoice with which the dossier itself started', () => {
+    const dossier = (paid: boolean) => {
+      const d = new DossierBuilder().year(1, '2023-01-01', '2023-12-31', true, 'M1').year(2, '2024-01-01', '2024-12-31', true, 'M2');
+      d.add(...['400000', '550000', '100000'].map((code) => ({ t: 'account', code, name: code })));
+      d.add({ t: 'journal', id: 'K', name: 'K', kind: 'bank' }, { t: 'journal', id: 'O', name: 'O', kind: 'opening' }, { t: 'relation', id: 'C1', name: 'Klant' }, { t: 'doc', id: 'S1', rel: 'C1', nr: '7', date: '2022-12-01', total: 100000, vat: 0, open: paid ? 60000 : 100000 });
+      d.entry('M1', 1, 0, '2023-01-01', 'O', [l('400000', 100000, { d: 'S1' }), l('100000', -100000)]);
+      if (paid) d.entry('B1', 1, 2, '2023-02-01', 'K', [l('550000', 40000), l('400000', -40000, { d: 'S1' })]);
+      // The next opening repeats the document; it does not count twice.
+      d.entry('M2', 2, 0, '2024-01-01', 'O', [l('400000', paid ? 60000 : 100000, { d: 'S1' }), ...(paid ? [l('550000', 40000)] : []), l('100000', -100000)]);
+      return parseExpertm(d.text());
+    };
+    for (const [paid, first, open] of [[false, 1, 100000], [true, 1, 60000], [true, 2, 60000]] as const) {
+      const p = planExpertm(dossier(paid), first, 2);
+      expect([p.problems, p.notes, p.openItems.map((i) => i.openCents)]).toEqual([[], [], [open]]);
+      const lines = [...p.opening!.lines, ...p.entries.flatMap((e) => e.lines)].filter((x) => x.document === 'S1');
+      expect(lines.reduce((s, x) => s + x.cents, 0)).toBe(open);
+    }
+  });
+
+  it('names VAT returns by month or by quarter', () => {
+    const returns = (...dates: string[]) => vatHistory({ ...example(), vatReturns: dates.map((date, i) => ({ period: `20240${i + 1}`, date, final: true, dueCents: 0, refundCents: 0 })) }, '2024-12-31').map((v) => v.label);
+    expect(returns('2024-02-20', '2024-03-20')).toEqual(['02-2024', '01-2024']);
+    expect(returns('2024-04-20', '2024-07-20')).toEqual(['Kwartaal 2 2024', 'Kwartaal 1 2024']);
   });
 
   it('says when the list of open documents in Expert/M differs from the entries', () => {
