@@ -120,6 +120,13 @@
       "when": 1798700000000,
       "tag": "0016_ai_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0017_chatgpt_sign_in",
+      "breakpoints": true
     }
   ]
 }

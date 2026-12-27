@@ -1343,6 +1343,14 @@ de migraties van Daelder zelf gelijk blijven; de sleutel wordt versleuteld in `s
 voorheen met de omgevingsvariabelen. De rij in de tabel van fase 12 hoort hierbij. Er is bewust geen MCP-tool. Getest met een nagebootste
 aanbieder, niet met een echte sleutel. Niet gebouwd: andere aanbieders of een eigen adres, zoals Ollama.
 
+**Meerdere stukken tegelijk en aanmelden met ChatGPT (27-12-2026, BE53 en BE54).** Inkoop neemt meerdere bestanden tegelijk aan en toont
+per bestand wat ermee gebeurde. Bij AI-instellingen kan een eigenaar OpenAI koppelen door aan te melden met ChatGPT; de tokens staan in
+`ai_settings` (Belgische migratie `0017_chatgpt_sign_in`). Voor Claude is er alleen een link naar de pagina voor API-sleutels, want
+Anthropic staat een aanmelding met een abonnement in andere apps niet toe. Er is bewust geen MCP-tool voor het aanmelden. Getest met een
+nagebootste OpenAI, niet met een echt account: of een pdf en een foto met het strikte schema lukken via een abonnement, is nog na te kijken.
+Niet gebouwd: aanmelden als Daelder op een andere computer draait dan de browser, en een mislukt stuk opnieuw laten lezen zonder het
+opnieuw te uploaden.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar

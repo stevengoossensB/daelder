@@ -45,6 +45,8 @@ export interface SavedAi {
   model: string | null;
   /** Null when there is none, or when it cannot be decrypted any more. */
   apiKey: string | null;
+  /** Signed in with ChatGPT instead of a key (BE54): gives a token that works now. `refused` is one that OpenAI did not accept. */
+  chatGpt?: (refused?: string) => Promise<string>;
 }
 
 export { DEFAULT_EXTRACTION_MODEL, DEFAULT_OPENAI_MODEL };
@@ -123,7 +125,29 @@ function claudeExtractor(model: string, buyer: string, country: Variant, apiKey?
   };
 }
 
-/** The same schema and instructions through the OpenAI Responses API with structured outputs. */
+/** The document, the schema and the instructions for the OpenAI Responses API with structured outputs. */
+function openAiRequest(model: string, buyer: string, variant: (typeof VARIANTS)[Variant], input: ExtractorInput) {
+  const data = Buffer.from(input.bytes).toString('base64');
+  const file: OpenAI.Responses.ResponseInputContent =
+    input.mimeType === 'application/pdf'
+      ? { type: 'input_file', filename: 'stuk.pdf', file_data: `data:application/pdf;base64,${data}` }
+      : { type: 'input_image', image_url: `data:${input.mimeType};base64,${data}`, detail: 'high' };
+  return {
+    model,
+    instructions: variant.system(buyer),
+    input: [{ role: 'user' as const, content: [file, { type: 'input_text' as const, text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
+    text: { format: zodTextFormat<z.ZodType>(variant.schema, 'inkoopstuk') },
+  };
+}
+
+function parseAnswer(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ExtractionError('Het antwoord van het model is geen JSON.');
+  }
+}
+
 function openAiExtractor(model: string, buyer: string, country: Variant, apiKey?: string): Extractor {
   const variant = VARIANTS[country];
   return {
@@ -132,28 +156,69 @@ function openAiExtractor(model: string, buyer: string, country: Variant, apiKey?
     async extract(input) {
       // Here and not earlier: without a key the constructor throws, and that must not stop the upload.
       const client = openAiClient(apiKey);
-      const data = Buffer.from(input.bytes).toString('base64');
-      const file: OpenAI.Responses.ResponseInputContent =
-        input.mimeType === 'application/pdf'
-          ? { type: 'input_file', filename: 'stuk.pdf', file_data: `data:application/pdf;base64,${data}` }
-          : { type: 'input_image', image_url: `data:${input.mimeType};base64,${data}`, detail: 'high' };
-      const response = await client.responses.create({
-        model,
-        instructions: variant.system(buyer),
-        input: [{ role: 'user', content: [file, { type: 'input_text', text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
-        text: { format: zodTextFormat<z.ZodType>(variant.schema, 'inkoopstuk') },
-      });
+      const response = await client.responses.create(openAiRequest(model, buyer, variant, input));
       if (response.status === 'failed') throw new ExtractionError(`Het uitlezen is mislukt bij OpenAI: ${response.error?.message ?? 'reden onbekend'}`);
       if (response.status === 'incomplete') throw new ExtractionError(`Het antwoord van het model was afgebroken (${response.incomplete_details?.reason ?? 'onbekend'}).`);
       const refusal = response.output.flatMap((o) => (o.type === 'message' ? o.content : [])).find((c) => c.type === 'refusal');
       if (refusal) throw new ExtractionError('Het model weigerde dit stuk uit te lezen.');
-      let raw: unknown;
-      try {
-        raw = JSON.parse(response.output_text);
-      } catch {
-        throw new ExtractionError('Het antwoord van het model is geen JSON.');
+      return { raw: parseAnswer(response.output_text), model: response.model, inputTokens: response.usage?.input_tokens ?? null, outputTokens: response.usage?.output_tokens ?? null };
+    },
+  };
+}
+
+/** What to tell somebody when a request with a ChatGPT plan is refused. Never the message of OpenAI itself. */
+function planProblem(code: string | null | undefined, status?: number): string {
+  if (code === 'subscription_sharing_usage_limit_exceeded' || status === 429) return 'De limiet van je ChatGPT-abonnement voor Daelder is bereikt. Kijk in ChatGPT bij Instellingen, Gebruik. Vul dit stuk zelf aan, of verwijder het concept en upload het later opnieuw.';
+  if (code === 'subscription_sharing_user_not_eligible') return 'Dit ChatGPT-account mag zijn abonnement niet in andere apps gebruiken. Dat kan met Plus en Pro. Gebruik anders een API-sleutel.';
+  if (code === 'subscription_sharing_unsupported_capability') return 'Dit model kan dit stuk niet lezen via een ChatGPT-aanmelding. Kies een ander model bij Instellingen, AI-instellingen, of gebruik een API-sleutel.';
+  if (status === 401 || status === 403) return 'OpenAI weigert de aanmelding met ChatGPT. Een eigenaar kan die nakijken bij Instellingen, AI-instellingen.';
+  if (status === undefined && !code) return 'OpenAI is niet bereikbaar, of het antwoord werd afgebroken. Probeer het later opnieuw.';
+  return `Het uitlezen met ChatGPT is mislukt${status ? ` (foutcode ${status})` : ''}. Probeer het later opnieuw.`;
+}
+
+/** With a ChatGPT plan instead of a key: OpenAI then wants a stream and keeps nothing (BE54). */
+function chatGptExtractor(model: string, buyer: string, country: Variant, token: (refused?: string) => Promise<string>): Extractor {
+  const variant = VARIANTS[country];
+
+  async function answer(accessToken: string, input: ExtractorInput): Promise<ExtractorOutput> {
+    // One try: a limit or a refusal does not pass by itself within a second.
+    const stream = await openAiClient(accessToken, { maxRetries: 0 }).responses.create({ ...openAiRequest(model, buyer, variant, input), store: false, stream: true });
+    let text = '';
+    let refused = false;
+    for await (const event of stream) {
+      if (event.type === 'response.output_text.delta') text += event.delta;
+      else if (event.type === 'response.refusal.delta' || event.type === 'response.refusal.done') refused = true;
+      else if (event.type === 'response.failed') throw new ExtractionError(planProblem(event.response.error?.code ?? 'unknown'));
+      else if (event.type === 'error') throw new ExtractionError(planProblem(event.code ?? 'unknown'));
+      else if (event.type === 'response.incomplete') throw new ExtractionError(`Het antwoord van het model was afgebroken (${event.response.incomplete_details?.reason ?? 'onbekend'}).`);
+      else if (event.type === 'response.completed') {
+        if (refused) throw new ExtractionError('Het model weigerde dit stuk uit te lezen.');
+        const { usage } = event.response;
+        return { raw: parseAnswer(text), model: event.response.model, inputTokens: usage?.input_tokens ?? null, outputTokens: usage?.output_tokens ?? null };
       }
-      return { raw, model: response.model, inputTokens: response.usage?.input_tokens ?? null, outputTokens: response.usage?.output_tokens ?? null };
+    }
+    // Without the last event the answer is not complete, whatever it looks like.
+    throw new ExtractionError(planProblem(null));
+  }
+
+  return {
+    model,
+    promptVersion: variant.promptVersion,
+    async extract(input) {
+      const first = await token();
+      try {
+        try {
+          return await answer(first, input);
+        } catch (e) {
+          if (!(e instanceof OpenAI.AuthenticationError)) throw e;
+          // Expired early or withdrawn in ChatGPT: a new token works, or says that the owner has to sign in again.
+          return await answer(await token(first), input);
+        }
+      } catch (e) {
+        if (e instanceof ExtractionError) throw e;
+        if (e instanceof OpenAI.APIError) throw new ExtractionError(planProblem(e.code, e.status));
+        throw new ExtractionError(planProblem(null));
+      }
     },
   };
 }
@@ -277,6 +342,7 @@ export function serverAi(): ServerAi {
 /** Reading with the choice and the key of the owner. */
 function savedExtractor(buyer: string, country: Variant, saved: SavedAi): Extractor | null {
   if (saved.provider === 'local') return null;
+  if (saved.chatGpt) return chatGptExtractor(saved.model ?? DEFAULT_OPENAI_MODEL, buyer, country, saved.chatGpt);
   const { apiKey } = saved;
   const extractor =
     saved.provider === 'openai'
