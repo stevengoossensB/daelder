@@ -36,6 +36,7 @@ import { heicToJpeg, prepareForExtraction } from '@/lib/images';
 import { readLocally as readOnThisComputer } from '@/lib/local-reader';
 import { signUploadUrl } from '@/lib/upload-url';
 import { type PersonInput, advancesAccount, checkAdvanceLines, newPersonNameField, refusePerson, requirePerson } from './advances';
+import { savedAi } from './ai-settings';
 import { type Ctx, ServiceError, notFound } from './context';
 import { checkVatId, contactFields } from './contacts';
 import { countryOf, getBookkeepingCountry } from './country';
@@ -616,7 +617,7 @@ async function storePurchaseFile(ctx: Ctx, data: { filename: string; bytes: Uint
   const country = await getBookkeepingCountry(ctx);
   // A Belgian document is read after it is stored: here first, and by AI for what is missing (BE47).
   const belgian = country === 'BE' && localReadingFirst();
-  const ai = belgian || type === 'application/xml' ? null : getExtractor((await getLegalFormProfile(ctx)).words.buyer, country);
+  const ai = belgian || type === 'application/xml' ? null : getExtractor((await getLegalFormProfile(ctx)).words.buyer, country, await savedAi(ctx));
   const local = !belgian && !ai && isLocalType(type) ? { type, ...(await readLocally(ctx, data.bytes, type)) } : null;
   // What nothing can read has no extraction, so it also has nothing that failed. When it is too busy it waits as 'Wordt uitgelezen'.
   const scan = belgian || ai || type === 'application/xml' || local?.answer || local?.busy ? null : await readScan(ctx, jpeg ?? data.bytes, jpeg ? 'image/jpeg' : type);
@@ -698,7 +699,7 @@ export async function extractPurchaseDocument(ctx: Ctx, input: { id: string }): 
     return d?.type === 'application/xml';
   });
   const country = await getBookkeepingCountry(ctx);
-  const wait = !xml && (country === 'BE' || getExtractor((await getLegalFormProfile(ctx)).words.buyer, country)) ? extractionWait(ctx) : 0;
+  const wait = !xml && (country === 'BE' || getExtractor((await getLegalFormProfile(ctx)).words.buyer, country, await savedAi(ctx))) ? extractionWait(ctx) : 0;
   if (wait) throw new ServiceError('rate_limited', `Er zijn te veel bonnen achter elkaar uitgelezen. Probeer het over ${Math.ceil(wait / 60)} minuten opnieuw of vul de gegevens zelf in.`);
   return runExtraction(ctx, id);
 }
@@ -780,7 +781,7 @@ async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Pr
         outcome = { ok: true, raw, parsed: ublExtraction(raw) };
       } else if (country !== 'BE') {
         const type = file.meta.mimeType;
-        const extractor = type === 'application/xml' ? null : getExtractor((await getLegalFormProfile(ctx)).words.buyer);
+        const extractor = type === 'application/xml' ? null : getExtractor((await getLegalFormProfile(ctx)).words.buyer, country, await savedAi(ctx));
         if (extractor) {
           const res = await extractor.extract(await prepareForExtraction(file.bytes, type));
           answeredModel = res.model;
@@ -798,6 +799,8 @@ async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Pr
         }
       } else {
         let localError: unknown = null;
+        const saved = await savedAi(ctx);
+        const hasAi = extractionConfigured(saved);
         if (localReadingFirst()) {
           const context = await read(ctx, (tx) => readerContext(tx, ctx, country));
           local = await readOnThisComputer(file.bytes, file.meta.mimeType, context).catch((e: unknown) => {
@@ -805,11 +808,11 @@ async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Pr
             return null;
           });
         }
-        if (local && (local.certain || !extractionConfigured())) outcome = localOutcome(local, country);
-        else if (localError && !extractionConfigured()) throw localError;
+        if (local && (local.certain || !hasAi)) outcome = localOutcome(local, country);
+        else if (localError && !hasAi) throw localError;
         else {
           try {
-            const extractor = getExtractor((await getLegalFormProfile(ctx)).words.buyer, country);
+            const extractor = getExtractor((await getLegalFormProfile(ctx)).words.buyer, country, saved);
             if (!extractor) throw new Error('er is geen AI ingesteld');
             if (pending.model === LOCAL_MODEL) ai = { model: extractor.model, promptVersion: extractor.promptVersion };
             const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);

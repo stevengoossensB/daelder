@@ -72,9 +72,9 @@ const CSV_NOTE =
 
 /**
  * Left out: the hash of an invitation link, and stored answers, which hold links that work for a few minutes for
- * whoever has them. Neither is bookkeeping.
+ * whoever has them. Neither is bookkeeping, and neither is the key of an AI provider.
  */
-const NOT_EXPORTED: Record<string, readonly string[]> = { invitations: ['token_hash'], idempotency_keys: ['response'] };
+const NOT_EXPORTED: Record<string, readonly string[]> = { invitations: ['token_hash'], idempotency_keys: ['response'], ai_settings: ['api_key_encrypted', 'api_key_last4'] };
 
 /** One CSV per table, rows of the active administration only (RLS plus an explicit filter). */
 async function tablesCsv(tx: Tx): Promise<ZipEntry[]> {

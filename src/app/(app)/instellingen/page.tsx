@@ -23,7 +23,7 @@ export default async function InstellingenPage() {
   const ctx = await requireSessionCtx();
   const [administration, numbering, logoId, vatPeriodFixed] = await Promise.all([getAdministration(ctx), getInvoiceNumbering(ctx), getLogoDocumentId(ctx), isVatPeriodFixed(ctx)]);
   const carVat = administration.bookkeepingCountry === 'BE' ? await getCarVat(ctx) : null;
-  const [mayChange, mayRevoke, mayImport, mayChangePartners, partners] = await Promise.all([sessionCan('administration.update'), sessionCan('member.remove'), sessionCan('ledger_file.upload'), sessionCan('partner.update'), listPartners(ctx)]);
+  const [mayChange, mayRevoke, mayImport, mayChangePartners, mayChangeAi, partners] = await Promise.all([sessionCan('administration.update'), sessionCan('member.remove'), sessionCan('ledger_file.upload'), sessionCan('partner.update'), sessionCan('ai_settings.save'), listPartners(ctx)]);
   const frozen = administration.readOnlySince !== undefined;
   return (
     <div className="flex max-w-4xl flex-col">
@@ -43,6 +43,11 @@ export default async function InstellingenPage() {
             <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/grootboekschema" />}>
               Grootboekschema
             </Button>
+            {mayChangeAi && (
+              <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/ai" />}>
+                AI-instellingen
+              </Button>
+            )}
             {/* The XAF auditfile is Dutch; there is no import for a Belgian administration yet. */}
             {administration.bookkeepingCountry === 'NL' && mayImport && (
               <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/import" />}>

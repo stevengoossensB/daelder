@@ -73,6 +73,8 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'administration.read_only_on': 'Administratie op alleen-lezen gezet',
   'administration.read_only_off': 'Alleen-lezen opgeheven',
   'partner.update': 'Vennoten gewijzigd',
+  'ai_settings.save': 'AI-instellingen gewijzigd',
+  'ai_settings.remove': 'AI-instellingen gewist',
   'member.invite': 'Iemand uitgenodigd',
   'member.revoke_invitation': 'Uitnodiging ingetrokken',
   'member.change_role': 'Rol gewijzigd',

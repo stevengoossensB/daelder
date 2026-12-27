@@ -84,6 +84,9 @@ export const PERMISSIONS = {
   'administration.onboard': 'owner',
   // The partners of a vof or maatschap and their percentages; dividing a result is part of fiscal_year.close
   'partner.update': 'owner',
+  // The AI that reads purchase documents, and its key (BE52)
+  'ai_settings.save': 'owner',
+  'ai_settings.remove': 'owner',
   // Who has access
   'member.invite': 'owner',
   'member.revoke_invitation': 'owner',

@@ -305,6 +305,11 @@ is van een tabel.
 | `DAELDER_BACKUP_DIR` | backupmap op de computer (standaard `./backups`) |
 | `DAELDER_ENV_FILE` | ander env-bestand voor de containers (standaard `.env.prod`) |
 
+Een eigenaar kan de AI-aanbieder, het model en de sleutel ook in de app kiezen, per administratie: **Instellingen**, **AI-instellingen**.
+Die keuze gaat voor op de variabelen hierboven, en geldt vanaf het volgende stuk zonder herstart. De sleutel staat versleuteld in de database met
+`BETTER_AUTH_SECRET`. Verandert dat geheim, of zet je een backup terug op een server met een ander geheim, dan vult de eigenaar de
+sleutel opnieuw in (BE52).
+
 In het image zijn al gezet: `STORAGE_DRIVER=local`, `STORAGE_DIR=/data/storage`,
 `BACKUP_DIR=/backups`, `PORT=3000` en `INTERNAL_APP_URL=http://127.0.0.1:3000` (het adres waarop de
 app zichzelf bereikt voor de tokencontrole van MCP; `APP_URL` werkt binnen de container niet).

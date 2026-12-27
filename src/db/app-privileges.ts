@@ -70,6 +70,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   fee_beneficiaries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
   // For both countries
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
+  // The AI that reads purchase documents, with its encrypted key (BE52)
+  ai_settings: FULL,
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

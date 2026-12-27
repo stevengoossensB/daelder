@@ -19,7 +19,7 @@ export default defineConfig({
   webServer: {
     command: `pnpm exec next dev -p ${port}`,
     url: `${baseURL}/login`,
-    env: { NEXT_DIST_DIR: '.next-e2e', EXTRACTION_MOCK: '1', APP_URL: baseURL, BACKUP_DIR: E2E_BACKUP_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' },
+    env: { NEXT_DIST_DIR: '.next-e2e', EXTRACTION_MOCK: '1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1', APP_URL: baseURL, BACKUP_DIR: E2E_BACKUP_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' },
     reuseExistingServer: false,
     timeout: 120_000,
   },

@@ -226,6 +226,8 @@ from, and the database itself refuses changes to final documents, closed periods
 - **Receipts leave your computer when you set an API key.** With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, each uploaded PDF or
   photo is sent to that provider for extraction. E-invoices never are. In a Belgian administration every document is first
   read on your own computer, and it is only sent when that reading is incomplete or uncertain.
+- An owner can also choose the provider, model and key per administration in the app (**Instellingen**, **AI-instellingen**). That key is
+  stored encrypted with `BETTER_AUTH_SECRET`, so a backup of the database does not hold it in readable form. Keep `.env` private.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
 - Backups are not encrypted.
 

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closePools } from '../../src/db/pools';
+import { removeAiSettings, saveAiSettings } from '../../src/services/ai-settings';
 import * as admin from '../../src/services/administration';
 import * as bank from '../../src/services/bank';
 import * as closing from '../../src/services/closing';
@@ -129,6 +130,8 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'administration.invoice_numbering': ({ ctx }) => sales.setInvoiceNumbering(ctx, { format: '{jjjj}-{nnnn}' }),
   'partner.update': ({ ctx }) => updatePartners(ctx, { partners: [] }),
   'administration.onboard': ({ ctx }) => admin.completeOnboarding(ctx, { legalForm: 'sole_proprietorship' }),
+  'ai_settings.save': ({ ctx }) => saveAiSettings(ctx, { provider: 'local' }),
+  'ai_settings.remove': ({ ctx }) => removeAiSettings(ctx),
   'member.invite': ({ ctx, session }) => members.inviteMember(ctx, session, { name: 'Nieuw', email: `${unique()}@example.test`, role: 'viewer' }),
   'member.revoke_invitation': ({ ctx, session }) => members.revokeInvitation(ctx, session, { id: id() }),
   'member.change_role': ({ ctx, session }) => members.changeMemberRole(ctx, session, { userId: 'niemand', role: 'viewer' }),

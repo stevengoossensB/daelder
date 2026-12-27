@@ -1337,6 +1337,12 @@ Belgische migratie `0015` zorgt daarvoor. Een Nederlandse administratie leest e-
 erbij als er geen sleutel is. Een Belgische houdt haar eigen lezers. Aangepast aan tests van Daelder zelf: de test die een volle
 administratie verwijdert en de MCP-test met alleen-lezen slaan de Belgische tabellen en tools over, want die hebben hun eigen test.
 
+**AI-instellingen in de app (27-12-2026, BE52).** Instellingen heeft een pagina waar de eigenaar de AI-aanbieder, het model en de
+API-sleutel per administratie kiest, voor beide landen. De tabel `ai_settings` staat in de Belgische reeks (migratie `0016_ai_settings`), zodat
+de migraties van Daelder zelf gelijk blijven; de sleutel wordt versleuteld in `src/lib/secret-box.ts`. Zonder rij werkt alles zoals
+voorheen met de omgevingsvariabelen. De rij in de tabel van fase 12 hoort hierbij. Er is bewust geen MCP-tool. Getest met een nagebootste
+aanbieder, niet met een echte sleutel. Niet gebouwd: andere aanbieders of een eigen adres, zoals Ollama.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
@@ -1612,6 +1618,7 @@ ondernemers alles door hun boekhouder laten doen (B80).
 | België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45) | ja | ja | ja | nee |
 | België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45) | ja | ja | nee | nee |
 | Bedrijfsgegevens, IBAN, logo, factuurnummering, onboarding | ja | nee | nee | nee |
+| AI-instellingen en de sleutel van de AI-aanbieder (BE52) | ja | nee | nee | nee |
 | Mensen uitnodigen, rol wijzigen, toegang intrekken | ja | nee | nee | nee |
 
 Een ondernemer die ook dat laatste uit handen geeft, maakt de boekhouder mede-eigenaar. Heropenen blijft een script (B68).

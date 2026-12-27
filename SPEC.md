@@ -188,6 +188,9 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat
   het oplost (BE32). Een punt uitleggen kan alleen in de app; lezen kan ook via MCP.
+- AI-instellingen: de eigenaar kiest per administratie de AI-aanbieder (Claude, OpenAI of alleen lezen op deze computer), het model en
+  de API-sleutel, en test de verbinding (BE52). Zonder keuze gelden de instellingen van de server. Alleen in de app en niet via MCP,
+  ook niet om te lezen: een sleutel hoort niet in een gesprek met een assistent.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
 Peppol/UBL, CODA, de jaarrekening voor de NBB, een gebroken boekjaar en de import van een oude boekhouding.
