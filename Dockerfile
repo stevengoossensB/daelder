@@ -32,6 +32,7 @@ ENV NODE_ENV=production \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     STORAGE_DRIVER=local \
     STORAGE_DIR=/data/storage \
+    EXPERTM_DIR=/data/expertm \
     BACKUP_DIR=/backups
 # Postgres 18 client from the PGDG repository (Debian ships an older one), then Chromium for the
 # pdf rendering, with its system libraries. Tesseract and Poppler read scanned invoices without AI (BE47). Playwright's version matches package.json.
@@ -52,11 +53,14 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/dist/ops ./ops
 COPY --from=build /app/src/db/migrations ./ops/migrations
 COPY --from=build /app/src/db/migrations-belgium ./ops/migrations-belgium
+COPY docker/expertm ./ops/expertm
 COPY docker/init-env.sh ./ops/init-env.sh
 COPY docker/daelder.sh /usr/local/bin/daelder
 # The command's name before the app was renamed: installations from then still use it.
 RUN ln -s daelder /usr/local/bin/frugalbird
 RUN mkdir -p /data/storage /backups && chown node:node /data/storage /backups
+# Shared with the Expert/M converter, which runs as another user (docs/expertm.md).
+RUN mkdir -p /data/expertm && chown node:node /data/expertm && chmod 777 /data/expertm
 USER node
 EXPOSE 3000
 # An update first makes a backup of the database and every document. That may take minutes, and an app that

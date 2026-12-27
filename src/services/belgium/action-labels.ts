@@ -18,6 +18,8 @@ export const BELGIAN_ACTION_LABELS: Record<BelgianAction | 'vat_month.reopen', s
   'currency.valuation': 'Concept voor de waardering van vreemde valuta gemaakt',
   'document_review.result': 'Inkoopstuk opnieuw gelezen',
   'document_review.start': 'Steekproef van inkoopstukken gestart',
+  'expertm.import': 'Boekjaren uit Expert/M geïmporteerd',
+  'expertm.upload': 'Dossier van Expert/M geüpload',
   'fee_slips.accounts': 'Rekeningen voor de fiches gewijzigd',
   'fee_slips.decide': 'Keuze voor een fiche vastgelegd',
   'fee_slips.identity': 'Gegevens van een begunstigde gewijzigd',

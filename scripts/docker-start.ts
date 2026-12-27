@@ -1,3 +1,4 @@
+import { cp, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { bootstrapDatabase, grantManagement, revokeManagement } from '../src/db/admin';
 import { updateDatabase } from '../src/db/update';
@@ -27,4 +28,15 @@ try {
   } else await revokeManagement(required('DATABASE_OWNER_URL'));
 } catch (e) {
   console.error(`WARNING: the settings of the management link are not in effect: ${e instanceof Error ? e.message : String(e)}`);
+}
+// The Expert/M converter runs Microsoft's own image and gets its script from the folder it shares with the app
+// (docs/expertm.md). The app works without it.
+if (process.env.EXPERTM_DIR) {
+  try {
+    const converter = path.join(process.env.EXPERTM_DIR, 'converter');
+    await mkdir(converter, { recursive: true });
+    await cp(path.join(import.meta.dirname, 'expertm'), converter, { recursive: true, force: true });
+  } catch (e) {
+    console.error(`WARNING: the Expert/M converter is not available: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }

@@ -120,6 +120,13 @@
       "when": 1798700000000,
       "tag": "0016_ai_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1799000000000,
+      "tag": "0019_expertm_import",
+      "breakpoints": true
     }
   ]
 }

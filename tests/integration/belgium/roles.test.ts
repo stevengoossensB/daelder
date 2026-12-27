@@ -13,6 +13,7 @@ import { closeVatPeriod, setVatPeriodFiledOn } from '../../../src/services/belgi
 import { saveCorporateTax } from '../../../src/services/belgium/corporate-tax';
 import * as currency from '../../../src/services/belgium/currency';
 import { startDocumentReview } from '../../../src/services/belgium/document-review';
+import { confirmExpertmImport, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
 import * as fees from '../../../src/services/belgium/fee-slips';
 import * as filed from '../../../src/services/belgium/filed-accounts';
 import * as assets from '../../../src/services/belgium/fixed-assets';
@@ -73,6 +74,8 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'document_review.start': (ctx) => startDocumentReview(ctx, { year: 2025, sampleSize: 1 }),
   // Part of a sample that was started, so there is no call for it alone.
   'document_review.result': (ctx) => mutate(ctx, { action: 'document_review.result', entityType: 'purchase_document', input: {} }, async () => ({ result: null })),
+  'expertm.import': (ctx) => confirmExpertmImport(ctx, { documentId: id(), firstYear: 1, lastYear: 1, accountMapping: {} }),
+  'expertm.upload': (ctx) => uploadExpertmFile(ctx, { filename: 'dossier.bak', chunks: (async function* () { yield text('geen dossier'); })() }),
   'fee_slips.accounts': (ctx) => fees.setFeeAccounts(ctx, { year: 2025, accounts: ['699999'] }),
   'fee_slips.decide': (ctx) => fees.saveFeeDecision(ctx, { year: 2025, contactId: id(), slip: 'auto' }),
   'fee_slips.identity': (ctx) => fees.saveFeeIdentity(ctx, { contactId: id(), kind: 'company', name: 'Voorbeeld' }),

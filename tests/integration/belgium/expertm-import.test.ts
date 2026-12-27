@@ -1,0 +1,279 @@
+import '../../helpers/storage';
+import { mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { updateAdministration } from '../../../src/services/administration';
+import { listBankAccounts } from '../../../src/services/bank';
+import { type ExpertmPreview, compareExpertmBalance, confirmExpertmImport, expertmProgress, getExpertmHistory, previewExpertmImport, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
+import { closeFiscalYear } from '../../../src/services/closing';
+import { createContact, listContacts } from '../../../src/services/contacts';
+import { type Ctx, ServiceError } from '../../../src/services/context';
+import { createManualEntryDraft, postManualEntry } from '../../../src/services/manual-entries';
+import { uploadLedgerFile } from '../../../src/services/ledger-import';
+import { getBalanceSheet, getProfitAndLoss, getTrialBalance, listOpenItems } from '../../../src/services/reports';
+import { TOOL_MANIFEST } from '../../../src/mcp/tool-manifest';
+import { createBelgianTenant } from '../../helpers/belgium';
+import { accountId, asOwner, createTenant, inAppTransaction } from '../../helpers/db';
+import { exampleDossier } from '../../helpers/expertm';
+
+// BE57 to BE59: financial years from Expert/M, with an invented dossier (tests/helpers/expertm.ts).
+
+const chunks = async function* (...parts: (string | Uint8Array)[]) {
+  for (const p of parts) yield typeof p === 'string' ? new TextEncoder().encode(p) : p;
+};
+const code = (e: unknown) => (e instanceof ServiceError ? e.code : String(e));
+
+async function upload(ctx: Ctx, text = exampleDossier().text()): Promise<string> {
+  const r = await uploadExpertmFile(ctx, { filename: 'dossier.ndjson', chunks: chunks(text) });
+  if (r.kind !== 'document') throw new Error('expected a document');
+  return r.documentId;
+}
+
+const mappingOf = (p: ExpertmPreview) =>
+  Object.fromEntries(p.accounts.map((a) => [a.code, a.suggestion.kind === 'existing' ? { kind: 'existing' as const, ledgerAccountId: a.suggestion.ledgerAccountId } : a.suggestion]));
+
+async function importAll(ctx: Ctx, documentId: string, years: { firstYear?: number; lastYear?: number } = {}) {
+  const p = await previewExpertmImport(ctx, { documentId, ...years });
+  const input = { documentId, firstYear: p.selection!.firstYear, lastYear: p.selection!.lastYear, accountMapping: mappingOf(p) };
+  return { preview: p, input, result: await confirmExpertmImport(ctx, input) };
+}
+
+const balances = async (administrationId: string, until: string) => {
+  const r = await asOwner<{ code: string; sum: string }>(
+    `select a.code, sum(l.amount_cents)::text as sum from journal_lines l
+       join journal_entries e on e.administration_id = l.administration_id and e.id = l.entry_id
+       join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
+      where l.administration_id = $1 and e.date <= $2 group by a.code having sum(l.amount_cents) <> 0 order by 1`,
+    [administrationId, until],
+  );
+  return Object.fromEntries(r.rows.map((x) => [x.code, Number(x.sum)]));
+};
+
+describe('all closed years of a company', () => {
+  let T: Awaited<ReturnType<typeof createBelgianTenant>>;
+  let done: Awaited<ReturnType<typeof importAll>>;
+  let documentId: string;
+
+  beforeAll(async () => {
+    T = await createBelgianTenant('Expert/M vennootschap', 'owner', { legalForm: 'company' });
+    await updateAdministration(T.ctx, { name: 'Voorbeeld BV', enterpriseNumber: '0123456749' });
+    await createContact(T.ctx, { companyName: 'Bakkerij Janssens BV', vatId: 'BE0403170701', enterpriseNumber: '0403170701', countryCode: 'BE' });
+    documentId = await upload(T.ctx);
+    done = await importAll(T.ctx, documentId);
+  });
+
+  it('shows what will happen before anything is booked', () => {
+    const p = done.preview;
+    expect(p.blockers).toEqual([]);
+    expect(p.years.map((y) => [y.label, y.closed, y.resultCents])).toEqual([['2022-2023', true, 120000], ['2024', true, 150000], ['2025', false, 0]]);
+    expect(p.selection).toEqual({ firstYear: 1, lastYear: 2, periodStart: '2022-11-01', periodEnd: '2024-12-31' });
+    expect(p.openItems.map((i) => [i.relationName, i.number, i.openCents])).toEqual([['Bakkerij Janssens', '2023-01', 21000], ['Atelier Zuid', '2024001', 242000], ['Kantoorhuis', 'KH-91', 48400]]);
+    expect(p.warnings.join(' ')).toContain('De 2 vaste activa');
+    expect(p.warnings.join(' ')).toContain('Alles vanaf 01-01-2025 boek je in Daelder');
+  });
+
+  it('books every year once', async () => {
+    expect(done.result).toMatchObject({ entryCount: 10, contactsCreated: 2, contactsMatched: 1, salesInvoicesImported: 2, purchaseDocumentsImported: 1, bankAccountsCreated: 1, bookkeepingStartDate: '2025-01-01' });
+    // The balances with which the dossier opens 2025.
+    expect(await balances(T.administrationId, '2024-12-31')).toMatchObject({ '100000': -1000000, '140000': -270000, '400000': 250900, '411000': 14700, '440000': -48400, '451000': -71400, '550000': 1124200 });
+    expect(await balances(T.administrationId, '2023-12-31')).toMatchObject({ '400000': 21000, '140000': -120000 });
+  });
+
+  it('shows the result per year, not where it went', async () => {
+    const result = async (year: number) => (await getProfitAndLoss(T.ctx, { year })).resultCents;
+    expect([await result(2022), await result(2023), await result(2024)]).toEqual([-30000, 150000, 150000]);
+    const pl = await getProfitAndLoss(T.ctx, { year: 2024 });
+    expect(pl.expenses.map((r) => r.code)).toEqual(['612000']);
+    const sheet = await getBalanceSheet(T.ctx, { date: '2024-12-31' });
+    expect(sheet).toMatchObject({ balanced: true, resultCents: 0 });
+    expect(JSON.stringify(await getTrialBalance(T.ctx, { from: '2024-01-01', to: '2024-12-31' }))).toContain('693000');
+  });
+
+  it('keeps open invoices with their own number and date, for later payments', async () => {
+    const debtors = await listOpenItems(T.ctx, {});
+    expect(JSON.stringify(debtors)).toContain('2023-01');
+    const r = await asOwner<Record<string, string>>(`select number, invoice_date::text, due_date::text, total_cents::text, vat_cents::text from sales_invoices where administration_id = $1 order by number`, [T.administrationId]);
+    expect(r.rows).toEqual([
+      { number: '2023-01', invoice_date: '2023-03-10', due_date: '2023-04-09', total_cents: '121000', vat_cents: '21000' },
+      { number: '2024001', invoice_date: '2024-05-02', due_date: '2024-06-01', total_cents: '242000', vat_cents: '42000' },
+    ]);
+  });
+
+  it('adds the bank account, and one contact for one company', async () => {
+    expect((await listBankAccounts(T.ctx)).items).toMatchObject([{ iban: 'BE68539007547034', name: 'KBC' }]);
+    const names = (await listContacts(T.ctx, {})).items.map((c) => c.companyName).sort();
+    expect(names).toEqual(['Atelier Zuid', 'Bakkerij Janssens BV', 'Kantoorhuis']);
+  });
+
+  it('is compared with a trial balance of Expert/M', async () => {
+    const row = (a: string, debit: string, credit: string) => `<Rekening><RekeningNummer>${a}</RekeningNummer><BedragDebet>${debit}</BedragDebet><BedragCredit>${credit}</BedragCredit></Rekening>`;
+    const rows = [['100000', '0', '10000,00'], ['140000', '0', '2700,00'], ['400000', '2509,00', '0'], ['411000', '147,00', '0'], ['440000', '0', '484,00'], ['451000', '0', '714,00'], ['550000', '11242,00', '0'], ['612000', '400,00', '0'], ['693000', '1500,00', '0'], ['700000', '0', '1901,00']];
+    const xml = `<TussentijdseStaat><Rekeningen>${rows.map((r) => row(r[0]!, r[1]!, r[2]!)).join('')}</Rekeningen></TussentijdseStaat>`;
+    const r = await compareExpertmBalance(T.ctx, { documentId, firstYear: 1, lastYear: 2, year: 2, xml });
+    expect(r).toEqual({ year: '2024', accounts: 10, differences: [{ code: '700000', name: 'Omzet', importCents: -190000, trialBalanceCents: -190100 }] });
+  });
+
+  it('keeps the VAT returns to look at, and leaves none to file', async () => {
+    expect(await getExpertmHistory(T.ctx)).toEqual({
+      years: [{ label: '2022-2023', from: '2022-11-01', to: '2023-12-31' }, { label: '2024', from: '2024-01-01', to: '2024-12-31' }],
+      vatReturns: [{ label: 'Kwartaal 1 2024', date: '2024-04-20', final: true, dueCents: 10000, refundCents: 0 }],
+    });
+  });
+
+  it('refuses a second import and later changes in those years', async () => {
+    await expect(confirmExpertmImport(T.ctx, done.input).catch(code)).resolves.toBe('conflict');
+    expect((await previewExpertmImport(T.ctx, { documentId })).blockers[0]).toContain('al geïmporteerde boekjaren');
+    const lines = [{ ledgerAccountId: await accountId(T.administrationId, '612000'), amountCents: 100 }, { ledgerAccountId: await accountId(T.administrationId, '499000'), amountCents: -100 }];
+    const draft = await createManualEntryDraft(T.ctx, { date: '2024-06-01', description: 'Te laat', lines });
+    await expect(postManualEntry(T.ctx, { id: draft.id })).rejects.toThrow('alleen-lezen');
+  });
+
+  it('is invisible to another administration', async () => {
+    const B = await createBelgianTenant('Expert/M buren', 'owner', { legalForm: 'company' });
+    await expect(previewExpertmImport(B.ctx, { documentId }).catch(code)).resolves.toBe('not_found');
+    expect(await getExpertmHistory(B.ctx)).toBeNull();
+    const seen = await inAppTransaction(B.ctx, async (c) => {
+      expect((await c.query('select 1 from ledger_imports')).rowCount).toBe(0);
+    });
+    expect(seen).toBeUndefined();
+  });
+
+  it('lets the user close the years afterwards, oldest first', async () => {
+    for (const year of [2022, 2023, 2024]) await closeFiscalYear(T.ctx, { year });
+    // Nothing moves at the end: Expert/M had already brought every result to equity.
+    expect(await balances(T.administrationId, '2024-12-31')).toEqual({ '100000': -1000000, '140000': -270000, '400000': 250900, '411000': 14700, '440000': -48400, '451000': -71400, '550000': 1124200 });
+    expect((await getProfitAndLoss(T.ctx, { year: 2024 })).resultCents).toBe(150000);
+  });
+});
+
+describe('other dossiers', () => {
+  it('starts with the opening balance when only the last year is taken', async () => {
+    const T = await createBelgianTenant('Expert/M laatste jaar', 'owner', { legalForm: 'company', vatPeriod: 'month' });
+    const { result } = await importAll(T.ctx, await upload(T.ctx), { firstYear: 2, lastYear: 2 });
+    expect(result).toMatchObject({ entryCount: 4, periodStart: '2024-01-01', salesInvoicesImported: 2 });
+    expect(await balances(T.administrationId, '2024-12-31')).toMatchObject({ '550000': 1124200, '400000': 250900, '140000': -270000 });
+    expect((await getProfitAndLoss(T.ctx, { year: 2024 })).resultCents).toBe(150000);
+    const sources = await asOwner<{ s: string; n: number }>('select source_type s, count(*)::int n from journal_entries where administration_id = $1 group by 1 order by 1', [T.administrationId]);
+    expect(sources.rows).toEqual([{ s: 'ledger_import', n: 4 }, { s: 'opening_balance', n: 1 }]);
+  });
+
+  it('works for a sole proprietorship, whose result only reaches the opening balance', async () => {
+    const T = await createBelgianTenant('Expert/M eenmanszaak');
+    const { preview, result } = await importAll(T.ctx, await upload(T.ctx, exampleDossier({ result: 'opening' }).text()), { firstYear: 1, lastYear: 3 });
+    expect(preview.warnings.join(' ')).toContain('Boekjaar 2025 is in Expert/M nog niet afgesloten');
+    // Daelder keeps 140000 archived here, so the balance of the dossier gets an account of its own. The payment of 2025 closes the invoice of 2024.
+    expect(result).toMatchObject({ salesInvoicesImported: 1, periodEnd: '2025-12-31' });
+    expect(await balances(T.administrationId, '2025-12-31')).toMatchObject({ '140001': -270000, '400000': 8900, '550000': 1366200 });
+  });
+
+  it('says why a dossier cannot be imported', async () => {
+    const T = await createBelgianTenant('Expert/M geweigerd', 'owner', { legalForm: 'company' });
+    const documentId = await upload(T.ctx, exampleDossier({ vat: 'BE0403170701' }).text());
+    await updateAdministration(T.ctx, { enterpriseNumber: '0123456749' });
+    const preview = await previewExpertmImport(T.ctx, { documentId });
+    expect(preview.blockers.join(' ')).toContain('andere onderneming');
+    const input = { documentId, firstYear: 1, lastYear: 2, accountMapping: mappingOf(preview) };
+    await expect(confirmExpertmImport(T.ctx, input)).rejects.toThrow('andere onderneming');
+
+    const lines = [{ ledgerAccountId: await accountId(T.administrationId, '612000'), amountCents: 100 }, { ledgerAccountId: await accountId(T.administrationId, '499000'), amountCents: -100 }];
+    await postManualEntry(T.ctx, { id: (await createManualEntryDraft(T.ctx, { date: '2023-06-01', description: 'Eigen boeking', lines })).id });
+    expect((await previewExpertmImport(T.ctx, { documentId })).blockers.join(' ')).toContain('Er staan al boekingen op of voor 31-12-2024');
+    expect((await asOwner('select 1 from ledger_imports where administration_id = $1', [T.administrationId])).rowCount).toBe(0);
+  });
+
+  it('refuses a mapping that breaks the books, and stores nothing of it', async () => {
+    const T = await createBelgianTenant('Expert/M koppeling', 'owner', { legalForm: 'company' });
+    const documentId = await upload(T.ctx);
+    const p = await previewExpertmImport(T.ctx, { documentId });
+    const good = mappingOf(p);
+    const attempt = (over: typeof good) => confirmExpertmImport(T.ctx, { documentId, firstYear: 1, lastYear: 2, accountMapping: over });
+    const { '700000': _gone, ...without } = good;
+    await expect(attempt(without)).rejects.toThrow('700000 is niet gekoppeld');
+    await expect(attempt({ ...good, '400000': good['550000']! })).rejects.toThrow('stukken van klanten');
+    await expect(attempt({ ...good, '700000': good['550000']! })).rejects.toThrow('niet naar een balansrekening');
+    const other = await createBelgianTenant('Expert/M vreemd', 'owner', { legalForm: 'company' });
+    await expect(attempt({ ...good, '550000': { kind: 'existing', ledgerAccountId: await accountId(other.administrationId, '550000') } })).rejects.toThrow('bestaat niet in deze administratie');
+    expect((await asOwner('select 1 from journal_entries where administration_id = $1', [T.administrationId])).rowCount).toBe(0);
+  });
+
+  it('is only for a Belgian administration, for who may book, and not for a Dutch auditfile', async () => {
+    const N = await createTenant('Expert/M Nederland');
+    await expect(uploadExpertmFile(N.ctx, { filename: 'x', chunks: chunks(exampleDossier().text()) })).rejects.toThrow('Belgische administratie');
+    const V = await createBelgianTenant('Expert/M lezer', 'viewer', { legalForm: 'company' });
+    await expect(upload(V.ctx).catch(code)).resolves.toBe('forbidden');
+    const T = await createBelgianTenant('Expert/M onzin', 'owner', { legalForm: 'company' });
+    for (const text of ['hallo daar allemaal', '<auditfile/>']) await expect(upload(T.ctx, text)).rejects.toThrow('geen omgezette back-up');
+    await expect(uploadExpertmFile(T.ctx, { filename: 'x', chunks: chunks() })).rejects.toThrow('leeg');
+    await expect(uploadLedgerFile(T.ctx, { filename: 'x.xaf', bytes: new TextEncoder().encode('<auditfile/>') })).rejects.toThrow();
+  });
+
+  it('is not an MCP tool, like the XAF import (BE59)', () => {
+    expect(Object.keys(TOOL_MANIFEST).join()).not.toMatch(/expertm|expert_m/i);
+  });
+});
+
+describe('the converter', () => {
+  let dir: string;
+  let T: Awaited<ReturnType<typeof createBelgianTenant>>;
+  const backup = 'TAPE and the rest of a backup';
+  const send = async (ctx: Ctx, ...parts: string[]) => {
+    const r = await uploadExpertmFile(ctx, { filename: 'Exp_test.bak', chunks: chunks(...parts) });
+    if (r.kind !== 'job') throw new Error('expected a job');
+    return r.job;
+  };
+  /** Does what docker/expertm/run.sh does. */
+  const answer = async (job: string, extension: string, text: string) => {
+    await writeFile(path.join(dir, `${T.administrationId}.${job}.${extension}`), text);
+    await rm(path.join(dir, `${T.administrationId}.${job}.bak`));
+  };
+
+  beforeAll(async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'expertm-'));
+    process.env.EXPERTM_DIR = dir;
+    T = await createBelgianTenant('Expert/M omzetter', 'owner', { legalForm: 'company' });
+  });
+  afterAll(async () => {
+    delete process.env.EXPERTM_DIR;
+    await rm(dir, { recursive: true });
+  });
+
+  it('is asked for when it does not run', async () => {
+    await expect(send(T.ctx, backup)).rejects.toThrow('draait niet');
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('gets the backup in pieces and gives back the dossier', async () => {
+    await writeFile(path.join(dir, 'ready'), '');
+    const job = await send(T.ctx, 'TA', 'PE and', ' more');
+    expect(await readdir(dir)).toEqual([`${T.administrationId}.${job}.bak`, 'ready']);
+    const ask = () => expertmProgress(T.ctx, { job, filename: 'Exp_test.bak' });
+    expect(await ask()).toEqual({ state: 'waiting', converterRuns: true });
+    const B = await createBelgianTenant('Expert/M nieuwsgierig', 'owner', { legalForm: 'company' });
+    await answer(job, 'ndjson', exampleDossier().text());
+    await expect(expertmProgress(B.ctx, { job, filename: 'x' }).catch(code)).resolves.toBe('not_found');
+    const r = await ask();
+    expect(r.state).toBe('done');
+    expect((await previewExpertmImport(T.ctx, { documentId: (r as { documentId: string }).documentId })).filename).toBe('Exp_test.bak');
+    expect(await readdir(dir)).toEqual(['ready']);
+    await expect(ask().catch(code)).resolves.toBe('not_found');
+  });
+
+  it('says what went wrong in words, and follows no link', async () => {
+    const first = await send(T.ctx, backup);
+    await answer(first, 'error', 'version\n');
+    await expect(expertmProgress(T.ctx, { job: first, filename: 'x' })).rejects.toThrow('nieuwere SQL Server');
+    const second = await send(T.ctx, backup);
+    await symlink('/etc/passwd', path.join(dir, `${T.administrationId}.${second}.ndjson`));
+    await expect(expertmProgress(T.ctx, { job: second, filename: 'x' })).rejects.toThrow();
+    // A new backup clears what was left of the one before.
+    const third = await send(T.ctx, backup);
+    expect(await readdir(dir)).toEqual([`${T.administrationId}.${third}.bak`, 'ready']);
+  });
+
+  it('takes a packed file that was converted elsewhere', async () => {
+    const r = await uploadExpertmFile(T.ctx, { filename: 'dossier.ndjson.gz', chunks: chunks(new Uint8Array(gzipSync(exampleDossier().text()))) });
+    expect(r.kind).toBe('document');
+  });
+});
