@@ -1320,6 +1320,22 @@ export const taxAdvices = pgTable(
   (t) => [unique('tax_advices_administration_id_id_key').on(t.administrationId, t.id)],
 );
 
+/** Which AI reads the purchase documents; no row: the settings of the server (BE52). The key is encrypted (src/lib/secret-box.ts). */
+export const aiSettings = pgTable(
+  'ai_settings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    provider: text('provider').$type<'anthropic' | 'openai' | 'local'>().notNull(),
+    model: text('model'),
+    apiKeyEncrypted: text('api_key_encrypted'),
+    apiKeyLast4: text('api_key_last4'),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('ai_settings_administration_id_id_key').on(t.administrationId, t.id), unique('ai_settings_administration_id_key').on(t.administrationId)],
+);
+
 export const ledgerImports = pgTable(
   'ledger_imports',
   {

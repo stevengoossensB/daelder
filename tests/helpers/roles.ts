@@ -35,6 +35,7 @@ const LINES: Record<string, Action[]> = {
     'year_check.explain', 'year_check.withdraw',
   ],
   'Bedrijfsgegevens, IBAN, logo, factuurnummering, onboarding': ['administration.update', 'administration.upload_logo', 'administration.remove_logo', 'administration.invoice_numbering', 'administration.onboard', 'partner.update', 'administration.set_car_vat'],
+  'AI-instellingen en de sleutel van de AI-aanbieder (BE52)': ['ai_settings.save', 'ai_settings.remove'],
   'Mensen uitnodigen, rol wijzigen, toegang intrekken': ['member.invite', 'member.revoke_invitation', 'member.change_role', 'member.remove'],
 };
 

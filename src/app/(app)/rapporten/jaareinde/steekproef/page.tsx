@@ -40,7 +40,7 @@ export default async function SteekproefPage({ searchParams }: { searchParams: P
     <div className="max-w-4xl">
       <ReportHeader title={`Steekproef inkoop, ${year}`} description="De app trekt willekeurig enkele geboekte stukken, laat AI ze opnieuw lezen en vergelijkt dat met de boeking. Jij kijkt de twijfels na. Er verandert niets aan een boeking."><FilterForm><YearSelect year={year} /></FilterForm></ReportHeader>
       {!v.available ? (
-        <p className="border-t border-rule py-5 text-sm" data-testid="review-off">De steekproef staat uit: er is geen sleutel voor een AI-aanbieder ingesteld.</p>
+        <p className="border-t border-rule py-5 text-sm" data-testid="review-off">De steekproef staat uit: er is geen sleutel voor een AI-aanbieder ingesteld. Een eigenaar doet dat bij Instellingen, AI-instellingen.</p>
       ) : v.universeSize === 0 ? (
         <p className="border-t border-rule py-5 text-sm">Er zijn in {year} geen geboekte inkoopstukken met een pdf of foto.</p>
       ) : (

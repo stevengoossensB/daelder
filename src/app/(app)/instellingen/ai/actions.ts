@@ -1,0 +1,40 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { type ActionResult, runAction } from '@/lib/action';
+import type { AiProvider } from '@/lib/ai-models';
+import { requireActionCtx } from '@/lib/session';
+import { type AiSettings, removeAiSettings, saveAiSettings, testAiSettings } from '@/services/ai-settings';
+
+/** FormData, because the development server prints the plain arguments of an action, and one of these is a key. */
+function values(form: FormData) {
+  const text = (name: string) => {
+    const v = form.get(name);
+    return typeof v === 'string' ? v : undefined;
+  };
+  // The service refuses a provider it does not know.
+  return { provider: text('provider') as AiProvider, model: text('model'), apiKey: text('apiKey') };
+}
+
+export async function saveAi(form: FormData): Promise<ActionResult<AiSettings>> {
+  const ctx = await requireActionCtx();
+  const result = await runAction(() => saveAiSettings(ctx, values(form)));
+  // The review of purchases names the model.
+  if (result.ok) revalidatePath('/', 'layout');
+  return result;
+}
+
+export async function removeAi(): Promise<ActionResult<AiSettings>> {
+  const ctx = await requireActionCtx();
+  const result = await runAction(() => removeAiSettings(ctx));
+  if (result.ok) revalidatePath('/', 'layout');
+  return result;
+}
+
+export async function testAi(form: FormData): Promise<ActionResult> {
+  const ctx = await requireActionCtx();
+  return runAction(async () => {
+    await testAiSettings(ctx, values(form));
+    return undefined;
+  });
+}

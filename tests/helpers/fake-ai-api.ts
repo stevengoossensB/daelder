@@ -19,7 +19,7 @@ export async function startFakeAiApi() {
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
-    requests.push({ path: req.url ?? '', headers: req.headers, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+    requests.push({ path: req.url ?? '', headers: req.headers, body: JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null') });
     // Retries of the SDK follow at once, so a test of a failing API stays fast.
     res.writeHead(reply.status, { 'content-type': 'application/json', 'retry-after-ms': '1' });
     res.end(JSON.stringify(reply.body));

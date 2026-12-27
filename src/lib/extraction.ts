@@ -6,6 +6,7 @@ import { type z } from 'zod';
 import { REVIEW_PROMPT_VERSION, reviewAnswerSchema } from '@/core/belgium/document-review';
 import { type BookkeepingCountry } from '@/core/countries';
 import { BELGIAN_EXTRACTION_PROMPT_VERSION, type BelgianExtractionAnswer, EXTRACTION_PROMPT_VERSION, type ExtractionAnswer, belgianExtractionAnswerSchema, extractionAnswerSchema } from '@/core/purchase';
+import { type AiProvider, DEFAULT_EXTRACTION_MODEL, DEFAULT_OPENAI_MODEL } from './ai-models';
 
 /**
  * Reading a receipt or purchase invoice with the Claude API (PLAN.md 3, phase 4), or for now with
@@ -37,10 +38,19 @@ export interface Extractor {
 
 export class ExtractionError extends Error {}
 
-export const DEFAULT_EXTRACTION_MODEL = 'claude-sonnet-5-5';
+/** What an owner chose for this administration (services/ai-settings.ts). It replaces the settings of the server as a whole. */
+export interface SavedAi {
+  provider: AiProvider;
+  /** Null: the default of the app. */
+  model: string | null;
+  /** Null when there is none, or when it cannot be decrypted any more. */
+  apiKey: string | null;
+}
+
+export { DEFAULT_EXTRACTION_MODEL, DEFAULT_OPENAI_MODEL };
 
 /** Models that accept the server-side refusal fallback with `fallbacks: "default"`. */
-const SERVER_FALLBACK_MODELS = new Set(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-fable-5-2']);
+const SERVER_FALLBACK_MODELS = new Set(['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-fable-5-2']);
 
 const systemPrompt = (buyer: string) => `Je leest inkoopstukken uit voor de boekhouding van ${buyer} (de koper).
 Je krijgt één bon of factuur, als pdf of foto. Geef alleen wat er op het stuk staat; vul null in als een gegeven ontbreekt of onleesbaar is, en verzin niets.
@@ -74,13 +84,17 @@ const VARIANTS = {
 
 type Variant = keyof typeof VARIANTS;
 
-function claudeExtractor(model: string, buyer: string, country: Variant): Extractor {
+/** With a key of the page AI-instellingen nothing of the server's own account goes along. */
+const claudeClient = (apiKey?: string, options: { timeout?: number; maxRetries?: number } = {}) => new Anthropic({ ...options, ...(apiKey === undefined ? {} : { apiKey, authToken: null }) });
+const openAiClient = (apiKey?: string, options: { timeout?: number; maxRetries?: number } = {}) => new OpenAI({ ...options, ...(apiKey === undefined ? {} : { apiKey, adminAPIKey: null, organization: null, project: null }) });
+
+function claudeExtractor(model: string, buyer: string, country: Variant, apiKey?: string): Extractor {
   const variant = VARIANTS[country];
   return {
     model,
     promptVersion: variant.promptVersion,
     async extract(input) {
-      const client = new Anthropic();
+      const client = claudeClient(apiKey);
       const data = Buffer.from(input.bytes).toString('base64');
       const source: Anthropic.Beta.BetaContentBlockParam =
         input.mimeType === 'application/pdf'
@@ -109,17 +123,15 @@ function claudeExtractor(model: string, buyer: string, country: Variant): Extrac
   };
 }
 
-export const DEFAULT_OPENAI_MODEL = 'gpt-6.1-terra';
-
 /** The same schema and instructions through the OpenAI Responses API with structured outputs. */
-function openAiExtractor(model: string, buyer: string, country: Variant): Extractor {
+function openAiExtractor(model: string, buyer: string, country: Variant, apiKey?: string): Extractor {
   const variant = VARIANTS[country];
   return {
     model,
     promptVersion: variant.promptVersion,
     async extract(input) {
       // Here and not earlier: without a key the constructor throws, and that must not stop the upload.
-      const client = new OpenAI();
+      const client = openAiClient(apiKey);
       const data = Buffer.from(input.bytes).toString('base64');
       const file: OpenAI.Responses.ResponseInputContent =
         input.mimeType === 'application/pdf'
@@ -209,23 +221,25 @@ export function localReadingFirst(): boolean {
  * purchase-reader.ts). `buyer` describes whose books these are, from the profile of the legal form; `country`
  * decides the schema.
  */
-export function getExtractor(buyer: string, country: BookkeepingCountry = 'NL'): Extractor | null {
+export function getExtractor(buyer: string, country: BookkeepingCountry = 'NL', saved: SavedAi | null = null): Extractor | null {
   if (override) return override;
   if (process.env.EXTRACTION_MOCK === '1') return mockExtractor(country === 'BE' ? BELGIAN_MOCK_ANSWER : MOCK_ANSWER);
-  return providerExtractor(buyer, country);
+  return providerExtractor(buyer, country, saved);
 }
 
 /** For a second reading of a booked document of a Belgian administration, with the same provider and model. */
-export function getReviewExtractor(buyer: string): Extractor {
+export function getReviewExtractor(buyer: string, saved: SavedAi | null = null): Extractor {
   if (override) return override;
   if (process.env.EXTRACTION_MOCK === '1') return mockExtractor({ ...BELGIAN_MOCK_ANSWER, buyer: { name: null, vat_id: null } });
   // Without AI this is only the model that the screen names; `extractionConfigured` stops the review itself.
-  return providerExtractor(buyer, 'BE_REVIEW') ?? claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, buyer, 'BE_REVIEW');
+  return providerExtractor(buyer, 'BE_REVIEW', saved) ?? claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, buyer, 'BE_REVIEW');
 }
 
 /** Whether AI can read documents: one is chosen, with its key. */
-export function extractionConfigured(): boolean {
+export function extractionConfigured(saved: SavedAi | null = null): boolean {
   if (override || process.env.EXTRACTION_MOCK === '1') return true;
+  // A saved key that cannot be read counts too: reading a document then says so.
+  if (saved) return saved.provider !== 'local';
   const provider = extractionProvider();
   if (provider === null) return false;
   // An unknown provider counts as configured: reading a document then says what is wrong with the setting.
@@ -244,7 +258,69 @@ function extractionProvider(): string | null {
   return chosen || (anthropic ? 'anthropic' : 'openai');
 }
 
-function providerExtractor(buyer: string, country: Variant): Extractor | null {
+/** What the server itself is set to, for the page AI-instellingen. */
+export interface ServerAi {
+  /** The provider as set when the app does not know it. */
+  provider: AiProvider | 'unknown';
+  model: string | null;
+  hasKey: boolean;
+}
+
+export function serverAi(): ServerAi {
+  const provider = extractionProvider();
+  if (provider === null) return { provider: 'local', model: null, hasKey: false };
+  if (provider === 'openai') return { provider, model: process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, hasKey: !!process.env.OPENAI_API_KEY };
+  if (provider !== 'anthropic' && provider !== 'claude') return { provider: 'unknown', model: null, hasKey: false };
+  return { provider: 'anthropic', model: process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, hasKey: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) };
+}
+
+/** Reading with the choice and the key of the owner. */
+function savedExtractor(buyer: string, country: Variant, saved: SavedAi): Extractor | null {
+  if (saved.provider === 'local') return null;
+  const { apiKey } = saved;
+  const extractor =
+    saved.provider === 'openai'
+      ? openAiExtractor(saved.model ?? DEFAULT_OPENAI_MODEL, buyer, country, apiKey ?? '')
+      : claudeExtractor(saved.model ?? DEFAULT_EXTRACTION_MODEL, buyer, country, apiKey ?? '');
+  return {
+    ...extractor,
+    async extract(input) {
+      if (!apiKey) throw new ExtractionError('De bewaarde API-sleutel is niet meer te lezen. Een eigenaar vult hem opnieuw in bij Instellingen, AI-instellingen.');
+      try {
+        return await extractor.extract(input);
+      } catch (e) {
+        // This error is stored with the document and shown to everybody with access.
+        if (e instanceof Anthropic.AuthenticationError || e instanceof OpenAI.AuthenticationError) throw new ExtractionError('De AI-aanbieder weigert de API-sleutel. Een eigenaar kan hem nakijken bij Instellingen, AI-instellingen.');
+        if (e instanceof Error && e.message.includes(apiKey)) throw new ExtractionError(e.message.replaceAll(apiKey, '[sleutel]'));
+        throw e;
+      }
+    },
+  };
+}
+
+/** Asks for the model with this key; sends no document and costs nothing. Null when it works, otherwise what is wrong. */
+export async function checkAiConnection(ai: { provider: 'anthropic' | 'openai'; model: string | null; apiKey: string }): Promise<string | null> {
+  const options = { timeout: 15_000, maxRetries: 0 };
+  const name = ai.provider === 'openai' ? 'OpenAI' : 'Anthropic';
+  const model = ai.model ?? (ai.provider === 'openai' ? DEFAULT_OPENAI_MODEL : DEFAULT_EXTRACTION_MODEL);
+  try {
+    if (ai.provider === 'openai') await openAiClient(ai.apiKey, options).models.retrieve(model);
+    else await claudeClient(ai.apiKey, options).models.retrieve(model);
+    return null;
+  } catch (e) {
+    // Never the message of the provider itself: it can repeat a part of the key.
+    if (e instanceof Anthropic.APIConnectionError || e instanceof OpenAI.APIConnectionError) return `${name} is niet bereikbaar. Controleer de internetverbinding van de server.`;
+    const status = e instanceof Anthropic.APIError || e instanceof OpenAI.APIError ? e.status : undefined;
+    if (status === 401) return `${name} weigert deze API-sleutel. Controleer of je de hele sleutel hebt gekopieerd.`;
+    if (status === 403) return `Deze API-sleutel heeft bij ${name} geen toestemming om het model op te vragen. Controleer de rechten van de sleutel.`;
+    if (status === 404) return `${name} kent het model ${model} niet, of deze sleutel mag het niet gebruiken.`;
+    if (status === 429) return `${name} meldt dat de limiet van deze sleutel bereikt is.`;
+    return `De controle bij ${name} is mislukt${status ? ` (foutcode ${status})` : ''}. Probeer het later opnieuw.`;
+  }
+}
+
+function providerExtractor(buyer: string, country: Variant, saved: SavedAi | null): Extractor | null {
+  if (saved) return savedExtractor(buyer, country, saved);
   const provider = extractionProvider();
   if (provider === null) return null;
   if (provider === 'openai') return openAiExtractor(process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, buyer, country);

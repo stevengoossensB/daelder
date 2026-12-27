@@ -9,6 +9,7 @@ import { type Tx } from '@/db/types';
 import { extractionConfigured, getReviewExtractor } from '@/lib/extraction';
 import { prepareForExtraction } from '@/lib/images';
 import { consume } from '@/lib/rate-limit';
+import { savedAi } from '../ai-settings';
 import { requireCountry } from '../country';
 import { type Ctx, ServiceError } from '../context';
 import { readDocument } from '../documents';
@@ -24,7 +25,7 @@ const ONLY = 'De steekproef van inkoopstukken';
 export const MAX_REVIEW_SAMPLE = 20;
 /** Documents read at the same time. */
 const AT_ONCE = 4;
-const NO_KEY = 'Er is geen sleutel voor een AI-aanbieder ingesteld (zie de handleiding, "Read receipts automatically"). De steekproef staat dan uit.';
+const NO_KEY = 'Er is geen sleutel voor een AI-aanbieder ingesteld (zie Instellingen, AI-instellingen). De steekproef staat dan uit.';
 
 const findingSchema = z.object({ field: z.enum(REVIEW_FIELDS), document: z.string().nullable(), booked: z.string().nullable() });
 export const documentReviewsSchema = z.object({
@@ -85,7 +86,8 @@ async function averages(tx: Tx, ctx: Ctx, model: string): Promise<{ input: numbe
 
 export async function listDocumentReviews(ctx: Ctx, input: z.input<typeof yearInput>): Promise<DocumentReviews> {
   const { year } = parseInput(yearInput, input);
-  const model = getReviewExtractor((await getLegalFormProfile(ctx)).words.buyer).model;
+  const saved = await savedAi(ctx);
+  const model = getReviewExtractor((await getLegalFormProfile(ctx)).words.buyer, saved).model;
   return read(ctx, async (tx) => {
     await requireCountry(tx, ctx, 'BE', ONLY);
     const universeSize = (await universe(tx, ctx, year)).length;
@@ -100,7 +102,7 @@ export async function listDocumentReviews(ctx: Ctx, input: z.input<typeof yearIn
        where i.administration_id = ${ctx.administrationId} order by d.invoice_date, d.id`);
     return {
       year,
-      available: extractionConfigured(),
+      available: extractionConfigured(saved),
       model,
       universeSize,
       maxSample: MAX_REVIEW_SAMPLE,
@@ -157,8 +159,9 @@ export const startDocumentReviewInput = z.object({ year: yearInput.shape.year, s
 export async function startDocumentReview(ctx: Ctx, input: z.input<typeof startDocumentReviewInput>): Promise<DocumentReviews> {
   const { year, sampleSize, idempotencyKey } = parseInput(startDocumentReviewInput, input);
   await requirePermission(ctx, 'document_review.start');
-  if (!extractionConfigured()) throw new ServiceError('validation', NO_KEY);
-  const extractor = getReviewExtractor((await getLegalFormProfile(ctx)).words.buyer);
+  const saved = await savedAi(ctx);
+  if (!extractionConfigured(saved)) throw new ServiceError('validation', NO_KEY);
+  const extractor = getReviewExtractor((await getLegalFormProfile(ctx)).words.buyer, saved);
   let fresh = false;
   const reviewId = await mutate<string>(ctx, { action: 'document_review.start', entityType: 'document_review', input: { year, sampleSize }, idempotencyKey }, async (tx) => {
     await requireCountry(tx, ctx, 'BE', ONLY);
