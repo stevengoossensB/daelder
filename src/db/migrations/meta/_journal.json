@@ -162,6 +162,27 @@
       "when": 1794434095000,
       "tag": "0022_answered_model",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798372800000,
+      "tag": "0023_read_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798376400000,
+      "tag": "0024_delete_administration",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798380000000,
+      "tag": "0025_management",
+      "breakpoints": true
     }
   ]
 }

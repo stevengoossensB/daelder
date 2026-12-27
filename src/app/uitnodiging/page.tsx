@@ -28,7 +28,7 @@ export default async function InvitationPage({ searchParams }: { searchParams: P
   // As opening a registration link: per address.
   if (consumeForAddress('registration')) return <Message title="Te veel pogingen" text="Uitnodigingen zijn te vaak achter elkaar geopend. Wacht een paar minuten en open je link opnieuw." />;
   const invitation = value ? await resolveInvitation(value) : null;
-  if (!invitation) return <Message title="Uitnodiging ongeldig" text="Deze link is ongeldig, verlopen, ingetrokken of al gebruikt. Vraag de eigenaar van de administratie om een nieuwe link." />;
+  if (!invitation) return <Message title="Uitnodiging ongeldig" text="Deze link is ongeldig, verlopen, ingetrokken of al gebruikt. Vraag een nieuwe link aan degene die je deze gaf." />;
   const session = await getSession();
   const mode = session ? (session.user.email.toLowerCase() === invitation.email ? 'accept' : 'other') : invitation.hasAccount ? 'sign-in' : 'register';
   return (

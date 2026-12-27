@@ -75,6 +75,12 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   // Phase 14: the division of the result is fixed with its year closing
   partners: NO_DELETE,
   profit_distributions: APPEND_ONLY,
+  // Phase 16: switched by scripts/read-only.ts under the owner role
+  read_only_administrations: READ_ONLY,
+  // Phase 16: written by app.delete_administration under the owner role; RLS shows the app no row of it
+  deleted_administrations: READ_ONLY,
+  // Phase 16: written by the functions of 0025_management.sql, for the role of the management link
+  management_commands: READ_ONLY,
 };
 
 /** Tables that may never get UPDATE or DELETE for the app role, whatever the spec above says. */

@@ -89,8 +89,8 @@ export function compareWithBooking(b: BookedDocument, r: ReviewReading): Finding
   if (e.invoiceDate && e.invoiceDate !== b.invoiceDate) add('date', e.invoiceDate, b.invoiceDate);
 
   const sign = e.documentType === 'credit_note' ? -1 : 1;
-  const total = sign * Math.abs(e.totalCents);
-  if (total !== b.totalCents || e.currency !== b.currency) add('total', amount(total, e.currency), amount(b.totalCents, b.currency));
+  const total = e.totalCents === null ? null : sign * Math.abs(e.totalCents);
+  if (total !== null && (total !== b.totalCents || e.currency !== b.currency)) add('total', amount(total, e.currency), amount(b.totalCents, b.currency));
   const vat = sign * Math.abs(e.vatLines.reduce((a, l) => a + l.vatCents, 0));
   if (e.vatTreatment === 'charged' && b.vatCents !== null && e.currency === b.currency && vat !== b.vatCents) add('vat', amount(vat, e.currency), amount(b.vatCents, b.currency));
 

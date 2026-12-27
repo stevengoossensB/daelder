@@ -4,13 +4,14 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePools } from '../../src/db/pools';
 import { TOOL_MANIFEST, type ToolName } from '../../src/mcp/tool-manifest';
-import { type Action, PERMISSIONS, ROLES, refusal } from '../../src/services/permissions';
+import { type Action, PERMISSIONS, READ_ONLY_REFUSAL, ROLES, refusal } from '../../src/services/permissions';
 import { uploadPurchaseDocument } from '../../src/services/purchases';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { tenantWithRoles } from '../helpers/members';
 import { pdfBytes } from '../helpers/purchases';
 import { PLANNED } from '../helpers/roles';
+import { switchReadOnly } from '../helpers/read-only';
 import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
@@ -130,6 +131,36 @@ describe.each(ROLES)('as %s', (role) => {
       const text = JSON.stringify(res.content);
       if (BY_ID.includes(tool)) expect(text, tool).toContain('not_found');
       else expect(res.isError, `${tool}: ${text}`).toBeFalsy();
+    }
+  });
+});
+
+describe('in a read-only administration', () => {
+  let client: Client;
+  let since: string;
+  beforeAll(async () => {
+    since = (await switchReadOnly(T.administrationId, true)).since!.toISOString();
+    client = await connect(T.people.owner);
+  });
+  afterAll(async () => {
+    await client.close();
+    await switchReadOnly(T.administrationId, false);
+  });
+
+  it.each(Object.keys(WRITES) as WriteTool[])('%s', async (tool) => {
+    const res = await client.callTool({ name: tool, arguments: { ...WRITES[tool][1](), idempotency_key: randomUUID() } });
+    const text = JSON.stringify(res.content);
+    if (tool === 'request_export') expect(res.isError, text).toBeFalsy();
+    else expect([res.isError, text]).toEqual([true, expect.stringContaining(`forbidden: ${READ_ONLY_REFUSAL}`)]);
+  });
+
+  it('reads with every read tool, and get_administration says since when', async () => {
+    for (const tool of (Object.keys(TOOL_MANIFEST) as ToolName[]).filter((n) => TOOL_MANIFEST[n].phase !== 0 && TOOL_MANIFEST[n].access === 'read')) {
+      const res = await client.callTool({ name: tool, arguments: BY_ID.includes(tool) ? { id: id() } : (READ_ARGS[tool]?.() ?? {}) });
+      const text = JSON.stringify(res.content);
+      if (BY_ID.includes(tool)) expect(text, tool).toContain('not_found');
+      else expect(res.isError, `${tool}: ${text}`).toBeFalsy();
+      if (tool === 'get_administration') expect(res.structuredContent).toMatchObject({ readOnlySince: since });
     }
   });
 });

@@ -30,8 +30,8 @@ BETTER_AUTH_SECRET=$session
 #TRUSTED_PROXIES=gateway
 BACKUP_KEEP=30
 BACKUP_EVERY_HOURS=24
-# Reading receipts (optional): each uploaded purchase document is then sent to this provider.
-# Without a key you fill in the fields yourself.
+# Reading receipts with AI (optional): each uploaded PDF or photo is then sent to this provider.
+# Without a key the app reads e-invoices (UBL) and PDFs with text itself, and you fill in photos yourself.
 ANTHROPIC_API_KEY=
 OPENAI_API_KEY=
 ENV

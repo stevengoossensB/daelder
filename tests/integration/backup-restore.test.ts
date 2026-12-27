@@ -175,7 +175,9 @@ describe('backup and restore', () => {
       get: (key) => (key === lost ? Promise.reject(new Error('no such file')) : key === damaged ? Promise.resolve(new Uint8Array([1])) : real.get(key)),
     };
     const { path: from, manifest } = await createBackup({ backupUrl: original.backupUrl, storage, dir: path.join(work, 'missing') });
-    expect(manifest.missing?.map((m) => m.filename).sort()).toEqual(['kapot.zip', 'weg.zip']);
+    // Only of this administration: other test files delete theirs, with the files, while this backup runs.
+    const missing = manifest.missing?.filter((m) => m.key.includes(administrationId));
+    expect(missing?.map((m) => m.filename).sort()).toEqual(['kapot.zip', 'weg.zip']);
     expect(manifest.documents.map((d) => d.key)).toContain(good);
     expect(manifest.documents.map((d) => d.key)).not.toContain(damaged);
     await expect(verifyBackup(from)).resolves.toEqual(manifest);

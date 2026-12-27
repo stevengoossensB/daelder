@@ -6,8 +6,8 @@ import { ADMINISTRATION_HEADER } from '@/lib/shown-administration';
 import { type Ctx, newRequestId } from '@/services/context';
 import { listMyAdministrations } from '@/services/administration';
 import { type AccessSession } from '@/services/access';
-import { type OwnerSession, getMyRole } from '@/services/members';
-import { type Action, can } from '@/services/permissions';
+import { type OwnerSession, getMyRights } from '@/services/members';
+import { type Action, canNow } from '@/services/permissions';
 
 const SWITCHED = '/administratie-kiezen?gewisseld=1';
 
@@ -61,8 +61,11 @@ export async function requireOwnerSession(): Promise<OwnerSession> {
   return { token: session.token, createdAt: new Date(session.createdAt) };
 }
 
-/** The role of the user in the active administration, once per request. For the screens: see `useCan` for client components. */
-export const getSessionRole = cache(async () => getMyRole(await requireSessionCtx()));
+/** The role of the user and the state of the active administration, once per request. For the screens: see `useCan` for client components. */
+export const getSessionRights = cache(async () => getMyRights(await requireSessionCtx()));
 
 /** Whether a server component shows something. The services refuse by themselves. */
-export const sessionCan = async (action: Action): Promise<boolean> => can(await getSessionRole(), action);
+export async function sessionCan(action: Action): Promise<boolean> {
+  const { role, readOnlySince } = await getSessionRights();
+  return canNow({ role, readOnly: readOnlySince !== null }, action);
+}

@@ -4,11 +4,14 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_LEGAL_FORM, legalFormProfile } from '../src/core/legal-form-profiles';
 import { detectUploadType } from '../src/core/file-type';
-import { type ParsedExtraction, parseExtraction, proposePurchase } from '../src/core/purchase';
+import { type ParsedExtraction, parseExtraction, parseReading, proposePurchase } from '../src/core/purchase';
+import { readPurchaseText, textLines } from '../src/core/purchase-text';
 import { STANDARD_VAT_CODES } from '../src/core/seed-data';
 import { vatCodeMap } from '../src/core/vat';
+import { type Buyer, readUbl } from '../src/core/ubl';
 import { getExtractor } from '../src/lib/extraction';
 import { heicToJpeg, prepareForExtraction } from '../src/lib/images';
+import { pdfTextItems } from '../src/lib/pdf-text';
 
 /**
  * Runs the extraction on the real receipts in fixtures/bonnen and compares it with the known
@@ -19,6 +22,7 @@ import { heicToJpeg, prepareForExtraction } from '../src/lib/images';
  *   { "<bestandsnaam>": { "totalCents": 12100, "amountDueCents": null, "vatLines": [{ "rateBps": 2100, "baseCents": 10000, "vatCents": 2100 }], "vatCodes": ["I21"], "warnings": [] } }
  *
  * Usage: pnpm eval:extractie [map]   (needs ANTHROPIC_API_KEY; model from ANTHROPIC_MODEL)
+ * Without a key, or with EXTRACTION_PROVIDER=local: what the app reads by itself, without contacts, and with own details only from EVAL_BUYER.
  */
 
 interface Expected {
@@ -34,7 +38,14 @@ const expectedFile = path.join(dir, 'verwacht.json');
 const expected: Record<string, Expected> = existsSync(expectedFile) ? JSON.parse(readFileSync(expectedFile, 'utf8')) : {};
 const codes = vatCodeMap(STANDARD_VAT_CODES);
 const extractor = getExtractor(legalFormProfile(DEFAULT_LEGAL_FORM).words.buyer);
-console.log(`Model: ${extractor.model}, prompt: ${extractor.promptVersion}, map: ${path.relative(process.cwd(), dir)}\n`);
+console.log(`Model: ${extractor?.model ?? 'Daelder zelf'}, prompt: ${extractor?.promptVersion ?? '-'}, map: ${path.relative(process.cwd(), dir)}\n`);
+
+/** The buyer on the documents, as in the settings of the app: EVAL_BUYER='{"vatId":"NL...","postalCode":"..."}'. */
+const BUYER: Buyer = { names: [], vatId: null, kvkNumber: null, iban: null, postalCode: null, ...(JSON.parse(process.env.EVAL_BUYER || '{}') as Partial<Buyer>) };
+async function readHere(bytes: Uint8Array, type: string) {
+  if (type === 'application/xml') return readUbl(bytes, BUYER).answer;
+  return type === 'application/pdf' ? readPurchaseText(textLines(await pdfTextItems(bytes)), BUYER, []) : null;
+}
 
 const files = readdirSync(dir).filter((f) => !f.startsWith('.') && f !== 'verwacht.json').sort();
 let failures = 0;
@@ -45,15 +56,20 @@ for (const file of files) {
   const label = `stuk ${index} (${createHash('sha256').update(bytes).digest('hex').slice(0, 8)})`;
   const type = detectUploadType(bytes);
   if (!type) {
-    console.log(`${label}: overgeslagen, geen pdf of foto`);
+    console.log(`${label}: overgeslagen, geen pdf, foto of xml`);
     continue;
   }
   const started = Date.now();
   try {
+    const local = !extractor || type === 'application/xml';
+    const reading = local ? await readHere(bytes, type) : null;
+    if (local && !reading) {
+      console.log(`${label}: niet te lezen zonder AI`);
+      continue;
+    }
     const source = type === 'image/heic' ? { bytes: await heicToJpeg(bytes), mimeType: 'image/jpeg' } : { bytes, mimeType: type };
-    const prepared = await prepareForExtraction(source.bytes, source.mimeType);
-    const out = await extractor.extract(prepared);
-    const parsed = parseExtraction(out.raw);
+    const out = local ? { raw: reading, inputTokens: null, outputTokens: null } : await extractor.extract(await prepareForExtraction(source.bytes, source.mimeType));
+    const parsed = local ? parseReading(out.raw) : parseExtraction(out.raw);
     if (!parsed.ok) {
       failures += 1;
       console.log(`${label}: FOUT, antwoord voldoet niet aan het schema: ${parsed.error}`);

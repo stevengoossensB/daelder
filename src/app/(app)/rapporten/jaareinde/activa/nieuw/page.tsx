@@ -36,12 +36,12 @@ export default async function NieuwActivumPage({ searchParams }: { searchParams:
             {form.accounts.map((a) => <option key={a.id} value={a.id}>{`${a.code} ${a.name}`}</option>)}
           </NativeSelect>
         </Field>
-        <Field label="Aanschafwaarde" htmlFor="asset-cost" hint="Met de btw die je niet kan aftrekken. Leeg bij een inkoopstuk: het hele bedrag dat nog niet in het register staat."><Input id="asset-cost" name="cost" inputMode="decimal" className="max-w-56 text-right" /></Field>
-        <Field label="Restwaarde (optioneel)" htmlFor="asset-residual" hint="Wat het op het einde nog waard is. Dat deel schrijf je niet af."><Input id="asset-residual" name="residual" inputMode="decimal" className="max-w-56 text-right" /></Field>
-        <Field label="In gebruik vanaf" htmlFor="asset-date"><Input id="asset-date" name="inUseOn" type="date" defaultValue={chosen?.date ?? ''} className="max-w-56" /></Field>
+        <Field label="Aanschafwaarde" htmlFor="asset-cost" hint="Met de btw die je niet kan aftrekken. Leeg bij een inkoopstuk: het hele bedrag dat nog niet in het register staat."><Input id="asset-cost" name="cost" inputMode="decimal" className="text-right" /></Field>
+        <Field label="Restwaarde (optioneel)" htmlFor="asset-residual" hint="Wat het op het einde nog waard is. Dat deel schrijf je niet af."><Input id="asset-residual" name="residual" inputMode="decimal" className="text-right" /></Field>
+        <Field label="In gebruik vanaf" htmlFor="asset-date"><Input id="asset-date" name="inUseOn" type="date" defaultValue={chosen?.date ?? ''} /></Field>
         <div className="grid gap-5 @2xl/main:grid-cols-2">
-          <Field label="Gebruiksduur in jaren" htmlFor="asset-years"><Input id="asset-years" name="years" inputMode="numeric" className="max-w-56 text-right" /></Field>
-          <Field label="Of percentage per jaar" htmlFor="asset-rate"><Input id="asset-rate" name="rate" inputMode="decimal" className="max-w-56 text-right" /></Field>
+          <Field label="Gebruiksduur in jaren" htmlFor="asset-years"><Input id="asset-years" name="years" inputMode="numeric" className="text-right" /></Field>
+          <Field label="Of percentage per jaar" htmlFor="asset-rate"><Input id="asset-rate" name="rate" inputMode="decimal" className="text-right" /></Field>
         </div>
         {form.canUseFullFirstYear ? (
           <Field label="Eerste jaar" htmlFor="asset-first" hint="Een eenmanszaak mag het eerste jaar volledig afschrijven.">
@@ -56,8 +56,8 @@ export default async function NieuwActivumPage({ searchParams }: { searchParams:
         <fieldset className="flex flex-col gap-5 border-t border-rule pt-4">
           <legend className="font-medium">Al in een vorige boekhouding afgeschreven?</legend>
           <div className="grid gap-5 @2xl/main:grid-cols-2">
-            <Field label="Al afgeschreven" htmlFor="asset-opening"><Input id="asset-opening" name="opening" inputMode="decimal" className="max-w-56 text-right" /></Field>
-            <Field label="Tot en met jaar" htmlFor="asset-opening-year"><Input id="asset-opening-year" name="openingYear" inputMode="numeric" className="max-w-56 text-right" /></Field>
+            <Field label="Al afgeschreven" htmlFor="asset-opening"><Input id="asset-opening" name="opening" inputMode="decimal" className="text-right" /></Field>
+            <Field label="Tot en met jaar" htmlFor="asset-opening-year"><Input id="asset-opening-year" name="openingYear" inputMode="numeric" className="text-right" /></Field>
           </div>
         </fieldset>
       </ActionForm>

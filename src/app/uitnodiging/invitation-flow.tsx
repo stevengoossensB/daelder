@@ -21,10 +21,12 @@ interface Props {
   signedInAs: string | null;
 }
 
-const ENDS_SESSIONS = 'Bij het accepteren word je op al je andere apparaten uitgelogd.';
+const endsSessions = (isStart: boolean) => `${isStart ? 'Als je verdergaat' : 'Bij het accepteren'} word je op al je andere apparaten uitgelogd.`;
 
 export function InvitationFlow({ token, mode, administrationName, invitedBy, email, role, signedInAs }: Props) {
   const router = useRouter();
+  // The link of a new administration, for its first owner: nobody in the app made it.
+  const isStart = role === 'owner';
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The passkey is made and the link used up; only signing in is left.
@@ -109,13 +111,22 @@ export function InvitationFlow({ token, mode, administrationName, invitedBy, ema
 
   return (
     <AuthColumn>
-      <h1 className={AUTH_TITLE}>Uitnodiging</h1>
-      <p className="mb-4 wrap-anywhere">
-        {invitedBy ?? 'De eigenaar'} nodigt je uit voor de administratie <strong>{administrationName}</strong>.
-      </p>
-      <p className="mb-7">
-        Je rol wordt <strong>{ROLE_NAMES[role]}</strong>. {ROLE_DESCRIPTIONS[role]}
-      </p>
+      {isStart ? (
+        <>
+          <h1 className={AUTH_TITLE}>Aan de slag</h1>
+          <p className="mb-7">Er staat een nieuwe administratie voor je klaar. Jij wordt de eigenaar. Hierna vul je je bedrijfsgegevens in.</p>
+        </>
+      ) : (
+        <>
+          <h1 className={AUTH_TITLE}>Uitnodiging</h1>
+          <p className="mb-4 wrap-anywhere">
+            {invitedBy ?? 'De eigenaar'} nodigt je uit voor de administratie <strong>{administrationName}</strong>.
+          </p>
+          <p className="mb-7">
+            Je rol wordt <strong>{ROLE_NAMES[role]}</strong>. {ROLE_DESCRIPTIONS[role]}
+          </p>
+        </>
+      )}
       {error && (
         <Alert variant="destructive" role="alert" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -124,28 +135,28 @@ export function InvitationFlow({ token, mode, administrationName, invitedBy, ema
       {mode === 'register' && (
         <>
           <p className="mb-5 wrap-anywhere">
-            {registered ? 'Je passkey is aangemaakt. Log ermee in om de administratie te openen.' : `Maak een passkey aan om in te loggen als ${email}, met je vingerafdruk, gezicht of beveiligingssleutel. De passkey hoort bij dit adres (deze installatie van Daelder).`}
+            {registered ? 'Je passkey is aangemaakt. Log ermee in om de administratie te openen.' : `Maak een passkey aan om in te loggen als ${email}, met je vingerafdruk, gezicht of beveiligingssleutel.${isStart ? '' : ' De passkey hoort bij dit adres (deze installatie van Daelder).'}`}
           </p>
           {registered ? action('Inloggen met passkey', () => run(signInAfterRegistering, 'Inloggen is niet gelukt. Probeer het opnieuw.')) : action('Passkey aanmaken', register)}
         </>
       )}
       {mode === 'sign-in' && (
         <>
-          <p className="mb-5 wrap-anywhere">Er is al een account voor {email}. Log in met je passkey om de uitnodiging te accepteren. {ENDS_SESSIONS}</p>
+          <p className="mb-5 wrap-anywhere">Er is al een account voor {email}. Log in met je passkey om {isStart ? 'de nieuwe administratie te openen' : 'de uitnodiging te accepteren'}. {endsSessions(isStart)}</p>
           {action('Inloggen met passkey', signIn)}
           <p className="mt-7 text-base leading-6 text-muted-foreground">Kun je niet inloggen? Vraag de beheerder van deze installatie om een nieuwe registratielink.</p>
         </>
       )}
       {mode === 'accept' && (
         <>
-          <p className="mb-5">{confirm ? 'Bevestig eerst met je passkey dat jij het bent. ' : ''}{ENDS_SESSIONS}</p>
-          {confirm ? action('Bevestig met je passkey', confirmAndAccept) : action('Uitnodiging accepteren', accept)}
+          <p className="mb-5">{confirm ? 'Bevestig eerst met je passkey dat jij het bent. ' : ''}{endsSessions(isStart)}</p>
+          {confirm ? action('Bevestig met je passkey', confirmAndAccept) : action(isStart ? 'Administratie openen' : 'Uitnodiging accepteren', accept)}
         </>
       )}
       {mode === 'other' && (
         <>
           <p className="mb-5 wrap-anywhere">
-            Je bent ingelogd als {signedInAs}, en deze uitnodiging is voor {email}. Log uit en ga met deze link verder.
+            Je bent ingelogd als {signedInAs}, en deze {isStart ? 'link' : 'uitnodiging'} is voor {email}. Log uit en ga met deze link verder.
           </p>
           {action('Uitloggen', signOut)}
         </>

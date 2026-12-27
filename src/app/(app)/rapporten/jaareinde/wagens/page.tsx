@@ -28,10 +28,10 @@ function CarForm({ car, assets }: { car?: CarView; assets: { id: string; name: s
         <Field label="Brandstof" htmlFor={`${id}-fuel`}>
           <NativeSelect id={`${id}-fuel`} name="fuel" defaultValue={car?.fuel ?? ''}><option value="">Kies</option>{CAR_FUELS.map((f) => <option key={f} value={f}>{CAR_FUEL_LABELS[f]}</option>)}</NativeSelect>
         </Field>
-        <Field label="CO2-uitstoot (g/km)" htmlFor={`${id}-co2`} hint="Staat op het gelijkvormigheidsattest. Bij een valse hybride telt de uitstoot van het gewone model."><Input id={`${id}-co2`} name="co2" inputMode="numeric" defaultValue={car?.co2 ?? ''} className="max-w-56 text-right" /></Field>
-        <Field label="Besteld op" htmlFor={`${id}-ordered`} hint="De dag dat de bestelbon of het leasecontract is getekend. Die beslist over de aftrek."><Input id={`${id}-ordered`} name="orderedOn" type="date" defaultValue={car?.orderedOn ?? ''} className="max-w-56" /></Field>
-        <Field label="In gebruik vanaf" htmlFor={`${id}-from`}><Input id={`${id}-from`} name="inUseFrom" type="date" defaultValue={car?.inUseFrom ?? ''} className="max-w-56" /></Field>
-        <Field label="Tot (optioneel)" htmlFor={`${id}-until`}><Input id={`${id}-until`} name="inUseUntil" type="date" defaultValue={car?.inUseUntil ?? ''} className="max-w-56" /></Field>
+        <Field label="CO2-uitstoot (g/km)" htmlFor={`${id}-co2`} hint="Staat op het gelijkvormigheidsattest. Bij een valse hybride telt de uitstoot van het gewone model."><Input id={`${id}-co2`} name="co2" inputMode="numeric" defaultValue={car?.co2 ?? ''} className="text-right" /></Field>
+        <Field label="Besteld op" htmlFor={`${id}-ordered`} hint="De dag dat de bestelbon of het leasecontract is getekend. Die beslist over de aftrek."><Input id={`${id}-ordered`} name="orderedOn" type="date" defaultValue={car?.orderedOn ?? ''} /></Field>
+        <Field label="In gebruik vanaf" htmlFor={`${id}-from`}><Input id={`${id}-from`} name="inUseFrom" type="date" defaultValue={car?.inUseFrom ?? ''} /></Field>
+        <Field label="Tot (optioneel)" htmlFor={`${id}-until`}><Input id={`${id}-until`} name="inUseUntil" type="date" defaultValue={car?.inUseUntil ?? ''} /></Field>
         <Field label="Activum (gekochte auto)" htmlFor={`${id}-asset`} hint="Dan telt ook de afschrijving uit het activaregister mee.">
           <NativeSelect id={`${id}-asset`} name="fixedAsset" defaultValue={car?.fixedAssetId ?? ''}><option value="">Geen: leasing of huur</option>{assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</NativeSelect>
         </Field>
@@ -65,7 +65,7 @@ function Car({ c, year, assets }: { c: CarView; year: number; assets: { id: stri
         <summary className="cursor-pointer underline underline-offset-4">Voordeel van alle aard {year}</summary>
         <ActionForm key={year} action={setBenefitAction} needs="car.set_benefit" submit="Bewaren" variant="outline" keepValues className="mt-3 flex max-w-xl flex-col gap-4">
           <input type="hidden" name="year" value={year} /><input type="hidden" name="carId" value={c.id} />
-          <Field label="Voordeel van het hele jaar" htmlFor={`${c.id}-benefit`} hint="Neem het over van de loonfiches van wie privé met de auto rijdt."><Input id={`${c.id}-benefit`} name="benefit" inputMode="decimal" defaultValue={r.benefitCents ? formatEuro(r.benefitCents).slice(4) : ''} className="max-w-56 text-right" /></Field>
+          <Field label="Voordeel van het hele jaar" htmlFor={`${c.id}-benefit`} hint="Neem het over van de loonfiches van wie privé met de auto rijdt."><Input id={`${c.id}-benefit`} name="benefit" inputMode="decimal" defaultValue={r.benefitCents ? formatEuro(r.benefitCents).slice(4) : ''} className="text-right" /></Field>
           <label className="flex items-start gap-3"><input type="checkbox" name="privateFuel" defaultChecked={r.privateFuel} className="mt-1" /><span>De vennootschap betaalt ook de brandstof of stroom voor privéritten</span></label>
         </ActionForm>
       </details>

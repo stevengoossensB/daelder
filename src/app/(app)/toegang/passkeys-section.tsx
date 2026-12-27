@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { RemoveIcon } from '@/components/icons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -148,8 +149,8 @@ export function PasskeysSection({ passkeys, signedInRecently, sessionId }: { pas
               action={
                 <Button
                   type="button"
-                  variant="link"
-                  className="px-0 text-destructive"
+                  variant="remove"
+                  size="sm"
                   disabled={onlyOne || pending}
                   aria-describedby={onlyOne ? 'only-passkey' : undefined}
                   onClick={() => {
@@ -158,7 +159,7 @@ export function PasskeysSection({ passkeys, signedInRecently, sessionId }: { pas
                     setRemoving(p.id);
                   }}
                 >
-                  Verwijderen
+                  <RemoveIcon className="size-4.5" /> Verwijderen
                 </Button>
               }
             >
@@ -188,9 +189,9 @@ export function PasskeysSection({ passkeys, signedInRecently, sessionId }: { pas
           <Alert data-testid="confirm-identity">
             <AlertDescription className="flex flex-col gap-3">
               <p>Om je passkeys te wijzigen, bevestig je eerst dat jij het bent.</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Button type="button" onClick={() => confirmIdentity(intent)} disabled={pending}>Bevestig met je passkey</Button>
-                <Button type="button" variant="link" onClick={() => setIntent(null)} disabled={pending}>Annuleren</Button>
+                <Button type="button" variant="outline" onClick={() => setIntent(null)} disabled={pending}>Annuleren</Button>
               </div>
             </AlertDescription>
           </Alert>
@@ -203,9 +204,9 @@ export function PasskeysSection({ passkeys, signedInRecently, sessionId }: { pas
             <Field label="Naam van de passkey" htmlFor="passkey-name" hint="Bijvoorbeeld: Telefoon.">
               <Input id="passkey-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="off" autoFocus />
             </Field>
-            <div className="flex flex-wrap gap-x-4 gap-y-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Button type="submit" disabled={pending}>{pending ? 'Bezig...' : 'Toevoegen'}</Button>
-              <Button type="button" variant="link" onClick={() => setAdding(false)} disabled={pending}>Annuleren</Button>
+              <Button type="button" variant="outline" onClick={() => setAdding(false)} disabled={pending}>Annuleren</Button>
             </div>
           </form>
         ) : (

@@ -2,9 +2,10 @@
 
 import { useState, useTransition } from 'react';
 import { useCan } from '@/components/access-provider';
-import { Field, FormError } from '@/components/form-bits';
+import { Field, FieldSheet, FormError } from '@/components/form-bits';
+import { RemoveIcon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonGroup } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -49,19 +50,21 @@ export function LedgerTable({ accounts, labels = {} }: { accounts: LedgerAccount
       {canCreate && <section className="flex flex-col gap-4 border-t border-rule pt-5">
         <h2 className="text-lg">Rekening toevoegen</h2>
         <form
-          className="grid items-end gap-4 @2xl/main:grid-cols-[8rem_1fr_12rem_auto]"
+          className="flex flex-col items-start gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             run(() => addAccount({ code, name, type }), () => { setCode(''); setName(''); });
           }}
         >
-          <Field label="Code" htmlFor="account-code"><Input id="account-code" value={code} onChange={(e) => setCode(e.target.value)} required /></Field>
-          <Field label="Naam" htmlFor="account-name"><Input id="account-name" value={name} onChange={(e) => setName(e.target.value)} required /></Field>
-          <Field label="Type" htmlFor="account-type">
-            <NativeSelect id="account-type" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
-              {TYPES.map((t) => <option key={t.value} value={t.value}>{typeLabel(t.value)}</option>)}
-            </NativeSelect>
-          </Field>
+          <FieldSheet className="self-stretch">
+            <Field label="Code" htmlFor="account-code" className="flex-[1_1_8rem]"><Input id="account-code" value={code} onChange={(e) => setCode(e.target.value)} required /></Field>
+            <Field label="Naam" htmlFor="account-name" className="flex-[2_1_14rem]"><Input id="account-name" value={name} onChange={(e) => setName(e.target.value)} required /></Field>
+            <Field label="Type" htmlFor="account-type" className="flex-[1_1_12rem]">
+              <NativeSelect id="account-type" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
+                {TYPES.map((t) => <option key={t.value} value={t.value}>{typeLabel(t.value)}</option>)}
+              </NativeSelect>
+            </Field>
+          </FieldSheet>
           <Button type="submit" disabled={pending}>Rekening toevoegen</Button>
         </form>
       </section>}
@@ -89,8 +92,10 @@ export function LedgerTable({ accounts, labels = {} }: { accounts: LedgerAccount
                     }}
                   >
                     <Input aria-label={`Naam van rekening ${a.code}`} value={editName} onChange={(e) => setEditName(e.target.value)} required />
-                    <Button type="submit" variant="outline" disabled={pending}>Opslaan</Button>
-                    <Button type="button" variant="link" className="px-0" onClick={() => setEditing(null)}>Annuleren</Button>
+                    <ButtonGroup>
+                      <Button type="submit" variant="outline" disabled={pending}>Opslaan</Button>
+                      <Button type="button" variant="outline" onClick={() => setEditing(null)}>Annuleren</Button>
+                    </ButtonGroup>
                   </form>
                 ) : (
                   <>
@@ -101,10 +106,12 @@ export function LedgerTable({ accounts, labels = {} }: { accounts: LedgerAccount
               <TableCell className="@max-2xl/main:hidden">{typeLabel(a.type)}</TableCell>
               {(canUpdate || canDelete) && <TableCell className="@max-2xl/main:w-full @max-2xl/main:px-0 @max-2xl/main:py-0">
                 {/* The accounts of a partner follow the partner and stay. */}
-                {!a.partnerId && <div className="flex flex-wrap items-center gap-x-4 @2xl/main:flex-nowrap @2xl/main:justify-end">
-                  {canUpdate && <Button variant="link" className="px-0" disabled={pending} onClick={() => { setEditing(a.id); setEditName(a.name); }}>Naam wijzigen</Button>}
-                  {canUpdate && <Button variant="link" className="px-0" disabled={pending} onClick={() => run(() => setAccountArchived(a.id, !a.archived))}>{a.archived ? 'Herstellen' : 'Archiveren'}</Button>}
-                  {canDelete && <Button variant="link" className="px-0 text-destructive" disabled={pending} onClick={() => run(() => removeAccount(a.id))}>Verwijderen</Button>}
+                {!a.partnerId && <div className="flex flex-wrap items-center gap-1 @max-2xl/main:-ml-2.5 @2xl/main:flex-nowrap @2xl/main:justify-end">
+                  {canUpdate && <>
+                    <Button variant="ghost" size="sm" className="text-sm font-medium max-md:h-10" disabled={pending} onClick={() => { setEditing(a.id); setEditName(a.name); }}>Naam wijzigen</Button>
+                    <Button variant="ghost" size="sm" className="text-sm font-medium max-md:h-10" disabled={pending} onClick={() => run(() => setAccountArchived(a.id, !a.archived))}>{a.archived ? 'Herstellen' : 'Archiveren'}</Button>
+                  </>}
+                  {canDelete && <Button variant="remove" size="icon-sm" className="px-0 max-md:size-10" aria-label="Verwijderen" title="Verwijderen" disabled={pending} onClick={() => run(() => removeAccount(a.id))}><RemoveIcon className="size-4.5" /></Button>}
                 </div>}
               </TableCell>}
             </TableRow>

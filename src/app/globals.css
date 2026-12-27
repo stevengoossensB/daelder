@@ -29,6 +29,10 @@
     --color-sidebar: var(--sidebar);
     --color-ring: var(--ring);
     --color-input: var(--input);
+    --color-field: var(--field);
+    --color-field-hover: var(--field-hover);
+    --color-field-focus: var(--field-focus);
+    --color-field-off: var(--field-off);
     --color-border: var(--border);
     --color-rule: var(--rule);
     --color-mark: var(--mark);
@@ -60,7 +64,7 @@
 }
 
 :root {
-    --radius: 0rem;
+    --radius: 0.25rem;
     --background: #fafbfc;
     --foreground: #1b2833;
     --card: #fafbfc;
@@ -78,7 +82,13 @@
     --secondary-foreground: #1b2833;
     --muted-foreground: #4f5f6c;
     --accent-foreground: #1b2833;
-    --input: #8497a3;
+    --input: #7f909c;
+    --field: #ffffff;
+    --field-hover: #f5f8f9;
+    --field-focus: #fff6da;
+    --field-off: #f3f6f8;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%231b2833' stroke-width='1.75'%3E%3Cpath d='M4.5 7.25 10 12.75l5.5-5.5'/%3E%3C/svg%3E");
+    --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%234f5f6c' stroke-width='1.5'%3E%3Cpath d='M3.25 4.25h13.5v12.5H3.25zM3.25 8h13.5M6.75 2.5v3.5M13.25 2.5v3.5'/%3E%3C/svg%3E");
     --rule: #1b2833;
     --mark: #fbdc85;
     --mark-foreground: #1b2833;
@@ -115,6 +125,12 @@
     --muted-foreground: #9fb0bd;
     --accent-foreground: #e8edf1;
     --input: #6b7f8d;
+    --field: #1d2935;
+    --field-hover: #22303c;
+    --field-focus: #37331f;
+    --field-off: #1a2530;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23e8edf1' stroke-width='1.75'%3E%3Cpath d='M4.5 7.25 10 12.75l5.5-5.5'/%3E%3C/svg%3E");
+    --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%239fb0bd' stroke-width='1.5'%3E%3Cpath d='M3.25 4.25h13.5v12.5H3.25zM3.25 8h13.5M6.75 2.5v3.5M13.25 2.5v3.5'/%3E%3C/svg%3E");
     --rule: #8fa1ae;
     --mark: #f2c14e;
     --mark-foreground: #1b2833;
@@ -145,6 +161,14 @@
   }
   h1, h2, h3, legend {
     @apply condensed font-semibold;
+  }
+  /* The calendar of a date field follows our own icons. */
+  input::-webkit-calendar-picker-indicator {
+    width: 1.125rem;
+    height: 1.125rem;
+    padding: 0;
+    cursor: pointer;
+    background: var(--calendar) center / contain no-repeat;
   }
   /* The few lucide icons that are left follow the corners and weight of our own set (src/components/icons.tsx). */
   .lucide {

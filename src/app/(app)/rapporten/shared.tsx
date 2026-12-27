@@ -80,7 +80,7 @@ export function ReportHeader({ title, description, children }: { title: string; 
 
 export function FilterField({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
   return (
-    <div className="flex max-w-full min-w-0 items-center gap-2">
+    <div className="flex max-w-full min-w-0 items-center gap-2 max-md:w-full max-md:[&>:is(input,select)]:w-0 max-md:[&>:is(input,select)]:flex-1 max-md:[&>label]:w-20">
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
     </div>
@@ -112,7 +112,7 @@ export function DateInput({ label, name, value, id }: { label: string; name: str
 /** A GET form: filters live in the URL, so every view can be bookmarked and needs no client code. */
 export function FilterForm({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
-    <form method="get" className="flex max-w-full flex-wrap items-center gap-x-4 gap-y-2" data-testid={testId}>
+    <form method="get" className="flex max-w-full flex-wrap items-center gap-x-4 gap-y-2 max-md:w-full" data-testid={testId}>
       {children}
       <Button type="submit" variant="outline">
         Tonen

@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { FormError } from '@/components/form-bits';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonGroup } from '@/components/ui/button';
 import { type ConfirmAllOutcome, confirmAllProposals } from './actions';
 
 export function ConfirmAll() {
@@ -14,29 +14,31 @@ export function ConfirmAll() {
   const [pending, run] = useTransition();
   return (
     <div className="flex flex-col items-end gap-2">
-      {!asking && <Button type="button" variant="link" className="h-10 px-0" disabled={pending} onClick={() => setAsking(true)}>Bevestig alle voorstellen</Button>}
+      {!asking && <Button type="button" variant="outline" disabled={pending} onClick={() => setAsking(true)}>Bevestig alle voorstellen</Button>}
       {asking && (
-        <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2" data-testid="confirm-all">
+        <div className="flex flex-wrap items-center justify-end gap-2.5" data-testid="confirm-all">
           <span className="text-sm">Alle transacties met een voorstel van een boekingsregel boeken?</span>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending}
-            onClick={() => {
-              setError(null);
-              run(async () => {
-                const r = await confirmAllProposals();
-                setAsking(false);
-                if (r.ok) {
-                  setResult(r.data);
-                  router.refresh();
-                } else setError(r.error);
-              });
-            }}
-          >
-            Ja, boek alles
-          </Button>
-          <Button type="button" variant="link" className="h-10 px-0" onClick={() => setAsking(false)}>Annuleren</Button>
+          <ButtonGroup>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => {
+                setError(null);
+                run(async () => {
+                  const r = await confirmAllProposals();
+                  setAsking(false);
+                  if (r.ok) {
+                    setResult(r.data);
+                    router.refresh();
+                  } else setError(r.error);
+                });
+              }}
+            >
+              Ja, boek alles
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setAsking(false)}>Annuleren</Button>
+          </ButtonGroup>
         </div>
       )}
       <FormError error={error} />

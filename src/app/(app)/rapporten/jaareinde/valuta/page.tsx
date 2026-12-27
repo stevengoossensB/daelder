@@ -23,7 +23,7 @@ const SUMMARY = 'cursor-pointer underline underline-offset-4';
 type Option = { value: string; label: string };
 
 function Text({ id, name, label, hint, type, amount }: { id: string; name: string; label: string; hint?: string; type?: string; amount?: boolean }) {
-  return <Field label={label} htmlFor={`${id}-${name}`} hint={hint}><Input id={`${id}-${name}`} name={name} type={type} inputMode={amount ? 'decimal' : undefined} className={amount || type === 'date' ? 'max-w-56' : undefined} /></Field>;
+  return <Field label={label} htmlFor={`${id}-${name}`} hint={hint}><Input id={`${id}-${name}`} name={name} type={type} inputMode={amount ? 'decimal' : undefined} className={amount || type === 'date' ? '' : undefined} /></Field>;
 }
 
 function Rate({ id, currency }: { id: string; currency: string }) {

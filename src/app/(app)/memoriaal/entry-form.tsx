@@ -3,12 +3,14 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useCan } from '@/components/access-provider';
-import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { Field, FieldSheet, FormError, FormSuccess } from '@/components/form-bits';
 import { READY_FOR_BOOKKEEPER, RoleNotice } from '@/components/role-notice';
-import { CloseIcon, PlusIcon } from '@/components/icons';
+import { CloseIcon, RemoveIcon } from '@/components/icons';
+import { AddLineButton, LineSheet, LineSheetFooter } from '@/components/line-sheet';
 import { Money } from '@/components/money';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { LINE_CONTROL } from '@/components/ui/control';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -53,15 +55,14 @@ function toState(e: ManualEntry | null): LineState[] {
   }));
 }
 
-// Inputs in the lines only carry a bottom hairline.
-const CELL_FIELD = 'border-transparent border-b-border px-1 disabled:bg-transparent disabled:opacity-100';
 // Below @3xl every line becomes a small grid with its own labels; above it, a table.
-const LINE_CELL = 'min-w-0 px-0 py-1 align-top whitespace-normal @3xl/main:table-cell @3xl/main:py-2 @3xl/main:pr-2';
-const AMOUNT_CELL = `${LINE_CELL} @3xl/main:border-l @3xl/main:pl-2`;
+const LINE_CELL = 'block min-w-0 bg-field p-0 align-top whitespace-normal @3xl/main:table-cell @3xl/main:border-l @3xl/main:bg-transparent @3xl/main:first:border-l-0';
+const CELL_FIELD = `${LINE_CONTROL} @3xl/main:h-11 @3xl/main:pb-0`;
+const HEAD = 'h-10 px-3 whitespace-normal first:pl-3';
 
 function LineLabel({ children }: { children: React.ReactNode }) {
   return (
-    <span aria-hidden className="block text-xs text-muted-foreground @3xl/main:hidden">
+    <span aria-hidden className="block px-3 pt-2 text-xs text-muted-foreground @3xl/main:hidden">
       {children}
     </span>
   );
@@ -240,26 +241,27 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             : 'Tip: een memoriaalboeking met alleen regels zonder btw-code op 1400, 1500 en 1550 is een btw-overboeking. Daarmee boek je een meegenomen btw-saldo over naar Btw-afdracht.'}
         </p>
       )}
-      <div className="grid gap-4 border-t border-rule pt-5 @xl/main:grid-cols-[10rem_1fr]">
-        <Field label="Datum" htmlFor="m-date">
+      <FieldSheet>
+        <Field label="Datum" htmlFor="m-date" className="flex-[1_1_10rem]">
           <Input id="m-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={locked} />
         </Field>
-        <Field label="Omschrijving" htmlFor="m-desc">
+        <Field label="Omschrijving" htmlFor="m-desc" className="flex-[5_1_14rem]">
           <Input id="m-desc" value={description} onChange={(e) => setDescription(e.target.value)} disabled={locked} maxLength={500} />
         </Field>
-      </div>
+      </FieldSheet>
 
       <h2 className="mt-2 text-lg">Regels</h2>
+      <LineSheet>
       <Table data-testid="entry-lines" className="block @3xl/main:table @3xl/main:table-fixed">
-        <TableHeader className="hidden @3xl/main:table-header-group">
+        <TableHeader className="hidden bg-field-off @3xl/main:table-header-group [&_tr]:border-border">
           <TableRow>
-            <TableHead className="w-[22%] px-0">Rekening</TableHead>
-            <TableHead className="w-[12%] px-2 text-right">Debet (EUR)</TableHead>
-            <TableHead className="w-[12%] px-2 text-right">Credit (EUR)</TableHead>
-            <TableHead className="px-2">Omschrijving</TableHead>
-            {withVat && <TableHead className="w-[14%] px-0">Btw-code</TableHead>}
-            <TableHead className="w-[17%] px-0">{options.people ? 'Verwijzing of persoon' : 'Verwijzing'}</TableHead>
-            {!locked && <TableHead className="w-10 px-0"><span className="sr-only">Verwijderen</span></TableHead>}
+            <TableHead className={`${HEAD} w-[22%]`}>Rekening</TableHead>
+            <TableHead className={`${HEAD} w-[12%] text-end`}>Debet (EUR)</TableHead>
+            <TableHead className={`${HEAD} w-[12%] text-end`}>Credit (EUR)</TableHead>
+            <TableHead className={HEAD}>Omschrijving</TableHead>
+            {withVat && <TableHead className={`${HEAD} w-[14%]`}>Btw-code</TableHead>}
+            <TableHead className={`${HEAD} w-[17%]`}>{options.people ? 'Verwijzing of persoon' : 'Verwijzing'}</TableHead>
+            {!locked && <TableHead className="w-11 px-0"><span className="sr-only">Verwijderen</span></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody className="block @3xl/main:table-row-group">
@@ -270,8 +272,8 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             const needsPurchase = role === 'creditors';
             const people = role === 'advances_payable' ? options.people : null;
             return (
-              <TableRow key={l.key} data-testid="entry-line" className="grid grid-cols-2 gap-x-3 py-3 hover:bg-transparent @xl/main:grid-cols-4 @3xl/main:table-row @3xl/main:py-0">
-                <TableCell className={`${LINE_CELL} col-span-2`}>
+              <TableRow key={l.key} data-testid="entry-line" className="grid grid-cols-6 gap-px border-b-2 border-input bg-border hover:bg-border @3xl/main:table-row @3xl/main:border-b @3xl/main:border-border @3xl/main:bg-transparent @3xl/main:hover:bg-transparent">
+                <TableCell className={`${LINE_CELL} col-span-6`}>
                   <LineLabel>Rekening</LineLabel>
                   <NativeSelect className={CELL_FIELD} aria-label={`Rekening regel ${n}`} value={l.accountId} onChange={(e) => patch(l.key, { accountId: e.target.value, ref: '', contactId: '' })} disabled={locked}>
                     <option value="">Kies een rekening</option>
@@ -282,20 +284,20 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                     ))}
                   </NativeSelect>
                 </TableCell>
-                <TableCell className={AMOUNT_CELL}>
+                <TableCell className={`${LINE_CELL} col-span-3`}>
                   <LineLabel>Debet (EUR)</LineLabel>
                   <Input aria-label={`Debet regel ${n}`} inputMode="decimal" className={`${CELL_FIELD} text-right`} value={l.debit} onChange={(e) => patch(l.key, { debit: e.target.value, credit: e.target.value ? '' : l.credit })} disabled={locked} />
                 </TableCell>
-                <TableCell className={AMOUNT_CELL}>
+                <TableCell className={`${LINE_CELL} col-span-3`}>
                   <LineLabel>Credit (EUR)</LineLabel>
                   <Input aria-label={`Credit regel ${n}`} inputMode="decimal" className={`${CELL_FIELD} text-right`} value={l.credit} onChange={(e) => patch(l.key, { credit: e.target.value, debit: e.target.value ? '' : l.debit })} disabled={locked} />
                 </TableCell>
-                <TableCell className={`${AMOUNT_CELL} col-span-2`}>
+                <TableCell className={`${LINE_CELL} col-span-6`}>
                   <LineLabel>Omschrijving</LineLabel>
                   <Input className={CELL_FIELD} aria-label={`Omschrijving regel ${n}`} value={l.description} onChange={(e) => patch(l.key, { description: e.target.value })} disabled={locked} />
                 </TableCell>
                 {withVat && (
-                  <TableCell className={LINE_CELL}>
+                  <TableCell className={`${LINE_CELL} col-span-6 @xl/main:col-span-3`}>
                     <LineLabel>Btw-code</LineLabel>
                     <NativeSelect className={CELL_FIELD} aria-label={`Btw-code regel ${n}`} value={l.vatCodeId} onChange={(e) => patch(l.key, { vatCodeId: e.target.value })} disabled={locked}>
                       <option value="">Geen</option>
@@ -313,7 +315,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                     </NativeSelect>
                   </TableCell>
                 )}
-                <TableCell className={withVat ? LINE_CELL : `${LINE_CELL} col-span-2`}>
+                <TableCell className={`${LINE_CELL} ${withVat ? (locked ? 'col-span-6 @xl/main:col-span-3' : 'col-span-5 @xl/main:col-span-2') : locked ? 'col-span-6' : 'col-span-5'}`}>
                   {people ? (
                     <>
                       <LineLabel>Persoon</LineLabel>
@@ -325,7 +327,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                           </option>
                         ))}
                       </NativeSelect>
-                      {!locked && !l.contactId && <p className="mt-1 text-xs text-muted-foreground">Leeg kan alleen om een bedrag zonder persoon te verdelen.</p>}
+                      {!locked && !l.contactId && <p className="px-3 pb-2 text-xs text-muted-foreground">Leeg kan alleen om een bedrag zonder persoon te verdelen.</p>}
                     </>
                   ) : (
                     <>
@@ -345,14 +347,14 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                           </option>
                         ))}
                     </NativeSelect>
-                    {(needsSales || needsPurchase) && !l.ref && <p className="mt-1 text-xs text-destructive">Verwijzing verplicht op {needsSales ? 'Debiteuren' : 'Crediteuren'}.</p>}
+                    {(needsSales || needsPurchase) && !l.ref && <p className="px-3 pb-2 text-xs text-destructive">Verwijzing verplicht op {needsSales ? 'Debiteuren' : 'Crediteuren'}.</p>}
                     </>
                   )}
                 </TableCell>
                 {!locked && (
-                  <TableCell className={`${LINE_CELL} col-span-full justify-self-end`}>
-                    <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={`Regel ${n} verwijderen`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} disabled={lines.length <= 1}>
-                      <CloseIcon />
+                  <TableCell className={`${LINE_CELL} col-span-1 @3xl/main:border-l-0`}>
+                    <Button type="button" variant="ghost" size="icon" className="h-full min-h-11 w-full text-muted-foreground hover:bg-transparent hover:text-destructive focus-visible:-outline-offset-2 @3xl/main:h-11" aria-label={`Regel ${n} verwijderen`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} disabled={lines.length <= 1}>
+                      <CloseIcon className="size-4" />
                     </Button>
                   </TableCell>
                 )}
@@ -362,21 +364,17 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
         </TableBody>
       </Table>
 
-      <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
-        {!locked && (
-          <Button
-            type="button"
-            variant="link"
-            className="px-0 font-semibold no-underline"
-            onClick={() => {
-              setLines((ls) => [...ls, { key: nextKey, accountId: '', debit: '', credit: '', description: '', vatCodeId: '', ref: '', contactId: '' }]);
-              setNextKey((k) => k + 1);
-            }}
-          >
-            <PlusIcon /> Regel toevoegen
-          </Button>
-        )}
-
+      {!locked && (
+        <AddLineButton
+          onClick={() => {
+            setLines((ls) => [...ls, { key: nextKey, accountId: '', debit: '', credit: '', description: '', vatCodeId: '', ref: '', contactId: '' }]);
+            setNextKey((k) => k + 1);
+          }}
+        >
+          Regel toevoegen
+        </AddLineButton>
+      )}
+      <LineSheetFooter>
         <dl className="ml-auto w-full max-w-sm text-sm" data-testid="entry-totals" aria-live="polite">
           <div className="flex justify-between gap-4 border-b py-2">
             <dt>Totaal debet</dt>
@@ -393,7 +391,8 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             </dd>
           </div>
         </dl>
-      </div>
+      </LineSheetFooter>
+      </LineSheet>
 
       {shownWarnings.length > 0 && (
         <Alert data-testid="entry-warnings">
@@ -426,12 +425,14 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             </div>
           )}
           {reversing && (
-            <div role="alertdialog" aria-label="Tegenboeken" className="flex flex-col gap-3 border-y border-rule py-4" data-testid="reverse-box">
+            <div role="alertdialog" aria-label="Tegenboeken" className="flex flex-col gap-3" data-testid="reverse-box">
               <p className="text-sm">Kies de datum van de tegenboeking. Die moet in een open periode liggen. De oorspronkelijke boeking blijft staan.</p>
-              <Field label="Datum tegenboeking" htmlFor="reverse-date">
-                <Input id="reverse-date" type="date" value={reverseDate} onChange={(e) => setReverseDate(e.target.value)} className="w-44" />
-              </Field>
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <FieldSheet className="max-w-xs">
+                <Field label="Datum tegenboeking" htmlFor="reverse-date" className="w-full">
+                  <Input id="reverse-date" type="date" value={reverseDate} onChange={(e) => setReverseDate(e.target.value)} />
+                </Field>
+              </FieldSheet>
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Button
                   type="button"
                   disabled={pending || !reverseDate}
@@ -450,7 +451,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                 >
                   Ja, tegenboeken
                 </Button>
-                <Button type="button" variant="link" className="px-0" onClick={() => setReversing(false)}>
+                <Button type="button" variant="outline" onClick={() => setReversing(false)}>
                   Annuleren
                 </Button>
               </div>
@@ -462,24 +463,24 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
       {!posted && canEdit && !canPost && entry && totals.diff === 0 && !totals.invalid && <RoleNotice>{READY_FOR_BOOKKEEPER}</RoleNotice>}
 
       {!posted && (canEdit || canPost || (entry && canDelete)) && (
-        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {canPost && (
-            <Button type="button" size="lg" disabled={pending || description.trim() === '' || totals.diff !== 0 || totals.invalid} onClick={() => save(true)}>
+            <Button type="button" className="px-5.5" disabled={pending || description.trim() === '' || totals.diff !== 0 || totals.invalid} onClick={() => save(true)}>
               Definitief maken
             </Button>
           )}
           {canEdit && (
-            <Button type="button" variant="link" className="px-0" disabled={pending || description.trim() === ''} onClick={() => save(false)}>
+            <Button type="button" variant="outline" disabled={pending || description.trim() === ''} onClick={() => save(false)}>
               Concept opslaan
             </Button>
           )}
           {entry && canDelete && !confirmDelete && (
-            <Button type="button" variant="link" className="ml-auto px-0 text-destructive" disabled={pending} onClick={() => setConfirmDelete(true)}>
-              Concept verwijderen
+            <Button type="button" variant="remove" className="ml-auto" disabled={pending} onClick={() => setConfirmDelete(true)}>
+              <RemoveIcon className="size-4.5" /> Concept verwijderen
             </Button>
           )}
           {entry && confirmDelete && (
-            <span className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <span className="ml-auto flex flex-wrap items-center gap-2.5 text-sm">
               Dit concept verwijderen?
               <Button
                 type="button"
@@ -495,7 +496,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
               >
                 Ja, verwijderen
               </Button>
-              <Button type="button" variant="link" className="px-0" onClick={() => setConfirmDelete(false)}>
+              <Button type="button" variant="outline" onClick={() => setConfirmDelete(false)}>
                 Annuleren
               </Button>
             </span>

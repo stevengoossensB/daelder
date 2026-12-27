@@ -17,6 +17,7 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
 - Definitieve stukken zijn onveranderlijk. Corrigeren gaat via een creditfactuur of
   een tegenboeking. Afgesloten perioden accepteren geen boekingen.
   Heropenen kan alleen met een script (B65-B68), niet in de app en niet via MCP.
+  Een administratie verwijderen kan alleen in haar geheel (punt 16), nooit een deel ervan.
 - Multi-tenant datamodel. De tenant is de administratie. Tabellen: users,
   administrations, memberships (met rol). Elke andere tabel heeft administration_id,
   met samengestelde foreign keys zodat verwijzingen binnen een administratie blijven.
@@ -24,7 +25,8 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
   administratie en draait onder een rol zonder BYPASSRLS, migraties onder een aparte
   rol. Factuurnummers zijn uniek en doorlopend per administratie. Documenten staan
   onder een prefix per administratie. Publieke aanmelding en billing bouwen we niet:
-  de eigenaar nodigt mensen uit.
+  de eigenaar nodigt mensen uit. Wie Daelder voor anderen draait, sluit daarvoor een eigen programma
+  aan via de beheerkoppeling (punt 15).
 - Alles wat AI voorstelt (bon-extractie, match-suggesties) is een voorstel dat de
   gebruiker bevestigt. Niets wordt automatisch geboekt.
 - Nederlandse UI, Nederlandse boekhoudtermen, bedragen als EUR 1.234,56,
@@ -53,9 +55,11 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
 5. Verkoopfacturen: concept > definitief > betaald. Nummer pas bij definitief maken,
    doorlopend zonder gaten. Voldoet aan de Nederlandse factuureisen. Pdf-generatie.
    Creditfacturen.
-6. Inkoop: upload van pdf of foto (ook via telefooncamera). Extractie van
-   leverancier, datum, totaal, btw-bedrag en -tarief, omschrijving via de Claude API
-   met een strikt schema. Gebruiker bevestigt en kiest de kostencategorie; de app
+6. Inkoop: upload van pdf, foto (ook via telefooncamera) of e-factuur (UBL). De app leest een
+   e-factuur en een pdf met tekst zelf, met vaste regels. Is er een sleutel van Claude of OpenAI
+   ingesteld, dan leest die de pdf's en foto's uit, met een strikt schema; een e-factuur gaat
+   nooit naar buiten. Het gaat om leverancier, datum, totaal, btw-bedrag en -tarief. Bij twijfel
+   blijft een veld leeg. Gebruiker bevestigt en kiest de kostencategorie; de app
    onthoudt de categorie per leverancier. Een factuurnummer dat bij die leverancier al is
    geboekt, vraagt om bevestiging.
 7. Bank: import van CAMT.053 (xml) en CSV (ING-formaat, begin met de bestanden
@@ -92,7 +96,8 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     btw-overzicht, rapporten, open posten, grootboekrekeningen. Schrijven:
     factuurconcept, contact, bon uploaden, bankbestand importeren, transactie boeken,
     boekingsregel. Niet via MCP: factuur definitief maken, periode afsluiten
-    of heropenen, verwijderen, instellingen, mensen en rollen beheren. Elke mutatie komt in een audit log met bron (ui/mcp);
+    of heropenen, verwijderen, instellingen, mensen en rollen beheren, een administratie op alleen-lezen zetten,
+    en de beheerkoppeling. Elke mutatie komt in een audit log met bron (ui/mcp);
     write-tools accepteren een idempotency key.
 13. Toegang voor anderen: de eigenaar nodigt per administratie iemand uit met een link (7 dagen
     geldig, een keer te gebruiken, in te trekken; de app verstuurt geen e-mail), wijzigt de rol en
@@ -100,11 +105,27 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     en niet de toegang van anderen), Klaarzetten (concepten en uploaden, niet boeken) en Alleen lezen
     (alles bekijken en exporteren). De rechten gelden in de UI en via MCP; de laatste eigenaar kan
     niet weg. Iedereen met toegang ziet wie wat deed. Wie bij meer administraties hoort, wisselt daartussen.
+14. Alleen-lezen stand: wie de server beheert, kan een hele administratie op alleen-lezen zetten en weer
+    vrijgeven. Iedereen met toegang kan dan nog alles bekijken, exporteren en downloaden, en een eigenaar kan
+    de toegang van anderen intrekken. Eigen passkeys en sessies beheren blijft ook mogelijk. Al het andere wordt
+    geweigerd, voor elke rol, in de UI en via MCP. De database dwingt dit af en de app kan de stand niet zelf
+    opheffen. De app toont sinds wanneer de stand geldt.
+15. Beheerkoppeling, standaard uit: een ander programma op dezelfde server kan vier dingen vragen, en niets
+    anders: een administratie met een startlink voor de eerste eigenaar aanmaken, alleen-lezen aan- of
+    uitzetten, een administratie verwijderen (punt 16), en de status opvragen. De koppeling draait apart van
+    de app, met een eigen sleutel en een eigen databaserol, en is niet bedoeld voor het internet. Ze geeft geen
+    boekhoudgegevens terug en geeft nooit toegang tot een bestaand account. Elke opdracht mag veilig worden
+    herhaald en wordt vastgelegd. Valt het andere programma uit, dan werkt de app gewoon door.
+16. Administratie verwijderen: alle gegevens en documenten van een administratie, voorgoed. Via de
+    beheerkoppeling kan dat pas als de administratie minstens 30 dagen onafgebroken op alleen-lezen staat, zodat
+    er tijd is om alles te downloaden. Wie de server beheert kan het ook met een script, na bevestiging. Niet in
+    de app en niet via MCP. In oude backups blijven de gegevens staan tot die zijn opgeruimd.
 
 ## Buiten scope v1
-PSD2-bankkoppeling, btw-aangifte indienen via Digipoort, Peppol/UBL, offertes,
-periodieke facturen, herinneringen, urenregistratie, activa/afschrijvingen,
-ICP-opgave, publieke aanmelding, abonnementen en billing, online betalen.
+PSD2-bankkoppeling, btw-aangifte indienen via Digipoort, e-facturen versturen of via Peppol
+ontvangen, offertes, periodieke facturen, herinneringen, urenregistratie, activa/afschrijvingen,
+ICP-opgave, publieke aanmelding, abonnementen en billing (ook niet via de beheerkoppeling: die kent geen
+prijzen of betalingen), online betalen.
 Voor de bv: salarisadministratie, aangiften vennootschapsbelasting, dividendbelasting en
 loonheffingen, de jaarrekening opstellen en deponeren, consolidatie, een fiscale eenheid en
 een boekjaar dat geen kalenderjaar is.
@@ -130,7 +151,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29). Ophalen bij een
   Peppol-aanbieder en zelf versturen horen er niet bij.
 - Een pdf of foto bij Inkoop wordt eerst op de eigen computer gelezen, met de tekst van de pdf of met OCR, ook zonder sleutel
-  voor een AI-aanbieder. AI is een aanvulling als er een sleutel is (BE47). Geldt voor beide landen.
+  voor een AI-aanbieder. AI is een aanvulling als er een sleutel is (BE47). In een
+  Nederlandse administratie geldt punt 6; daar leest OCR een scan of foto als er geen AI is ingesteld (BE49).
 - Btw op auto's: de eigenaar kiest welke btw-code de app voorstelt, 50% of het forfait van 35% (BE27). Dit is een instelling
   en staat dus niet in MCP.
 - Btw-correcties in rooster 61 en 62 met een verplichte reden en een optioneel bewijsstuk (BE28). Via de UI en via MCP als
@@ -196,6 +218,7 @@ gebruiker de meeste tijd doorbrengt.
   winst-en-verlies en balans, gebruikt in de tests.
 - Isolatietests: voor elke service en elke MCP-tool een test met twee administraties
   die bewijst dat A niets van B kan lezen of wijzigen. MCP-tools lezen de
-  administratie uit het token, nooit uit de invoer.
+  administratie uit het token, nooit uit de invoer. De beheerkoppeling krijgt de administratie wel als invoer;
+  een test bewijst dat een opdracht voor A niets van B wijzigt en dat geen antwoord boekhoudgegevens bevat.
 - Backups: script voor database-dump plus documenten naar object storage, en een
   restore-script dat getest is.

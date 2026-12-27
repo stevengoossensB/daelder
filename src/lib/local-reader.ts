@@ -1,7 +1,7 @@
 import { type PageWord, layoutLines } from '@/core/document-layout';
 import { type ReaderContext, type StoredLocal, foundSomething, readDocument, readingScore } from '@/core/document-reader';
 import { OcrError, ocrWords } from './ocr';
-import { pdfWords } from './pdf-text';
+import { pdfWords } from './pdf-words';
 
 const lines = (pages: PageWord[][]) => pages.flatMap(layoutLines);
 

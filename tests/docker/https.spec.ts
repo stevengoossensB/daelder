@@ -4,6 +4,7 @@ import path from 'node:path';
 import { type Page, chromium, expect, test } from '@playwright/test';
 import { SoftBrowser, createSoftPasskey } from '../helpers/authenticator';
 import { clientSql } from '../helpers/oauth';
+import { invoiceText, textPdf } from '../helpers/purchases';
 import { addVirtualAuthenticator } from '../e2e/helpers';
 import { Installation, NEW, ROOT, exec, freePort, mcpClient, networkSettled, trustCaddy } from './installation';
 
@@ -88,9 +89,12 @@ test('install.sh on a domain: register, sign in, upload and an MCP connection ov
     await expect(page.getByTestId('system-notice')).toHaveCount(0);
 
     await page.goto('/inkoop');
-    await page.getByTestId('upload-input').setInputFiles({ name: 'bon.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% https\n%%EOF\n') });
+    await page.getByTestId('upload-input').setInputFiles({ name: 'bon.pdf', mimeType: 'application/pdf', buffer: Buffer.from(textPdf(invoiceText('IMG-1'))) });
     await expect(page).toHaveURL(/\/inkoop\/[0-9a-f-]{36}$/, { timeout: 30_000 });
     const document = page.url().split('/').pop()!;
+    // Without a key the app reads the text itself, with what is in the image.
+    await expect(page.getByLabel('Factuurnummer')).toHaveValue('IMG-1');
+    await expect(page.getByTestId('total-total')).toHaveText('EUR 121,00');
 
     const clientId = `https://client.example.test/${randomUUID()}.json`;
     await i.sql(clientSql(clientId, 'https://localhost/mcp'));

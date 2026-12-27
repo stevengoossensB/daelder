@@ -5,9 +5,12 @@ Lees SPEC.md en PLAN.md voor je iets bouwt. Werk per fase uit PLAN.md.
 ## Harde regels
 - Geld is integer centen. Nooit floats, nooit Number-rekenwerk op euro's.
 - Elke boeking is een gebalanceerde journaalpost. Rapporten lezen alleen journaalposten.
-- Definitieve facturen en afgesloten perioden worden nooit gemuteerd. Enige uitzondering: `scripts/reopen.ts`
-  heropent een afgesloten periode onder de eigenaarsrol, met een tegenboeking en een vastgelegde reden (B65-B68).
-  Niet in de app en niet via MCP.
+- Definitieve facturen en afgesloten perioden worden nooit gemuteerd. Er zijn twee uitzonderingen,
+  allebei niet in de app en niet via MCP:
+  - `scripts/reopen.ts` heropent een afgesloten periode onder de eigenaarsrol, met een tegenboeking en een
+    vastgelegde reden (B65-B68).
+  - Een administratie verwijderen kan alleen in haar geheel, met `scripts/delete-administration.ts` of de
+    beheerkoppeling (SPEC.md punt 16, PLAN.md fase 16). Nooit een deel ervan.
 - Elke tabel in het Postgres-schema public heeft administration_id en een RLS-policy
   (administrations zelf filtert op haar id). Elke query loopt via de helper die de
   actieve administratie op de transactie zet. Een nieuwe tabel zonder policy en

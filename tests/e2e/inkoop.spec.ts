@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type Page, expect, test } from '@playwright/test';
+import { invoiceText, textPdf, ublInvoice } from '../helpers/purchases';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 
 // Purchase flow through the UI with the mocked extraction (EXTRACTION_MOCK=1 in playwright.config.ts): upload a
@@ -138,4 +139,35 @@ test('choosing a supplier keeps amounts that were corrected on the screen', asyn
   await page.getByLabel('Leverancier', { exact: true }).selectOption({ label: 'Hosting onder andere naam' });
   await expect(page.getByTestId('form-success')).toContainText('Je eigen regels zijn behouden');
   await expect(page.getByTestId('total-total')).toHaveText('EUR 108,90');
+});
+
+// Read by the app itself, also when an AI is set up: a real xml file through the browser and the bundled server.
+test('an e-invoice fills the form without AI, with the pdf inside it or a link to the file', async ({ page }) => {
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  const uploadXml = async (number: string, pdf?: Uint8Array) => {
+    await page.goto('/inkoop');
+    await page.getByTestId('upload-input').setInputFiles({ name: `${number}.xml`, mimeType: 'text/xml', buffer: Buffer.from(ublInvoice(number, { pdf })) });
+    await expect(page).toHaveURL(ID_URL, { timeout: 30_000 });
+  };
+
+  await uploadXml('UBL-1', textPdf(invoiceText('UBL-1')));
+  await expect(page.getByTestId('extraction-succeeded')).toBeVisible();
+  await expect(page.getByLabel('Naam leverancier')).toHaveValue('Voorbeeld Hosting B.V.');
+  await expect(page.getByLabel('Factuurnummer')).toHaveValue('UBL-1');
+  await expect(page.getByLabel('Vervaldatum')).toHaveValue('2026-03-16');
+  await expect(page.getByTestId('total-total')).toHaveText('EUR 121,00');
+  await expect(page.getByTestId('document-preview').locator('iframe')).toBeVisible();
+
+  await uploadXml('UBL-2');
+  await expect(page.getByTestId('document-preview')).toContainText('E-factuur zonder pdf');
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'UBL-2.xml downloaden' }).click();
+  expect((await download).suggestedFilename()).toBe('UBL-2.xml');
+
+  // Another xml file is refused with a reason.
+  await page.goto('/inkoop');
+  await page.getByTestId('upload-input').setInputFiles({ name: 'iets.xml', mimeType: 'text/xml', buffer: Buffer.from('<?xml version="1.0"?><iets/>') });
+  await expect(page.getByText('Het xml-bestand is geen e-factuur (UBL)')).toBeVisible();
 });

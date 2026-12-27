@@ -29,7 +29,10 @@
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx scripts/restore.ts",
     "reopen": "tsx scripts/reopen.ts",
-    "build:ops": "esbuild scripts/docker-start.ts scripts/create-user.ts scripts/backup.ts scripts/restore.ts scripts/reopen.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist/ops --out-extension:.js=.mjs --external:pg-native --log-level=warning --banner:js=\"import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);\"",
+    "read-only": "tsx scripts/read-only.ts",
+    "management": "tsx scripts/management.ts",
+    "delete-administration": "tsx scripts/delete-administration.ts",
+    "build:ops": "esbuild scripts/docker-start.ts scripts/create-user.ts scripts/backup.ts scripts/restore.ts scripts/reopen.ts scripts/read-only.ts scripts/delete-administration.ts scripts/management.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist/ops --out-extension:.js=.mjs --external:pg-native --log-level=warning --banner:js=\"import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);\"",
     "prod": "docker compose -f docker-compose.prod.yml --env-file .env.prod"
   },
   "dependencies": {

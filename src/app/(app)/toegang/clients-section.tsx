@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { FormError } from '@/components/form-bits';
+import { RemoveIcon } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { SettingsSection } from '../instellingen/section';
 import { revokeClientAction } from './actions';
@@ -57,8 +58,8 @@ export function ClientsSection({ clients }: { clients: ClientRow[] }) {
                   </>
                 }
                 action={
-                  <Button type="button" variant="link" className="px-0 text-destructive" disabled={pending} onClick={() => setAsking(keyOf(c))}>
-                    Ontkoppelen
+                  <Button type="button" variant="remove" size="sm" disabled={pending} onClick={() => setAsking(keyOf(c))}>
+                    <RemoveIcon className="size-4.5" /> Ontkoppelen
                   </Button>
                 }
               >

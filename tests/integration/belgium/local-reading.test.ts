@@ -2,9 +2,9 @@ import '../../helpers/storage';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mockExtractor, setExtractor } from '../../../src/lib/extraction';
-import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../../src/services/purchases';
+import { bookPurchaseDocument, extractPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../../src/services/purchases';
 import { belgianAnswer, completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
-import { asOwner } from '../../helpers/db';
+import { asOwner, createTenant } from '../../helpers/db';
 import { scanJpeg, scanPdf, textPdf } from '../../helpers/scans';
 
 // BE47: a pdf or photo is read on this computer first; AI is an extra. Invented invoices.
@@ -62,6 +62,36 @@ describe('without a key', () => {
     for (const [bytes, name, number] of [[await scanPdf(invoice('S-10')), 'scan.pdf', 'S-10'], [await scanJpeg(invoice('S-11')), 'foto.jpg', 'S-11']] as const) {
       expect(await upload(bytes, name)).toMatchObject({ invoiceNumber: number, invoiceDate: '2026-03-03', totalCents: 12100, vatCents: 2100, contactName: 'Drukkerij Voorbeeld BV', extraction: { status: 'succeeded', model: 'lokaal' } });
     }
+  });
+});
+
+describe('the reading in the app of fase 17 next to it (BE49)', () => {
+  it('EXTRACTION_PROVIDER=local reads here, also next to a key', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-anthropic-key');
+    vi.stubEnv('EXTRACTION_PROVIDER', 'local');
+    try {
+      const doc = await upload(textPdf(invoice('P-1', '24,00')));
+      expect(doc).toMatchObject({ invoiceNumber: 'P-1', extraction: { status: 'succeeded', model: 'lokaal' } });
+      expect(doc.warnings.find((w) => w.code === 'incomplete_reading')?.message).not.toMatch(/AI/);
+      expect(await rows(doc.documentId)).toHaveLength(1);
+    } finally {
+      vi.stubEnv('ANTHROPIC_API_KEY', '');
+      vi.stubEnv('EXTRACTION_PROVIDER', '');
+    }
+  });
+
+  it.skipIf(!hasOcr && !process.env.CI)('a scan or photo of a Dutch administration is read with OCR when there is no AI', async () => {
+    const dutch = await createTenant('Lezen NL');
+    const lines = ['Voorbeeld Hosting B.V.', 'KVK 12345678', 'Btw-id NL000099998B57', 'Factuurnummer: N-1', 'Factuurdatum: 02-03-2026', 'Totaal excl. btw 100,00', 'Btw 21% 21,00', 'Totaal incl. btw 121,00'];
+    for (const [bytes, name] of [[await scanJpeg(lines), 'foto.jpg'], [await scanPdf(lines), 'scan.pdf']] as const) {
+      expect(await uploadPurchaseDocument(dutch.ctx, { filename: name, bytes })).toMatchObject({ invoiceNumber: 'N-1', totalCents: 12100, vatCents: 2100, extraction: { status: 'succeeded', model: 'lokaal' } });
+    }
+    // Waited for an AI that is gone.
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-anthropic-key');
+    const waiting = await uploadPurchaseDocument(dutch.ctx, { filename: 'foto.jpg', bytes: await scanJpeg([...lines, 'Bedankt']), extract: false });
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    expect(waiting.extractionStatus).toBe('pending');
+    expect(await extractPurchaseDocument(dutch.ctx, { id: waiting.id })).toMatchObject({ invoiceNumber: 'N-1', extraction: { status: 'succeeded', model: 'lokaal' } });
   });
 });
 

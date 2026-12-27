@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { useCan } from '@/components/access-provider';
 import { FormError, FormSuccess } from '@/components/form-bits';
+import { RemoveIcon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -30,6 +32,8 @@ export function MembersSection({ administration, members, sessionId }: { adminis
   const [done, setDone] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const identity = useConfirmIdentity(sessionId);
+  // In a read-only administration access can still be taken away, but a role stays what it is.
+  const mayChangeRole = useCan()('member.change_role');
   const onlyOwner = members.filter((m) => m.role === 'owner').length < 2;
 
   function ask(next: Asked | null) {
@@ -61,7 +65,7 @@ export function MembersSection({ administration, members, sessionId }: { adminis
   }
 
   return (
-    <SettingsSection title="Personen" description="Wil je iemand mede-eigenaar maken, wijzig dan de rol nadat die persoon de uitnodiging heeft geaccepteerd.">
+    <SettingsSection title="Personen" description={mayChangeRole ? 'Wil je iemand mede-eigenaar maken, wijzig dan de rol nadat die persoon de uitnodiging heeft geaccepteerd.' : undefined}>
       <div className="flex flex-col gap-3">
         <ul className="border-t border-rule">
           {members.map((m) => {
@@ -84,21 +88,25 @@ export function MembersSection({ administration, members, sessionId }: { adminis
                   </>
                 }
                 action={
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <NativeSelect
-                      aria-label={`Rol van ${m.name}`}
-                      className="w-40"
-                      value={change?.kind === 'role' ? change.role : m.role}
-                      disabled={locked || pending}
-                      onChange={(e) => {
-                        const role = e.target.value as MembershipRole;
-                        ask(role === m.role ? null : { kind: 'role', userId: m.userId, role });
-                      }}
-                    >
-                      {ROLES.toReversed().map((role) => <option key={role} value={role}>{ROLE_NAMES[role]}</option>)}
-                    </NativeSelect>
-                    <Button type="button" variant="link" className="px-0 text-destructive" disabled={locked || pending} onClick={() => ask({ kind: 'remove', userId: m.userId })}>
-                      Toegang intrekken
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {mayChangeRole ? (
+                      <NativeSelect
+                        aria-label={`Rol van ${m.name}`}
+                        className="w-40"
+                        value={change?.kind === 'role' ? change.role : m.role}
+                        disabled={locked || pending}
+                        onChange={(e) => {
+                          const role = e.target.value as MembershipRole;
+                          ask(role === m.role ? null : { kind: 'role', userId: m.userId, role });
+                        }}
+                      >
+                        {ROLES.toReversed().map((role) => <option key={role} value={role}>{ROLE_NAMES[role]}</option>)}
+                      </NativeSelect>
+                    ) : (
+                      <span>{ROLE_NAMES[m.role]}</span>
+                    )}
+                    <Button type="button" variant="remove" disabled={locked || pending} onClick={() => ask({ kind: 'remove', userId: m.userId })}>
+                      <RemoveIcon className="size-4.5" /> Toegang intrekken
                     </Button>
                   </div>
                 }
@@ -127,7 +135,7 @@ export function MembersSection({ administration, members, sessionId }: { adminis
             );
           })}
         </ul>
-        {onlyOwner && <p className="text-sm text-muted-foreground">Er is altijd minstens één eigenaar. Maak eerst iemand anders eigenaar, dan kun je jezelf wijzigen.</p>}
+        {onlyOwner && mayChangeRole && <p className="text-sm text-muted-foreground">Er is altijd minstens één eigenaar. Maak eerst iemand anders eigenaar, dan kun je jezelf wijzigen.</p>}
         {identity.box}
         <FormError error={error} />
         <FormSuccess message={done} />

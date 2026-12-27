@@ -85,10 +85,15 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
         </Totals>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-5">
+      <div className="flex flex-wrap items-center gap-2.5 border-t border-rule pt-5">
         {!imported && <Button nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf`} target="_blank" rel="noreferrer" />}>Pdf bekijken</Button>}
-        {!imported && <Button variant="link" className="px-0" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>}
-        {kind === 'invoice' && !imported && canCredit && <CreditButton invoiceId={invoice.id} />}
+        {!imported && (kind === 'invoice' && canCredit ? (
+          <CreditButton invoiceId={invoice.id}>
+            <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>
+          </CreditButton>
+        ) : (
+          <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>
+        ))}
         <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/verkoop" />}>Terug naar verkoop</Button>
       </div>
 

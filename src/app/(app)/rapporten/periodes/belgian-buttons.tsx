@@ -2,10 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { FormError } from '@/components/form-bits';
+import { Field, FormError } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { startIntervatExport } from '../export/actions';
 import { type PeriodRef, closeVatPeriodAction, setPeriodFiledOnAction } from './actions';
 
@@ -33,11 +32,10 @@ export function ClosePeriodButton({ period, label, canClose, payableLabel }: { p
           <p className="text-sm">
             {label} afsluiten? De aangifte ({payableLabel}) wordt vastgelegd, de afsluitpost wordt geboekt en de periode gaat op slot voor boekingen met btw. Dit kan in de app niet ongedaan worden gemaakt.
           </p>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`filed-${id}`}>Aangifte gedaan op (optioneel)</Label>
-            <Input id={`filed-${id}`} type="date" value={filedOn} onChange={(e) => setFiledOn(e.target.value)} className="w-44" />
-          </div>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Field label="Aangifte gedaan op (optioneel)" htmlFor={`filed-${id}`} className="w-full max-w-64">
+            <Input id={`filed-${id}`} type="date" value={filedOn} onChange={(e) => setFiledOn(e.target.value)} />
+          </Field>
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button
               type="button"
               disabled={pending}
@@ -54,7 +52,7 @@ export function ClosePeriodButton({ period, label, canClose, payableLabel }: { p
             >
               Ja, periode afsluiten
             </Button>
-            <Button type="button" variant="link" className="px-0" onClick={() => setAsking(false)}>
+            <Button type="button" variant="outline" onClick={() => setAsking(false)}>
               Annuleren
             </Button>
           </div>
@@ -83,12 +81,10 @@ export function SetPeriodFiledOnButton({ vatReturnId, period }: { vatReturnId: s
   }
   return (
     <div className="flex flex-col gap-2" data-testid={`filed-on-form-${id}`}>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`filed-on-${id}`}>Aangifte ingediend op</Label>
-        <Input id={`filed-on-${id}`} type="date" value={filedOn} onChange={(e) => setFiledOn(e.target.value)} className="w-44" />
-        <p className="text-xs text-muted-foreground">Dit kan één keer en pas na afloop van de periode.</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <Field label="Aangifte ingediend op" htmlFor={`filed-on-${id}`} hint="Dit kan één keer en pas na afloop van de periode." className="w-full max-w-72">
+        <Input id={`filed-on-${id}`} type="date" value={filedOn} onChange={(e) => setFiledOn(e.target.value)} />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2.5">
         <Button
           type="button"
           disabled={pending || !filedOn}
@@ -103,7 +99,7 @@ export function SetPeriodFiledOnButton({ vatReturnId, period }: { vatReturnId: s
         >
           Vastleggen
         </Button>
-        <Button type="button" variant="link" className="px-0" onClick={() => setOpen(false)}>
+        <Button type="button" variant="outline" onClick={() => setOpen(false)}>
           Annuleren
         </Button>
       </div>

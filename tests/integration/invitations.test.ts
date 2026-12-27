@@ -22,7 +22,7 @@ import { createContact } from '../../src/services/contacts';
 import { type Ctx } from '../../src/services/context';
 import { requestExport } from '../../src/services/export';
 import { postJournalEntry } from '../../src/services/journal';
-import { type OwnerSession, acceptInvitation, changeMemberRole, getMyRole, inviteMember, listMembers, removeMember, revokeInvitation } from '../../src/services/members';
+import { type OwnerSession, acceptInvitation, changeMemberRole, getMyRights, inviteMember, listMembers, removeMember, revokeInvitation } from '../../src/services/members';
 import { type MembershipRole, ROLES } from '../../src/services/permissions';
 import { requestDocumentUpload, uploadPurchaseDocument } from '../../src/services/purchases';
 import { searchJournalEntries } from '../../src/services/reports';
@@ -97,7 +97,7 @@ describe('an invitation', () => {
     // Nobody exists until the passkey is there.
     expect((await asOwner('select 1 from auth.users where email = $1', [i.email])).rowCount).toBe(0);
     const p = await join(i.token);
-    expect(await getMyRole(ctxOf(p.userId, o.administrationId))).toBe(role);
+    expect(await getMyRights(ctxOf(p.userId, o.administrationId))).toMatchObject({ role: role, readOnlySince: null });
     const { members, invitations } = await listMembers(o.ctx);
     expect(members.map((m) => [m.name, m.role, m.isYou])).toEqual([[`Uitnodigen ${role}`, 'owner', true], ['Nieuw Persoon', role, false]]);
     expect(invitations).toEqual([]);
@@ -187,8 +187,8 @@ describe('somebody who has an account already', () => {
     expect((await browser().register(createSoftPasskey(), second.token)).status).toBe(400);
     expect((await p.web.register(createSoftPasskey(), second.token)).status).toBe(400);
     expect(await acceptInvitation(await sessionOf(p.web), { token: second.token })).toEqual({ administrationId: o2.administrationId });
-    expect(await getMyRole(ctxOf(p.userId, o2.administrationId))).toBe('preparer');
-    expect(await getMyRole(ctxOf(p.userId, o1.administrationId))).toBe('bookkeeper');
+    expect(await getMyRights(ctxOf(p.userId, o2.administrationId))).toMatchObject({ role: 'preparer', readOnlySince: null });
+    expect(await getMyRights(ctxOf(p.userId, o1.administrationId))).toMatchObject({ role: 'bookkeeper', readOnlySince: null });
     await expect(acceptInvitation(await sessionOf(p.web), { token: second.token })).rejects.toBeTruthy();
     // Leaving one leaves the other.
     await removeMember(o1.ctx, o1.session, { userId: p.userId });
@@ -365,7 +365,7 @@ describe('access that is taken away', () => {
     const again = await invite(o, { email: i.email, role: 'viewer' });
     expect((await resolveInvitation(again.token))!.hasAccount).toBe(true);
     await acceptInvitation(await sessionOf(p.web), { token: again.token });
-    expect(await getMyRole(ctx)).toBe('viewer');
+    expect(await getMyRights(ctx)).toMatchObject({ role: 'viewer', readOnlySince: null });
     await gone('after a new invitation');
   });
 

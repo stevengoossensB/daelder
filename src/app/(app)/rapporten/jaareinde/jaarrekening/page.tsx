@@ -68,7 +68,7 @@ function Details({ v }: { v: AnnualAccountsView }) {
   const { input } = v;
   const rows = Math.min(input.directors.length + 1, 50);
   const plain = (name: 'street' | 'number' | 'postalCode' | 'city', label: string) => <Field label={label} htmlFor={`aa-${name}`}><Input id={`aa-${name}`} name={name} defaultValue={input.address[name]} /></Field>;
-  const money = (name: string, label: string, cents: number | null, hint?: string) => <Field label={label} htmlFor={`aa-${name}`} hint={hint}><Input id={`aa-${name}`} name={name} inputMode="decimal" defaultValue={euro(cents)} className="max-w-56 text-right" /></Field>;
+  const money = (name: string, label: string, cents: number | null, hint?: string) => <Field label={label} htmlFor={`aa-${name}`} hint={hint}><Input id={`aa-${name}`} name={name} inputMode="decimal" defaultValue={euro(cents)} className="text-right" /></Field>;
   return (
     // The key brings in a new empty row once a director is saved.
     <ActionForm key={`${v.year}-${rows}`} action={saveAnnualAccountsAction} needs="annual_accounts.save" submit="Bewaren" testId="annual-accounts-form" keepValues className="mt-10 flex max-w-3xl flex-col gap-6 text-sm">
@@ -87,8 +87,8 @@ function Details({ v }: { v: AnnualAccountsView }) {
           <Field label="Ondernemingsrechtbank" htmlFor="aa-court">
             <NativeSelect id="aa-court" name="court" defaultValue={input.court}><option value="">Kies een rechtbank</option>{COURTS.map((c) => <option key={c} value={c}>{c}</option>)}</NativeSelect>
           </Field>
-          <Field label="Recentste stuk neergelegd op" htmlFor="aa-deed" hint="De datum van de oprichting of de laatste statutenwijziging in het vennootschapsdossier."><Input id="aa-deed" name="lastDeedOn" type="date" defaultValue={input.lastDeedOn ?? ''} className="max-w-56" /></Field>
-          <Field label="Algemene vergadering" htmlFor="aa-approved" hint="De vergadering die deze jaarrekening goedkeurt."><Input id="aa-approved" name="approvedOn" type="date" defaultValue={input.approvedOn ?? ''} className="max-w-56" /></Field>
+          <Field label="Recentste stuk neergelegd op" htmlFor="aa-deed" hint="De datum van de oprichting of de laatste statutenwijziging in het vennootschapsdossier."><Input id="aa-deed" name="lastDeedOn" type="date" defaultValue={input.lastDeedOn ?? ''} /></Field>
+          <Field label="Algemene vergadering" htmlFor="aa-approved" hint="De vergadering die deze jaarrekening goedkeurt."><Input id="aa-approved" name="approvedOn" type="date" defaultValue={input.approvedOn ?? ''} /></Field>
         </div>
         <Check name="firstYear" checked={input.firstYear}>Dit is het eerste boekjaar van de vennootschap</Check>
         <Check name="priorIdentical" checked={input.priorIdentical}>De cijfers van vorig jaar zijn dezelfde als in de vorige neerlegging</Check>
@@ -99,7 +99,7 @@ function Details({ v }: { v: AnnualAccountsView }) {
         <h3 className="font-medium">Cijfers voor de toelichting</h3>
         <div className={PAIR}>
           {money('debtOverFiveYears', 'Schulden die na meer dan vijf jaar vervallen', input.debtOverFiveYearsCents, 'Een deel van de schulden op meer dan één jaar. Vul 0 in als er geen zijn.')}
-          <Field label="Gemiddeld aantal werknemers" htmlFor="aa-employees" hint="In voltijdse equivalenten. Verplicht bij het verkort model."><Input id="aa-employees" name="employees" inputMode="numeric" defaultValue={input.employees ?? ''} className="max-w-56 text-right" /></Field>
+          <Field label="Gemiddeld aantal werknemers" htmlFor="aa-employees" hint="In voltijdse equivalenten. Verplicht bij het verkort model."><Input id="aa-employees" name="employees" inputMode="numeric" defaultValue={input.employees ?? ''} className="text-right" /></Field>
         </div>
         <p className="text-muted-foreground">Uitgekeerde winst gaat naar de aandeelhouders, tenzij je hier iets anders invult.</p>
         <div className="grid gap-5 @2xl/main:grid-cols-3">{money('toDirectors', 'Aan bestuurders', input.toDirectorsCents)}{money('toEmployees', 'Aan werknemers', input.toEmployeesCents)}{money('toOthers', 'Aan anderen', input.toOthersCents)}</div>

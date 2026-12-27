@@ -9,7 +9,7 @@ import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocume
 import { ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
-import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
+import { answer, extractorAnswers, invoiceText, pdfBytes, textPdf, ublInvoice } from '../helpers/purchases';
 import { signAccessToken } from '../helpers/tokens';
 
 // PLAN.md 8, fase 4: the purchase tools with the real MCP client; upload books nothing, booking
@@ -174,6 +174,23 @@ describe('from upload to booked journal entry through MCP', () => {
     await client.close();
   });
 
+  it('without AI the app reads an e-invoice and a pdf, and a photo is left to fill in', async () => {
+    setExtractor(null);
+    const client = await connect(A);
+    const upload = (filename: string, bytes: Uint8Array) => call<{ id: string; documentId: string; extraction: { model: string; totalCents: number | null } | null; totalCents: number | null; lines: { vatCode: string }[] }>(client, 'upload_purchase_document', { filename, content_base64: b64(bytes), idempotency_key: filename });
+    expect(await upload('zelf.xml', ublInvoice('MCP-U1'))).toMatchObject({ invoiceNumber: 'MCP-U1', totalCents: 12100, extraction: { model: 'daelder-ubl', totalCents: 12100 }, lines: [{ vatCode: 'I21', amountCents: 10000 }] });
+    expect(await upload('zelf.pdf', textPdf(invoiceText('MCP-P1')))).toMatchObject({ invoiceNumber: 'MCP-P1', totalCents: 12100, extraction: { model: 'daelder-pdf' } });
+    const photo = await upload('zelf.png', Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array<number>(20).fill(7)]));
+    expect(photo).toMatchObject({ status: 'draft', extraction: null, lines: [] });
+    // What could not be read is filled in with the same tool as always.
+    const filled = await call(client, 'update_purchase_document_draft', {
+      id: photo.id, invoice_date: '2026-03-02', new_supplier: { company_name: 'Voorbeeld Foto' }, idempotency_key: 'zelf-foto',
+      lines: [{ ledger_account_id: await accountId(A.administrationId, '4300'), vat_code_id: await vatCodeId(A.administrationId, 'I21'), amount_cents: 1000 }],
+    });
+    expect(filled).toMatchObject({ totalCents: 1210 });
+    await client.close();
+  });
+
   it('request_document_upload gives a one-time URL that creates a draft', async () => {
     const client = await connect(A);
     extractorAnswers(answer());
@@ -198,7 +215,7 @@ describe('from upload to booked journal entry through MCP', () => {
   it('refuses content that is not base64 or not a pdf or photo', async () => {
     const client = await connect(A);
     expect(await callError(client, 'upload_purchase_document', { filename: 'x.pdf', content_base64: 'dit is geen base64!!', idempotency_key: 'bad-1' })).toMatch(/base64/);
-    expect(await callError(client, 'upload_purchase_document', { filename: 'x.pdf', content_base64: b64(new TextEncoder().encode('<html>niet een pdf</html>')), idempotency_key: 'bad-2' })).toMatch(/pdf of een foto/);
+    expect(await callError(client, 'upload_purchase_document', { filename: 'x.pdf', content_base64: b64(new TextEncoder().encode('<html>niet een pdf</html>')), idempotency_key: 'bad-2' })).toMatch(/een pdf, een foto/);
     await client.close();
   });
 });

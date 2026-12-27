@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { Field, FieldSheet, FormError, FormSuccess } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { saveNumbering } from './actions';
@@ -44,19 +44,21 @@ export function NumberingForm({ numbering }: { numbering: Numbering }) {
         </>
       }
     >
-        <form onSubmit={submit} className="grid gap-4 @lg:grid-cols-2">
-          <Field label="Nummerformaat" htmlFor="invoiceNumberFormat"><Input id="invoiceNumberFormat" value={format} onChange={(e) => setFormat(e.target.value)} /></Field>
-          <Field
-            label="Eerstvolgend nummer"
-            htmlFor="nextValue"
-            hint={numbering.editable ? 'Alleen aan te passen zolang er in deze reeks nog geen factuur definitief is gemaakt.' : 'Er zijn in deze reeks al facturen definitief gemaakt; het volgende nummer ligt vast zodat de nummers aaneengesloten blijven.'}
-          >
-            <Input id="nextValue" value={nextValue} onChange={(e) => setNextValue(e.target.value)} inputMode="numeric" disabled={!numbering.editable} />
-          </Field>
-          <p className="text-sm @lg:col-span-2">
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <FieldSheet>
+            <Field label="Nummerformaat" htmlFor="invoiceNumberFormat" className="flex-[1_1_14rem]"><Input id="invoiceNumberFormat" value={format} onChange={(e) => setFormat(e.target.value)} /></Field>
+            <Field
+              label="Eerstvolgend nummer"
+              htmlFor="nextValue" className="flex-[1_1_14rem]"
+              hint={numbering.editable ? 'Alleen aan te passen zolang er in deze reeks nog geen factuur definitief is gemaakt.' : 'Er zijn in deze reeks al facturen definitief gemaakt; het volgende nummer ligt vast zodat de nummers aaneengesloten blijven.'}
+            >
+              <Input id="nextValue" value={nextValue} onChange={(e) => setNextValue(e.target.value)} inputMode="numeric" disabled={!numbering.editable} />
+            </Field>
+          </FieldSheet>
+          <p className="text-sm">
             Voorbeeld van het volgende factuurnummer: <span className="font-semibold tabular-nums" data-testid="next-invoice-number">{nextNumber}</span>
           </p>
-          <div className="flex flex-col gap-3 @lg:col-span-2">
+          <div className="flex flex-col gap-3">
             <FormError error={error} />
             <FormSuccess message={saved} />
             <div><Button type="submit" variant="outline" disabled={pending}>Nummering opslaan</Button></div>

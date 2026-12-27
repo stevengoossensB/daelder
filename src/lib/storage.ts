@@ -1,7 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { env } from '@/env';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client, paginateListObjectsV2 } from '@aws-sdk/client-s3';
+import { storageEnv } from '@/env';
 
 /**
  * Document storage. Keys always start with `adm/{administration_id}/` (also a database check on
@@ -10,6 +10,14 @@ import { env } from '@/env';
 export interface Storage {
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
+}
+
+/** For deleting a whole administration (src/services/delete-administration.ts). The app itself never removes a file. */
+export interface ErasableStorage extends Storage {
+  /** Everything under `adm/{administration_id}/`, also files the database does not know. */
+  listAdministration(administrationId: string): Promise<string[]>;
+  /** Removes all of it. After an error a second call removes the rest. */
+  eraseAdministration(administrationId: string): Promise<void>;
 }
 
 const KEY = /^adm\/[0-9a-f-]{36}\/[a-z_]+\/[0-9a-f]{64}(\.[a-z0-9]{1,8})?$/;
@@ -24,7 +32,15 @@ export function storageKey(administrationId: string, kind: string, sha256: strin
   return key;
 }
 
-export class LocalStorage implements Storage {
+const ADMINISTRATION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Checked strictly: anything else as an id could point at the files of every administration. */
+function administrationPrefix(administrationId: string): string {
+  if (!ADMINISTRATION.test(administrationId)) throw new Error(`Invalid administration id: ${administrationId}`);
+  return `adm/${administrationId}/`;
+}
+
+export class LocalStorage implements ErasableStorage {
   constructor(private readonly root: string) {}
 
   private file(key: string): string {
@@ -46,9 +62,24 @@ export class LocalStorage implements Storage {
   async get(key: string): Promise<Uint8Array> {
     return new Uint8Array(await readFile(this.file(key)));
   }
+
+  async listAdministration(administrationId: string): Promise<string[]> {
+    const prefix = administrationPrefix(administrationId);
+    try {
+      const entries = await readdir(path.resolve(this.root, prefix), { recursive: true, withFileTypes: true });
+      return entries.filter((e) => !e.isDirectory()).map((e) => path.relative(path.resolve(this.root), path.join(e.parentPath, e.name)).split(path.sep).join('/'));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw e;
+    }
+  }
+
+  async eraseAdministration(administrationId: string): Promise<void> {
+    await rm(path.resolve(this.root, administrationPrefix(administrationId)), { recursive: true, force: true });
+  }
 }
 
-export class S3Storage implements Storage {
+export class S3Storage implements ErasableStorage {
   private readonly client: S3Client;
 
   constructor(
@@ -74,13 +105,30 @@ export class S3Storage implements Storage {
     if (!res.Body) throw new Error(`Empty object ${key}`);
     return res.Body.transformToByteArray();
   }
+
+  async listAdministration(administrationId: string): Promise<string[]> {
+    const Prefix = administrationPrefix(administrationId);
+    const keys: string[] = [];
+    for await (const page of paginateListObjectsV2({ client: this.client }, { Bucket: this.bucket, Prefix })) {
+      for (const o of page.Contents ?? []) if (o.Key?.startsWith(Prefix)) keys.push(o.Key);
+    }
+    return keys;
+  }
+
+  /** One by one, ten at a time: not every S3-compatible storage takes a list of keys to delete. */
+  async eraseAdministration(administrationId: string): Promise<void> {
+    const keys = await this.listAdministration(administrationId);
+    for (let i = 0; i < keys.length; i += 10) {
+      await Promise.all(keys.slice(i, i + 10).map((Key) => this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key }))));
+    }
+  }
 }
 
-let cached: Storage | undefined;
+let cached: ErasableStorage | undefined;
 
-export function getStorage(): Storage {
+export function getStorage(): ErasableStorage {
   if (cached) return cached;
-  const e = env();
+  const e = storageEnv();
   if (e.STORAGE_DRIVER === 's3') {
     if (!e.S3_BUCKET || !e.S3_ACCESS_KEY_ID || !e.S3_SECRET_ACCESS_KEY) throw new Error('S3 storage needs S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY');
     cached = new S3Storage(e.S3_BUCKET, { endpoint: e.S3_ENDPOINT, region: e.S3_REGION, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY });

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useCan } from '@/components/access-provider';
-import { Field, FormError } from '@/components/form-bits';
+import { Field, FieldSheet, FormError } from '@/components/form-bits';
 import { READY_FOR_BOOKKEEPER } from '@/components/role-notice';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -101,25 +101,27 @@ export function AppropriationForm({ year, resultCents, reserves, draftId, today 
       <p>
         Daelder zet een memoriaalconcept klaar op de datum van het besluit. Wat niet naar dividend of een andere reserve gaat, gaat naar de overige reserves. Een verlies gaat daar vanaf.
       </p>
-      <Field label="Datum besluit" htmlFor="decision-date" hint="Keer je dividend uit en keurde het bestuur dat pas later goed, vul dan die latere datum in. Tot die tijd is het dividend nog geen schuld.">
-        <Input id="decision-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="max-w-56 dark:[color-scheme:dark]" />
-      </Field>
-      <Field label="Dividend met 15% inhouding" htmlFor="dividend-with-tax" hint="Het brutobedrag. De dividendbelasting wordt apart als schuld geboekt, naar beneden afgerond op hele euro's.">
-        <Input id="dividend-with-tax" inputMode="decimal" value={dividendWithTax} onChange={(e) => setDividendWithTax(e.target.value)} className="max-w-56 text-right" />
-      </Field>
-      <Field label="Dividend zonder inhouding (aan een moeder-bv)" htmlFor="dividend-without-tax">
-        <Input id="dividend-without-tax" inputMode="decimal" value={dividendWithoutTax} onChange={(e) => setDividendWithoutTax(e.target.value)} className="max-w-56 text-right" />
-      </Field>
+      <FieldSheet>
+        <Field label="Datum besluit" htmlFor="decision-date" className="w-full" hint="Keer je dividend uit en keurde het bestuur dat pas later goed, vul dan die latere datum in. Tot die tijd is het dividend nog geen schuld.">
+          <Input id="decision-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="dark:[color-scheme:dark]" />
+        </Field>
+        <Field label="Dividend met 15% inhouding" htmlFor="dividend-with-tax" className="flex-[1_1_16rem]" hint="Het brutobedrag. De dividendbelasting wordt apart als schuld geboekt, naar beneden afgerond op hele euro's.">
+          <Input id="dividend-with-tax" inputMode="decimal" value={dividendWithTax} onChange={(e) => setDividendWithTax(e.target.value)} className="text-right" />
+        </Field>
+        <Field label="Dividend zonder inhouding (aan een moeder-bv)" htmlFor="dividend-without-tax" className="flex-[1_1_16rem]">
+          <Input id="dividend-without-tax" inputMode="decimal" value={dividendWithoutTax} onChange={(e) => setDividendWithoutTax(e.target.value)} className="text-right" />
+        </Field>
+      </FieldSheet>
       {reserves.length > 0 && (
         <details>
           <summary className="cursor-pointer py-2 font-semibold">Een deel naar een andere reserve</summary>
-          <div className="flex flex-col gap-4 pt-2">
+          <FieldSheet className="mt-2">
             {reserves.map((a) => (
-              <Field key={a.id} label={`${a.code} ${a.name}`} htmlFor={`reserve-${a.id}`}>
-                <Input id={`reserve-${a.id}`} inputMode="decimal" value={amounts[a.id] ?? ''} onChange={(e) => setAmounts((s) => ({ ...s, [a.id]: e.target.value }))} className="max-w-56 text-right" />
+              <Field key={a.id} label={`${a.code} ${a.name}`} htmlFor={`reserve-${a.id}`} className="flex-[1_1_14rem]">
+                <Input id={`reserve-${a.id}`} inputMode="decimal" value={amounts[a.id] ?? ''} onChange={(e) => setAmounts((s) => ({ ...s, [a.id]: e.target.value }))} className="text-right" />
               </Field>
             ))}
-          </div>
+          </FieldSheet>
         </details>
       )}
       <FormError error={error} details={details} />

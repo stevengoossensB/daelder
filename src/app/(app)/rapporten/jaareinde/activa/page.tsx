@@ -71,8 +71,8 @@ function Asset({ a, year, revenue }: { a: FixedAsset; year: number; revenue: { i
                   <option value="scrapping">Buiten gebruik gesteld</option>
                 </NativeSelect>
               </Field>
-              <Field label="Datum" htmlFor={`${id}-date`}><Input id={`${id}-date`} name="date" type="date" className="max-w-56" /></Field>
-              <Field label="Opbrengst zonder btw" htmlFor={`${id}-proceeds`} hint="Leeg bij buitengebruikstelling. De verkoop zelf boek je met een verkoopfactuur."><Input id={`${id}-proceeds`} name="proceeds" inputMode="decimal" className="max-w-56 text-right" /></Field>
+              <Field label="Datum" htmlFor={`${id}-date`}><Input id={`${id}-date`} name="date" type="date" /></Field>
+              <Field label="Opbrengst zonder btw" htmlFor={`${id}-proceeds`} hint="Leeg bij buitengebruikstelling. De verkoop zelf boek je met een verkoopfactuur."><Input id={`${id}-proceeds`} name="proceeds" inputMode="decimal" className="text-right" /></Field>
               <Field label="Rekening van de verkoopfactuur" htmlFor={`${id}-account`} hint="De opbrengst gaat van deze rekening naar de meerwaarde of minderwaarde.">
                 <NativeSelect id={`${id}-account`} name="proceedsAccount" defaultValue={revenue.find((r) => r.label.startsWith('743000'))?.id ?? ''}>
                   {revenue.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}

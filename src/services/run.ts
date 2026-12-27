@@ -6,7 +6,7 @@ import { NoMembershipError, withAdministration } from '@/db/tenant';
 import { BusyError } from '@/db/turns';
 import { type Tx } from '@/db/types';
 import { type Ctx, NOT_SET_UP, RECENT_SIGN_IN_NEEDED, type ResolvedCtx, ServiceError } from './context';
-import { type Action, can, refusal } from './permissions';
+import { type Action, READ_ONLY_ACTIONS, READ_ONLY_REFUSAL, can, refusal } from './permissions';
 
 const TRIGGER_MESSAGES: [RegExp, string][] = [
   // Phase 15 (0021_foundation_or_association.sql); before the generic patterns below.
@@ -67,11 +67,12 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/ledger account of a bank account must be|IBAN and ledger account of a bank account/, 'De grootboekrekening of het IBAN van deze bankrekening kan zo niet worden ingesteld.'],
 ];
 
-/** Refusals of the functions of 0018_access.sql. Other missing privileges are a fault of the app, not of the user. */
+/** Refusals of the functions of 0018_access.sql and of 0023_read_only.sql. Other missing privileges are a fault of the app, not of the user. */
 const REFUSED: [RegExp, string][] = [
   [/Only an owner who is signed in can change access/, 'Alleen een eigenaar mag dit wijzigen.'],
   [/needs a recent sign-in/, RECENT_SIGN_IN_NEEDED],
   [/invitation is for somebody else/, 'Deze uitnodiging is voor iemand anders.'],
+  [/^Administration \S+ is read-only$/, READ_ONLY_REFUSAL],
 ];
 
 /** Maps Postgres constraint errors to service errors with a Dutch message; other errors pass through. */
@@ -104,12 +105,18 @@ export function mapDbError(e: unknown): unknown {
 
 async function inTenant<T>(ctx: Ctx, fn: (tx: Tx, rctx: ResolvedCtx) => Promise<T>): Promise<T> {
   try {
-    return await withAdministration(ctx, (tx, m) => fn(tx, { ...ctx, role: m.role }));
+    return await withAdministration(ctx, (tx, m) => fn(tx, { ...ctx, ...m }));
   } catch (e) {
     if (e instanceof NoMembershipError) throw new ServiceError('forbidden', e.message);
     if (e instanceof BusyError) throw new ServiceError('rate_limited', e.message);
     throw mapDbError(e);
   }
+}
+
+/** Whether the role allows the action and the administration still takes it. The database refuses the second by itself too. */
+function assertAllowed(rctx: ResolvedCtx, action: Action): void {
+  if (!can(rctx.role, action)) throw new ServiceError('forbidden', refusal(action));
+  if (rctx.readOnlySince && !READ_ONLY_ACTIONS.includes(action)) throw new ServiceError('forbidden', READ_ONLY_REFUSAL);
 }
 
 /** A read-only use-case inside the tenant transaction. */
@@ -133,7 +140,7 @@ export interface MutationResult<T> {
 }
 
 /**
- * A mutating use-case: the role must allow the action (permissions.ts), idempotency key honoured, and an audit row written in
+ * A mutating use-case: the role and the state of the administration must allow the action (permissions.ts), idempotency key honoured, and an audit row written in
  * the same transaction.
  */
 export function mutate<T>(
@@ -149,7 +156,7 @@ export function mutate<T>(
   fn: (tx: Tx, rctx: ResolvedCtx) => Promise<MutationResult<T>>,
 ): Promise<T> {
   return inTenant(ctx, async (tx, rctx) => {
-    if (!can(rctx.role, opts.action)) throw new ServiceError('forbidden', refusal(opts.action));
+    assertAllowed(rctx, opts.action);
     const requestHash = createHash('sha256').update(stableStringify(opts.input)).digest('hex');
     if (opts.idempotencyKey) {
       const [prev] = await tx
@@ -192,10 +199,10 @@ export function mutate<T>(
   });
 }
 
-/** For work that costs time or money before `mutate` starts: refuses somebody who may not do this action. */
+/** For work that costs time or money before `mutate` starts: refuses somebody who may not do this action, or not any more. */
 export function requirePermission(ctx: Ctx, action: Action): Promise<void> {
   return inTenant(ctx, async (_tx, rctx) => {
-    if (!can(rctx.role, action)) throw new ServiceError('forbidden', refusal(action));
+    assertAllowed(rctx, action);
   });
 }
 

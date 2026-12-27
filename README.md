@@ -65,7 +65,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 
 **Bank transactions, processed with a few keys.** Pick a suggestion with a number, press Enter, on to the next one.
 
-![Processing bank transactions: the selected row is marked and opens with two suggested purchase invoices](docs/images/bank.png)
+![Processing bank transactions: the selected row is marked and opens with two suggested purchase invoices, the first one chosen](docs/images/bank.png)
 
 | Invoices | VAT return |
 |---|---|
@@ -163,7 +163,7 @@ Run these in the folder `daelder`:
 | Update | `docker compose pull && docker compose up -d` |
 | Stay on one version | Set `DAELDER_VERSION=0.5.0` in `.env` |
 | Make a backup now | `docker compose exec backup daelder backup` |
-| Read receipts automatically | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
+| Read photos and scans with AI | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
 | Connect Claude Code | `claude mcp add --transport http daelder http://localhost:3100/mcp` |
 
 A backup is written to `backups/` at every start and once a day. Copy that folder **and `.env`** to another disk. Never run
@@ -221,11 +221,11 @@ from, and the database itself refuses changes to final documents, closed periods
 
 - Everything is stored in your own database and a local folder (or S3-compatible storage). There is no telemetry in
   Daelder itself; `NEXT_TELEMETRY_DISABLED=1` is set in the Docker image.
-- **Receipts leave your computer when you set an API key.** With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, each uploaded
-  purchase document is sent to that provider for extraction. Without a key you fill in the fields yourself.
-  Every document is first read on your own computer (the text of the PDF, or OCR for a scan or photo). Without a key, that
-  proposal is what you get and you fill in what it did not find. With a key, a document is only sent when that reading is
-  incomplete or uncertain.
+- **Daelder reads e-invoices (UBL) and PDFs with text by itself.** Nothing leaves your computer for that. Without an API key it
+  also reads scans and photos, with OCR on your own computer. You fill in what it did not find.
+- **Receipts leave your computer when you set an API key.** With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, each uploaded PDF or
+  photo is sent to that provider for extraction. E-invoices never are. In a Belgian administration every document is first
+  read on your own computer, and it is only sent when that reading is incomplete or uncertain.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
 - Backups are not encrypted.
 

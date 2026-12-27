@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Field, FormError } from '@/components/form-bits';
+import { Field, FieldSheet, FormError } from '@/components/form-bits';
 import { PartnerFields, type PartnerRow } from '@/components/partner-fields';
 import { Button } from '@/components/ui/button';
 import { Choice } from '@/components/ui/choice';
@@ -259,20 +259,20 @@ export function Setup({ initial }: { initial: SetupValues }) {
         {step === 2 && (
           <>
             <p className="text-sm">Deze gegevens komen op je facturen. Alles behalve de naam{v.legalForm === 'partnership' && ' en de vennoten'} kan ook later, bij Instellingen.</p>
-            <div className="flex flex-col gap-4 text-sm">
-              <Field label="Naam" htmlFor="name"><Input {...input('name')} required maxLength={200} autoComplete="organization" /></Field>
+            <FieldSheet className="w-full text-sm">
+              <Field label="Naam" htmlFor="name" className="w-full"><Input {...input('name')} required maxLength={200} autoComplete="organization" /></Field>
               {belgian ? (
-                <Field label="Ondernemingsnummer" htmlFor="enterpriseNumber"><Input {...input('enterpriseNumber')} inputMode="numeric" /></Field>
+                <Field label="Ondernemingsnummer" htmlFor="enterpriseNumber" className="flex-[1_1_10rem]"><Input {...input('enterpriseNumber')} inputMode="numeric" /></Field>
               ) : (
-                <Field label="KVK-nummer" htmlFor="kvkNumber"><Input {...input('kvkNumber')} inputMode="numeric" /></Field>
+                <Field label="KVK-nummer" htmlFor="kvkNumber" className="flex-[1_1_10rem]"><Input {...input('kvkNumber')} inputMode="numeric" /></Field>
               )}
-              {v.vatPeriod !== 'none' && <Field label={belgian ? 'Btw-nummer' : 'Btw-id'} htmlFor="vatId"><Input {...input('vatId')} /></Field>}
-              <Field label="Adres" htmlFor="addressLine1"><Input {...input('addressLine1')} maxLength={200} autoComplete="street-address" /></Field>
-              <Field label="Postcode" htmlFor="postalCode"><Input {...input('postalCode')} maxLength={20} autoComplete="postal-code" /></Field>
-              <Field label="Plaats" htmlFor="city"><Input {...input('city')} maxLength={100} autoComplete="address-level2" /></Field>
-              <Field label="IBAN" htmlFor="iban"><Input {...input('iban')} /></Field>
-              <Field label="E-mailadres" htmlFor="email"><Input {...input('email')} type="email" autoComplete="email" /></Field>
-            </div>
+              {v.vatPeriod !== 'none' && <Field label={belgian ? 'Btw-nummer' : 'Btw-id'} htmlFor="vatId" className="flex-[1_1_10rem]"><Input {...input('vatId')} /></Field>}
+              <Field label="Adres" htmlFor="addressLine1" className="w-full"><Input {...input('addressLine1')} maxLength={200} autoComplete="street-address" /></Field>
+              <Field label="Postcode" htmlFor="postalCode" className="flex-[1_1_8rem]"><Input {...input('postalCode')} maxLength={20} autoComplete="postal-code" /></Field>
+              <Field label="Plaats" htmlFor="city" className="flex-[2_1_11rem]"><Input {...input('city')} maxLength={100} autoComplete="address-level2" /></Field>
+              <Field label="IBAN" htmlFor="iban" className="w-full"><Input {...input('iban')} /></Field>
+              <Field label="E-mailadres" htmlFor="email" className="w-full"><Input {...input('email')} type="email" autoComplete="email" /></Field>
+            </FieldSheet>
             {v.legalForm === 'partnership' && (
               <section aria-labelledby="partners-heading" className="flex flex-col gap-3 border-t border-rule pt-4">
                 <h2 id="partners-heading" className="text-lg">Vennoten</h2>
@@ -292,9 +292,9 @@ export function Setup({ initial }: { initial: SetupValues }) {
           </Field>
         )}
         {step === 3 && (
-          <Field label="Startdatum" htmlFor="bookkeepingStartDate" className="text-sm">
-            <Input {...input('bookkeepingStartDate')} type="date" aria-describedby="start-date-hint" className="max-w-56 dark:[color-scheme:dark]" />
-            <p id="start-date-hint" className="text-xs text-muted-foreground">
+          <Field label="Startdatum" htmlFor="bookkeepingStartDate" className="w-full max-w-72 text-sm">
+            <Input {...input('bookkeepingStartDate')} type="date" aria-describedby="start-date-hint" className="dark:[color-scheme:dark]" />
+            <p id="start-date-hint" className="px-3 pb-2 text-xs text-muted-foreground">
               Banktransacties van vóór deze datum slaat Daelder over bij het importeren.
             </p>
           </Field>
@@ -306,7 +306,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" size="lg" className={PRIMARY}>Verder</Button>
             {step === 2 && (
-              <Button type="button" variant="ghost" size="lg" className="h-14" onClick={() => goTo(1)}>Terug</Button>
+              <Button type="button" variant="outline" size="lg" className="h-14" onClick={() => goTo(1)}>Terug</Button>
             )}
           </div>
         ) : (
@@ -322,7 +322,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
                 <p className="text-sm text-muted-foreground">Voor wie overstapt van een ander pakket en een auditfile (XAF) heeft.</p>
               </>
             )}
-            <Button type="button" variant="ghost" size="lg" className="-ml-5" onClick={() => goTo(2)} disabled={pending}>Terug</Button>
+            <Button type="button" variant="outline" size="lg" onClick={() => goTo(2)} disabled={pending}>Terug</Button>
           </div>
         )}
       </form>

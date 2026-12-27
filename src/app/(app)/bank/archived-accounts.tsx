@@ -26,8 +26,9 @@ export function ArchivedAccounts({ accounts }: { accounts: BankAccount[] }) {
             <span className="text-muted-foreground">{a.transactionCount} transacties, {a.unprocessedCount} onverwerkt</span>
             {canRestore && <Button
               type="button"
-              variant="link"
-              className="ml-auto px-0"
+              variant="outline"
+              size="sm"
+              className="ml-auto"
               disabled={pending}
               onClick={() => {
                 setError(null);

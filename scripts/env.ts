@@ -13,5 +13,6 @@ export function roleUrls() {
     appUrl: required('DATABASE_APP_URL'),
     authUrl: required('DATABASE_AUTH_URL'),
     backupUrl: required('DATABASE_BACKUP_URL'),
+    managementUrl: process.env.DATABASE_MANAGEMENT_URL || undefined,
   };
 }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import pg from 'pg';
 import { assertStorageKey, type Storage } from '../lib/storage';
-import { bootstrapDatabase, type RoleUrls } from './admin';
+import { MANAGEMENT_GRANTEES, bootstrapDatabase, ensureRoles, type RoleUrls } from './admin';
 
 /**
  * Backup and restore (PLAN.md fase 7). A backup is a folder with the database dump (pg_dump under
@@ -27,6 +27,8 @@ export interface BackupManifest {
   missing?: MissingDocument[];
   /** Made just before an update changed the database: the last migration that had run, and the one to go to. */
   beforeMigration?: MigrationStep;
+  /** Database users that only some installations have (the management link) and that the dump gives rights to. Left out when there are none. */
+  extraRoles?: string[];
 }
 
 export interface MigrationStep {
@@ -122,6 +124,7 @@ export async function createBackup(opts: { backupUrl: string; storage: Storage; 
     const docs = await client.query<{ storage_key: string; sha256: string; mime_type: string; original_filename: string }>(
       'select storage_key, sha256, mime_type, original_filename from documents order by storage_key',
     );
+    const extraRoles = (await client.query<{ role: string }>(MANAGEMENT_GRANTEES)).rows.map((r) => r.role);
     await client.query('commit');
 
     const documents: BackupManifest['documents'] = [];
@@ -149,6 +152,7 @@ export async function createBackup(opts: { backupUrl: string; storage: Storage; 
       documents,
       ...(missing.length ? { missing } : {}),
       ...(opts.beforeMigration ? { beforeMigration: opts.beforeMigration } : {}),
+      ...(extraRoles.length ? { extraRoles } : {}),
     };
     await writeFile(path.join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     await rename(partial, final);
@@ -268,6 +272,7 @@ export async function requireRecentBackup(dir: string, maxAgeMs: number, now = n
 export async function restoreBackup(opts: { from: string; urls: RoleUrls; storage: Storage }): Promise<BackupManifest> {
   const manifest = await verifyBackup(opts.from);
   await bootstrapDatabase(opts.urls);
+  if (manifest.extraRoles?.length) await ensureRoles(opts.urls.superuserUrl, manifest.extraRoles);
 
   const owner = new pg.Client({ connectionString: opts.urls.ownerUrl });
   await owner.connect();

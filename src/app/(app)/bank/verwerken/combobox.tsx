@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Field } from '@/components/form-bits';
 import { Input } from '@/components/ui/input';
 
 export interface ComboOption {
@@ -54,10 +55,8 @@ export function Combobox({
   }
 
   return (
-    <div className="relative flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">{label}</label>
+    <Field label={label} htmlFor={id}>
       <Input
-        className="max-md:h-10"
         ref={ref}
         id={id}
         role="combobox"
@@ -101,7 +100,7 @@ export function Combobox({
         }}
       />
       {open && (
-        <ul id={listId} role="listbox" aria-label={`${label} (opties)`} className="absolute top-full z-20 mt-1 max-h-56 w-full overflow-auto border border-rule bg-popover p-1 text-sm">
+        <ul id={listId} role="listbox" aria-label={`${label} (opties)`} className="absolute top-full z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-input bg-popover p-1 shadow-md text-sm">
           {filtered.length === 0 && <li className="px-2 py-1 text-muted-foreground">Geen resultaten</li>}
           {filtered.map((o, i) => (
             <li
@@ -122,6 +121,6 @@ export function Combobox({
           ))}
         </ul>
       )}
-    </div>
+    </Field>
   );
 }

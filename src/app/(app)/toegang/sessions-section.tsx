@@ -53,7 +53,7 @@ export function SessionsSection({ sessions }: { sessions: SessionRow[] }) {
               }
               action={
                 !s.current && (
-                  <Button type="button" variant="link" className="px-0 text-destructive" disabled={pending} onClick={() => run(() => revokeSessionAction(s.id))}>
+                  <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => run(() => revokeSessionAction(s.id))}>
                     Uitloggen
                   </Button>
                 )

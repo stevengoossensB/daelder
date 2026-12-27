@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { Field, FormError, FormSuccess } from '@/components/form-bits';
+import { RemoveIcon } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { removeLogoAction, uploadLogoAction } from './actions';
@@ -43,9 +44,9 @@ export function LogoForm({ hasLogo }: { hasLogo: boolean }) {
           <Field label="Logobestand" htmlFor="logo"><Input id="logo" name="logo" type="file" accept="image/png,image/jpeg" /></Field>
           <FormError error={error} />
           <FormSuccess message={done} />
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button type="submit" variant="outline" disabled={pending}>Logo uploaden</Button>
-            {hasLogo && <Button type="button" variant="link" className="text-destructive" onClick={remove} disabled={pending}>Logo verwijderen</Button>}
+            {hasLogo && <Button type="button" variant="remove" className="ml-auto" onClick={remove} disabled={pending}><RemoveIcon className="size-4.5" /> Logo verwijderen</Button>}
           </div>
         </form>
     </SettingsSection>

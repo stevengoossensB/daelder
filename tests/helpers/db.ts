@@ -38,6 +38,24 @@ export async function createTenant(name: string, role: 'owner' | 'viewer' = 'own
   }
 }
 
+/**
+ * Forgets the stored PDF of every invoice, as if nobody opened one yet. In one transaction: other test files use the
+ * same database, and would otherwise see the table without its triggers for a moment.
+ */
+export async function forgetInvoicePdfs(administrationId: string): Promise<void> {
+  const c = new pg.Client({ connectionString: ownerUrl() });
+  await c.connect();
+  try {
+    await c.query('begin');
+    await c.query('alter table documents disable trigger user');
+    await c.query(`delete from documents where administration_id = $1 and kind = 'sales_pdf'`, [administrationId]);
+    await c.query('alter table documents enable trigger user');
+    await c.query('commit');
+  } finally {
+    await c.end();
+  }
+}
+
 /** A raw connection as the app role, for database-level tests. */
 export async function appClient(): Promise<pg.Client> {
   const c = new pg.Client({ connectionString: process.env.DATABASE_APP_URL });
