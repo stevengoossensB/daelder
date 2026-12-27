@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     // The menu remembers whether it was collapsed (cookie set by SidebarProvider).
     <SidebarProvider defaultOpen={cookieStore.get('sidebar_state')?.value !== 'false'}>
-      <AppSidebar administrationName={administration.name} country={administration.bookkeepingCountry} vatPeriod={administration.vatPeriod} hasPartners={profile.hasPartners} userName={session?.user.name ?? ''} role={role} counts={{ bank: counts.unprocessedCount, purchases: counts.purchaseDraftCount }} />
+      <AppSidebar administrationName={administration.name} country={administration.bookkeepingCountry} vatPeriod={administration.vatPeriod} hasPartners={profile.hasPartners} result={profile.words.result} userName={session?.user.name ?? ''} role={role} counts={{ bank: counts.unprocessedCount, purchases: counts.purchaseDraftCount }} />
       <SidebarInset>
         <MobileHeader />
         <div className="@container/main flex-1 px-4 pt-5 pb-10 md:px-8" {...shownAdministration(ctx.administrationId)}>

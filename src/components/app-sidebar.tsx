@@ -18,6 +18,7 @@ import {
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { type BookkeepingCountry } from '@/core/countries';
 import { authClient } from '@/lib/auth-client';
+import type { ResultWords } from '@/core/legal-form-profiles';
 import type { VatPeriod } from '@/core/vat-period';
 import { type MembershipRole, ROLE_NAMES } from '@/services/permissions';
 import { NAV_GROUPS, type NavItem, SETTINGS_ITEM, isActive, reportLinks } from '@/lib/nav';
@@ -30,7 +31,7 @@ const collapsedHidden = 'group-data-[collapsible=icon]:hidden';
 // A collapsed link shows only its icon, but keeps its name for screen readers.
 const collapsedName = 'group-data-[collapsible=icon]:sr-only';
 
-function NavLink({ item, count = 0, vatPeriod = 'quarter', country = 'NL', hasPartners = false }: { item: NavItem; count?: number; vatPeriod?: VatPeriod; country?: BookkeepingCountry; hasPartners?: boolean }) {
+function NavLink({ item, count = 0, vatPeriod = 'quarter', country = 'NL', hasPartners = false, result }: { item: NavItem; count?: number; vatPeriod?: VatPeriod; country?: BookkeepingCountry; hasPartners?: boolean; result?: ResultWords }) {
   const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
   const active = isActive(item, pathname);
@@ -61,7 +62,7 @@ function NavLink({ item, count = 0, vatPeriod = 'quarter', country = 'NL', hasPa
       </SidebarMenuButton>
       {reports && (
         <ul className={collapsedHidden}>
-          {reportLinks(vatPeriod, country, hasPartners).map((r) => {
+          {reportLinks(vatPeriod, country, hasPartners, result).map((r) => {
             const here = isActive(r, pathname);
             return (
               <li key={r.href}>
@@ -119,7 +120,7 @@ function AccountMenu({ administrationName, userName, role }: { administrationNam
   );
 }
 
-export function AppSidebar({ administrationName, country, userName, role, counts, vatPeriod, hasPartners }: { administrationName: string; country: BookkeepingCountry; userName: string; role: MembershipRole; counts: MenuCounts; vatPeriod: VatPeriod; hasPartners: boolean }) {
+export function AppSidebar({ administrationName, country, userName, role, counts, vatPeriod, hasPartners, result }: { administrationName: string; country: BookkeepingCountry; userName: string; role: MembershipRole; counts: MenuCounts; vatPeriod: VatPeriod; hasPartners: boolean; result: ResultWords }) {
   const { isMobile, setOpenMobile } = useSidebar();
   return (
     <Sidebar collapsible="icon">
@@ -137,7 +138,7 @@ export function AppSidebar({ administrationName, country, userName, role, counts
       <SidebarContent render={<nav aria-label="Hoofdmenu" />} className="gap-3 py-2 md:px-3 group-data-[collapsible=icon]:px-2">
         {NAV_GROUPS.map((group) => (
           <SidebarMenu key={group[0]!.href} className="max-md:border-b max-md:pb-2 max-md:last:border-b-0">
-            {group.map((item) => <NavLink key={item.href} item={item} count={item.count ? counts[item.count] : 0} vatPeriod={vatPeriod} country={country} hasPartners={hasPartners} />)}
+            {group.map((item) => <NavLink key={item.href} item={item} count={item.count ? counts[item.count] : 0} vatPeriod={vatPeriod} country={country} hasPartners={hasPartners} result={result} />)}
           </SidebarMenu>
         ))}
       </SidebarContent>

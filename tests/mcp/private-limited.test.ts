@@ -130,6 +130,7 @@ describe('create_result_appropriation_draft', () => {
     expect(await error(c2, { year: 2024, date: '2024-12-31', idempotency_key: 'c' })).toContain('na dat boekjaar');
     expect(await error(c2, { year: 2024, date: '2999-01-01', idempotency_key: 'd' })).toContain('toekomst');
     expect(await error(c2, { year: 2024, date: '2025-05-01', reserves: [{ ledger_account_id: await accountId(ctx.administrationId, '1000'), amount_cents: 1 }], idempotency_key: 'e' })).toContain('rekening van het eigen vermogen');
+    expect(await error(c2, { year: 2024, date: '2025-05-01', reserves: [{ ledger_account_id: await accountId(ctx.administrationId, '0600'), amount_cents: 1 }], idempotency_key: 'e2' })).toContain('notariële akte');
     // More dividend than there is: a draft with warnings, for the user to judge.
     const big = await callTool<ManualEntry>(c2, 'create_result_appropriation_draft', { year: 2024, date: '2025-05-01', dividend_with_tax_cents: 100000, dividend_without_tax_cents: 50000, idempotency_key: 'f' });
     expect(big.warnings.map((w) => w.code)).toEqual(['dividend_exceeds_reserves', 'dividend_tax_due', 'dividend_without_tax']);

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { allLedgerAccounts, allProducts, allVatCodes } from '@/lib/lookups';
 import { requireSessionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
+import { getLegalFormProfile } from '@/services/legal-form';
 import { getSalesInvoice } from '@/services/sales-invoices';
 import { getVatPeriod } from '@/services/vat-period';
 import { DraftEditor } from './draft-editor';
@@ -18,6 +19,6 @@ export default async function FactuurPage({ params }: { params: Promise<{ id: st
     throw e;
   });
   if (invoice.status === 'final') return <FinalView ctx={ctx} invoice={invoice} />;
-  const [vatCodes, accounts, products, vatPeriod] = await Promise.all([allVatCodes(ctx), allLedgerAccounts(ctx), allProducts(ctx), getVatPeriod(ctx)]);
-  return <DraftEditor key={invoice.id} invoice={invoice} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts.filter((a) => a.type === 'revenue')} products={products} />;
+  const [vatCodes, accounts, products, vatPeriod, { words }] = await Promise.all([allVatCodes(ctx), allLedgerAccounts(ctx), allProducts(ctx), getVatPeriod(ctx), getLegalFormProfile(ctx)]);
+  return <DraftEditor revenueWord={words.result.revenue} key={invoice.id} invoice={invoice} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts.filter((a) => a.type === 'revenue')} products={products} />;
 }

@@ -94,6 +94,17 @@ describe('VAT line matching (B52, review findings 7 and 9)', () => {
     ]);
   });
 
+  it('a VAT line that repeats the VAT code with 0,00, as Exact writes it, is still the VAT line (B174)', () => {
+    const charged: Line[][] = [[{ acc: '4000', cents: 10000, vat: [['I21', 2100]] }, { acc: '1400', cents: 2100, vat: [['I21', 0]] }, { acc: '1600', cents: -12100 }]];
+    expect(validateMapping(parseXaf(xaf(charged)), mapping())).toEqual([]);
+    expect(tagged(charged).rows).toEqual([['4000', 10000, null, null], ['1400', 2100, '5b', 'vat'], ['1600', -12100, null, null]]);
+    // The open invoice too: the VAT line is not part of the amount without VAT.
+    const f = parseXaf(xaf(charged));
+    expect(deriveOpenItems(f, mapping()).items).toMatchObject([{ subtotalCents: 10000, vatCents: 2100, vatByCode: [{ vatCode: 'I21', baseCents: 10000, vatCents: 2100 }] }]);
+    const reversed: Line[][] = [[{ acc: '4000', cents: 10000, vat: [['IEUD', 2100]] }, { acc: '1400', cents: 2100, vat: [['IEUD', 0]] }, { acc: '1500', cents: -2100, vat: [['IEUD', 0]] }, { acc: '1600', cents: -10000 }]];
+    expect(tagged(reversed).rows).toEqual([['4000', 10000, '4b', 'base'], ['1400', 2100, '5b', 'vat'], ['1500', -2100, '4b', 'vat'], ['1600', -10000, null, null]]);
+  });
+
   it('two reverse-charge codes on one account: an exact match is never taken by the other code', () => {
     // 4a VAT 10,00 and 4b VAT 10,01 (vatAmnt). On Te betalen btw the lines are 10,01 and 9,99: matching
     // 4a first on the first line within one cent would leave 4b without its line (or swap them).

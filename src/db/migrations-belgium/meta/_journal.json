@@ -99,6 +99,13 @@
       "when": 1798400000000,
       "tag": "0013_legal_forms_of_both_countries",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0014_foundation_next_to_belgium",
+      "breakpoints": true
     }
   ]
 }

@@ -10,16 +10,17 @@ test('a new owner goes through the first setup once', async ({ page }) => {
   await page.getByRole('button', { name: /passkey|inloggen/i }).click();
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
 
-  // Step 1: the other legal forms are listed, but cannot be chosen.
+  // Step 1: the other legal forms are listed and can be chosen.
   const heading = page.getByRole('heading', { level: 1 });
   await expect(page.getByText('Stap 1 van 3')).toBeVisible();
   await expect(heading).toHaveText('Wat voor bedrijf heb je?');
   await expect(page.getByRole('radio', { name: 'Eenmanszaak' })).toBeChecked();
   for (const name of ['Stichting of vereniging']) {
-    const radio = page.getByRole('radio', { name: `${name} Komt later` });
-    await expect(radio).toBeVisible();
-    await expect(radio).toBeDisabled();
+    const radio = page.getByRole('radio', { name, exact: true });
+    await expect(radio).toBeEnabled();
+    await expect(radio).not.toBeChecked();
   }
+  await expect(page.getByText('Komt later')).toHaveCount(0);
   await page.getByRole('radio', { name: 'Eenmanszaak' }).press('Enter');
 
   // Step 2: an invalid KVK number is refused.

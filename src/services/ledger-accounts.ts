@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { closesAtYearEnd } from '@/core/legal-form-profiles';
+import { type LegalFormProfile, closesAtYearEnd, hasPrivateBooking } from '@/core/legal-form-profiles';
 import { ledgerAccounts } from '@/db/schema/public';
 import { type Ctx, ServiceError, notFound } from './context';
 import { loadProfile } from './legal-form';
@@ -79,13 +79,25 @@ export async function createLedgerAccount(ctx: Ctx, input: z.input<typeof create
   const { idempotencyKey, ...data } = parseInput(createLedgerAccountInput, input);
   return mutate(ctx, { action: 'ledger_account.create', entityType: 'ledger_account', input: data, idempotencyKey }, async (tx) => {
     const accepted = await acceptVatFields(tx, ctx.administrationId, data, ['defaultVatCodeId']);
+    const profile = await loadProfile(tx, ctx.administrationId);
+    refusePrivateAccount(profile, data);
     const [row] = await tx
       .insert(ledgerAccounts)
-      .values({ administrationId: ctx.administrationId, ...accepted, closesAtYearEnd: closesAtYearEnd(await loadProfile(tx, ctx.administrationId), data.type) })
+      .values({ administrationId: ctx.administrationId, ...accepted, closesAtYearEnd: closesAtYearEnd(profile, data.type) })
       .returning(columns);
     if (!row) throw new Error('insert returned nothing');
     return { result: toDto(row, await vatDefaults(tx, ctx.administrationId)), entityId: row.id, summary: { code: row.code } };
   });
+}
+
+/** A stichting or vereniging has nothing private, so also no account for it, new or restored (B146). */
+export const isPrivateAccount = (profile: LegalFormProfile, account: { name: string; type: string }): boolean =>
+  !hasPrivateBooking(profile) && account.type === 'equity' && /(^|[^\p{L}])priv[eé]/iu.test(account.name);
+
+function refusePrivateAccount(profile: LegalFormProfile, account: { name: string; type: string }) {
+  if (isPrivateAccount(profile, account)) {
+    throw new ServiceError('validation', 'Een stichting of vereniging heeft geen privérekeningen. Wat iemand voorschiet leg je vast bij het inkoopstuk.');
+  }
 }
 
 export const updateLedgerAccountInput = z
@@ -108,6 +120,7 @@ export async function updateLedgerAccount(ctx: Ctx, input: z.input<typeof update
       .where(and(eq(ledgerAccounts.administrationId, ctx.administrationId), eq(ledgerAccounts.id, id)))
       .returning(columns);
     if (!row) throw notFound('Grootboekrekening');
+    if (data.name !== undefined || archived === false) refusePrivateAccount(await loadProfile(tx, ctx.administrationId), row);
     if (row.partnerId && (data.name !== undefined || archived)) throw new ServiceError('validation', PARTNER_ACCOUNT);
     return { result: toDto(row, await vatDefaults(tx, ctx.administrationId)), entityId: row.id, summary: { fields: Object.keys(data), archived } };
   });

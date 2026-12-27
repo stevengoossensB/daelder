@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { FIRST_ENTRY_YEAR } from '@/core/journal';
 import { appropriatesResult } from '@/core/legal-form-profiles';
 import { formatEuro } from '@/core/money';
-import { ResultAppropriationError, type ResultAppropriationErrorCode, buildResultAppropriation } from '@/core/result-appropriation';
+import { ResultAppropriationError, type ResultAppropriationErrorCode, buildResultAppropriation, isPaidInCapital } from '@/core/result-appropriation';
 import { fiscalYearClosings, ledgerAccounts, manualEntries } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { bookkeepingStart } from './closing';
@@ -109,7 +109,7 @@ export async function getResultAppropriation(ctx: Ctx, input: { year: number }):
       appropriateWithYear: together,
       otherReservesCents: await creditOn(tx, ctx, a.otherReserves.id, ALWAYS, q.year),
       reserves: a.rows
-        .filter((x) => x.type === 'equity' && !x.archivedAt && x.id !== a.unappropriated.id && x.id !== a.otherReserves.id)
+        .filter((x) => x.type === 'equity' && !x.archivedAt && x.id !== a.unappropriated.id && x.id !== a.otherReserves.id && !isPaidInCapital(x))
         .sort((x, y) => (x.code < y.code ? -1 : 1))
         .map((x) => ({ id: x.id, code: x.code, name: x.name })),
       draftId: await openDraft(tx, ctx, a),
@@ -131,6 +131,7 @@ export async function createResultAppropriationDraft(ctx: Ctx, input: z.input<ty
     for (const r of data.reserves) {
       const account = a.rows.find((x) => x.id === r.ledgerAccountId);
       if (!account || account.type !== 'equity' || account.archivedAt) throw new ServiceError('validation', 'Kies voor een reserve een rekening van het eigen vermogen.');
+      if (isPaidInCapital(account)) throw new ServiceError('validation', `${account.code} ${account.name} is wat aandeelhouders hebben ingebracht; winst gaat daar niet heen. Voor nieuwe aandelen ten laste van een reserve is een notariële akte nodig; boek dat daarna met een memoriaal.`);
     }
     const together = await appropriateWith(tx, ctx, a.unappropriated.id, data.year);
     if (together !== null) throw new ServiceError('conflict', `Op ${a.unappropriated.name} is al geboekt nadat boekjaar ${data.year + 1} was afgelopen. Bestem wat er nog staat via boekjaar ${together}. Gaat het besluit maar over een deel, pas dan de bedragen in dat concept aan.`);
@@ -165,8 +166,8 @@ export async function createResultAppropriationDraft(ctx: Ctx, input: z.input<ty
     if (dividend > 0 && reservesBefore + built.otherReservesCents < 0) {
       warnings.push({ code: 'dividend_exceeds_reserves', message: `Na dit dividend staat ${a.otherReserves.name} ${formatEuro(-(reservesBefore + built.otherReservesCents))} onder nul. Een bv mag niet uitkeren wat ze volgens de wet of de statuten moet aanhouden, en het bestuur moet de uitkering goedkeuren. Overleg met je boekhouder.` });
     }
-    if (built.dividendTaxCents > 0) {
-      warnings.push({ code: 'dividend_tax_due', message: `Er is ${formatEuro(built.dividendTaxCents)} dividendbelasting ingehouden (15%). Aangifte en betaling moeten binnen een maand nadat het dividend beschikbaar is gesteld; dat doe je buiten Daelder.` });
+    if (data.dividendWithTaxCents > 0) {
+      warnings.push({ code: 'dividend_tax_due', message: `Er is ${formatEuro(built.dividendTaxCents)} dividendbelasting ingehouden: 15%, naar beneden afgerond op hele euro's zoals in de aangifte. Aangifte en betaling moeten binnen een maand nadat het dividend beschikbaar is gesteld; dat doe je buiten Daelder.` });
     }
     if (data.dividendWithoutTaxCents > 0) {
       warnings.push({ code: 'dividend_without_tax', message: 'Dividend zonder inhouding kan meestal alleen aan een Nederlandse moeder-bv met minstens 5% van de aandelen. Daelder controleert dat niet.' });

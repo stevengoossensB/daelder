@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { NativeSelect } from '@/components/ui/native-select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { dateParam, numberParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
 import { listOpenItems } from '@/services/reports';
@@ -107,6 +107,53 @@ export default async function OpenItemsPage({ searchParams }: { searchParams: Pr
           ))}
         </TableBody>
       </Table>
+      {r.advances && (
+        <section className="mt-10 flex max-w-2xl flex-col gap-3" data-testid="advances" aria-labelledby="advances-heading">
+          <h2 id="advances-heading" className="text-lg">Nog terug te betalen aan bestuursleden en vrijwilligers</h2>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Persoon</TableHead>
+                <TableHead className="text-right">Openstaand</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {r.advances.people.length === 0 && r.advances.withoutPersonCents === 0 && (
+                <TableRow>
+                  <TableCell colSpan={2} className="text-muted-foreground">
+                    Niets openstaand.
+                  </TableCell>
+                </TableRow>
+              )}
+              {r.advances.people.map((p) => (
+                <TableRow key={p.contactId}>
+                  <TableCell className="whitespace-normal">{p.name}</TableCell>
+                  <TableCell className="text-right">
+                    <Money cents={p.openCents} bare />
+                  </TableCell>
+                </TableRow>
+              ))}
+              {r.advances.withoutPersonCents !== 0 && (
+                <TableRow>
+                  <TableCell>Zonder persoon</TableCell>
+                  <TableCell className="text-right">
+                    <Money cents={r.advances.withoutPersonCents} bare />
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+            <TableFooter>
+              <TableRow>
+                <TableCell>Totaal</TableCell>
+                <TableCell className="text-right" data-testid="advances-total">
+                  <Money cents={r.advances.totalCents} />
+                </TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
+          {r.advances.withoutPersonCents !== 0 && <p className="text-sm text-muted-foreground">Het bedrag zonder persoon kun je met een memoriaal over de personen verdelen.</p>}
+        </section>
+      )}
       {r.nextCursor && <NextPageLink href={`/rapporten/openstaande-posten${qs({ soort, datum, cursor: r.nextCursor })}`} />}
     </div>
   );

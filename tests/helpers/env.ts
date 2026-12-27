@@ -9,3 +9,11 @@ process.env.DATABASE_BACKUP_URL = urls.backupUrl;
 // Each worker serves its own HTTP port, so Better Auth's base URL is known before it is created.
 process.env.APP_URL = `http://127.0.0.1:${Number(process.env.TEST_PORT_BASE ?? 4300) + Number(process.env.VITEST_POOL_ID ?? 1)}`;
 process.env.BETTER_AUTH_SECRET ??= 'test-secret-test-secret-test-secret-123';
+
+// Never a paid call from a test: keys and choices from .env or the shell do not count, and the SDKs are
+// pointed at a closed port. Empty instead of deleted, because dotenv would fill in a missing variable again.
+for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'OPENAI_API_KEY', 'OPENAI_ADMIN_KEY', 'OPENAI_MODEL', 'EXTRACTION_PROVIDER', 'EXTRACTION_MOCK']) {
+  process.env[name] = '';
+}
+process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:9';
+process.env.OPENAI_BASE_URL = 'http://127.0.0.1:9/v1';

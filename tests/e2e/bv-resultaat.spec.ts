@@ -73,6 +73,7 @@ test('a bv: the yearly pdf, a stale draft and appropriating through a later year
   // A draft of the appropriation, without a warning as long as the books stay the same
   await page.goto(`/rapporten/resultaatbestemming?jaar=${YEAR}`);
   await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('appropriation-form')).toContainText('Tot die tijd is het dividend nog geen schuld.');
   await page.getByRole('button', { name: 'Concept maken' }).click();
   await expect(page.getByTestId('appropriation-created')).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Concept controleren' }).click();

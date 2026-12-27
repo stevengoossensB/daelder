@@ -38,7 +38,7 @@ const hairline = 'border-x-transparent border-t-transparent px-1';
 const lineLabel = 'mb-1 @4xl/main:sr-only';
 const head = 'px-1';
 
-export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: { invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[] }) {
+export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, revenueWord }: { invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[]; revenueWord: string }) {
   const router = useRouter();
   const may = useCan();
   const canEdit = may('sales_invoice.update_draft');
@@ -198,7 +198,7 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: 
               <TableHead className={`${head} w-[7%] text-end`}>Aantal</TableHead>
               <TableHead className={`${head} w-[11%] text-end`}>Prijs (EUR)</TableHead>
               {withVat && <TableHead className={`${head} w-[18%]`}>Btw-code</TableHead>}
-              <TableHead className={`${head} w-[15%]`}>Omzetrekening</TableHead>
+              <TableHead className={`${head} w-[15%]`}>{revenueWord}rekening</TableHead>
               <TableHead className={`${head} w-[11%] text-end`}>Bedrag (EUR)</TableHead>
               <TableHead className="w-[4%] px-0"><span className="sr-only">Verwijderen</span></TableHead>
             </TableRow>
@@ -239,7 +239,7 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products }: 
                     </TableCell>
                   )}
                   <TableCell className={`${cell} col-span-6 ${withVat ? '@xl/main:col-span-3' : ''}`}>
-                    <Label htmlFor={`line-${i}-account`} className={lineLabel}>Omzetrekening<span className="sr-only"> regel {n}</span></Label>
+                    <Label htmlFor={`line-${i}-account`} className={lineLabel}>{revenueWord}rekening<span className="sr-only"> regel {n}</span></Label>
                     <NativeSelect id={`line-${i}-account`} className={hairline} value={l.revenueAccountId} onChange={(e) => setLine(i, { revenueAccountId: e.target.value })}>
                       {!accounts.some((a) => a.id === l.revenueAccountId) && <option value={l.revenueAccountId}>Kies een rekening</option>}
                       {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}

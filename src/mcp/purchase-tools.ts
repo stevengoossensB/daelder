@@ -1,6 +1,6 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { type LegalFormWords } from '@/core/legal-form-profiles';
+import { type LegalFormProfile } from '@/core/legal-form-profiles';
 import { type Ctx, ServiceError } from '@/services/context';
 import {
   DuplicatePurchaseError,
@@ -48,7 +48,7 @@ const lineInput = z
   })
   .strict();
 
-export function registerPurchaseTools(server: McpServer, ctx: Ctx, words: LegalFormWords, hasPartners: boolean): void {
+export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasPartners, advancesAccount }: LegalFormProfile): void {
   // ===== Read =====
   server.registerTool(
     'list_purchase_documents',
@@ -218,14 +218,14 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, words: LegalF
     {
       title: words.privatePaid,
       description: words.mcp.privatePayment,
-      inputSchema: z.object({ id: uuid, date: z.iso.date().optional().describe('Betaaldatum, standaard de datum van het stuk.'), ...(hasPartners ? { partner_id: uuid.describe('De vennoot die betaalde (list_partners).') } : {}), idempotency_key: idempotencyKey }).strict(),
+      inputSchema: z.object({ id: uuid, date: z.iso.date().optional().describe('Betaaldatum, standaard de datum van het stuk.'), ...(hasPartners ? { partner_id: uuid.describe('De vennoot die betaalde (list_partners).') } : {}), ...(advancesAccount ? { contact_id: uuid.describe('Wie het voorschoot (list_contacts). Bestaat de persoon nog niet, maak die dan met create_contact.') } : {}), idempotency_key: idempotencyKey }).strict(),
       outputSchema: purchaseDocumentSchema,
       annotations: write,
     },
     (a) =>
       run(() => {
         requireWrite(ctx);
-        return registerPrivatePayment(ctx, { id: a.id, date: a.date, partnerId: (a as { partner_id?: string }).partner_id, idempotencyKey: a.idempotency_key });
+        return registerPrivatePayment(ctx, { id: a.id, date: a.date, partnerId: (a as { partner_id?: string }).partner_id, contactId: (a as { contact_id?: string }).contact_id, idempotencyKey: a.idempotency_key });
       }),
   );
 

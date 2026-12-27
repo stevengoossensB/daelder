@@ -453,6 +453,43 @@ export function hasYearEndClosing(file: XafFile): boolean {
   return file.transactions.some((t) => t.date === file.header.endDate && t.lines.some((l) => ids.has(l.accountId) && l.amountCents !== 0));
 }
 
+/**
+ * Result of earlier years in an opening balance on 1 January, per revenue or expense account. It is not in the
+ * profit and loss of the imported year (B79).
+ */
+function resultOfEarlierYears(file: XafFile): Map<string, bigint> {
+  const out = new Map<string, bigint>();
+  if (!file.opening?.date.endsWith('-01-01')) return out;
+  const result = new Set(file.accounts.filter((a) => a.kind === 'profit_loss').map((a) => a.id));
+  for (const l of file.opening.lines) if (result.has(l.accountId)) out.set(l.accountId, (out.get(l.accountId) ?? 0n) + BigInt(l.amountCents));
+  return out;
+}
+
+/**
+ * Whether the file itself takes result of earlier years off a revenue or expense account, to equity. That entry
+ * counts in the profit of the imported year and the opening balance does not, so that profit is not right (B79).
+ * The entries do not say which year an amount belongs to, so this can only be a warning. `isEquity` tells whether
+ * an account of the file is mapped to equity.
+ */
+export function movesResultOfEarlierYears(file: XafFile, isEquity: (xafAccountId: string) => boolean): boolean {
+  const old = resultOfEarlierYears(file);
+  // A closing takes everything off, also when it goes through another account than equity.
+  const total = [...old.values()].reduce((a, v) => a + v, 0n);
+  if (hasYearEndClosing(file)) return total !== 0n;
+  return file.transactions.some((t) => {
+    // Per account that has an old amount: what this entry books on it.
+    const booked = new Map<string, bigint>();
+    for (const l of t.lines) if (old.get(l.accountId)) booked.set(l.accountId, (booked.get(l.accountId) ?? 0n) + BigInt(l.amountCents));
+    if (booked.size === 0) return false;
+    const cleared = [...booked].filter(([id, cents]) => cents === -old.get(id)!).length;
+    // All of it, whatever the other account is. With equity also one account, or the balance in one amount. A smaller
+    // amount says nothing: private use of costs looks the same.
+    if (cleared === [...old.values()].filter((v) => v !== 0n).length) return true;
+    const moved = [...booked.values()].reduce((a, v) => a + v, 0n);
+    return (cleared > 0 || (total !== 0n && moved === -total)) && t.lines.some((l) => l.amountCents !== 0 && isEquity(l.accountId));
+  });
+}
+
 /** Opening balance, debit and credit movements and closing balance per account (all accounts). */
 export function accountBalances(file: XafFile): Map<string, XafAccountBalance> {
   const out = new Map<string, XafAccountBalance>(file.accounts.map((a) => [a.id, { accountId: a.id, openingCents: 0, debitCents: 0, creditCents: 0, closingCents: 0 }]));
@@ -857,11 +894,20 @@ type XafVatCodes = ReadonlyMap<string, XafVatCode>;
 const vatCodesById = (file: XafFile): XafVatCodes => new Map(file.vatCodes.map((c) => [c.id, c]));
 
 interface VatTag {
+  /** The line the VAT is computed over; false for the VAT line itself. */
+  isBase: boolean;
   vatCode: string;
   vatRubric: AnyVatTag | null;
   vatComponent: 'base' | 'vat' | null;
   /** A VAT line of a charged code: VAT that is on the document. */
   charged: boolean;
+}
+
+/** Whether this is the VAT line itself, with the VAT code repeated on it for an amount of 0,00. */
+function isVatLineWithCode(codes: XafVatCodes, mapping: ImportMapping, l: XafTransaction['lines'][number]): boolean {
+  const role = roleOf(mapping, l.accountId);
+  if (role !== 'vat_payable' && role !== 'vat_receivable') return false;
+  return l.vat.every((v) => v.amountCents === 0 && [codes.get(v.vatId)?.payAccountId, codes.get(v.vatId)?.claimAccountId].includes(l.accountId));
 }
 
 /**
@@ -883,6 +929,7 @@ interface VatTag {
  *    hand on the document), with a note for the preview;
  * 4. else the import is refused: the VAT is not in the transaction.
  * A line with more than one VAT code cannot be one journal line with one code, and is refused.
+ * Exact also puts <vat> with 0,00 on the VAT line itself: that line is no base line (B174).
  */
 function vatTags(codes: XafVatCodes, t: XafTransaction, mapping: ImportMapping, notes?: string[]): Map<number, VatTag> {
   const tags = new Map<number, VatTag>();
@@ -892,7 +939,7 @@ function vatTags(codes: XafVatCodes, t: XafTransaction, mapping: ImportMapping, 
   /** Lines that can hold VAT, per account, so that each expected amount only looks at its own account. */
   const plainLines = new Map<string, number[]>();
   t.lines.forEach((l, i) => {
-    if (l.vat.length === 0) {
+    if (l.vat.length === 0 || isVatLineWithCode(codes, mapping, l)) {
       if (l.amountCents === 0) return;
       const list = plainLines.get(l.accountId);
       if (list) list.push(i);
@@ -903,7 +950,7 @@ function vatTags(codes: XafVatCodes, t: XafTransaction, mapping: ImportMapping, 
       throw new XafMappingError({ code: 'vat_multiple_codes', message: `Een regel van ${what} heeft meer dan één btw-code; dat kan Daelder niet als één journaalregel overnemen.` });
     }
     const def = mapping.vatCodes.get(l.vat[0]!.vatId)!;
-    tags.set(i, { vatCode: def.code, vatRubric: def.baseRubric, vatComponent: def.baseRubric ? 'base' : null, charged: false });
+    tags.set(i, { isBase: true, vatCode: def.code, vatRubric: def.baseRubric, vatComponent: def.baseRubric ? 'base' : null, charged: false });
     for (const v of l.vat) {
       const x = codes.get(v.vatId)!;
       // Without vatAmnt: our rate over the base line, rounded half away from zero (B8), same sign as the base.
@@ -940,7 +987,7 @@ function vatTags(codes: XafVatCodes, t: XafTransaction, mapping: ImportMapping, 
       });
     }
   }
-  const tag = (i: number, e: Expected) => tags.set(i, { vatCode: e.def.code, vatRubric: e.rubric, vatComponent: e.rubric ? 'vat' : null, charged: e.def.mechanism === 'charged' });
+  const tag = (i: number, e: Expected) => tags.set(i, { isBase: false, vatCode: e.def.code, vatRubric: e.rubric, vatComponent: e.rubric ? 'vat' : null, charged: e.def.mechanism === 'charged' });
   const candidates = (e: Expected) => (plainLines.get(e.accountId) ?? []).filter((i) => !tags.has(i) && t.lines[i]!.amountCents > 0 === e.amount > 0n);
   const abs = (n: bigint) => (n < 0n ? -n : n);
   // 1. Closest single lines, globally closest pairs first.
@@ -1260,7 +1307,7 @@ function documentVat(t: XafTransaction, tags: Map<number, VatTag>, side: OpenIte
     const tag = tags.get(i);
     if (!tag) return;
     const p = per.get(tag.vatCode) ?? { base: 0n, vat: 0n };
-    if (l.vat.length > 0) p.base += BigInt(l.amountCents) * sign;
+    if (tag.isBase) p.base += BigInt(l.amountCents) * sign;
     else if (tag.charged) p.vat += BigInt(l.amountCents) * sign;
     per.set(tag.vatCode, p);
   });

@@ -349,7 +349,7 @@ export function ReviewEditor({
             <div className="grid w-full grid-cols-2 gap-x-5 gap-y-4 @2xl/form:grid-cols-4">
               <Field label="Factuurnummer" htmlFor="invoiceNumber"><Input id="invoiceNumber" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} /></Field>
               <Field label="Factuurdatum" htmlFor="invoiceDate"><Input id="invoiceDate" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></Field>
-              <Field label="Leverdatum" htmlFor="deliveryDate"><Input id="deliveryDate" type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} /></Field>
+              <Field label="Leverdatum" htmlFor="deliveryDate" hint={withVat && lines.some((l) => ['4a', '4b'].includes(codeById.get(l.vatCodeId)?.vatRubric ?? '')) ? 'Bij een dienst uit het buitenland bepaalt deze datum in welk kwartaal de btw valt. Bij een periode: de laatste dag, of de betaaldatum als je vooruit betaalt.' : undefined}><Input id="deliveryDate" type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} /></Field>
               <Field label="Vervaldatum" htmlFor="dueDate"><Input id="dueDate" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>
             </div>
             <Field label="Omschrijving" htmlFor="description" className="w-full"><Input id="description" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>

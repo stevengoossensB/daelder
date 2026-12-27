@@ -105,7 +105,7 @@ export function yearPeriod(year: number): Period {
   return { from: `${pad(year, 4)}-01-01`, to: `${pad(year, 4)}-12-31` };
 }
 
-/** Deadline of the quarterly VAT return: the last day of the month after the quarter, without weekend shift (O9). */
+/** Deadline of the quarterly VAT return: the last day of the month after the quarter, also on a weekend day (B159). */
 export function vatReturnDueDate(year: number, quarter: number): string {
   const end = quarterPeriod(year, quarter).to;
   const month = Number(end.slice(5, 7)) + 1;
@@ -212,6 +212,19 @@ export interface ProfitAndLoss {
    */
   resultBeforeTaxCents?: Cents;
   corporateIncomeTaxCents?: Cents;
+  /** Only in a stichting or vereniging, over a calendar year: where the result went (B170). */
+  allocation?: ResultAllocation;
+}
+
+export interface ResultAllocation {
+  /** Per equity account what it got from the result, credit positive (negative: taken from it). */
+  accounts: AccountAmount[];
+  /** Result of the year that is not on the equity yet, because the year is not closed. */
+  pendingCents: Cents;
+  /** Result of earlier years that the closing of this year took along, subtracted to end at the result of the year. */
+  earlierYearsCents: Cents;
+  /** Booked on the equity in one entry with other accounts (net, credit positive): not in the statement, not in the sum. */
+  directCents: Cents;
 }
 
 /**
@@ -247,6 +260,42 @@ export function profitAndLoss(accounts: readonly ReportAccount[], lines: readonl
   if (!tax) return { ...totals, resultCents: beforeTax };
   const taxCents = sums.get(tax.id);
   return { ...totals, resultCents: beforeTax - taxCents, resultBeforeTaxCents: beforeTax, corporateIncomeTaxCents: taxCents };
+}
+
+/**
+ * Where the result of a calendar year went (B170): the closing entry, and entries that only move between equity
+ * accounts. Together with what is pending, minus result of earlier years, that is the result of the year. Undefined
+ * for an imported year: how that was closed is not in the auditfile in a form we know.
+ */
+export function resultAllocation(accounts: readonly ReportAccount[], lines: readonly ReportLine[], year: number): ResultAllocation | undefined {
+  const period = yearPeriod(year);
+  if (lines.some((l) => l.sourceType === 'ledger_import' && inPeriod(l.date, period))) return undefined;
+  const index = accountIndex(accounts);
+  const { resultCents } = profitAndLoss(accounts, lines, period);
+  const isEquity = (l: ReportLine) => accountOf(index, l.accountId).type === 'equity';
+  const entries = new Map<string, ReportLine[]>();
+  for (const l of lines) if (inPeriod(l.date, period) && l.sourceType !== 'opening_balance') entries.set(l.entryId, [...(entries.get(l.entryId) ?? []), l]);
+  const moved = new Sums();
+  const totals = new Sums();
+  // Per account, so that a closing that comes out at 0 for the equity still counts, and a reversed one does not.
+  const closings = new Sums();
+  for (const entry of entries.values()) {
+    const equity = entry.filter(isEquity);
+    const closing = entry.some((l) => l.fiscalYearClosingId);
+    if (closing) for (const l of entry) closings.add(l.accountId, l.amountCents);
+    for (const l of equity) {
+      if (closing || equity.length === entry.length) moved.add(l.accountId, l.amountCents);
+      totals.add(closing ? 'closing' : equity.length === entry.length ? 'transfer' : 'direct', l.amountCents);
+    }
+  }
+  const closedCents = neg(totals.get('closing'));
+  const closed = closings.keys().some((id) => closings.get(id) !== 0);
+  return {
+    accounts: rows(index, moved, 'equity', -1),
+    pendingCents: closed ? 0 : resultCents,
+    earlierYearsCents: closed ? closedCents - resultCents : 0,
+    directCents: neg(totals.get('direct')),
+  };
 }
 
 // ===== Balance sheet =====

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateJournalLines } from '@/core/journal';
 import { isVatTransfer } from '@/core/manual-entry';
@@ -8,6 +8,7 @@ import { isRubricAllowed } from '@/core/vat-validation';
 import { type JournalSourceType, insertJournalEntry } from '@/db/journal-store';
 import { journalEntries, journalLines, ledgerAccounts, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
+import { checkAdvanceLines } from './advances';
 import { type Ctx, ServiceError, notFound } from './context';
 import { mutate, parseInput, read } from './run';
 import { userNames } from './user-names';
@@ -64,6 +65,7 @@ export async function postJournalEntry(ctx: Ctx, input: z.input<typeof postJourn
   const errors = validateJournalLines(data.lines.map((l) => ({ accountId: l.ledgerAccountId, amountCents: l.amountCents, vatCode: l.vatCodeId, vatRubric: l.vatRubric, vatComponent: l.vatComponent })));
   if (errors.length > 0) throw new ServiceError('validation', 'De journaalpost is niet in balans of onvolledig.', errors);
   return mutate(ctx, { action: 'journal_entry.post', entityType: 'journal_entry', input: data, idempotencyKey }, async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const codeIds = [...new Set(data.lines.flatMap((l) => (l.vatCodeId ? [l.vatCodeId] : [])))];
     const codes = codeIds.length
       ? await tx.select().from(vatCodes).where(and(eq(vatCodes.administrationId, ctx.administrationId), inArray(vatCodes.id, codeIds)))
@@ -109,6 +111,7 @@ export async function postJournalEntry(ctx: Ctx, input: z.input<typeof postJourn
         if (role !== expected) throw new ServiceError('validation', `Een btw-bedrag in rubriek ${l.vatRubric} hoort op de rekening ${expected === 'vat_receivable' ? 'Te vorderen btw' : 'Te betalen btw'}.`, { line: l });
       }
     }
+    await checkAdvanceLines(tx, ctx, data.date, data.lines);
     const entry = await insertJournalEntry(tx, ctx.administrationId, {
       ...data,
       sourceType: 'manual',
@@ -142,6 +145,7 @@ export async function bookReversal(tx: Tx, ctx: Ctx, original: EntryRow, date: s
     .where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.reversesEntryId, original.id)));
   if (already) throw new ServiceError('conflict', `Deze boeking is al tegengeboekt (boeking ${already.entryNo}).`);
   const lines = await tx.select().from(journalLines).where(and(eq(journalLines.administrationId, ctx.administrationId), eq(journalLines.entryId, original.id))).orderBy(asc(journalLines.lineNo));
+  await checkAdvanceLines(tx, ctx, date, lines.map((l) => ({ ...l, amountCents: -l.amountCents })), { reversal: true });
   return insertJournalEntry(tx, ctx.administrationId, {
     date,
     vatDate: date,
@@ -176,6 +180,7 @@ export async function reverseJournalEntry(
     input,
   );
   return mutate(ctx, { action: 'journal_entry.reverse', entityType: 'journal_entry', input: data, idempotencyKey }, async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const [original] = await tx.select().from(journalEntries).where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.id, data.entryId)));
     if (!original) throw notFound('Journaalpost');
     const entry = await bookReversal(tx, ctx, original, data.date, data.description);

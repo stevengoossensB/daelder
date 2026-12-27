@@ -398,7 +398,18 @@ describe('foreign currency', () => {
 });
 
 describe('VAT date of a purchase document', () => {
-  it('EU services use the delivery date (O6), others the invoice date', () => {
+  it('services from outside the EU too, also with the code of an older administration (B166)', () => {
+    const old = new Map([...codes, ['IBEUD', { ...codes.get('IBEUD')!, periodBasis: 'invoice_date' as const }]]);
+    const date = (vatCodes: string[], creditNote = false) => purchaseVatDate({ invoiceDate: '2026-04-02', deliveryDate: '2026-03-31', vatCodes, codes: old, creditNote });
+    expect(date(['IBEUD'])).toBe('2026-03-31');
+    expect(date(['IVERL'])).toBe('2026-04-02');
+    // A line without VAT belongs to no VAT period.
+    expect([date(['IBEUD', 'IGEEN']), date(['IGEEN'])]).toEqual(['2026-03-31', '2026-04-02']);
+    // A credit note counts in the period it was issued in (B167).
+    expect(date(['IBEUD'], true)).toBe('2026-04-02');
+  });
+
+  it('EU services use the delivery date (B166), others the invoice date', () => {
     expect(purchaseVatDate({ invoiceDate: '2026-04-02', deliveryDate: '2026-03-31', vatCodes: ['IEUD'], codes })).toBe('2026-03-31');
     expect(purchaseVatDate({ invoiceDate: '2026-04-02', deliveryDate: '2026-03-31', vatCodes: ['I21'], codes })).toBe('2026-04-02');
     expect(purchaseVatDate({ invoiceDate: '2026-04-02', deliveryDate: null, vatCodes: ['IEUD'], codes })).toBe('2026-04-02');

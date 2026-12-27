@@ -60,7 +60,7 @@ export const extractionAnswerSchema = z
       .strict(),
     invoice_number: z.string().nullable(),
     invoice_date: isoDate.nullable().describe('Factuurdatum of datum van de bon.'),
-    delivery_date: isoDate.nullable().describe('Leverdatum of datum van de dienst, alleen als die apart op het stuk staat.'),
+    delivery_date: isoDate.nullable().describe('Leverdatum of datum van de dienst, alleen als die apart op het stuk staat. Bij een periode de laatste dag ervan; ligt die na de factuurdatum, dan null.'),
     due_date: isoDate.nullable(),
     currency: z.string().regex(/^[A-Z]{3}$/).describe('Valuta als ISO 4217, bijvoorbeeld EUR of USD.'),
     total_amount: amount.describe('Totaal inclusief btw zoals op het stuk, voor verrekening van vooruitbetalingen.'),
@@ -237,9 +237,9 @@ const SEPARATE_RETURN_TEXT = {
   eu:
     'Deze inkoop komt uit een ander EU-land. Ook zonder gewone btw-aangifte kan een losse btw-aangifte nodig zijn. Voor goederen is dat zo als je er dit jaar of vorig jaar ' +
     'voor meer dan EUR 10.000 (zonder btw) van kocht in andere EU-landen samen: vanaf de inkoop waarmee je over die grens gaat tot het einde van het volgende jaar. Voor accijnsgoederen en nieuwe vervoermiddelen moet het altijd. ' +
-    'Voor diensten geldt geen grens: een ondernemer geeft de btw die naar hem is verlegd altijd aan, een andere rechtspersoon als die een btw-id heeft.',
+    'Voor diensten geldt geen grens: een ondernemer geeft de btw die naar hem is verlegd altijd aan, een andere rechtspersoon als die een btw-id heeft, of als de dienst over een gebouw of grond in Nederland gaat. Heb je geen btw-id en staat er al Nederlandse btw op de factuur van een digitale dienst, dan geeft de leverancier die aan en hoef jij niets te doen.',
   outside_eu:
-    'Deze leverancier zit buiten de EU. Neem je een dienst af, dan is de btw meestal naar jou verlegd. Ook zonder gewone btw-aangifte kan daarvoor een losse btw-aangifte nodig zijn: een ondernemer geeft die btw altijd aan, een andere rechtspersoon als die een btw-id heeft.',
+    'Deze leverancier zit buiten de EU. Neem je een dienst af, dan is de btw meestal naar jou verlegd. Ook zonder gewone btw-aangifte kan daarvoor een losse btw-aangifte nodig zijn: een ondernemer geeft die btw altijd aan. Een andere rechtspersoon, zoals een stichting of vereniging, doet dat als die een btw-id heeft, en ook zonder btw-id bij bijvoorbeeld digitale diensten, advies, reclame en werk aan een gebouw in Nederland.',
   domestic: 'Op dit stuk is de btw naar jou verlegd. Ook zonder gewone btw-aangifte moet een ondernemer die btw aangeven, met een losse btw-aangifte. Klopt het niet dat de btw is verlegd, vraag de leverancier dan om een factuur met btw.',
   unknown:
     'Op dit stuk is de btw naar jou verlegd. Vul het land van de leverancier in: daar hangt van af welke regels gelden. Ook zonder gewone btw-aangifte moet een ondernemer verlegde btw aangeven, met een losse btw-aangifte. ' +
@@ -479,13 +479,20 @@ export function toEuroCents(foreignCents: Cents, fxRateE6: number): Cents {
 
 // ===== VAT date =====
 
-/** EU services use the delivery date (O6); everything else the invoice date. */
-export function purchaseVatDate(input: { invoiceDate: string; deliveryDate: string | null; vatCodes: readonly string[]; codes: ReadonlyMap<string, VatCodeDef> }): string {
+/**
+ * Services from abroad with reverse-charged VAT use the delivery date, everything else the invoice date (B166).
+ * IBEUD counts by its name: administrations from before 0.5.0 have that code with the invoice date, and a code that
+ * is in use cannot change. A line without VAT has no VAT date to disagree on. A credit note uses its own date (B167).
+ * The Belgian IBEUD (grid 87) keeps the invoice date (OE26), and there a purchase without VAT is on the return too.
+ */
+export function purchaseVatDate(input: { invoiceDate: string; deliveryDate: string | null; vatCodes: readonly string[]; codes: ReadonlyMap<string, VatCodeDef>; creditNote?: boolean }): string {
   if (!isIsoDate(input.invoiceDate)) throw new Error(`Not a date: ${input.invoiceDate}`);
-  const bases = new Set(input.vatCodes.map((c) => input.codes.get(c)?.periodBasis ?? 'invoice_date'));
+  if (input.creditNote) return input.invoiceDate;
+  const defs = input.vatCodes.map((c) => input.codes.get(c)).filter((d) => d?.mechanism !== 'none' || d.baseRubric);
+  const bases = new Set(defs.map((d) => (d?.code === 'IBEUD' && d.baseRubric === '4a' ? 'delivery_date' : (d?.periodBasis ?? 'invoice_date'))));
   const delivery = input.deliveryDate ?? input.invoiceDate;
   if (bases.has('delivery_date') && bases.has('invoice_date') && delivery !== input.invoiceDate) {
-    throw new Error('EU-diensten en andere btw-codes met een afwijkende leverdatum kunnen niet op één stuk; splits het stuk.');
+    throw new Error('Diensten uit het buitenland en andere btw-codes met een afwijkende leverdatum kunnen niet op één stuk; splits het stuk.');
   }
   return bases.has('delivery_date') ? delivery : input.invoiceDate;
 }

@@ -22,8 +22,8 @@ export function annualAccountsDates(year: number): AnnualAccountsDates {
 }
 
 /**
- * The limit for borrowing from your own company, per 31 December of the year (O15). Only years whose amount is
- * confirmed by an official source; a year that is not here gives no notice.
+ * The limit for borrowing from your own company, per 31 December of the year (B120, B154). The last amount also
+ * counts for later years; before the first year there was no rule.
  */
 export const EXCESSIVE_LOAN_LIMITS: Readonly<Record<number, Cents>> = {
   2023: 70_000_000,
@@ -31,7 +31,12 @@ export const EXCESSIVE_LOAN_LIMITS: Readonly<Record<number, Cents>> = {
   2025: 50_000_000,
   2026: 50_000_000,
   2027: 42_000_000,
+  2028: 34_000_000,
+  2029: 26_000_000,
+  2030: 18_000_000,
+  2031: 10_000_000,
 };
+const LAST_LIMIT_YEAR = 2031;
 
 export interface ExcessiveLoan {
   year: number;
@@ -43,7 +48,12 @@ export interface ExcessiveLoan {
 /** Set when the debt of the shareholder to the company is at least 80% of the limit of that year (B120). */
 export function excessiveLoan(date: string, debtCents: Cents): ExcessiveLoan | null {
   const year = Number(date.slice(0, 4));
-  const limitCents = EXCESSIVE_LOAN_LIMITS[year];
+  const limitCents = EXCESSIVE_LOAN_LIMITS[Math.min(year, LAST_LIMIT_YEAR)];
   if (limitCents === undefined || BigInt(debtCents) * 5n < BigInt(limitCents) * 4n) return null;
   return { year, limitCents, debtCents, above: debtCents > limitCents };
+}
+
+/** For a stichting or vereniging: the balance sheet and the staat van baten en lasten, six months after the year (B91, B149). */
+export function foundationAccountsDates(year: number): { prepareBy: string } {
+  return { prepareBy: `${String(year + 1).padStart(4, '0')}-06-30` };
 }

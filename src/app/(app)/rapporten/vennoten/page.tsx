@@ -67,6 +67,9 @@ export default async function VennotenPage({ searchParams }: { searchParams: Pro
           </TableRow>
         </TableFooter>
       </Table>
+      <p className="mt-4 max-w-2xl text-sm text-muted-foreground" data-testid="tax-profit-hint">
+        Dit is het aandeel van elke vennoot in de boekhouding. De winst voor de inkomstenbelasting kan anders zijn, bijvoorbeeld als een vennoot eigen bedrijfsmiddelen buiten de vof heeft.
+      </p>
       {!capital.yearClosed && (
         <section className="mt-8 flex max-w-2xl flex-col gap-2" data-testid="undivided-result">
           <h2 className="text-lg">Nog niet verdeeld resultaat</h2>

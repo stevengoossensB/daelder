@@ -101,7 +101,7 @@ describe('standard VAT codes (PLAN.md paragraph 7)', () => {
     ['IVERL', 'purchase', 2100, 'reverse_charge', '2a', '2a', '5b', 'invoice_date'],
     ['IEUD', 'purchase', 2100, 'reverse_charge', '4b', '4b', '5b', 'delivery_date'],
     ['IEUG', 'purchase', 2100, 'reverse_charge', '4b', '4b', '5b', 'invoice_date'],
-    ['IBEUD', 'purchase', 2100, 'reverse_charge', '4a', '4a', '5b', 'invoice_date'],
+    ['IBEUD', 'purchase', 2100, 'reverse_charge', '4a', '4a', '5b', 'delivery_date'],
   ])('%s', (code, direction, rateBps, mechanism, baseRubric, vatRubric, deductionRubric, periodBasis) => {
     expect(codes.get(code)).toMatchObject({ direction, rateBps, mechanism, baseRubric, vatRubric, deductionRubric, periodBasis });
   });

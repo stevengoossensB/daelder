@@ -1,0 +1,45 @@
+{
+  "_toelichting": {
+    "stukken": "Verzonnen stichting zonder btw-aangifte. Hanna en Ivo schieten bonnen voor. Btw hoort bij de lasten.",
+    "2024_baten": "Giften 5000 + subsidie 2000 + activiteiten 750 = 7750.",
+    "2024_lasten": "Activiteiten 121 (Hanna schoot voor) + 605 = 726. Kantoor 36,30 (Ivo schoot voor). Bankkosten 12,50. Samen 774,80.",
+    "2024_saldo": "7750 - 774,80 = 6975,20.",
+    "2024_voorgeschoten": "Hanna 121 - 121 terug = 0. Ivo 36,30 - 20 terug = 16,30.",
+    "2024_bank": "5000 + 2000 - 121 - 605 - 20 + 750 - 12,50 = 6991,50.",
+    "2024_vermogen": "Uit het vrije vermogen naar de bestemmingsreserve 1000 en naar het bestemmingsfonds 500. Vrij vermogen 6975,20 - 1500 = 5475,20. Samen 6975,20; plus schuld 16,30 = 6991,50.",
+    "2025_saldo": "Giften 1000 + activiteiten 250 = 1250. Activiteiten 4840, hosting 24,20 (Ivo schoot voor), bankkosten 12,50 = 4876,70. Saldo -3626,70.",
+    "2025_voorgeschoten": "Ivo 16,30 + 24,20 - 40,50 terug = 0.",
+    "2025_bank": "6991,50 + 1000 - 4840 - 40,50 + 250 - 12,50 = 3348,50.",
+    "2025_vermogen": "300 uit het bestemmingsfonds naar het vrije vermogen. Vrij vermogen 5475,20 + 300 - 3626,70 = 2148,50. Reserve 1000, fonds 200. Samen 3348,50.",
+    "2025_opnieuw": "Heropend: Hanna schoot nog 50 voor een activiteit voor (memoriaal). Saldo -3676,70, vrij vermogen 2098,50, schuld aan Hanna 50."
+  },
+  "2024": {
+    "revenue": { "8210": 500000, "8220": 200000, "8230": 75000 },
+    "expenses": { "4200": 3630, "4520": 1250, "4750": 72600 },
+    "resultCents": 697520,
+    "assets": { "1000": 699150 },
+    "liabilities": { "1650": 1630 },
+    "equityBefore": { "0800": -150000, "0810": 100000, "0820": 50000 },
+    "equity": { "0800": 547520, "0810": 100000, "0820": 50000 },
+    "totalCents": 699150,
+    "advances": { "Ivo Vrijwilliger": 1630 }
+  },
+  "2025": {
+    "revenue": { "8210": 100000, "8230": 25000 },
+    "expenses": { "4220": 2420, "4520": 1250, "4750": 484000 },
+    "resultCents": -362670,
+    "assets": { "1000": 334850 },
+    "liabilities": {},
+    "equityBefore": { "0800": 577520, "0810": 100000, "0820": 20000 },
+    "equity": { "0800": 214850, "0810": 100000, "0820": 20000 },
+    "totalCents": 334850,
+    "advances": {}
+  },
+  "2025_reclosed": {
+    "resultCents": -367670,
+    "liabilities": { "1650": 5000 },
+    "equity": { "0800": 209850, "0810": 100000, "0820": 20000 },
+    "totalCents": 334850,
+    "advances": { "Hanna Bestuur": 5000 }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "_toelichting": {
+    "stukken": "Verzonnen vereniging met btw-aangifte per kwartaal en alleen belaste prestaties, dus zonder gedeeltelijke aftrek.",
+    "2024_baten": "Contributies 10000 + giften 3000 (zonder btw) + activiteiten 500 = 13500.",
+    "2024_lasten": "Activiteiten 200 (Joke schoot 242 voor, met 42 btw) + bankkosten 35,53 + afschrijving 180 = 415,53. Saldo 13084,47.",
+    "2024_btw": "K1 terug 42 + 189 = 231. K2 2100. K3 105.",
+    "2024_bank": "3000 - 1089 - 242 + 12100 + 231 + 605 - 2100 - 105 - 35,53 = 12364,47.",
+    "2024_activa": "Computer 900 - 180 + bank 12364,47 = 13084,47.",
+    "2024_vermogen": "4000 naar de bestemmingsreserve; vrij vermogen 13084,47 - 4000 = 9084,47. Niets voorgeschoten open.",
+    "2025_saldo": "Contributies 4000 - activiteiten 6000 - kantoor 100,40 (Kees schoot 121,48 voor) - bankkosten 35,53 - afschrijving 180 + afronding btw 0,92 = -2315,01.",
+    "2025_btw": "K1 840 - 1260 = 420 terug. K2 voorbelasting 21,08, in de aangifte naar boven afgerond (B9) op 22: 22 terug, dus 0,92 voordeel op 4930.",
+    "2025_bank": "12364,47 + 4840 - 7260 + 420 + 22 - 50 - 35,53 = 10300,94.",
+    "2025_activa": "900 - 360 + 10300,94 = 10840,94.",
+    "2025_vermogen": "1500 uit de reserve terug naar het vrije vermogen: reserve 2500, vrij vermogen 9084,47 + 1500 - 2315,01 = 8269,46. Schuld aan Kees 121,48 - 50 = 71,48. Samen 10840,94."
+  },
+  "2024": {
+    "revenue": { "8200": 1000000, "8210": 300000, "8230": 50000 },
+    "expenses": { "4520": 3553, "4750": 20000, "4800": 18000 },
+    "resultCents": 1308447,
+    "assets": { "0100": 90000, "0110": -18000, "1000": 1236447 },
+    "liabilities": {},
+    "equityBefore": { "0800": -400000, "0810": 400000 },
+    "equity": { "0800": 908447, "0810": 400000 },
+    "totalCents": 1308447,
+    "advances": {},
+    "vat": [
+      { "due5a": 0, "input5b": 23100, "payable": -23100, "rounding": 0 },
+      { "due5a": 210000, "input5b": 0, "payable": 210000, "rounding": 0 },
+      { "due5a": 10500, "input5b": 0, "payable": 10500, "rounding": 0 },
+      { "due5a": 0, "input5b": 0, "payable": 0, "rounding": 0 }
+    ]
+  },
+  "2025": {
+    "revenue": { "8200": 400000 },
+    "expenses": { "4200": 10040, "4520": 3553, "4750": 600000, "4800": 18000, "4930": -92 },
+    "resultCents": -231501,
+    "assets": { "0100": 90000, "0110": -36000, "1000": 1030094 },
+    "liabilities": { "1650": 7148 },
+    "equityBefore": { "0800": 1058447, "0810": 250000 },
+    "equity": { "0800": 826946, "0810": 250000 },
+    "totalCents": 1084094,
+    "advances": { "Kees Lid": 7148 },
+    "vat": [
+      { "due5a": 84000, "input5b": 126000, "payable": -42000, "rounding": 0 },
+      { "due5a": 0, "input5b": 2108, "payable": -2200, "rounding": -92 },
+      { "due5a": 0, "input5b": 0, "payable": 0, "rounding": 0 },
+      { "due5a": 0, "input5b": 0, "payable": 0, "rounding": 0 }
+    ]
+  }
+}

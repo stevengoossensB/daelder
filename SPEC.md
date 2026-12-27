@@ -31,18 +31,20 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
   datums als dd-mm-jjjj.
 
 ## Functionaliteit v1
-0. Eerste keer inloggen: rechtsvorm (eenmanszaak, vof of maatschap, of bv, ook als holding; de
-   stichting en de vereniging staan er als "komt later"), bij een vof of maatschap de vennoten met
-   hun winstpercentage, bedrijfsgegevens en de start van de boekhouding. Eenmalig, niet via MCP.
+0. Eerste keer inloggen: rechtsvorm (eenmanszaak, vof of maatschap, bv, ook als holding, of
+   stichting of vereniging), bij een vof of maatschap de vennoten met hun winstpercentage, bedrijfsgegevens en de start van de boekhouding. Eenmalig, niet via MCP.
 1. Instellingen: bedrijfsgegevens (naam, adres, KVK, btw-id, IBAN), logo,
    factuurnummerformaat, btw-tijdvak (kwartaal of geen btw-aangifte), KOR aan/uit.
    Bij een vof of maatschap ook de vennoten (twee tot negen) en hun percentages; alleen de eigenaar.
-2. Grootboekschema: standaard schema per rechtsvorm (eenmanszaak, vof of maatschap, en bv) als seed:
+2. Grootboekschema: standaard schema per rechtsvorm (eenmanszaak, vof of maatschap, bv, en
+   stichting of vereniging) als seed:
    een gedeeld deel (omzet, kosten per categorie, bank, debiteuren, crediteuren, btw te
    betalen/te vorderen) en het eigen vermogen van de rechtsvorm (bij een eenmanszaak
    prive-opnamen en -stortingen en eigen vermogen; bij een vof of maatschap per vennoot kapitaal,
    stortingen, opnamen en inkomstenbelasting; bij een bv kapitaal, reserves en
-   onverdeeld resultaat, plus rekening-courant, belastingen, lonen en deelnemingen).
+   onverdeeld resultaat, plus rekening-courant, belastingen, lonen en deelnemingen; bij een
+   stichting of vereniging vrij vermogen, bestemmingsreserves en bestemmingsfondsen, plus
+   contributies, giften, subsidies, activiteiten en voorgeschoten bedragen).
    Rekeningen zijn aanpasbaar.
 3. Btw-codes als data: 21%, 9%, 0%, vrijgesteld, verlegd, EU-inkoop diensten,
    geen btw. Elke code heeft een mapping naar de aangifterubrieken
@@ -61,14 +63,18 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
    geeft geen dubbele transacties. Per transactie: koppelen aan een openstaande
    factuur of bon (suggesties op bedrag, naam, factuurnummer in omschrijving),
    direct boeken op een grootboekrekening, of markeren als prive (bij een vof of maatschap:
-   van welke vennoot; bij een bv: rekening-courant aandeelhouder). Boekingsregels:
+   van welke vennoot; bij een bv: rekening-courant aandeelhouder). Een stichting of vereniging
+   heeft geen prive: wat een bestuurslid of vrijwilliger voorschiet is een schuld aan die persoon,
+   en terugbetalen via de bank haalt die schuld eraf. Boekingsregels:
    "tegenpartij bevat X > boek op rekening Y met btw-code Z".
    Voor Belgische banken ook CODA, de csv van KBC/CBC en Belfius, de Excel-export van Argenta en
    de pdf-uitgavenstaat van een Belfius-kredietkaart, rechtstreeks naar de database.
 8. Rapporten per periode: btw-overzicht per rubriek met drill-down naar de
    onderliggende boekingen, winst-en-verliesrekening, balans, openstaande posten,
    grootboekkaart per rekening. Bij een vof of maatschap ook het kapitaal per vennoot: begin,
-   stortingen, opnamen, winstaandeel en eind.
+   stortingen, opnamen, winstaandeel en eind. Bij een stichting of vereniging heet de
+   winst-en-verliesrekening staat van baten en lasten, en laten de openstaande posten per persoon
+   zien wat nog terug te betalen is.
 9. Export: alle tabellen als CSV, alle documenten als zip, jaaroverzicht als pdf,
    auditfile (XAF 4.0) per boekjaar.
 10. Dashboard: te betalen/te ontvangen btw dit kwartaal, onverwerkte transacties,
@@ -77,7 +83,9 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     resultaatbestemming: een memoriaalconcept dat het resultaat verdeelt over reserves en
     dividend, na het besluit van de aandeelhouders. Bij een vof of maatschap verdeelt de
     jaarafsluiting het resultaat over de vennoten: een voorstel op percentage, waarvan de bedragen
-    aan te passen zijn. De verdeling is samen altijd precies het resultaat.
+    aan te passen zijn. De verdeling is samen altijd precies het resultaat. Bij een stichting of
+    vereniging gaat het resultaat naar het vrije vermogen; bestemmingsreserves en -fondsen verandert
+    de jaarafsluiting niet. Wie ze wil wijzigen, boekt dat zelf, meestal met een memoriaal.
 12. MCP-server op /mcp (Streamable HTTP, stateless, OAuth 2.1 via Better Auth, scopes
     read en write). UI en MCP-tools roepen dezelfde functies in src/services aan;
     geen logica in de tools zelf. Lezen: transacties, documenten, facturen,
@@ -102,6 +110,8 @@ loonheffingen, de jaarrekening opstellen en deponeren, consolidatie, een fiscale
 een boekjaar dat geen kalenderjaar is.
 Voor de vof en de maatschap: de cv, in- en uittreden van een vennoot tijdens het jaar, de aangifte
 inkomstenbelasting per vennoot, en het berekenen van arbeidsbeloning of rente over kapitaal.
+Voor de stichting en de vereniging: ledenadministratie en contributie innen, begroting, aangifte
+vennootschapsbelasting, de publicatie voor een ANBI en gedeeltelijke btw-aftrek.
 Ontwerp wel zo dat bankkoppeling (zelfde interface als bestandsimport) en
 afschrijvingen later passen.
 

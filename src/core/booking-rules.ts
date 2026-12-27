@@ -82,12 +82,12 @@ export function ruleFinder<T extends BookingRuleDef>(rules: readonly T[]): (tx: 
 }
 
 /** Dutch error messages; empty when the rule is valid. Account and VAT code ids are checked by the service. */
-export function validateBookingRule(rule: Pick<BookingRuleDef, 'priority' | 'matchValue' | 'action' | 'ledgerAccountId' | 'vatCodeId' | 'partnerId'>, words: LegalFormWords = legalFormProfile(DEFAULT_LEGAL_FORM).words, hasPartners = false): string[] {
+export function validateBookingRule(rule: Pick<BookingRuleDef, 'priority' | 'matchValue' | 'action' | 'ledgerAccountId' | 'vatCodeId' | 'partnerId'>, words: LegalFormWords = legalFormProfile(DEFAULT_LEGAL_FORM).words, hasPartners = false, hasPrivate = true): string[] {
   const errors: string[] = [];
   if (!rule.matchValue.trim()) errors.push('Vul in waarop de regel moet passen.');
   if (!Number.isSafeInteger(rule.priority) || rule.priority < 0 || rule.priority > 10000) errors.push('De prioriteit is een geheel getal van 0 tot en met 10000.');
   if (rule.action === 'book' && !rule.ledgerAccountId) errors.push('Kies de grootboekrekening.');
-  if (rule.action === 'private' && (rule.ledgerAccountId || rule.vatCodeId)) errors.push(words.privateRuleHint);
+  if (rule.action === 'private' && (!hasPrivate || rule.ledgerAccountId || rule.vatCodeId)) errors.push(words.privateRuleHint);
   if (hasPartners && rule.action === 'private' && !rule.partnerId) errors.push('Kies de vennoot.');
   if (rule.partnerId && (!hasPartners || rule.action !== 'private')) errors.push(hasPartners ? 'Een vennoot hoort alleen bij een privéregel.' : 'Een vennoot opgeven kan alleen bij een vof of maatschap.');
   return errors;

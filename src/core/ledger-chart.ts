@@ -21,7 +21,9 @@ export type SystemRole =
   | 'corporate_tax_payable'
   | 'dividend_payable'
   | 'dividend_tax_payable'
-  | 'corporate_income_tax';
+  | 'corporate_income_tax'
+  // Only for a stichting or vereniging.
+  | 'advances_payable';
 
 /**
  * Accounts that are a debt or a claim depending on their balance, like a current account. The balance sheet

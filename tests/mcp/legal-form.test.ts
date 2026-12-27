@@ -152,7 +152,7 @@ describe('a new administration', () => {
   });
 
   it('gets the equity accounts with the legal form, and can book after that', async () => {
-    await expect(completeOnboarding(T.ctx, { legalForm: 'foundation_or_association' } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
+    await expect(completeOnboarding(T.ctx, { legalForm: 'invented_form' } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
     expect((await accounts(T)).some((a) => a.type === 'equity')).toBe(false);
     // Two tabs at once: one wins, and the accounts are there once.
     const both = await Promise.allSettled([1, 2].map(() => completeOnboarding(T.ctx, { legalForm: 'sole_proprietorship' })));

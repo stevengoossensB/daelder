@@ -23,6 +23,7 @@ export interface ExtractorInput {
 export interface ExtractorOutput {
   /** The parsed JSON answer, not yet validated. */
   raw: unknown;
+  /** The model that answered: a fallback or a dated version can differ from the model that was asked. */
   model: string;
   inputTokens: number | null;
   outputTokens: number | null;
@@ -75,11 +76,11 @@ type Variant = keyof typeof VARIANTS;
 
 function claudeExtractor(model: string, buyer: string, country: Variant): Extractor {
   const variant = VARIANTS[country];
-  const client = new Anthropic();
   return {
     model,
     promptVersion: variant.promptVersion,
     async extract(input) {
+      const client = new Anthropic();
       const data = Buffer.from(input.bytes).toString('base64');
       const source: Anthropic.Beta.BetaContentBlockParam =
         input.mimeType === 'application/pdf'
@@ -113,11 +114,12 @@ export const DEFAULT_OPENAI_MODEL = 'gpt-6.1-terra';
 /** The same schema and instructions through the OpenAI Responses API with structured outputs. */
 function openAiExtractor(model: string, buyer: string, country: Variant): Extractor {
   const variant = VARIANTS[country];
-  const client = new OpenAI();
   return {
     model,
     promptVersion: variant.promptVersion,
     async extract(input) {
+      // Here and not earlier: without a key the constructor throws, and that must not stop the upload.
+      const client = new OpenAI();
       const data = Buffer.from(input.bytes).toString('base64');
       const file: OpenAI.Responses.ResponseInputContent =
         input.mimeType === 'application/pdf'
@@ -129,6 +131,7 @@ function openAiExtractor(model: string, buyer: string, country: Variant): Extrac
         input: [{ role: 'user', content: [file, { type: 'input_text', text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
         text: { format: zodTextFormat<z.ZodType>(variant.schema, 'inkoopstuk') },
       });
+      if (response.status === 'failed') throw new ExtractionError(`Het uitlezen is mislukt bij OpenAI: ${response.error?.message ?? 'reden onbekend'}`);
       if (response.status === 'incomplete') throw new ExtractionError(`Het antwoord van het model was afgebroken (${response.incomplete_details?.reason ?? 'onbekend'}).`);
       const refusal = response.output.flatMap((o) => (o.type === 'message' ? o.content : [])).find((c) => c.type === 'refusal');
       if (refusal) throw new ExtractionError('Het model weigerde dit stuk uit te lezen.');
@@ -139,6 +142,17 @@ function openAiExtractor(model: string, buyer: string, country: Variant): Extrac
         throw new ExtractionError('Het antwoord van het model is geen JSON.');
       }
       return { raw, model: response.model, inputTokens: response.usage?.input_tokens ?? null, outputTokens: response.usage?.output_tokens ?? null };
+    },
+  };
+}
+
+/** An EXTRACTION_PROVIDER that is not known: every document stays unread instead of going to the wrong company. */
+function unknownProvider(provider: string, country: Variant): Extractor {
+  return {
+    model: 'onbekend',
+    promptVersion: VARIANTS[country].promptVersion,
+    async extract() {
+      throw new ExtractionError(`EXTRACTION_PROVIDER moet anthropic of openai zijn, niet "${provider}".`);
     },
   };
 }
@@ -207,16 +221,23 @@ export function getReviewExtractor(buyer: string): Extractor {
 /** Whether documents can be read at all: a key for the chosen provider. */
 export function extractionConfigured(): boolean {
   if (override || process.env.EXTRACTION_MOCK === '1') return true;
-  return !!(extractionProvider() === 'openai' ? process.env.OPENAI_API_KEY : process.env.ANTHROPIC_API_KEY);
+  const provider = extractionProvider();
+  // An unknown provider counts as configured: reading a document then says what is wrong with the setting.
+  if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'claude') return true;
+  return !!(provider === 'openai' ? process.env.OPENAI_API_KEY : process.env.ANTHROPIC_API_KEY);
 }
 
 /** Claude is the default (SPEC.md); OpenAI when chosen, or when only an OpenAI key is set. */
 function extractionProvider(): string {
-  return process.env.EXTRACTION_PROVIDER || (!process.env.ANTHROPIC_API_KEY && process.env.OPENAI_API_KEY ? 'openai' : 'anthropic');
+  // Quotes stay in the value when they are in a Compose list.
+  const chosen = process.env.EXTRACTION_PROVIDER?.replace(/["']/g, '').trim().toLowerCase();
+  return chosen || (!process.env.ANTHROPIC_API_KEY && process.env.OPENAI_API_KEY ? 'openai' : 'anthropic');
 }
 
 function providerExtractor(buyer: string, country: Variant): Extractor {
   const provider = extractionProvider();
   if (provider === 'openai') return openAiExtractor(process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, buyer, country);
+  // "claude" worked in the versions up to 0.4.0 and is clear, so it keeps working (B93).
+  if (provider !== 'anthropic' && provider !== 'claude') return unknownProvider(provider, country);
   return claudeExtractor(process.env.ANTHROPIC_MODEL || DEFAULT_EXTRACTION_MODEL, buyer, country);
 }

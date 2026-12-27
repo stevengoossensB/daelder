@@ -2,8 +2,10 @@ import '../helpers/storage';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { POST as uploadViaUrl } from '../../src/app/api/uploads/route';
 import { setExtractor } from '../../src/lib/extraction';
+import { closeVatQuarter } from '../../src/services/closing';
 import { ServiceError } from '../../src/services/context';
 import { reverseJournalEntry } from '../../src/services/journal';
+import { updateAdministration } from '../../src/services/administration';
 import {
   DuplicatePurchaseError,
   bookPurchaseDocument,
@@ -17,6 +19,7 @@ import {
   updatePurchaseDocumentDraft,
   uploadPurchaseDocument,
 } from '../../src/services/purchases';
+import { getVatReport } from '../../src/services/reports';
 import { accountId, asOwner, createTenant, inAppTransaction, vatCodeId } from '../helpers/db';
 import { answer, extractorAnswers, extractorFails, pdfBytes } from '../helpers/purchases';
 
@@ -294,6 +297,19 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
       ['1500', -2100, '4a', 'vat'],
       ['1600', -10000, null, null],
     ]);
+  });
+
+  it('a service from outside the EU counts on the date of the service, and says so when that quarter is closed (B166)', async () => {
+    const t = await createTenant('Dienst buiten de EU');
+    const us = (invoice: string, date: string, delivery: string | null) => answer({ supplier: { name: 'Example Inc.', vat_id: null, kvk_number: null, country_code: 'US', iban: null }, invoice_number: invoice, invoice_date: date, delivery_date: delivery, total_amount: '50.00', amount_due: null, vat_lines: [], vat_treatment: 'none' });
+    await uploadAndBook(t, us('A1', '2025-04-02', '2025-03-31'), { account: '4210' });
+    expect((await getVatReport(t.ctx, { year: 2025, quarter: 1 })).rubrics['4a']).toEqual({ baseCents: 5000, vatCents: 1050 });
+    await closeVatQuarter(t.ctx, { year: 2025, quarter: 1 });
+    await expect(uploadAndBook(t, us('A2', '2025-04-03', '2025-03-30'), { account: '4210' })).rejects.toThrow('hoort bij de leverdatum 30-03-2025, en de btw van die periode is al afgesloten');
+    await updateAdministration(t.ctx, { bookkeepingStartDate: '2025-01-01' });
+    await expect(uploadAndBook(t, us('A4', '2025-04-03', '2024-12-31'), { account: '4210' })).rejects.toThrow('voor de start van je boekhouding');
+    await uploadAndBook(t, us('A3', '2025-04-04', null), { account: '4210' });
+    expect((await getVatReport(t.ctx, { year: 2025, quarter: 2 })).rubrics['4a']).toEqual({ baseCents: 5000, vatCents: 1050 });
   });
 
   it('a foreign currency document is not booked without a rate', async () => {

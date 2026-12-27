@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: 'Dashboard' };
 
 const MAX_ROWS = 8;
 
-const NOTICE_TITLES: Record<string, string> = { annual_accounts: 'Jaarrekening', excessive_loan: 'Schuld van de aandeelhouder' };
+const NOTICE_TITLES: Record<string, string> = { annual_accounts: 'Jaarrekening', excessive_loan: 'Schuld van de aandeelhouder', annual_documents: 'Jaarstukken' };
 
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
@@ -94,7 +94,7 @@ export default async function DashboardPage() {
             )}
           </h2>
           <p className="text-muted-foreground md:text-lg">
-            Aangifte uiterlijk {formatDateNl(vat.returnDueDate)}.{belgian ? '' : ' Het bedrag is exact en nog niet afgerond.'}{' '}
+            Aangifte uiterlijk {formatDateNl(vat.returnDueDate)}{belgian ? '.' : ', ook in een weekend. Een betaling moet dan al zijn bijgeschreven. Het bedrag is exact en nog niet afgerond.'}{' '}
             <Link href={`/rapporten/btw?jaar=${vat.year}&${reportQuery}`} className="text-foreground underline underline-offset-4 hover:decoration-2 max-md:flex max-md:min-h-10 max-md:items-center">
               Bekijk het btw-rapport
             </Link>
