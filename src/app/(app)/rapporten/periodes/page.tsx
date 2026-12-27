@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
-import { appropriatesResult } from '@/core/legal-form-profiles';
+import { appropriatesResult, hasPrivateBooking } from '@/core/legal-form-profiles';
 import { formatSharePercentage } from '@/core/partners';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getAdministration } from '@/services/administration';
@@ -194,10 +194,11 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
         </div>
         {yearClosing && (
           <p className="text-sm text-muted-foreground">
-            Afgesloten op {formatDateNl(yearClosing.closedAt.slice(0, 10))}. {appropriates ? 'Resultaat na belasting' : 'Resultaat'}: <Money cents={yearClosing.resultCents} />
+            Afgesloten op {formatDateNl(yearClosing.closedAt.slice(0, 10))}. {appropriates ? 'Resultaat na belasting' : profile.advancesAccount ? words.result.profit : 'Resultaat'}: <Money cents={yearClosing.resultCents} />
             {appropriates && ', geboekt naar onverdeeld resultaat'}
             {yearClosing.priorYearsResultCents !== 0 && <>; resultaat eerdere jaren: <Money cents={yearClosing.priorYearsResultCents} /></>}
-            {!appropriates && <>; {words.privateInline}: <Money cents={yearClosing.privateCents} /></>}.
+            {profile.advancesAccount && ', geboekt naar vrij vermogen'}
+            {!appropriates && hasPrivateBooking(profile) && <>; {words.privateInline}: <Money cents={yearClosing.privateCents} /></>}.
           </p>
         )}
         {yearClosing?.distribution && (
@@ -256,6 +257,19 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
             <p className="text-muted-foreground">
               De eerste drie data gelden zonder uitstel. Dit is een signaal, geen advies; je statuten kunnen anders bepalen. Opstellen en deponeren doe je buiten Daelder.
             </p>
+          </div>
+        )}
+        {status.annualDocuments && (
+          <div className="mt-3 flex flex-col gap-2 text-sm" data-testid="annual-documents">
+            <h3 className="font-semibold">Jaarstukken</h3>
+            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+              <dt>Balans en staat van baten en lasten, binnen zes maanden</dt>
+              <dd className="text-right">{formatDateNl(status.annualDocuments.prepareBy)}</dd>
+            </dl>
+            <p className="text-muted-foreground">
+              Bij een vereniging kan de algemene vergadering die termijn verlengen. Je statuten kunnen anders bepalen. Dit is een signaal, geen advies.
+            </p>
+            <p className="text-muted-foreground">Drijft je organisatie een onderneming, dan kan vennootschapsbelasting spelen. Daelder rekent dat niet uit.</p>
           </div>
         )}
       </section>

@@ -44,7 +44,7 @@ test('a vof with two partners, from the first setup to an adjusted division of t
   await page.getByRole('button', { name: 'Verder' }).click();
   await expect(page.getByTestId('form-error')).toContainText('dat moet precies 100% zijn');
   await page.getByLabel('Aandeel vennoot 2 (%)').fill('0');
-  await expect(page.getByTestId('partner-zero-hint')).toContainText('laat nagaan of je contract dat mag bepalen');
+  await expect(page.getByTestId('partner-zero-hint')).toContainText('niet blijvend van alle winst uitsluiten');
   await page.getByLabel('Aandeel vennoot 2 (%)').fill('40');
   await expect(page.getByTestId('partner-total')).toHaveText('Samen 100%.');
   await expect(page.getByTestId('partner-zero-hint')).toHaveCount(0);
@@ -137,6 +137,7 @@ test('a vof with two partners, from the first setup to an adjusted division of t
   await page.getByTestId('report-cards').getByRole('link', { name: /Kapitaal per vennoot/ }).click();
   await expect(page).toHaveURL(/\/rapporten\/vennoten$/, { timeout: 20_000 });
   await page.goto(`/rapporten/vennoten?jaar=${YEAR}`);
+  await expect(page.getByTestId('tax-profit-hint')).toContainText('inkomstenbelasting kan anders zijn');
   await expect(page.getByTestId('undivided-total')).toHaveText('EUR 9.900,00');
   await expect(page.getByTestId('undivided-result')).toContainText('EUR 5.940,00');
   await expect(page.getByTestId('undivided-result')).toContainText('EUR 3.960,00');

@@ -46,7 +46,7 @@ export function PartnerFields({ rows, onChange, canRemove }: { rows: PartnerRow[
             ? 'Samen 100%.'
             : `Samen ${formatSharePercentage(total)}%; dat moet precies 100% zijn.`}
       </p>
-      {shares.includes(0) && <p data-testid="partner-zero-hint">Een aandeel van 0% kan hier, maar laat nagaan of je contract dat mag bepalen.</p>}
+      {shares.includes(0) && <p data-testid="partner-zero-hint">0% is bedoeld voor een vennoot die is uitgetreden. Wie nog meedoet, mag je niet blijvend van alle winst uitsluiten, ook niet met drie of meer vennoten: de hele vof kan dan ongeldig zijn. Een klein percentage mag wel.</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         {rows.length < MAX_PARTNERS && (
           <Button type="button" variant="outline" onClick={() => onChange([...rows, newRow()])}>

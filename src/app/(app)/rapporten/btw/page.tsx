@@ -26,12 +26,13 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
   const { bookkeepingCountry, vatPeriod } = await getAdministration(ctx);
   if (bookkeepingCountry === 'BE') return <BelgianVatReport ctx={ctx} sp={sp} usual={vatPeriod === 'month' ? 'month' : 'quarter'} />;
   if (vatPeriod === 'none') {
+    const { words } = await getLegalFormProfile(ctx);
     return (
       <div className="max-w-3xl">
         <ReportHeader title="Btw-overzicht" />
         <p className="border-t border-rule pt-4" data-testid="no-vat-returns">
           Deze administratie doet geen btw-aangifte, dus er is geen btw-overzicht. Btw op inkopen staat bij de kosten, die zie je in{' '}
-          <Link className="underline underline-offset-4" href="/rapporten/winst-verlies">Winst en verlies</Link>.
+          <Link className="underline underline-offset-4" href="/rapporten/winst-verlies">{words.result.title}</Link>.
         </p>
       </div>
     );

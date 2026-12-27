@@ -1,5 +1,7 @@
+import { belgianDifferenceWarnings } from './belgium/bank-warnings';
+import { type BookkeepingCountry } from './countries';
 import { type JournalLineDraft, assertValidJournalLines, mergeLines } from './journal';
-import { type Cents, assertCents } from './money';
+import { type Cents, assertCents, formatEuro } from './money';
 import { buildBankDirectEntry, buildPrivateBankEntry, buildSettlementEntry } from './postings';
 import { type VatCodeDef } from './vat';
 
@@ -81,6 +83,8 @@ export type BankBookingSpec =
   | { type: 'match'; allocations: readonly { key: string; accountId: string; amountCents: Cents }[]; difference?: { accountId: string; amountCents: Cents } }
   | { type: 'direct'; accountId: string; vatCode: string | null }
   | { type: 'private' }
+  /** Paying back what a person paid in advance (B147); openCents is what is still owed from the day of the payment on, positive. */
+  | { type: 'repay_advance'; accountId: string; openCents: Cents }
   | { type: 'transfer' }
   | { type: 'vat_payment' };
 
@@ -120,6 +124,13 @@ export function buildBankBookingEntry(input: {
       if (!privateDeposits || !privateWithdrawals) throw new BankBookingError('Er zijn geen rekeningen voor een privéboeking.');
       return buildPrivateBankEntry({ amountCents, bankAccountId, accounts: { privateDeposits, privateWithdrawals } });
     }
+    case 'repay_advance': {
+      assertCents(booking.openCents);
+      if (amountCents > 0) throw new BankBookingError('Terugbetalen kan alleen met een betaling, niet met een ontvangst.');
+      if (booking.openCents <= 0) throw new BankBookingError('Op of na de datum van deze betaling staat er voor deze persoon niets meer open. Is de bon later gedateerd, zet de voorgeschoten bon dan op een eerdere datum.');
+      if (-amountCents > booking.openCents) throw new BankBookingError(`Dit is meer dan er aan deze persoon nog terug te betalen is (${formatEuro(booking.openCents)}).`);
+      return buildSettlementEntry({ amountCents, bankAccountId, counterAccountId: booking.accountId });
+    }
     case 'transfer':
       return buildSettlementEntry({ amountCents, bankAccountId, counterAccountId: accounts.transfers });
     case 'vat_payment':
@@ -128,7 +139,7 @@ export function buildBankBookingEntry(input: {
 }
 
 export interface BankBookingWarning {
-  code: 'vat_without_document' | 'revenue_without_invoice' | 'sales_underpaid' | 'purchase_underpaid';
+  code: 'vat_without_document' | 'revenue_without_invoice' | 'sales_underpaid' | 'sales_overpaid' | 'purchase_underpaid';
   message: string;
 }
 
@@ -140,17 +151,25 @@ export function bankBookingWarnings(input: {
   type: BankBookingSpec['type'];
   vatCode: string | null;
   codes: ReadonlyMap<string, VatCodeDef>;
-  /** For a match: the written-off difference (bank direction) and whether the items are purchases. */
-  writtenOff?: { differenceCents: Cents; purchase: boolean };
+  /** For a match: the written-off difference (bank direction), whether the items are purchases, and whether money came in. */
+  writtenOff?: { differenceCents: Cents; purchase: boolean; received?: boolean };
+  /** Belgium has its own texts about a difference (BE47). */
+  country?: BookkeepingCountry;
 }): BankBookingWarning[] {
-  // B27: a payment difference changes no VAT. Less received or paid than invoiced: the VAT stays as booked.
+  // B27: a payment difference is booked without VAT. When the VAT does change, the user corrects it (B158).
   if (input.type === 'match' && input.writtenOff) {
-    const { differenceCents, purchase } = input.writtenOff;
+    if (input.country === 'BE') return belgianDifferenceWarnings(input.writtenOff);
+    const { differenceCents, purchase, received } = input.writtenOff;
+    // The VAT in it is less than half a cent, also at 21% (B158).
+    if (Math.abs(differenceCents) <= 2) return [];
     if (!purchase && differenceCents < 0) {
-      return [{ code: 'sales_underpaid', message: 'Het verschil is zonder btw afgeboekt. Moet de btw over het niet betaalde deel omlaag, maak dan een creditfactuur (B27).' }];
+      return [{ code: 'sales_underpaid', message: 'Het verschil is zonder btw afgeboekt. Dat klopt als een bank kosten inhield. Gaf je korting of betaalt de klant de rest niet, dan mag de btw daarover omlaag: maak een creditfactuur.' }];
+    }
+    if (!purchase && received && differenceCents > 0) {
+      return [{ code: 'sales_overpaid', message: 'Het verschil is zonder btw afgeboekt. Betaalde de klant bewust meer voor deze levering of dienst, dan ben je over dat bedrag ook btw verschuldigd: maak er een aanvullende factuur voor. Was het een vergissing, betaal het dan terug.' }];
     }
     if (purchase && differenceCents > 0) {
-      return [{ code: 'purchase_underpaid', message: 'Er is minder betaald dan op het inkoopstuk staat. Wordt het restant nooit betaald, dan moet de voorbelasting daarover mogelijk worden terugbetaald; vraag een creditnota aan de leverancier (B27, O11).' }];
+      return [{ code: 'purchase_underpaid', message: 'Er is minder betaald dan op het inkoopstuk staat. Betaal je het restant niet, dan moet je de btw die je daarover hebt afgetrokken terugbetalen, uiterlijk een jaar nadat je had moeten betalen. Vraag de leverancier om een creditnota. Was het een korting voor snel betalen, dan is dat alleen nodig als je er een creditnota voor krijgt.' }];
     }
     return [];
   }

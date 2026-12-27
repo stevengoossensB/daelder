@@ -1,9 +1,10 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { CORRECTION_GRIDS } from '@/core/belgium/vat-correction';
+import { type LegalFormProfile } from '@/core/legal-form-profiles';
 import { type Ctx, ServiceError } from '@/services/context';
 import { getVatQuarter, vatQuarterSchema } from '@/services/closing';
-import { createManualEntryDraft, getManualEntry, listManualEntries, manualEntrySchema, updateManualEntryDraft } from '@/services/manual-entries';
+import { createManualEntryDraft, getManualEntry, listManualEntries, manualEntrySchema, manualEntryWithPersonSchema, updateManualEntryDraft } from '@/services/manual-entries';
 import { readOnly, run } from './server';
 
 /**
@@ -33,7 +34,10 @@ const lineInput = z
   })
   .strict();
 
-const toLines = (ls: z.infer<typeof lineInput>[]) =>
+/** In a stichting or vereniging, where the account for advances asks for the person (B147). */
+const lineWithPersonInput = lineInput.extend({ contact_id: uuid.nullable().optional().describe('Verplicht op de rekening voor voorgeschoten bedragen: de persoon (list_contacts).') });
+
+const toLines = (ls: (z.infer<typeof lineInput> & { contact_id?: string | null })[]) =>
   ls.map((l) => ({
     ledgerAccountId: l.ledger_account_id,
     amountCents: l.amount_cents,
@@ -42,9 +46,12 @@ const toLines = (ls: z.infer<typeof lineInput>[]) =>
     vatGrid: l.vat_grid ?? null,
     salesInvoiceId: l.sales_invoice_id ?? null,
     purchaseDocumentId: l.purchase_document_id ?? null,
+    ...(l.contact_id ? { contactId: l.contact_id } : {}),
   }));
 
-export function registerManualEntryTools(server: McpServer, ctx: Ctx): void {
+export function registerManualEntryTools(server: McpServer, ctx: Ctx, { advancesAccount }: LegalFormProfile): void {
+  const entrySchema = advancesAccount ? manualEntryWithPersonSchema : manualEntrySchema;
+  const line = advancesAccount ? lineWithPersonInput : lineInput;
   server.registerTool(
     'list_manual_entries',
     {
@@ -57,7 +64,7 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx): void {
           cursor: uuid.optional().describe('nextCursor van de vorige pagina.'),
         })
         .strict(),
-      outputSchema: z.object({ items: z.array(manualEntrySchema), nextCursor: z.string().nullable() }),
+      outputSchema: z.object({ items: z.array(entrySchema), nextCursor: z.string().nullable() }),
       annotations: readOnly,
     },
     (a) => run(() => listManualEntries(ctx, a)),
@@ -69,7 +76,7 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx): void {
       title: 'Memoriaalboeking',
       description: 'Een memoriaalboeking met regels, status, journaalpost en eventuele tegenboeking.',
       inputSchema: z.object({ id: uuid }).strict(),
-      outputSchema: manualEntrySchema,
+      outputSchema: entrySchema,
       annotations: readOnly,
     },
     (a) => run(() => getManualEntry(ctx, a.id)),
@@ -98,12 +105,12 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx): void {
           id: uuid,
           date: z.iso.date().optional().describe('Boekdatum (jjjj-mm-dd), in een open periode.'),
           description: z.string().min(1).max(500).optional(),
-          lines: z.array(lineInput).max(100).optional().describe('Vervangt alle regels.'),
+          lines: z.array(line).max(100).optional().describe('Vervangt alle regels.'),
           expected_version: z.string().max(50).optional().describe('version uit get_manual_entry: weigert als het concept daarna is gewijzigd.'),
           idempotency_key: idempotencyKey,
         })
         .strict(),
-      outputSchema: manualEntrySchema,
+      outputSchema: entrySchema,
       annotations: write,
     },
     (a) =>
@@ -123,11 +130,11 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx): void {
         .object({
           date: z.iso.date().describe('Boekdatum (jjjj-mm-dd), in een open periode.'),
           description: z.string().min(1).max(500),
-          lines: z.array(lineInput).min(1).max(100).describe('Regels; debet en credit moeten bij het definitief maken gelijk zijn.'),
+          lines: z.array(line).min(1).max(100).describe('Regels; debet en credit moeten bij het definitief maken gelijk zijn.'),
           idempotency_key: idempotencyKey,
         })
         .strict(),
-      outputSchema: manualEntrySchema,
+      outputSchema: entrySchema,
       annotations: write,
     },
     (a) =>

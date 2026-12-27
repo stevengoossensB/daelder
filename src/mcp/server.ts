@@ -48,8 +48,8 @@ export async function run<T extends object>(fn: () => Promise<T>) {
  * `words` are those of the legal form of the administration: the descriptions of the tools use them. With partners
  * (a vof or maatschap) a private booking also asks for `partner_id`; elsewhere the tools do not know the field.
  */
-export function createMcpServer(ctx: Ctx, { words, hasPartners }: Pick<LegalFormProfile, 'words' | 'hasPartners'>): McpServer {
-  const server = new McpServer({ name: 'daelder', version: '0.4.0' });
+export function createMcpServer(ctx: Ctx, profile: LegalFormProfile): McpServer {
+  const server = new McpServer({ name: 'daelder', version: '0.5.0' });
 
   server.registerTool(
     'get_administration',
@@ -88,10 +88,10 @@ export function createMcpServer(ctx: Ctx, { words, hasPartners }: Pick<LegalForm
   );
 
   registerSalesTools(server, ctx);
-  registerPurchaseTools(server, ctx, words, hasPartners);
-  registerBankTools(server, ctx, words, hasPartners);
-  registerReportTools(server, ctx, words);
-  registerManualEntryTools(server, ctx);
+  registerPurchaseTools(server, ctx, profile);
+  registerBankTools(server, ctx, profile);
+  registerReportTools(server, ctx, profile);
+  registerManualEntryTools(server, ctx, profile);
   registerResultAppropriationTools(server, ctx);
   registerBelgiumTools(server, ctx);
   registerYearEndTools(server, ctx);

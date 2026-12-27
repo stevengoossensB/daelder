@@ -189,6 +189,33 @@ describe('an update with legal forms that only one of the two series knows (BE46
     expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
   }, 120_000);
 
+  it('keeps a Belgian company and a vof of the version before the stichting', async () => {
+    // Daelder's own series up to 0020 and the Belgian one up to 0013, as in the fork before 0.5.0.
+    for (const [folder, table, from, to] of [['migrations', '__drizzle_migrations', 18, 21], ['migrations-belgium', '__belgium_migrations', 0, 14]] as const) {
+      await client.query(`create table if not exists drizzle.${table} (id serial primary key, hash text not null, created_at bigint)`);
+      for (const m of readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, folder) }).slice(from, to)) {
+        await client.query('begin');
+        for (const statement of m.sql) await client.query(statement);
+        await client.query(`insert into drizzle.${table} (hash, created_at) values ($1, $2)`, [m.hash, m.folderMillis]);
+        await client.query('commit');
+      }
+    }
+    await client.query('begin');
+    await client.query('alter table administrations disable trigger user');
+    await client.query(`insert into administrations (id, name, country_code, bookkeeping_country, legal_form, vat_period, onboarded_at) values
+      ($1, 'Vennootschap', 'BE', 'BE', 'company', 'month', now()), ($2, 'Vof', 'NL', 'NL', 'partnership', 'none', now())`, [COMPANY, VOF]);
+    await client.query('alter table administrations enable trigger user');
+    await client.query('commit');
+
+    await runMigrations(urls.ownerUrl);
+    expect(await pendingMigrations(urls.ownerUrl)).toBeNull();
+    expect(await forms()).toEqual([
+      { form: 'company', period: 'month', done: true },
+      { form: 'partnership', period: 'none', done: true },
+    ]);
+    expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
+  }, 120_000);
+
   it('keeps a vof of an installation without the Belgian migrations', async () => {
     // Another folder than that of the app: Daelder's own series alone.
     await cp(path.join(MIGRATIONS, 'migrations'), path.join(work, 'migrations'), { recursive: true });

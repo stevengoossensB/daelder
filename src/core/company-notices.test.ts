@@ -17,10 +17,11 @@ describe('excessiveLoan', () => {
   it('follows the table per year', () => {
     expect(excessiveLoan('2023-12-31', 60_000_000)).toMatchObject({ limitCents: 70_000_000, above: false });
     expect(excessiveLoan('2027-01-01', 42_000_001)).toMatchObject({ limitCents: 42_000_000, above: true });
+    const limits = [2028, 2029, 2030, 2031, 2032, 2040].map((y) => excessiveLoan(`${y}-12-31`, 900_000_000)?.limitCents);
+    expect(limits).toEqual([34_000_000, 26_000_000, 18_000_000, 10_000_000, 10_000_000, 10_000_000]);
   });
-  it('is silent without a confirmed limit, and when the company owes the shareholder', () => {
+  it('is silent before the rule existed, and when the company owes the shareholder', () => {
     expect(excessiveLoan('2022-12-31', 900_000_000)).toBeNull();
-    expect(excessiveLoan('2028-12-31', 900_000_000)).toBeNull();
     expect(excessiveLoan('2026-12-31', -60_000_000)).toBeNull();
   });
 });

@@ -22,7 +22,7 @@ import {
 } from '@/core/bank-statement';
 import { isWorkbookPart } from '@/core/belgium/xlsx';
 import { type BookingRuleDef, ruleFinder, sortRules, validateBookingRule } from '@/core/booking-rules';
-import { type LegalFormProfile } from '@/core/legal-form-profiles';
+import { type LegalFormProfile, hasPrivateBooking } from '@/core/legal-form-profiles';
 import { UnbalancedEntryError } from '@/core/journal';
 import { formatEuro } from '@/core/money';
 import { shiftDate } from '@/core/vat-closing';
@@ -47,6 +47,7 @@ import {
 import { type Tx } from '@/db/types';
 import { pdfTexts } from '@/lib/pdf-text';
 import { unzipText } from '@/lib/unzip';
+import { type Person, advancesAccount, loadPerson, owedTo } from './advances';
 import { type Ctx, type ResolvedCtx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { storeDocument } from './documents';
@@ -907,6 +908,8 @@ export const bankBookingInput = z.discriminatedUnion('type', [
   z.object({ type: z.literal('direct'), ledgerAccountId: uuid, vatCodeId: uuid.nullable().default(null) }).strict(),
   /** The partner is required in a vof or maatschap, and refused elsewhere. */
   z.object({ type: z.literal('private'), partnerId: uuid.optional() }).strict(),
+  /** Only in a stichting or vereniging: paying back what this person paid in advance (B147). */
+  z.object({ type: z.literal('repay_advance'), contactId: uuid }).strict(),
   z.object({ type: z.literal('transfer') }).strict(),
   z.object({ type: z.literal('vat_payment') }).strict(),
 ]);
@@ -935,9 +938,10 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
   };
   let spec: BankBookingSpec;
   let vatCode: string | null = null;
-  let writtenOff: { differenceCents: number; purchase: boolean } | undefined;
+  let writtenOff: Parameters<typeof bankBookingWarnings>[0]['writtenOff'];
   const itemRefs = new Map<string, { kind: OpenItem['kind']; id: string; contactId: string | null }>();
   let matchedContacts = new Set<string>();
+  let person: Person | null = null;
 
   if (booking.type === 'match') {
     const salesIds = booking.items.filter((i) => i.kind === 'sales_invoice').map((i) => i.id).sort();
@@ -981,7 +985,7 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
       difference: differenceAccount ? { accountId: differenceAccount, amountCents: alloc.differenceCents } : undefined,
     };
     // B24/B27: a currency difference changes no VAT and needs no warning; a payment difference may.
-    if (alloc.differenceCents !== 0 && booking.difference === 'payment_difference') writtenOff = { differenceCents: alloc.differenceCents, purchase: ordered.every((i) => i.kind === 'purchase_document') };
+    if (alloc.differenceCents !== 0 && booking.difference === 'payment_difference') writtenOff = { differenceCents: alloc.differenceCents, purchase: ordered.every((i) => i.kind === 'purchase_document'), received: t.amountCents > 0 };
   } else if (booking.type === 'direct') {
     const account = books.accountById.get(booking.ledgerAccountId);
     if (!account) throw notFound('Grootboekrekening');
@@ -995,6 +999,11 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
       vatCode = code.code;
     }
     spec = { type: 'direct', accountId: account.id, vatCode };
+  } else if (booking.type === 'repay_advance') {
+    const accountId = await advancesAccount(tx, ctx.administrationId, await loadProfile(tx, ctx.administrationId));
+    person = await loadPerson(tx, ctx, booking.contactId);
+    spec = { type: 'repay_advance', accountId, openCents: await owedTo(tx, ctx.administrationId, accountId, person.id, t.bookingDate) };
+    matchedContacts = new Set([person.id]);
   } else {
     if (booking.type === 'vat_payment' && books.vatPeriod === 'none') {
       throw new ServiceError('validation', 'Deze administratie doet geen btw-aangifte. Betaal je btw op een losse aangifte, boek die dan direct op de kostenrekening van de inkoop waar ze bij hoort.');
@@ -1027,7 +1036,7 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
         vatCodeId: l.vatCode ? (books.codeIdByCode.get(l.vatCode) ?? null) : null,
         vatRubric: l.vatRubric ?? null,
         vatComponent: l.vatComponent ?? null,
-        contactId: ref?.contactId ?? null,
+        contactId: ref?.contactId ?? (spec.type === 'repay_advance' && l.accountId === spec.accountId ? person!.id : null),
         salesInvoiceId: ref?.kind === 'sales_invoice' ? ref.id : null,
         purchaseDocumentId: ref?.kind === 'purchase_document' ? ref.id : null,
       };
@@ -1044,7 +1053,7 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
       .onConflictDoUpdate({ target: [contactIbans.administrationId, contactIbans.iban], set: { contactId: [...matchedContacts][0]! } });
   }
   // Every one of these warnings is about VAT.
-  const warnings = books.vatPeriod === 'none' ? [] : bankBookingWarnings({ type: spec.type, vatCode, codes: books.defs, writtenOff });
+  const warnings = books.vatPeriod === 'none' ? [] : bankBookingWarnings({ type: spec.type, vatCode, codes: books.defs, writtenOff, country: await countryOf(tx, ctx.administrationId) });
   return { entry, warnings, type: spec.type, partner: owner?.partner ?? null };
 }
 
@@ -1061,6 +1070,9 @@ function checkDirectAccount(account: AccountRow, books: Books) {
   checkAccountFits(books.vatPeriod, account);
   if (account.systemRole && BLOCKED_ROLES.has(account.systemRole)) {
     throw new ServiceError('validation', 'Op debiteuren, crediteuren en de btw-rekeningen boek je via een factuur of bon, niet direct vanaf de bank.');
+  }
+  if (account.systemRole === 'advances_payable') {
+    throw new ServiceError('validation', 'Deze rekening houdt per persoon bij wat iemand voorschoot. Boek een terugbetaling als "terugbetaling aan" die persoon, en een voorgeschoten bon via het inkoopstuk.');
   }
   if (books.bankLedgers.has(account.id)) throw new ServiceError('validation', 'Een overboeking tussen eigen rekeningen boek je als "tussen eigen rekeningen" (Kruisposten).');
 }
@@ -1298,7 +1310,7 @@ export const createBookingRuleInput = z
   .strict();
 
 function assertValidRule(r: Parameters<typeof validateBookingRule>[0], profile: LegalFormProfile) {
-  const errors = validateBookingRule(r, profile.words, profile.hasPartners);
+  const errors = validateBookingRule(r, profile.words, profile.hasPartners, hasPrivateBooking(profile));
   if (errors.length) throw new ServiceError('validation', errors.join(' '));
 }
 

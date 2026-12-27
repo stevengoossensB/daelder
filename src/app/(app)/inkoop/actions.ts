@@ -204,15 +204,28 @@ export async function retryExtraction(id: string): Promise<ActionResult> {
   return result;
 }
 
-export async function privatePayment(id: string, partnerId?: string): Promise<ActionResult> {
+/** Who paid in advance, in a stichting or vereniging: an existing contact or the name of a new one. */
+export interface AdvanceValues {
+  contactId?: string;
+  newPersonName?: string;
+  date: string;
+}
+
+export async function privatePayment(id: string, partnerId?: string, advance?: AdvanceValues): Promise<ActionResult> {
   const ctx = await requireActionCtx();
   const result = await runAction(async () => {
-    await registerPrivatePayment(ctx, { id, ...(partnerId ? { partnerId } : {}) });
+    if (advance && !advance.date) throw new ServiceError('validation', 'Vul de datum in.');
+    await registerPrivatePayment(ctx, {
+      id,
+      ...(partnerId ? { partnerId } : {}),
+      ...(advance ? { date: advance.date, ...(advance.newPersonName === undefined ? { contactId: advance.contactId } : { newPersonName: advance.newPersonName }) } : {}),
+    });
     return undefined;
   });
   if (result.ok) {
     revalidatePath('/inkoop');
     revalidatePath(`/inkoop/${id}`);
+    revalidatePath('/rapporten', 'layout');
   }
   return result;
 }

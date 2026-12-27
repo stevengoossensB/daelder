@@ -35,7 +35,7 @@ bewaar het bestand, ook bij je backups, en maak het niet opnieuw. Open de link v
 passkey. De app staat op http://localhost:3100. Een andere poort: `init http://localhost:3200`, of
 `DAELDER_URL=http://localhost:3200` bij het script.
 
-- **Bijwerken:** `docker compose pull && docker compose up -d`. Met `DAELDER_VERSION=0.4.0` in `.env` blijf je op één versie.
+- **Bijwerken:** `docker compose pull && docker compose up -d`. Met `DAELDER_VERSION=0.5.0` in `.env` blijf je op één versie.
 - **Op Linux** moet de map `backups` schrijfbaar zijn voor gebruiker 1000. Maakte Docker de map aan, dan is hij van root en
   meldt `docker compose logs backup` dat; los het op met `sudo chown 1000 backups`.
 - **De rest van deze pagina** geldt ook voor deze manier: lees `docker compose` waar `pnpm prod` staat, `.env` in plaats van
@@ -196,7 +196,13 @@ Een passkey hoort bij een adres. Een boekhouder met klanten die elk zelf een Dae
 passkey. Staan er meer administraties op dezelfde installatie, dan is een passkey genoeg en wissel je onderin het menu.
 
 Verwerkt iemand persoonsgegevens voor jou, zoals namen op facturen en bonnen, dan kan een verwerkersovereenkomst nodig zijn. Dat hangt
-af van wat je hebt afgesproken; vraag het na bij je boekhouder. Daelder geeft daar geen oordeel over.
+af van de dienst. Volgens de beroepsorganisaties is een boekhouder die zelf de administratie voert en adviseert meestal zelf
+verantwoordelijk, en is zo'n overeenkomst dan niet nodig, ook als die persoon in jouw Daelder werkt. Wie alleen gegevens verwerkt volgens
+jouw instructies is een verwerker, en dan is ze verplicht. Twijfel je, vraag de boekhouder dan om zijn of haar standpunt op papier. Dat geldt meestal ook voor je hostingpartij en voor de dienst die bonnen uitleest. Spreek het af en leg het vast;
+Daelder geeft er geen oordeel over.
+
+Je administratie moet zeven jaar leesbaar en controleerbaar blijven, en voor onroerende zaken negen jaar na het jaar
+waarin je ze ging gebruiken. Dat blijft jouw taak, ook als een ander haar bijhoudt. Maak dus back-ups, test het terugzetten, en trek toegang in zodra iemand die niet meer nodig heeft.
 
 Heb je de app alleen zelf nodig, dan is een VPN zoals WireGuard of Tailscale veiliger dan een openbaar adres. Wat is
 nagekeken en door wie staat in [SECURITY.md](../SECURITY.md).

@@ -13,6 +13,7 @@ import {
   openItems,
   periodStatus,
   profitAndLoss,
+  resultAllocation,
   quarterOf,
   quarterPeriod,
   resolvePeriod,
@@ -440,5 +441,42 @@ describe('period status', () => {
       [],
     );
     expect(s.quarters.map((q) => q.vatLocked)).toEqual([false, true, false, false]);
+  });
+});
+
+describe('where the result went (B170)', () => {
+  const accounts: ReportAccount[] = [
+    { id: 'BANK', code: '1000', name: 'Bank', type: 'asset', systemRole: null },
+    { id: 'VRIJ', code: '0800', name: 'Vrij vermogen', type: 'equity', systemRole: 'equity' },
+    { id: 'RES', code: '0810', name: 'Bestemmingsreserves', type: 'equity', systemRole: null },
+    { id: 'BATEN', code: '8210', name: 'Giften', type: 'revenue', systemRole: null },
+  ];
+  let no = 0;
+  const booked = (date: string, sourceType: string, lines: [string, number][], closing: string | null = null): ReportLine[] => {
+    const n = ++no;
+    return lines.map(([accountId, amountCents], i) => ({ entryId: `a${n}`, entryNo: n, date, vatDate: date, sourceType, fiscalYearClosingId: closing, entryDescription: 'x', lineNo: i + 1, accountId, amountCents }));
+  };
+
+  it('takes result of an earlier year apart, and leaves the opening balance out', () => {
+    const lines = [
+      ...booked('2025-01-01', 'opening_balance', [['BANK', 1000], ['VRIJ', -700], ['BATEN', -300]]),
+      ...booked('2025-02-01', 'manual', [['BANK', 500], ['BATEN', -500]]),
+      ...booked('2025-12-31', 'manual', [['VRIJ', 200], ['RES', -200]]),
+    ];
+    expect(resultAllocation(accounts, lines, 2025)).toMatchObject({ pendingCents: 500, earlierYearsCents: 0, directCents: 0 });
+    const closed = resultAllocation(accounts, [...lines, ...booked('2025-12-31', 'year_close', [['BATEN', 800], ['VRIJ', -800]], 'c')], 2025);
+    expect(closed).toMatchObject({ accounts: [{ code: '0800', amountCents: 600 }, { code: '0810', amountCents: 200 }], pendingCents: 0, earlierYearsCents: 300, directCents: 0 });
+  });
+
+  it('knows a closed year from an open one when the closing leaves the equity as it was, and leaves an imported year out', () => {
+    const accountsWithCosts: ReportAccount[] = [...accounts, { id: 'LASTEN', code: '4750', name: 'Kosten', type: 'expense', systemRole: null }];
+    const lines = [...booked('2024-05-01', 'manual', [['LASTEN', 300], ['BANK', -300]]), ...booked('2025-02-01', 'manual', [['BANK', 300], ['BATEN', -300]])];
+    const close: [string, number][] = [['BATEN', 300], ['LASTEN', -300]];
+    const closed = [...lines, ...booked('2025-12-31', 'year_close', close, 'c')];
+    expect(resultAllocation(accountsWithCosts, lines, 2025)).toMatchObject({ pendingCents: 300, earlierYearsCents: 0 });
+    expect(resultAllocation(accountsWithCosts, closed, 2025)).toMatchObject({ accounts: [], pendingCents: 0, earlierYearsCents: -300 });
+    const reopened = [...closed, ...booked('2025-12-31', 'year_close', close.map(([a, c]) => [a, -c]), 'c')];
+    expect(resultAllocation(accountsWithCosts, reopened, 2025)).toMatchObject({ pendingCents: 300, earlierYearsCents: 0 });
+    expect(resultAllocation(accounts, booked('2025-02-01', 'ledger_import', [['BANK', 300], ['BATEN', -300]]), 2025)).toBeUndefined();
   });
 });

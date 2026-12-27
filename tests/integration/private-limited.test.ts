@@ -100,6 +100,18 @@ describe('the appropriation', () => {
     await expect(createResultAppropriationDraft({ ...a, administrationId: b.administrationId }, { year: 2024, date: '2025-05-01' })).rejects.toMatchObject({ code: expect.stringMatching(/not_found|forbidden/) });
   });
 
+  it('does not put profit on share capital or share premium (B152)', async () => {
+    const ctx = await bv('Kapitaal');
+    await post(ctx, '2024-06-01', [['1000', 5000], ['8900', -5000]]);
+    await closeFiscalYear(ctx, { year: 2024 });
+    const own = await createLedgerAccount(ctx, { code: '0545', name: 'Agio', type: 'equity' });
+    const offered = (await getResultAppropriation(ctx, { year: 2024 })).reserves.map((r) => r.code);
+    expect(offered).toEqual(['0620', '0630', '0640']);
+    for (const id of [await accountId(ctx.administrationId, '0600'), await accountId(ctx.administrationId, '0610'), own.id]) {
+      await expect(createResultAppropriationDraft(ctx, { year: 2024, date: '2025-05-01', reserves: [{ ledgerAccountId: id, amountCents: 100 }] })).rejects.toMatchObject({ code: 'validation', message: expect.stringContaining('notariële akte') });
+    }
+  });
+
   it('makes one draft when two calls run at once', async () => {
     const ctx = await bv('Tegelijk');
     await post(ctx, '2024-06-01', [['1000', 5000], ['8900', -5000]]);
@@ -223,7 +235,7 @@ describe('signals', () => {
     expect(await notice('2026-01-31')).toBeNull();
     expect(await notice('2026-02-28')).toContain('in de buurt van');
     expect(await notice('2026-03-31')).toContain('boven de grens');
-    expect(await notice('2028-01-01')).toBeNull();
+    expect(await notice('2028-01-01')).toContain('EUR 340.000,00');
   });
 });
 

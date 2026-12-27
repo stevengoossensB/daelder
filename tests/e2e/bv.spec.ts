@@ -35,6 +35,7 @@ test('a bv, from the first setup to appropriating the result', async ({ page }) 
   await expect(limits).toContainText('gebroken of verlengd boekjaar');
   await expect(limits).toContainText('maand');
   await expect(limits).toContainText('salarisadministratie');
+  await expect(limits).toContainText('minstens 20% van de stemmen');
   await expect(limits).toContainText('Elke bv is een eigen administratie');
   await page.getByRole('radio', { name: 'Nee', exact: true }).check();
   await page.getByRole('button', { name: 'Verder' }).click();

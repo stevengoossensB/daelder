@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { type LedgerAccountDef } from '@/core/ledger-chart';
-import { type LegalFormProfile, legalFormProfile, ownEquityToChange, planEquityAccounts } from '@/core/legal-form-profiles';
-import { administrations, journalEntries, ledgerAccounts } from '@/db/schema/public';
+import { type LegalFormProfile, hasPrivateBooking, legalFormProfile, ownEquityToChange, planEquityAccounts } from '@/core/legal-form-profiles';
+import { administrations, bookingRules, journalEntries, ledgerAccounts } from '@/db/schema/public';
 import { insertAccounts } from '@/db/seed';
 import { type Tx } from '@/db/types';
 import { type Ctx, NOT_SET_UP, ServiceError, notFound } from './context';
@@ -40,10 +40,12 @@ export async function applyLegalForm(tx: Tx, administrationId: string, chosen: L
   if (own.length > 0) await tx.update(ledgerAccounts).set({ closesAtYearEnd: chosen.ownEquityClosesAtYearEnd }).where(and(eq(ledgerAccounts.administrationId, administrationId), inArray(ledgerAccounts.id, own)));
   // An account with a system role cannot be archived, so it gives that up; the database allows it only here (0015).
   for (const a of archive) await tx.update(ledgerAccounts).set({ systemRole: null, archivedAt: new Date() }).where(and(eq(ledgerAccounts.administrationId, administrationId), eq(ledgerAccounts.id, a.id)));
-  // Restored later in a vof, a private account of nobody would stop every year closing. Only once the role is gone.
-  if (chosen.hasPartners && archive.length > 0) {
+  // Restored later in a vof or stichting, a private account of nobody would stop or change every year closing. Only once the role is gone.
+  if ((chosen.hasPartners || !hasPrivateBooking(chosen)) && archive.length > 0) {
     await tx.update(ledgerAccounts).set({ closesAtYearEnd: false }).where(and(eq(ledgerAccounts.administrationId, administrationId), inArray(ledgerAccounts.id, archive.map((a) => a.id))));
   }
+  // Rules from before the choice; the database refuses an active one from here on (0021).
+  if (!hasPrivateBooking(chosen)) await tx.update(bookingRules).set({ isActive: false }).where(and(eq(bookingRules.administrationId, administrationId), eq(bookingRules.action, 'private')));
   if ((await insertAccounts(tx, administrationId, add)) !== add.length) throw new ServiceError('conflict', 'Er liep tegelijk een andere wijziging. Probeer het opnieuw.');
   return { added: add, archived: archive.map((a) => a.code) };
 }

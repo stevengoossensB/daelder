@@ -515,6 +515,24 @@ describe('private payment and reversal', () => {
     expect(reopened).toMatchObject({ openCents: 12100, paid: false, privatePaymentEntryIds: [] });
   });
 
+  it('a service from a closed VAT period: says what to do, without the Dutch suppletion', async () => {
+    const B = await createBelgianTenant('Dienst vorige periode BV');
+    await closeVatPeriod(B.ctx, { year: 2026, quarter: 1 });
+    const service = belgianAnswer({
+      supplier: { name: 'Beispiel GmbH', vat_id: 'DE999999999', enterprise_number: null, country_code: 'DE', iban: null },
+      invoice_date: '2026-04-02',
+      delivery_date: '2026-03-31',
+      total_amount: '100.00',
+      vat_lines: [],
+      vat_treatment: 'reverse_charge',
+      supply_type: 'services',
+    });
+    const e = await uploadAndBook(B, service, { account: '612300' }).catch((x: unknown) => x);
+    expect(code(e)).toBe('conflict');
+    expect((e as Error).message).toMatch(/leverdatum 31-03-2026.*al afgesloten.*aangifte van de factuurdatum/);
+    expect((e as Error).message).not.toMatch(/suppletie|1\.000/);
+  });
+
   it('a correction of a closed period goes into the next return, without a suppletion (BE16)', async () => {
     const B = await createBelgianTenant('Correctie volgende periode BV');
     const doc = await uploadAndBook(B, belgianAnswer({ invoice_number: 'COR-1', invoice_date: '2026-02-05' }), { supplier: 'Correctie BV' });

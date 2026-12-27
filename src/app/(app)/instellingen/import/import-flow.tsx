@@ -18,7 +18,7 @@ import { confirmAuditfile, uploadAuditfile } from './actions';
 
 type Option = { id: string; label: string };
 type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
-const TYPE_LABELS: Record<AccountType, string> = { asset: 'Activa', liability: 'Schulden', equity: 'Eigen vermogen', revenue: 'Omzet', expense: 'Kosten' };
+const TYPE_LABELS: Record<AccountType, string> = { asset: 'Activa', liability: 'Schulden', equity: 'Eigen vermogen', revenue: '', expense: '' };
 
 interface AccountChoice {
   /** An existing ledger account id, or "new". */
@@ -35,7 +35,8 @@ function initialChoice(a: LedgerImportPreview['accounts'][number]): AccountChoic
   return { target: 'new', code: s.code, name: s.name, type: s.type };
 }
 
-export function ImportFlow({ accounts, vatCodes, withVat }: { accounts: Option[]; vatCodes: Option[]; withVat: boolean }) {
+export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { accounts: Option[]; vatCodes: Option[]; withVat: boolean; result: { revenue: string; expenses: string } }) {
+  const typeLabels: Record<AccountType, string> = { ...TYPE_LABELS, revenue: words.revenue, expense: words.expenses };
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<LedgerImportPreview | null>(null);
@@ -214,8 +215,8 @@ export function ImportFlow({ accounts, vatCodes, withVat }: { accounts: Option[]
                             <Input aria-label={`Code nieuwe rekening ${a.xafId}`} placeholder="Code" value={c.code} onChange={(e) => set({ code: e.target.value })} />
                             <Input aria-label={`Naam nieuwe rekening ${a.xafId}`} placeholder="Naam" value={c.name} onChange={(e) => set({ name: e.target.value })} />
                             <NativeSelect className="@max-4xl/main:col-span-2" aria-label={`Soort nieuwe rekening ${a.xafId}`} value={c.type} onChange={(e) => set({ type: e.target.value as AccountType })}>
-                              {(Object.keys(TYPE_LABELS) as AccountType[]).map((t) => (
-                                <option key={t} value={t}>{TYPE_LABELS[t]}</option>
+                              {(Object.keys(typeLabels) as AccountType[]).map((t) => (
+                                <option key={t} value={t}>{typeLabels[t]}</option>
                               ))}
                             </NativeSelect>
                           </div>

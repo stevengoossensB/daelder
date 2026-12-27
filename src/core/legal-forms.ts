@@ -2,10 +2,10 @@ import { type BookkeepingCountry } from './countries';
 
 /**
  * The legal forms the onboarding shows. A form is supported when it has a profile in legal-form-profiles.ts
- * and everything of its phase works. The others are listed so that people know before they start; the
- * database refuses them too (administrations_legal_form_check).
+ * and everything of its phase works. One that is only listed below shows as coming later; the database
+ * refuses it too (administrations_legal_form_check).
  */
-export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship', 'partnership', 'private_limited'] as const;
+export const SUPPORTED_LEGAL_FORMS = ['sole_proprietorship', 'partnership', 'private_limited', 'foundation_or_association'] as const;
 
 /**
  * In Belgium a company works too: it has its own equity accounts in the Belgian chart and keeps its

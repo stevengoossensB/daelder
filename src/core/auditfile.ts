@@ -376,9 +376,13 @@ export function buildAuditfile(books: AuditfileBooks): Auditfile {
     .sort((a, b) => ORDER.indexOf(a.journal.type) - ORDER.indexOf(b.journal.type) || (a.journal.id < b.journal.id ? -1 : 1))
     .map(({ journal: j, transactions }) => group('journal', el('jrnID', j.id), el('desc', clean(j.description, 9999)), el('jrnTp', j.type), el('offsetAccID', j.offsetAccount), ...transactions));
 
+  const twoSided = new Set<Open>();
   const balanceOf = (open: Open | undefined, prefix: 'opBal' | 'clBal', unknown: boolean) => {
     if (unknown) return ''; // Part of the balances has no relation (B136).
-    if (open && open.debtors !== 0n && open.creditors !== 0n) return ''; // Two balances, one field (O25).
+    if (open && open.debtors !== 0n && open.creditors !== 0n) {
+      twoSided.add(open); // Two balances, one field: no netting, that amount is on neither account (B173).
+      return '';
+    }
     const cents = open ? open.debtors + open.creditors : 0n;
     return el(`${prefix}Desc`, amount(cents)) + el(`${prefix}Tp`, side(cents));
   };
@@ -410,6 +414,7 @@ export function buildAuditfile(books: AuditfileBooks): Auditfile {
   const companyVatId = normalizeVatId(books.company.vatId);
   const notices: string[] = [];
   if (books.withVat && !companyVatId) notices.push('Er is geen btw-id ingevuld bij Instellingen. Dat veld is in de auditfile leeg.');
+  if (twoSided.size > 0) notices.push('Bij een relatie die tegelijk debiteur en crediteur is, staat geen saldo als aan beide kanten iets open staat: het bestand heeft er maar één veld voor. De openstaande bedragen staan wel in de boekingen.');
   if (withoutPlace > 0) {
     notices.push(`Bij ${withoutPlace} ${withoutPlace === 1 ? 'boeking' : 'boekingen'} staat de btw alleen als bedrag op de btw-rekening, zonder btw-code. Daar hoort die btw niet bij een regel met het bedrag waarover hij is berekend.`);
   }

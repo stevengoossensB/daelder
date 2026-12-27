@@ -396,7 +396,7 @@ describe('result of an earlier year and a year that was already closed (B79)', (
   it('result in the opening balance is result of earlier years, not of the imported year', async () => {
     const T = await createTenant('XAF oude winst');
     const { result } = await importAuditfile(T.ctx, miniXaf({ opening: [['1300', 80000], ['8000', -100000], ['4000', 20000]], txs: [sale] }));
-    expect(result.warnings.join(' ')).not.toMatch(/al afgesloten/);
+    expect(result.warnings.join(' ')).not.toMatch(/al afgesloten|verkeerde winst/);
     expect((await getProfitAndLoss(T.ctx, { year: 2025 })).resultCents).toBe(50000);
     expect(await getBalanceSheet(T.ctx, { date: '2025-12-31' })).toMatchObject({ currentYearResultCents: 50000, priorYearsResultCents: 80000, balanced: true });
 
@@ -414,6 +414,25 @@ describe('result of an earlier year and a year that was already closed (B79)', (
     const { preview, result } = await importAuditfile(T.ctx, miniXaf({ txs: [sale, closing] }));
     for (const w of [preview.warnings, result.warnings]) expect(w.join(' ')).toMatch(/boekjaar 2025 al afgesloten/);
     expect((await getProfitAndLoss(T.ctx, { year: 2025 })).resultCents).toBe(0);
+  });
+
+  it('warns that the profit may be wrong when the file itself moves result of an earlier year to equity (#33)', async () => {
+    const opening: [string, number][] = [['1300', 100000], ['8000', -100000]];
+    const cases = [
+      { name: 'boeking', tx: { date: '2025-05-20', lines: [['8000', 100000], ['0500', -100000]] as [string, number][] }, shown: -50000 },
+      { name: 'afsluiting', tx: { date: '2025-12-31', lines: [['8000', 150000], ['0500', -150000]] as [string, number][] }, shown: -100000 },
+    ];
+    for (const { name, tx, shown } of cases) {
+      const T = await createTenant(`XAF oud resultaat ${name}`);
+      const { preview, result } = await importAuditfile(T.ctx, miniXaf({ opening, txs: [sale, tx] }));
+      for (const w of [preview.warnings, result.warnings]) {
+        expect(w.filter((x) => /winst-en-verliesrekening van 2025 kan .* een verkeerde winst tonen/.test(x))).toHaveLength(1);
+        expect(w.join(' ')).not.toMatch(/EUR 0/);
+      }
+      // No entry is changed: the profit is the movements in the file, and the balance sheet is right.
+      expect((await getProfitAndLoss(T.ctx, { year: 2025 })).resultCents).toBe(shown);
+      expect(await getBalanceSheet(T.ctx, { date: '2025-12-31' })).toMatchObject({ assetsCents: 150000, balanced: true });
+    }
   });
 });
 

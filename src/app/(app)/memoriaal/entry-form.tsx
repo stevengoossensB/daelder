@@ -31,13 +31,15 @@ interface LineState {
   vatCodeId: string;
   /** "S:<id>" for a sales invoice, "P:<id>" for a purchase document, "" for none. */
   ref: string;
+  /** The person on the account for advances, "" for none. */
+  contactId: string;
 }
 
 const plain = (cents: number) => formatEuro(cents).replace('EUR ', '');
 
 function toState(e: ManualEntry | null): LineState[] {
   if (!e || e.lines.length === 0) {
-    return [0, 1].map((key) => ({ key, accountId: '', debit: '', credit: '', description: '', vatCodeId: '', ref: '' }));
+    return [0, 1].map((key) => ({ key, accountId: '', debit: '', credit: '', description: '', vatCodeId: '', ref: '', contactId: '' }));
   }
   return e.lines.map((l, key) => ({
     key,
@@ -47,6 +49,7 @@ function toState(e: ManualEntry | null): LineState[] {
     description: l.description ?? '',
     vatCodeId: l.vatGrid ? `G:${l.vatGrid}` : (l.vatCodeId ?? ''),
     ref: l.salesInvoiceId ? `S:${l.salesInvoiceId}` : l.purchaseDocumentId ? `P:${l.purchaseDocumentId}` : '',
+    contactId: l.contactId ?? '',
   }));
 }
 
@@ -78,7 +81,7 @@ function lineCents(l: LineState): number | null {
 const isGrid = (choice: string) => choice.startsWith('G:');
 
 /** Nothing was filled in; such a line is left out when saving. */
-const isEmpty = (l: LineState) => !l.accountId && !l.debit.trim() && !l.credit.trim() && !l.description.trim() && !l.vatCodeId && !l.ref;
+const isEmpty = (l: LineState) => !l.accountId && !l.debit.trim() && !l.credit.trim() && !l.description.trim() && !l.vatCodeId && !l.ref && !l.contactId;
 
 /** A refused posting of a new entry, kept while the page changes to the draft that was saved. */
 let refusal: { id: string; error: string; details?: ErrorDetail[] } | null = null;
@@ -146,6 +149,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
           ...(isGrid(l.vatCodeId) ? { vatCodeId: null, vatGrid: l.vatCodeId === 'G:61' ? ('61' as const) : ('62' as const) } : { vatCodeId: l.vatCodeId || null }),
           salesInvoiceId: l.ref.startsWith('S:') ? l.ref.slice(2) : null,
           purchaseDocumentId: l.ref.startsWith('P:') ? l.ref.slice(2) : null,
+          ...(l.contactId ? { contactId: l.contactId } : {}),
         })),
     };
   }
@@ -254,7 +258,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             <TableHead className="w-[12%] px-2 text-right">Credit (EUR)</TableHead>
             <TableHead className="px-2">Omschrijving</TableHead>
             {withVat && <TableHead className="w-[14%] px-0">Btw-code</TableHead>}
-            <TableHead className="w-[17%] px-0">Verwijzing</TableHead>
+            <TableHead className="w-[17%] px-0">{options.people ? 'Verwijzing of persoon' : 'Verwijzing'}</TableHead>
             {!locked && <TableHead className="w-10 px-0"><span className="sr-only">Verwijderen</span></TableHead>}
           </TableRow>
         </TableHeader>
@@ -264,11 +268,12 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             const role = roleOf(l.accountId);
             const needsSales = role === 'debtors';
             const needsPurchase = role === 'creditors';
+            const people = role === 'advances_payable' ? options.people : null;
             return (
               <TableRow key={l.key} data-testid="entry-line" className="grid grid-cols-2 gap-x-3 py-3 hover:bg-transparent @xl/main:grid-cols-4 @3xl/main:table-row @3xl/main:py-0">
                 <TableCell className={`${LINE_CELL} col-span-2`}>
                   <LineLabel>Rekening</LineLabel>
-                  <NativeSelect className={CELL_FIELD} aria-label={`Rekening regel ${n}`} value={l.accountId} onChange={(e) => patch(l.key, { accountId: e.target.value, ref: '' })} disabled={locked}>
+                  <NativeSelect className={CELL_FIELD} aria-label={`Rekening regel ${n}`} value={l.accountId} onChange={(e) => patch(l.key, { accountId: e.target.value, ref: '', contactId: '' })} disabled={locked}>
                     <option value="">Kies een rekening</option>
                     {options.accounts.map((a) => (
                       <option key={a.id} value={a.id}>
@@ -309,23 +314,40 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                   </TableCell>
                 )}
                 <TableCell className={withVat ? LINE_CELL : `${LINE_CELL} col-span-2`}>
-                  <LineLabel>Verwijzing</LineLabel>
-                  <NativeSelect className={CELL_FIELD} aria-label={`Verwijzing regel ${n}`} value={l.ref} onChange={(e) => patch(l.key, { ref: e.target.value })} disabled={locked}>
-                    <option value="">{needsSales ? 'Kies een factuur (verplicht)' : needsPurchase ? 'Kies een bon (verplicht)' : 'Geen'}</option>
-                    {(!role || needsSales || (!needsPurchase && !needsSales)) &&
-                      (needsPurchase ? [] : options.salesInvoices).map((s) => (
-                        <option key={s.id} value={`S:${s.id}`}>
-                          Factuur {s.label}
-                        </option>
-                      ))}
-                    {(!role || needsPurchase || (!needsPurchase && !needsSales)) &&
-                      (needsSales ? [] : options.purchaseDocuments).map((p) => (
-                        <option key={p.id} value={`P:${p.id}`}>
-                          Bon {p.label}
-                        </option>
-                      ))}
-                  </NativeSelect>
-                  {(needsSales || needsPurchase) && !l.ref && <p className="mt-1 text-xs text-destructive">Verwijzing verplicht op {needsSales ? 'Debiteuren' : 'Crediteuren'}.</p>}
+                  {people ? (
+                    <>
+                      <LineLabel>Persoon</LineLabel>
+                      <NativeSelect className={CELL_FIELD} aria-label={`Persoon regel ${n}`} value={l.contactId} onChange={(e) => patch(l.key, { contactId: e.target.value })} disabled={locked}>
+                        <option value="">{locked ? 'Zonder persoon' : 'Kies een persoon'}</option>
+                        {people.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      {!locked && !l.contactId && <p className="mt-1 text-xs text-muted-foreground">Leeg kan alleen om een bedrag zonder persoon te verdelen.</p>}
+                    </>
+                  ) : (
+                    <>
+                    <LineLabel>Verwijzing</LineLabel>
+                    <NativeSelect className={CELL_FIELD} aria-label={`Verwijzing regel ${n}`} value={l.ref} onChange={(e) => patch(l.key, { ref: e.target.value })} disabled={locked}>
+                      <option value="">{needsSales ? 'Kies een factuur (verplicht)' : needsPurchase ? 'Kies een bon (verplicht)' : 'Geen'}</option>
+                      {(!role || needsSales || (!needsPurchase && !needsSales)) &&
+                        (needsPurchase ? [] : options.salesInvoices).map((s) => (
+                          <option key={s.id} value={`S:${s.id}`}>
+                            Factuur {s.label}
+                          </option>
+                        ))}
+                      {(!role || needsPurchase || (!needsPurchase && !needsSales)) &&
+                        (needsSales ? [] : options.purchaseDocuments).map((p) => (
+                          <option key={p.id} value={`P:${p.id}`}>
+                            Bon {p.label}
+                          </option>
+                        ))}
+                    </NativeSelect>
+                    {(needsSales || needsPurchase) && !l.ref && <p className="mt-1 text-xs text-destructive">Verwijzing verplicht op {needsSales ? 'Debiteuren' : 'Crediteuren'}.</p>}
+                    </>
+                  )}
                 </TableCell>
                 {!locked && (
                   <TableCell className={`${LINE_CELL} col-span-full justify-self-end`}>
@@ -347,7 +369,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             variant="link"
             className="px-0 font-semibold no-underline"
             onClick={() => {
-              setLines((ls) => [...ls, { key: nextKey, accountId: '', debit: '', credit: '', description: '', vatCodeId: '', ref: '' }]);
+              setLines((ls) => [...ls, { key: nextKey, accountId: '', debit: '', credit: '', description: '', vatCodeId: '', ref: '', contactId: '' }]);
               setNextKey((k) => k + 1);
             }}
           >

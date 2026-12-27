@@ -18,7 +18,7 @@ import { type ProductValues, saveProduct, setProductArchived } from './actions';
 /** 10000 -> "100,00" */
 const plainEuro = (cents: number) => formatEuro(cents).replace('EUR ', '');
 
-export function ProductForm({ product, vatCodes, withVat, accounts }: { product?: Product; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[] }) {
+export function ProductForm({ product, vatCodes, withVat, accounts, revenueWord }: { product?: Product; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; revenueWord: string }) {
   const salesCodes = vatCodes.filter((c) => c.direction === 'sales');
   const revenue = accounts.filter((a) => a.type === 'revenue');
   const [v, setV] = useState<ProductValues>({
@@ -76,7 +76,7 @@ export function ProductForm({ product, vatCodes, withVat, accounts }: { product?
               </NativeSelect>
             </Field>
           )}
-          <Field label="Omzetrekening" htmlFor="revenueAccountId" className="w-64 max-w-full">
+          <Field label={`${revenueWord}rekening`} htmlFor="revenueAccountId" className="w-64 max-w-full">
             <NativeSelect id="revenueAccountId" value={v.revenueAccountId} onChange={set('revenueAccountId')}>
               {revenue.map((a) => <option key={a.id} value={a.id}>{a.code} - {a.name}</option>)}
             </NativeSelect>

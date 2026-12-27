@@ -2,13 +2,14 @@ import Link from 'next/link';
 import { Money } from '@/components/money';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ownerBooking } from '@/core/legal-form-profiles';
+import { hasPrivateBooking } from '@/core/legal-form-profiles';
 import { formatEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { today } from '@/core/today';
 import { allLedgerAccounts } from '@/lib/lookups';
 import { sessionCan } from '@/lib/session';
 import type { Ctx } from '@/services/context';
+import { listPeople } from '@/services/advances';
 import { getJournalEntry } from '@/services/journal';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { listPartners } from '@/services/partners';
@@ -26,13 +27,14 @@ import { BookedActions } from './booked-actions';
 import { formatFxRateE6 } from '@/lib/fx-rate';
 
 export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: PurchaseDocument; preview: React.ReactNode }) {
-  const [entry, accounts, profile, vatPeriod, country, partners] = await Promise.all([
+  const [entry, accounts, profile, vatPeriod, country, partners, people] = await Promise.all([
     doc.journalEntryId ? getJournalEntry(ctx, doc.journalEntryId) : Promise.resolve(null),
     allLedgerAccounts(ctx, true),
     getLegalFormProfile(ctx),
     getVatPeriod(ctx),
     getBookkeepingCountry(ctx),
     listPartners(ctx),
+    listPeople(ctx),
   ]);
   const withVat = vatPeriod !== 'none';
   const accountById = new Map(accounts.map((a) => [a.id, a]));
@@ -108,7 +110,7 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
 
           <WarningList warnings={doc.warnings} />
 
-          <BookedActions id={doc.id} canPay={mayPay && (profile.hasPartners || ownerBooking(profile) !== null) && doc.status === 'booked' && (doc.openCents ?? 0) > 0} privatePaidLabel={profile.words.privatePaid} partners={partners.items.map((p) => ({ id: p.id, name: p.name }))} canUndoPayment={mayUndoPayment && doc.privatePaymentEntryIds.length > 0} canReverse={mayReverse && doc.status === 'booked'} defaultDate={today()} />
+          <BookedActions id={doc.id} canPay={mayPay && (profile.advancesAccount !== null || hasPrivateBooking(profile)) && doc.status === 'booked' && (doc.openCents ?? 0) > 0} privatePaidLabel={profile.words.privatePaid} partners={partners.items.map((p) => ({ id: p.id, name: p.name }))} advance={people ? { people: people.map((p) => ({ id: p.id, name: p.name })), date: doc.invoiceDate ?? today(), hasVat: withVat && !!doc.vatCents } : null} canUndoPayment={mayUndoPayment && doc.privatePaymentEntryIds.length > 0} canReverse={mayReverse && doc.status === 'booked'} defaultDate={today()} />
           {mayAccrue && doc.status === 'booked' && doc.journalEntryId && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/overlopend/nieuw?boeking=${doc.journalEntryId}`}>Over twee jaren verdelen</Link></div>}
           {isAsset && mayAddAsset && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/activa/nieuw?inkoop=${doc.id}`}>Toevoegen aan het activaregister</Link></div>}
           <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href="/inkoop">Terug naar inkoop</Link></div>

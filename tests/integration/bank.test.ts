@@ -324,7 +324,8 @@ describe('booking: a journal entry for every type', () => {
       const w = await bookBankTransaction(T.ctx, { id: items[0]!.id, booking: { type: 'match', items: [{ kind: 'sales_invoice', id: inv.id }], difference: 'payment_difference', differenceCents } }).catch((x: unknown) => x);
       expect(code(w)).toBe('validation');
     }
-    await bookBankTransaction(T.ctx, { id: items[0]!.id, booking: { type: 'match', items: [{ kind: 'sales_invoice', id: inv.id }], difference: 'payment_difference', differenceCents: 90 } });
+    const booked = await bookBankTransaction(T.ctx, { id: items[0]!.id, booking: { type: 'match', items: [{ kind: 'sales_invoice', id: inv.id }], difference: 'payment_difference', differenceCents: 90 } });
+    expect(booked.warnings.map((w) => w.code)).toEqual(['sales_overpaid']);
     expect(await bookingLines(items[0]!.id)).toEqual([['1000', 1300, null, null], ['1100', -1210, null, null], ['4910', -90, null, null]]);
   });
 

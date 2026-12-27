@@ -21,6 +21,7 @@ import {
   toEuroCents,
 } from '@/core/purchase';
 import { type DirectPayment, directPaymentWarning, directPaymentWindow, duplicateWarning, findDirectPayment, findPurchaseDuplicates } from '@/core/purchase-duplicates';
+import { formatDateNl } from '@/core/sales-invoice';
 import { type VatCodeDef, vatCodeMap } from '@/core/vat';
 import type { VatPeriod } from '@/core/vat-period';
 import { insertJournalEntry } from '@/db/journal-store';
@@ -29,12 +30,13 @@ import { type Tx } from '@/db/types';
 import { getExtractor } from '@/lib/extraction';
 import { heicToJpeg, prepareForExtraction } from '@/lib/images';
 import { signUploadUrl } from '@/lib/upload-url';
+import { type PersonInput, advancesAccount, checkAdvanceLines, newPersonNameField, refusePerson, requirePerson } from './advances';
 import { type Ctx, ServiceError, notFound } from './context';
 import { checkVatId, contactFields } from './contacts';
 import { countryOf, getBookkeepingCountry } from './country';
 import { readDocument, storeDocument } from './documents';
 import { getLegalFormProfile, loadProfile, missingAccount } from './legal-form';
-import { ownerAccounts } from './partners';
+import { ownerAccounts, requirePartner } from './partners';
 import { checkCodeFits, loadVatPeriod, noVatCode } from './vat-period';
 import { mutate, parseInput, read, requirePermission } from './run';
 import { inUploadTurn, limitUploads } from './upload-limit';
@@ -79,6 +81,7 @@ export const extractedSupplierSchema = z.object({
 export const extractionSummarySchema = z.object({
   id: z.uuid(),
   status: z.enum(['pending', 'succeeded', 'failed']),
+  /** The model that answered; without an answer the model that was asked. */
   model: z.string(),
   error: z.string().nullable(),
   /** The supplier as read from the document, to create or check the contact. */
@@ -365,6 +368,16 @@ export class DuplicatePurchaseError extends ServiceError {
   }
 }
 
+/** Why VAT cannot go on this date: closed, imported, or before the start of the bookkeeping. Null when it can. */
+async function vatClosedOn(tx: Tx, ctx: Ctx, date: string): Promise<string | null> {
+  const r = await tx.execute<{ closed: boolean; imported: boolean; early: boolean }>(sql`
+    select exists (select 1 from period_locks where administration_id = ${ctx.administrationId} and released_at is null and ${date}::date between start_date and end_date) as closed,
+           exists (select 1 from ledger_imports where administration_id = ${ctx.administrationId} and ${date}::date between period_start and period_end) as imported,
+           exists (select 1 from administrations where id = ${ctx.administrationId} and ${date}::date < bookkeeping_start_date) as early`);
+  const { closed, imported, early } = r.rows[0]!;
+  return closed ? 'de btw van die periode is al afgesloten' : imported ? 'die periode is geïmporteerd uit een auditfile' : early ? 'die datum ligt voor de start van je boekhouding in Daelder' : null;
+}
+
 /** Whether the reversed document had VAT in a VAT period that is closed (B78). */
 async function reversedFromClosedVatPeriod(tx: Tx, ctx: Ctx, id: string): Promise<boolean> {
   const r = await tx.execute<{ closed: boolean }>(sql`
@@ -478,7 +491,7 @@ async function loadView(tx: Tx, ctx: Ctx, id: string): Promise<PurchaseDocument>
       ? {
           id: ext.id,
           status: ext.status,
-          model: ext.model,
+          model: ext.answeredModel ?? ext.model,
           error: ext.error,
           supplier: parsed?.supplier ?? null,
           documentType: parsed?.documentType ?? null,
@@ -682,6 +695,7 @@ async function extractOnce(ctx: Ctx, id: string): Promise<void> {
 
   const country = await getBookkeepingCountry(ctx);
   let outcome: { ok: true; raw: unknown; parsed: ParsedExtraction } | { ok: false; error: string };
+  let answeredModel: string | null = null;
   let tokens: { input: number | null; output: number | null } = { input: null, output: null };
   try {
     const file = await readDocument(ctx, pending.documentId);
@@ -693,6 +707,7 @@ async function extractOnce(ctx: Ctx, id: string): Promise<void> {
       const extractor = getExtractor((await getLegalFormProfile(ctx)).words.buyer, country);
       const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);
       const res = await extractor.extract(prepared);
+      answeredModel = res.model;
       tokens = { input: res.inputTokens, output: res.outputTokens };
       const parsed = parseExtraction(res.raw, country);
       outcome = parsed.ok ? { ok: true, raw: res.raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` };
@@ -708,6 +723,7 @@ async function extractOnce(ctx: Ctx, id: string): Promise<void> {
         status: outcome.ok ? 'succeeded' : 'failed',
         result: outcome.ok ? (outcome.raw as object) : null,
         error: outcome.ok ? null : outcome.error,
+        answeredModel,
         inputTokens: tokens.input,
         outputTokens: tokens.output,
         completedAt: new Date(),
@@ -935,6 +951,7 @@ export async function bookPurchaseDocument(ctx: Ctx, input: { id: string; confir
     await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const d = await lockDraft(tx, ctx, id);
     const books = await loadBooks(tx, ctx.administrationId);
+    const country = await countryOf(tx, ctx.administrationId);
     const { creditors, vatPayable, vatReceivable } = books.roles;
     if (!creditors || !vatPayable || !vatReceivable) throw new ServiceError('validation', 'De rekeningen Crediteuren, Te betalen btw en Te vorderen btw ontbreken.');
     if (!d.contactId) throw new ServiceError('validation', 'Kies of maak eerst de leverancier.');
@@ -956,10 +973,19 @@ export async function bookPurchaseDocument(ctx: Ctx, input: { id: string; confir
     try {
       totals = purchaseTotals(lines, books.defs);
       entryLines = buildSignedPurchaseEntry({ lines, codes: books.defs, accounts: { creditors, vatPayable, vatReceivable } });
-      vatDate = purchaseVatDate({ invoiceDate: d.invoiceDate, deliveryDate: d.deliveryDate, vatCodes: lines.map((l) => l.vatCode), codes: books.defs });
+      vatDate = purchaseVatDate({ invoiceDate: d.invoiceDate, deliveryDate: d.deliveryDate, vatCodes: lines.map((l) => l.vatCode), codes: books.defs, creditNote: country === 'NL' && totals.totalCents < 0 });
     } catch (e) {
       if (e instanceof Error && /afwijkende leverdatum/.test(e.message)) throw new ServiceError('validation', e.message);
       mapCoreError(e);
+    }
+    const closed = vatDate === d.invoiceDate ? null : await vatClosedOn(tx, ctx, vatDate);
+    if (closed) {
+      throw new ServiceError(
+        'conflict',
+        country === 'BE'
+          ? `De btw van deze dienst hoort bij de leverdatum ${formatDateNl(vatDate)}, en ${closed}. Is die btw al aangegeven, kies dan de code zonder btw. Zo niet, maak de leverdatum dan leeg: de btw gaat dan mee in de aangifte van de factuurdatum.`
+          : `De btw van deze dienst hoort bij de leverdatum ${formatDateNl(vatDate)}, en ${closed}. Is die btw al aangegeven, kies dan de code zonder btw. Zo niet, en scheelt het hooguit EUR 1.000 aan btw, maak de leverdatum dan leeg: de btw gaat dan mee in de aangifte van de factuurdatum. Scheelt het meer, dan is een suppletie nodig.`,
+      );
     }
 
     const duplicates = (await duplicatesOf(tx, ctx, d)).filter((m) => m.kind === 'number' && m.document.status === 'booked');
@@ -1000,25 +1026,34 @@ export async function bookPurchaseDocument(ctx: Ctx, input: { id: string; confir
   });
 }
 
-/** A booked document paid with private money: D Creditors; C Private deposits (of the partner, in a vof or maatschap), for what is still open. */
-export async function registerPrivatePayment(ctx: Ctx, input: { id: string; date?: string; partnerId?: string; idempotencyKey?: string }): Promise<PurchaseDocument> {
-  const data = parseInput(z.object({ id: z.uuid(), date: z.iso.date().optional(), partnerId: z.uuid().optional(), idempotencyKey }).strict(), input);
-  return mutate(ctx, { action: 'purchase_document.private_payment', entityType: 'purchase_document', input: { id: data.id, date: data.date, partnerId: data.partnerId }, idempotencyKey: data.idempotencyKey }, async (tx) => {
+/**
+ * A booked document paid with private money: D Creditors; C Private deposits (of the partner, in a vof or maatschap), for
+ * what is still open. In a stichting or vereniging somebody paid it in advance: C the debt to that person (B147).
+ */
+export async function registerPrivatePayment(ctx: Ctx, input: { id: string; date?: string; partnerId?: string; idempotencyKey?: string } & PersonInput): Promise<PurchaseDocument> {
+  const data = parseInput(z.object({ id: z.uuid(), date: z.iso.date().optional(), partnerId: z.uuid().optional(), contactId: z.uuid().optional(), newPersonName: newPersonNameField.optional(), idempotencyKey }).strict(), input);
+  return mutate(ctx, { action: 'purchase_document.private_payment', entityType: 'purchase_document', input: { id: data.id, date: data.date, partnerId: data.partnerId, contactId: data.contactId, newPersonName: data.newPersonName }, idempotencyKey: data.idempotencyKey }, async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, data.id))).for('update');
     if (!d) throw notFound('Inkoopstuk');
-    const { words } = await loadProfile(tx, ctx.administrationId);
+    const profile = await loadProfile(tx, ctx.administrationId);
+    const { words } = profile;
     if (d.status !== 'booked') throw new ServiceError('validation', `Alleen een geboekt inkoopstuk kan ${words.privatePaidBy} betaald zijn.`);
     const books = await loadBooks(tx, ctx.administrationId);
     const { creditors } = books.roles;
     if (!creditors) throw missingAccount('Crediteuren', books.accountRows.some((a) => a.systemRole === 'equity'));
-    const { deposits: privateDeposits, partner } = await ownerAccounts(tx, ctx, data.partnerId);
+    refusePerson(profile, data);
+    const advances = profile.advancesAccount ? await advancesAccount(tx, ctx.administrationId, profile) : null;
+    if (advances) await requirePartner(tx, ctx.administrationId, false, data.partnerId);
+    const person = advances ? await requirePerson(tx, ctx, data) : null;
+    const { deposits: privateDeposits, partner } = advances ? { deposits: advances, partner: null } : await ownerAccounts(tx, ctx, data.partnerId);
     const open = (await openAmounts(tx, ctx.administrationId, [d.id])).get(d.id) ?? 0;
     if (open <= 0) throw new ServiceError('validation', 'Er staat niets meer open op dit inkoopstuk.');
     const date = data.date ?? d.invoiceDate!;
     const lines = buildPrivatePaymentEntry({ amountCents: open, accounts: { creditors, privateDeposits } });
     const entry = await insertJournalEntry(tx, ctx.administrationId, {
       date,
-      description: `${words.privatePaid}${partner ? ` door ${partner.name}` : ''}: inkoop ${d.invoiceNumber ?? ''}`.trim().slice(0, 500),
+      description: `${words.privatePaid}${partner || person ? ` door ${(partner ?? person)!.name}` : ''}: inkoop ${d.invoiceNumber ?? ''}`.trim().slice(0, 500),
       sourceType: 'private_payment',
       purchaseDocumentId: d.id,
       createdByUserId: ctx.userId,
@@ -1026,11 +1061,11 @@ export async function registerPrivatePayment(ctx: Ctx, input: { id: string; date
       lines: lines.map((l) => ({
         ledgerAccountId: l.accountId,
         amountCents: l.amountCents,
-        contactId: l.accountId === creditors ? d.contactId : null,
+        contactId: l.accountId === creditors ? d.contactId : (person?.id ?? null),
         purchaseDocumentId: l.accountId === creditors ? d.id : null,
       })),
     });
-    return { result: await loadView(tx, ctx, d.id), entityId: d.id, summary: { amountCents: open, entryNo: entry.entryNo, ...(partner ? { partnerId: partner.id } : {}) } };
+    return { result: await loadView(tx, ctx, d.id), entityId: d.id, summary: { amountCents: open, entryNo: entry.entryNo, ...(partner ? { partnerId: partner.id } : {}), ...(person ? { contactId: person.id } : {}) } };
   });
 }
 
@@ -1050,6 +1085,8 @@ export async function reversePrivatePayment(ctx: Ctx, input: { id: string; date:
       throw new ServiceError('validation', `Dit inkoopstuk heeft geen boeking '${words.privatePaid}' om terug te draaien.`);
     }
     if (payments.some((p) => data.date < p.date)) throw new ServiceError('validation', 'Een tegenboeking kan niet eerder gedateerd zijn dan de oorspronkelijke boeking.');
+    const paid = await tx.select().from(journalLines).where(and(eq(journalLines.administrationId, ctx.administrationId), inArray(journalLines.entryId, payments.map((p) => p.id))));
+    await checkAdvanceLines(tx, ctx, data.date, paid.map((l) => ({ ...l, amountCents: -l.amountCents })), { reversal: true });
     for (const p of payments) {
       const lines = await tx.select().from(journalLines).where(and(eq(journalLines.administrationId, ctx.administrationId), eq(journalLines.entryId, p.id))).orderBy(asc(journalLines.lineNo));
       await insertJournalEntry(tx, ctx.administrationId, {

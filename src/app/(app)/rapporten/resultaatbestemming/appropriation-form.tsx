@@ -101,10 +101,10 @@ export function AppropriationForm({ year, resultCents, reserves, draftId, today 
       <p>
         Daelder zet een memoriaalconcept klaar op de datum van het besluit. Wat niet naar dividend of een andere reserve gaat, gaat naar de overige reserves. Een verlies gaat daar vanaf.
       </p>
-      <Field label="Datum besluit" htmlFor="decision-date">
+      <Field label="Datum besluit" htmlFor="decision-date" hint="Keer je dividend uit en keurde het bestuur dat pas later goed, vul dan die latere datum in. Tot die tijd is het dividend nog geen schuld.">
         <Input id="decision-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="max-w-56 dark:[color-scheme:dark]" />
       </Field>
-      <Field label="Dividend met 15% inhouding" htmlFor="dividend-with-tax" hint="Het brutobedrag. De dividendbelasting wordt apart als schuld geboekt.">
+      <Field label="Dividend met 15% inhouding" htmlFor="dividend-with-tax" hint="Het brutobedrag. De dividendbelasting wordt apart als schuld geboekt, naar beneden afgerond op hele euro's.">
         <Input id="dividend-with-tax" inputMode="decimal" value={dividendWithTax} onChange={(e) => setDividendWithTax(e.target.value)} className="max-w-56 text-right" />
       </Field>
       <Field label="Dividend zonder inhouding (aan een moeder-bv)" htmlFor="dividend-without-tax">

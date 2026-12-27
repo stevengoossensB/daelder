@@ -9,6 +9,7 @@ import {
   parseExtraction,
   proposePurchase,
   purchaseTotals,
+  purchaseVatDate,
   purchaseWarnings,
   rememberedDefaults,
   toEuroCents,
@@ -402,5 +403,17 @@ describe('matching the supplier to a contact', () => {
   it('null without a match', () => {
     expect(matchSupplier(supplier({ name: 'Onbekend' }), contacts)).toBeNull();
     expect(matchSupplier(supplier({}), contacts)).toBeNull();
+  });
+});
+
+describe('purchaseVatDate for Belgian codes (OE25)', () => {
+  const date = (...vatCodes: string[]) => purchaseVatDate({ invoiceDate: '2026-04-02', deliveryDate: '2026-03-31', vatCodes, codes });
+  it('a service from the EU counts on its own date, from outside the EU on the invoice date', () => {
+    expect(date('IEUD')).toBe('2026-03-31');
+    expect(date('IBEUD')).toBe('2026-04-02');
+  });
+  it('a purchase without VAT that is on the return keeps the invoice date, one that is not does not matter', () => {
+    expect(() => date('IEUD', 'I0')).toThrow(/afwijkende leverdatum/);
+    expect(date('IEUD', 'IGEEN')).toBe('2026-03-31');
   });
 });

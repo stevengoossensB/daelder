@@ -116,8 +116,8 @@ describe('header and master data', () => {
     ]);
   });
 
-  it('gives a relation its open balance at the start and the end, and none when both sides are open (O25)', async () => {
-    const { root } = await valid(books([
+  it('gives a relation its open balance at the start and the end, and none when both sides are open (B173)', async () => {
+    const { root, notices } = await valid(books([
       entry('2024-12-01', 'sales_invoice', [['1100', 5000, { contactId: CUSTOMER }], ['8000', -5000]]),
       entry('2025-02-01', 'bank_transaction', [['1000', 5000], ['1100', -5000, { contactId: CUSTOMER }]]),
       entry('2025-03-01', 'sales_invoice', [['1100', 700, { contactId: SUPPLIER }], ['8000', -700]]),
@@ -125,6 +125,7 @@ describe('header and master data', () => {
     ]));
     const rows = children(child(company(root), 'customersSuppliers'), 'customerSupplier').map((c) => ['opBalDesc', 'opBalTp', 'clBalDesc', 'clBalTp'].map((n) => textAt(c, n)));
     expect(rows).toEqual([['50.00', 'D', '0.00', 'D'], ['0.00', 'D', null, null]]);
+    expect(notices).toEqual([expect.stringMatching(/tegelijk debiteur en crediteur/)]);
   });
 
   it('gives no relation a balance when debtors or creditors have amounts without a relation, as after an import', async () => {

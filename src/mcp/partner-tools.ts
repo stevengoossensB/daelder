@@ -26,7 +26,7 @@ export function registerPartnerTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Kapitaal per vennoot',
       description:
-        'Per vennoot van een vof of maatschap over een boekjaar: beginkapitaal, stortingen, opnamen, betaalde inkomstenbelasting, aandeel in het resultaat en eindkapitaal, in eurocent. Zolang het jaar niet is afgesloten is het aandeel 0 en staat het voorstel op percentage in proposedShareCents. Leeg bij een andere rechtsvorm.',
+        'Per vennoot van een vof of maatschap over een boekjaar: beginkapitaal, stortingen, opnamen, betaalde inkomstenbelasting, aandeel in het resultaat en eindkapitaal, in eurocent. Zolang het jaar niet is afgesloten is het aandeel 0 en staat het voorstel op percentage in proposedShareCents. Dit is het aandeel in de boekhouding; de fiscale winst kan anders zijn. Leeg bij een andere rechtsvorm.',
       inputSchema: z.object({ year: z.number().int().min(1900).max(9999).describe('Boekjaar.') }).strict(),
       outputSchema: partnerCapitalSchema,
       annotations: readOnly,

@@ -9,15 +9,15 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-1b2833)](LICENSE)
 
 Self-hosted double-entry bookkeeping for Dutch businesses, with an MCP server so an AI assistant can work in the
-same books. It works for the *eenmanszaak*, the *vof*, the *maatschap* and the *bv* (also as a holding); the
-*stichting* and *vereniging* will follow.
+same books. It works for the *eenmanszaak*, the *vof*, the *maatschap*, the *bv* (also as a holding), the
+*stichting* and the *vereniging*.
 
 Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your installation keeps working](#installed-as-frugalbird).
 
 [Install](#install) · [What it does](#what-it-does) · [Your data](#your-data) · [Develop](#develop)
 
 > **Nederlands:** Daelder is een boekhoudapp voor Nederlandse bedrijven met btw-aangifte per kwartaal, nu voor de
-> eenmanszaak, de vof, de maatschap en de bv (ook als holding); de stichting en vereniging volgen. Je draait hem zelf, op je eigen
+> eenmanszaak, de vof, de maatschap, de bv (ook als holding), de stichting en de vereniging. Je draait hem zelf, op je eigen
 > computer. De app en de boekhoudkundige documentatie zijn in het Nederlands; deze README en de regels voor bijdragen zijn in het Engels.
 > Beginnen: [docs/deploy.md](docs/deploy.md). Waarom iets zo geboekt wordt, met bron:
 > [docs/beslissingen.md](docs/beslissingen.md).
@@ -54,7 +54,8 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
   suspense account, each with a link to the screen that fixes it. Also through MCP.
 - **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. In a *vof* or
   *maatschap* the result goes to the capital of each partner, in the proposed or your own division. For a *bv*, a draft that
-  divides the result over reserves and dividend after the shareholders' decision.
+  divides the result over reserves and dividend after the shareholders' decision. For a *stichting* or *vereniging* it goes to
+  the free capital, and what a board member or volunteer paid in advance stays a debt until it is paid back.
 - **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV, all documents
   as a zip, and an audit file (XAF 4.0) per financial year.
 - **Access for others**: invite your bookkeeper with a link, to do everything, to prepare drafts or only to look. Change or
@@ -160,7 +161,7 @@ Run these in the folder `daelder`:
 | To | Run |
 |---|---|
 | Update | `docker compose pull && docker compose up -d` |
-| Stay on one version | Set `DAELDER_VERSION=0.4.0` in `.env` |
+| Stay on one version | Set `DAELDER_VERSION=0.5.0` in `.env` |
 | Make a backup now | `docker compose exec backup daelder backup` |
 | Read receipts automatically | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
 | Connect Claude Code | `claude mcp add --transport http daelder http://localhost:3100/mcp` |

@@ -12,6 +12,7 @@ import { listVatCodes } from '../../../src/services/vat-codes';
 import { isDutchRubric } from '../../../src/core/vat';
 import { listLedgerAccounts } from '../../../src/services/ledger-accounts';
 import { getBelgianVatReport, getClientListing } from '../../../src/services/belgium/reports';
+import { createManualEntryDraft } from '../../../src/services/manual-entries';
 import { listPartners } from '../../../src/services/partners';
 import { reopenPeriod } from '../../../src/services/reopen';
 import { getDashboard, getPeriodStatus, getVatReport } from '../../../src/services/reports';
@@ -216,6 +217,19 @@ describe('two countries next to each other (BE1)', () => {
     expect(await getAdministration(B.ctx)).toMatchObject({ bookkeepingCountry: 'NL', legalForm: 'partnership' });
     expect((await listPartners(B.ctx)).items.map((p) => p.name)).toEqual(['Vennoot Een', 'Vennoot Twee']);
     expect((await listLedgerAccounts(B.ctx)).items.filter((x) => x.name.includes('Vennoot Een')).length).toBeGreaterThan(1);
+  });
+
+  it('the stichting and vereniging are only for the Netherlands, and so are advances per person (BE46)', async () => {
+    const B = await createBelgianTenant('Vereniging in België');
+    await expect(completeOnboarding(B.ctx, { legalForm: 'foundation_or_association' })).rejects.toEqual(expect.objectContaining({ code: 'validation' }));
+    await expect(asOwner(`update administrations set legal_form = 'foundation_or_association' where id = $1`, [B.administrationId])).rejects.toThrow(/administrations_legal_form_check/);
+    await completeOnboarding(B.ctx, { country: 'NL', legalForm: 'foundation_or_association' });
+    expect(await getAdministration(B.ctx)).toMatchObject({ bookkeepingCountry: 'NL', legalForm: 'foundation_or_association' });
+    expect((await listLedgerAccounts(B.ctx)).items.map((a) => a.code)).toEqual(expect.arrayContaining(['0800', '1650']));
+
+    const C = await createBelgianTenant('Vennootschap zonder voorschotten');
+    const line = { ledgerAccountId: await accountId(C.administrationId, '610000'), amountCents: 100, contactId: (await belgianCustomer(C.ctx)).id };
+    await expect(createManualEntryDraft(C.ctx, { date: '2026-01-10', description: 'Voorschot', lines: [line] })).rejects.toThrow(/alleen bij een stichting of vereniging/);
   });
 
   it('what is only for one country is refused for the other', async () => {

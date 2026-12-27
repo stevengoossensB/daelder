@@ -26,7 +26,7 @@ export const STANDARD_VAT_CODES: readonly VatCodeDef[] = [
   { code: 'IVERL', name: 'Inkoop, btw verlegd (binnenland)', direction: 'purchase', rateBps: 2100, mechanism: 'reverse_charge', baseRubric: '2a', vatRubric: '2a', deductionRubric: '5b', periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },
   { code: 'IEUD', name: 'Inkoop diensten EU, btw verlegd', direction: 'purchase', rateBps: 2100, mechanism: 'reverse_charge', baseRubric: '4b', vatRubric: '4b', deductionRubric: '5b', periodBasis: 'delivery_date', requiresCustomerVatId: false, invoiceNote: null },
   { code: 'IEUG', name: 'Inkoop goederen EU', direction: 'purchase', rateBps: 2100, mechanism: 'reverse_charge', baseRubric: '4b', vatRubric: '4b', deductionRubric: '5b', periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },
-  { code: 'IBEUD', name: 'Inkoop diensten buiten EU, btw verlegd', direction: 'purchase', rateBps: 2100, mechanism: 'reverse_charge', baseRubric: '4a', vatRubric: '4a', deductionRubric: '5b', periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },
+  { code: 'IBEUD', name: 'Inkoop diensten buiten EU, btw verlegd', direction: 'purchase', rateBps: 2100, mechanism: 'reverse_charge', baseRubric: '4a', vatRubric: '4a', deductionRubric: '5b', periodBasis: 'delivery_date', requiresCustomerVatId: false, invoiceNote: null },
 ];
 
 export interface TestDocument {

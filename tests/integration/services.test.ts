@@ -29,8 +29,8 @@ describe('onboarding', () => {
 
   it('refuses a legal form that is not supported yet, in the service and in the database', async () => {
     const O = await createTenant('Onboarding bv');
-    await expect(completeOnboarding(O.ctx, { legalForm: 'foundation_or_association' } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
-    await expect(asOwner(`update administrations set legal_form = 'foundation_or_association' where id = $1`, [O.administrationId])).rejects.toThrow(/administrations_legal_form_check/);
+    await expect(completeOnboarding(O.ctx, { legalForm: 'invented_form' } as never)).rejects.toSatisfy((e) => code(e) === 'validation');
+    await expect(asOwner(`update administrations set legal_form = 'invented_form' where id = $1`, [O.administrationId])).rejects.toThrow(/administrations_legal_form_check/);
     expect(await needsOnboarding(O.ctx)).toBe(true);
   });
 

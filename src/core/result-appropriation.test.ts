@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { isBalanced } from './journal';
-import { type AppropriationInput, ResultAppropriationError, buildResultAppropriation, dividendTax } from './result-appropriation';
+import { type AppropriationInput, ResultAppropriationError, buildResultAppropriation, dividendTax, isPaidInCapital } from './result-appropriation';
 
 const accounts = { unappropriated: 'result', otherReserves: 'reserves', dividendPayable: 'dividend', dividendTaxPayable: 'tax' };
 const build = (over: Partial<AppropriationInput>) => buildResultAppropriation({ resultCents: 0, dividendWithTaxCents: 0, dividendWithoutTaxCents: 0, reserves: [], accounts, ...over });
 const amounts = (r: ReturnType<typeof build>) => Object.fromEntries(r.lines.map((l) => [l.accountId, l.amountCents]));
 
 describe('dividendTax', () => {
-  it.each([[0, 0], [100000, 15000], [1, 0], [3, 0], [4, 1], [10, 2], [333, 50], [9007199254740991, 1351079888211149]])('is 15%% of %i cents: %i', (gross, tax) => {
+  it.each([[0, 0], [100000, 15000], [666, 0], [667, 100], [1333, 100], [1334, 200], [123456, 18500], [9007199254740991, 1351079888211100]])('is 15%% of %i cents, down to whole euros: %i', (gross, tax) => {
     expect(dividendTax(gross)).toBe(tax);
   });
 });
@@ -53,5 +53,13 @@ describe('buildResultAppropriation', () => {
     expect(code({ resultCents: 100, dividendWithoutTaxCents: 0.5 })).toBe('invalid_amount');
     expect(code({ resultCents: 100, reserves: [{ accountId: 'a', amountCents: 0 }] })).toBe('invalid_amount');
     expect(code({ resultCents: 100, reserves: [{ accountId: 'result', amountCents: 10 }] })).toBe('invalid_reserve');
+  });
+});
+
+describe('isPaidInCapital (B152)', () => {
+  it('knows the accounts of the chart and the usual names', () => {
+    for (const code of ['0600', '0610']) expect(isPaidInCapital({ code, name: 'x' })).toBe(true);
+    for (const name of ['Geplaatst kapitaal', 'Gestort en opgevraagd kapitaal', 'Geplaatst en gestort aandelenkapitaal', 'Aandelenkapitaal A', 'Kapitaal', 'Agio', 'Agio reserve', 'Agioreserve gewone aandelen']) expect([name, isPaidInCapital({ code: '0545', name })]).toEqual([name, true]);
+    for (const name of ['Wettelijke reserve', 'Statutaire reserve', 'Reserve kapitaalgoederen', 'Overige reserves']) expect([name, isPaidInCapital({ code: '0545', name })]).toEqual([name, false]);
   });
 });

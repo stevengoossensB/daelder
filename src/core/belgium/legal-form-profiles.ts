@@ -1,4 +1,4 @@
-import { type LegalFormProfile } from '../legal-form-profiles';
+import { type LegalFormProfile, type ResultWords } from '../legal-form-profiles';
 import { type LegalForm } from '../legal-forms';
 import { chartForLegalForm } from './seed-data';
 
@@ -13,12 +13,27 @@ const shared = (form: LegalForm): Pick<LegalFormProfile, 'equityAccounts' | 'oth
   xafOther: { rgs: [], names: [], liabilities: [], creditIsRevenue: false },
 });
 
+/** The words of the report of income and costs, the same as for a Dutch eenmanszaak (importing them would be circular). */
+const PROFIT_AND_LOSS: ResultWords = {
+  title: 'Winst en verlies',
+  statement: 'Winst-en-verliesrekening',
+  inline: 'winst-en-verlies',
+  revenue: 'Omzet',
+  expenses: 'Kosten',
+  profit: 'Winst',
+  loss: 'Verlies',
+  summary: 'Omzet en kosten per rekening over een periode.',
+  mcp: 'Omzet en kosten per grootboekrekening over een periode (op boekdatum), met totalen en resultaat. Omzet en kosten zijn positief.',
+};
+
 const SOLE_PROPRIETORSHIP: LegalFormProfile = {
   ...shared('sole_proprietorship'),
   ownEquityClosesAtYearEnd: true,
   privateBooking: { deposits: 'private_deposits', withdrawals: 'private_withdrawals' },
   ownerCurrentAccount: null,
   hasPartners: false,
+  advancesAccount: null,
+  showsAllocation: false,
   words: {
     buyer: 'een Belgische eenmanszaak',
     private: 'Privé',
@@ -31,6 +46,7 @@ const SOLE_PROPRIETORSHIP: LegalFormProfile = {
     equityInline: 'eigen vermogen',
     closingExplanation: 'Het resultaat en de privérekeningen worden naar het kapitaal geboekt',
     closingLine: 'Resultaat en privé naar kapitaal',
+    result: PROFIT_AND_LOSS,
     mcp: {
       privateBooking: 'Privéopname (betaling) of privéstorting (ontvangst).',
       privatePayment: 'Legt vast dat een geboekt inkoopstuk met privégeld is betaald: het openstaande bedrag gaat van leveranciers naar privéstortingen.',
@@ -50,6 +66,8 @@ const COMPANY: LegalFormProfile = {
   privateBooking: null,
   ownerCurrentAccount: 'shareholder_current_account',
   hasPartners: false,
+  advancesAccount: null,
+  showsAllocation: false,
   words: {
     buyer: 'een Belgische vennootschap',
     private: 'Rekening-courant bestuurder',
@@ -62,6 +80,7 @@ const COMPANY: LegalFormProfile = {
     equityInline: 'eigen vermogen',
     closingExplanation: 'Het resultaat wordt naar overgedragen winst of verlies geboekt; kapitaal en reserves blijven staan',
     closingLine: 'Resultaat naar overgedragen winst',
+    result: PROFIT_AND_LOSS,
     mcp: {
       privateBooking: 'Rekening-courant bestuurder: geld naar (betaling) of van (ontvangst) de bestuurder. Niet voor bezoldiging, dividend of een inbreng; boek die direct op hun eigen rekening.',
       privatePayment: 'Legt vast dat de bestuurder een geboekt inkoopstuk zelf heeft betaald: het openstaande bedrag gaat van leveranciers naar rekening-courant bestuurder.',

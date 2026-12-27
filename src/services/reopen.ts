@@ -237,6 +237,7 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
       ).rows;
   const country = await countryOf(tx, administrationId);
   const withoutVat = (await loadVatPeriod(tx, administrationId)) === 'none';
+  const profile = await loadProfile(tx, administrationId);
   return {
     country,
     label: closed.label,
@@ -249,8 +250,10 @@ export async function reopenInTransaction(tx: Tx, input: ReopenInput): Promise<O
           ...(withoutVat ? [] : ['De btw-kwartalen blijven afgesloten: boekingen met btw in dit jaar worden nog steeds geweigerd.']),
           country === 'BE'
             ? 'Verandert de winst en is de belastingaangifte over dit jaar al ingediend of is de jaarrekening al neergelegd, pas die dan ook aan.'
-            : `Verandert de winst en is de aangifte inkomstenbelasting over ${target.year} al gedaan, wijzig dan ook die aangifte (kan tot vijf jaar na het belastingjaar).`,
-          ...((await loadProfile(tx, administrationId)).hasPartners ? ['De verdeling van het resultaat vervalt en blijft bewaard. Bij het opnieuw afsluiten verdeel je het resultaat opnieuw over de vennoten; doet een vennoot al aangifte op basis van de oude verdeling, dan klopt die niet meer.'] : []),
+            : profile.advancesAccount
+              ? `Zijn de balans en de staat van baten en lasten over ${target.year} al vastgesteld, of is er aangifte vennootschapsbelasting gedaan, ga dan na of die moeten worden gewijzigd.`
+              : `Verandert de winst en is de aangifte inkomstenbelasting over ${target.year} al gedaan, wijzig dan ook die aangifte (kan tot vijf jaar na het belastingjaar).`,
+          ...(profile.hasPartners ? ['De verdeling van het resultaat vervalt en blijft bewaard. Bij het opnieuw afsluiten verdeel je het resultaat opnieuw over de vennoten; doet een vennoot al aangifte op basis van de oude verdeling, dan klopt die niet meer.'] : []),
           'Sluit het jaar na de correctie opnieuw af in de app.',
         ]
       : [`De opgeslagen aangifte vervalt en blijft bewaard. Sluit ${target.kind === 'month' ? 'de maand' : 'het kwartaal'} na de correctie opnieuw af in de app; dan volgt een nieuwe aangifte.`],
