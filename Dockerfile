@@ -34,7 +34,7 @@ ENV NODE_ENV=production \
     STORAGE_DIR=/data/storage \
     BACKUP_DIR=/backups
 # Postgres 18 client from the PGDG repository (Debian ships an older one), then Chromium for the
-# pdf rendering, with its system libraries. Playwright's version matches package.json.
+# pdf rendering, with its system libraries. Tesseract and Poppler read scanned invoices without AI (BE47). Playwright's version matches package.json.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg openssl \
  && install -d /usr/share/postgresql-common/pgdg \
@@ -42,6 +42,7 @@ RUN apt-get update \
  && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client-18 \
+ && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-nld tesseract-ocr-fra tesseract-ocr-deu \
  && npx -y playwright@1.65.0 install --with-deps --only-shell chromium \
  && apt-get purge -y gnupg && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* /root/.npm

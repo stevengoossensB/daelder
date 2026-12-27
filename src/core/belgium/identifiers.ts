@@ -57,3 +57,17 @@ export function findStructuredCommunications(text: string): string[] {
   const found = [...text.matchAll(/(?<![\d/])(?:[+*]{3}\s*)?(\d{3})\s?\/?\s?(\d{4})\s?\/?\s?(\d{5})(?:\s*[+*]{3})?(?![\d/])/g)].map((m) => `${m[1]}${m[2]}${m[3]}`);
   return found.filter((d) => (Number(d.slice(0, 10)) % 97 || 97) === Number(d.slice(10)));
 }
+
+/**
+ * The valid enterprise numbers in a text. Ten loose digits can be a phone number, so the number must start with BE,
+ * be written as 0123.456.749, or follow a word such as "btw" or "RPR".
+ */
+export function findEnterpriseNumbers(text: string): string[] {
+  const re = /(?<![A-Z0-9])(?:(BE)[ .:-]{0,2}|((?:btw|tva|vat|kbo|bce|rpr|rpm|ondernemings(?:nummer|nr))[^\d\n]{0,20}))?([01]?\d{3}([ .]?)\d{3}[ .]?\d{3})(?![\d]|[.,]\d)/gi;
+  const found = [...text.matchAll(re)].flatMap((m) => {
+    if (!m[1] && !m[2] && !/^[01]\d{3}\.\d{3}\.\d{3}$/.test(m[3]!)) return [];
+    const digits = normalizeEnterpriseNumber(m[3]!);
+    return digits && isValidEnterpriseNumber(digits) ? [digits] : [];
+  });
+  return [...new Set(found)];
+}

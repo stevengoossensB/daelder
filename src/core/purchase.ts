@@ -127,6 +127,8 @@ export interface ParsedExtraction {
   description: string;
   /** Only for an electronic invoice (BE29): the VAT per category, and the name of the buyer when that is someone else. */
   ubl?: { lines: UblLine[]; roundingCents: Cents; otherBuyer: string | null };
+  /** Only for a document read without AI (BE47): what was not found, in words. */
+  local?: { message: string | null };
 }
 
 export type ExtractionParseResult = { ok: true; value: ParsedExtraction } | { ok: false; error: string };
@@ -192,7 +194,7 @@ export function emptyExtraction(): ParsedExtraction {
 export type PurchaseLineDraft = PurchaseLine;
 
 export interface PurchaseWarning {
-  code: 'simplified_invoice_over_limit' | 'no_customer_details' | 'totals_mismatch' | 'check_vat_category' | 'other_buyer'
+  code: 'incomplete_reading' | 'simplified_invoice_over_limit' | 'no_customer_details' | 'totals_mismatch' | 'check_vat_category' | 'other_buyer'
   | 'replaces_filed_document' | 'separate_vat_return' | 'prepayment_settled' | 'foreign_vat' | 'foreign_currency' | 'unknown_rate' | 'vat_not_found' | 'import_of_goods' | 'duplicate_invoice_number' | 'duplicate_date_amount' | 'payment_booked_directly';
   message: string;
   /** The other document a duplicate warning is about. */
@@ -329,6 +331,7 @@ export function proposePurchase(input: {
   const charged = (c: VatCodeDef) => c.mechanism === 'charged' && (c.deductibleBps ?? 10000) === 10000;
 
   let lines: PurchaseLineDraft[] = [];
+  if (e.local?.message) warnings.push({ code: 'incomplete_reading', message: e.local.message });
   const vatBase = e.vatLines.length ? sumCents(e.vatLines.map((l) => l.baseCents)) : e.totalCents;
 
   const withoutReturns = input.vatPeriod === 'none';

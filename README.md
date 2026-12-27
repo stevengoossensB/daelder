@@ -223,6 +223,9 @@ from, and the database itself refuses changes to final documents, closed periods
   Daelder itself; `NEXT_TELEMETRY_DISABLED=1` is set in the Docker image.
 - **Receipts leave your computer when you set an API key.** With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, each uploaded
   purchase document is sent to that provider for extraction. Without a key you fill in the fields yourself.
+  Every document is first read on your own computer (the text of the PDF, or OCR for a scan or photo). Without a key, that
+  proposal is what you get and you fill in what it did not find. With a key, a document is only sent when that reading is
+  incomplete or uncertain.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
 - Backups are not encrypted.
 

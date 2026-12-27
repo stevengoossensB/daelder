@@ -297,7 +297,7 @@ is van een tabel.
 | `DAELDER_DOMAIN`, `COMPOSE_PROFILES=https` | alleen bij het kant-en-klare image: Caddy met een certificaat voor dit domein |
 | `BACKUP_EVERY_HOURS` | interval van de backupservice (standaard 24) |
 | `BACKUP_KEEP` | aantal backups dat blijft staan (standaard 30) |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | bon-extractie (optioneel) |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | bon-extractie (optioneel). Zonder sleutel leest de app een stuk op deze computer, met de tekst van de pdf of met OCR (BE47) |
 | `DAELDER_BACKUP_DIR` | backupmap op de computer (standaard `./backups`) |
 | `DAELDER_ENV_FILE` | ander env-bestand voor de containers (standaard `.env.prod`) |
 
