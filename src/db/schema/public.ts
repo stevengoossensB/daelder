@@ -1330,6 +1330,7 @@ export const aiSettings = pgTable(
     model: text('model'),
     apiKeyEncrypted: text('api_key_encrypted'),
     apiKeyLast4: text('api_key_last4'),
+    chatGptSessionEncrypted: text('chatgpt_session_encrypted'),
     updatedByUserId: text('updated_by_user_id').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

@@ -35,7 +35,7 @@ export const documentReviewsSchema = z.object({
   universeSize: z.number().int().describe('Geboekte inkoopstukken met een pdf of foto in dit jaar.'),
   maxSample: z.number().int(),
   /** Per document, to multiply with the sample. */
-  estimates: z.array(z.object({ sampleSize: z.number().int(), inputTokens: z.number().int(), outputTokens: z.number().int(), usdCents: z.number().int().nullable().describe('Schatting in dollarcent; null als de prijs van het model niet bekend is.') })),
+  estimates: z.array(z.object({ sampleSize: z.number().int(), inputTokens: z.number().int(), outputTokens: z.number().int(), usdCents: z.number().int().nullable().describe('Schatting in dollarcent; null als de prijs van het model niet bekend is, of als het stuk via een ChatGPT-abonnement wordt gelezen.') })),
   reviews: z.array(
     z.object({
       id: z.uuid(),
@@ -106,7 +106,7 @@ export async function listDocumentReviews(ctx: Ctx, input: z.input<typeof yearIn
       model,
       universeSize,
       maxSample: MAX_REVIEW_SAMPLE,
-      estimates: [...new Set(SAMPLES.map((n) => Math.min(n, universeSize)))].filter((n) => n > 0).map((sampleSize) => ({ sampleSize, ...estimateReview({ documents: sampleSize, model, averages: average }) })),
+      estimates: [...new Set(SAMPLES.map((n) => Math.min(n, universeSize)))].filter((n) => n > 0).map((sampleSize) => ({ sampleSize, ...estimateReview({ documents: sampleSize, model, averages: average }), ...(saved?.chatGpt ? { usdCents: null } : {}) })),
       reviews: reviews.map((r) => {
         const own = items.rows.filter((i) => i.review === r.id);
         const sum = (k: 'input' | 'output') => own.reduce((a, i) => a + (i[k] ?? 0), 0);
