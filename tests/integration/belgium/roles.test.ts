@@ -13,12 +13,14 @@ import { closeVatPeriod, setVatPeriodFiledOn } from '../../../src/services/belgi
 import { saveCorporateTax } from '../../../src/services/belgium/corporate-tax';
 import * as currency from '../../../src/services/belgium/currency';
 import { startDocumentReview } from '../../../src/services/belgium/document-review';
+import { confirmExpertmImport, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
 import * as fees from '../../../src/services/belgium/fee-slips';
 import * as filed from '../../../src/services/belgium/filed-accounts';
 import * as assets from '../../../src/services/belgium/fixed-assets';
 import { attachPleoReceipts, createStripeDrafts } from '../../../src/services/belgium/payment-services';
 import * as payroll from '../../../src/services/belgium/payroll';
 import { BELGIAN_PERMISSIONS, type BelgianAction } from '../../../src/services/belgium/permissions';
+import { importSalesInvoices } from '../../../src/services/belgium/sales-import';
 import { saveTaxAdvice } from '../../../src/services/belgium/tax-advice';
 import { createVatCorrectionDraft } from '../../../src/services/belgium/vat-corrections';
 import { type Ctx, ServiceError } from '../../../src/services/context';
@@ -73,6 +75,8 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'document_review.start': (ctx) => startDocumentReview(ctx, { year: 2025, sampleSize: 1 }),
   // Part of a sample that was started, so there is no call for it alone.
   'document_review.result': (ctx) => mutate(ctx, { action: 'document_review.result', entityType: 'purchase_document', input: {} }, async () => ({ result: null })),
+  'expertm.import': (ctx) => confirmExpertmImport(ctx, { documentId: id(), firstYear: 1, lastYear: 1, accountMapping: {} }),
+  'expertm.upload': (ctx) => uploadExpertmFile(ctx, { filename: 'dossier.bak', chunks: (async function* () { yield text('geen dossier'); })() }),
   'fee_slips.accounts': (ctx) => fees.setFeeAccounts(ctx, { year: 2025, accounts: ['699999'] }),
   'fee_slips.decide': (ctx) => fees.saveFeeDecision(ctx, { year: 2025, contactId: id(), slip: 'auto' }),
   'fee_slips.identity': (ctx) => fees.saveFeeIdentity(ctx, { contactId: id(), kind: 'company', name: 'Voorbeeld' }),
@@ -87,6 +91,7 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'payroll.no_wages': (ctx) => payroll.setNoWages(ctx, { year: 2020, noWages: true }),
   'payroll.save': (ctx) => payroll.savePayrollStatement(ctx, { period: '2024-01', staffGrossCents: 10000, netCents: 10000 }),
   'pleo_receipt.attach': (ctx) => attachPleoReceipts(ctx, { files: [{ filename: '1.pdf', bytes: text('%PDF-1.4') }] }),
+  'sales_invoice.import': (ctx) => importSalesInvoices(ctx, { files: [{ filename: 'facturen.csv', bytes: text('geen tabel') }], token: '0'.repeat(64), numbers: ['1'] }),
   'stripe_payout.create_drafts': (ctx) => createStripeDrafts(ctx, { bytes: text('geen rapport'), salesAccountId: id(), salesVatCodeId: id(), feesAccountId: id(), feesVatCodeId: id() }),
   'tax_advice.save': (ctx) => saveTaxAdvice(ctx, { year: 2025, summary: 'Samenvatting van het advies', assumptions: '', recommendations: [{ title: 'Voorafbetalen', text: 'Betaal op tijd vooraf.', legalBasis: 'art. 218 WIB 92', amountCents: 100, deadline: '2026-04-10' }] }),
   'vat_correction.create_draft': (ctx) => createVatCorrectionDraft(ctx, { grid: '61', date: '2026-06-01', amountCents: 100, ledgerAccountId: costs, reason: 'Vergissing' }),

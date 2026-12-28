@@ -50,6 +50,8 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Two companies of your own in Belgium**: invoices, payments and mirrored accounts of two administrations side by side, for a member of both.
 - **Second look at receipts in Belgium**: AI reads a random sample of booked documents again and the app lists what differs from the booking. It sends those files to your AI provider once more, after showing an estimated cost.
 - **Tax advice in Belgium**: an AI assistant can get all figures of a company's year in one call and save its advice next to them. Every recommendation needs a legal basis, an amount and a deadline, and your accountant still has to confirm it.
+- **Past sales invoices in Belgium**: invoices and credit notes from an earlier program, from e-invoices or a table with their PDFs. What the old books already hold is kept without a booking, so revenue and VAT never count twice.
+- **Past financial years from Expert/M in Belgium**: upload the backup of a dossier and take over the entries, customers, suppliers and open invoices of every year that is over. See [docs/expertm.md](docs/expertm.md) (Dutch).
 - **Yearly check**: one page per year with what is missing per step, such as a month without bank data or a balance on a
   suspense account, each with a link to the screen that fixes it. Also through MCP.
 - **Closing**: VAT quarters and financial years are locked in the database, not only in the interface. In a *vof* or
@@ -229,6 +231,8 @@ from, and the database itself refuses changes to final documents, closed periods
   read on your own computer, and it is only sent when that reading is incomplete or uncertain.
 - An owner can also choose the provider, model and key per administration in the app (**Instellingen**, **AI-instellingen**). That key is
   stored encrypted with `BETTER_AUTH_SECRET`, so a backup of the database does not hold it in readable form. Keep `.env` private.
+- On your own computer (`http://localhost`) an owner can also connect OpenAI by signing in with ChatGPT Plus or Pro instead of a key.
+  Documents then go to OpenAI through that ChatGPT account, under its terms and data settings.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
 - Backups are not encrypted.
 

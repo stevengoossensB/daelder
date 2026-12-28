@@ -171,3 +171,50 @@ test('an e-invoice fills the form without AI, with the pdf inside it or a link t
   await page.getByTestId('upload-input').setInputFiles({ name: 'iets.xml', mimeType: 'text/xml', buffer: Buffer.from('<?xml version="1.0"?><iets/>') });
   await expect(page.getByText('Het xml-bestand is geen e-factuur (UBL)')).toBeVisible();
 });
+
+test('several files at once: every file has a result, and a refused one does not stop the others', async ({ page }) => {
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  const known = generatedPdf();
+  const knownId = await upload(page, known, 'bekend.pdf');
+
+  await page.goto('/inkoop');
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('upload-input').setInputFiles([
+    { name: 'iets.xml', mimeType: 'text/xml', buffer: Buffer.from('<?xml version="1.0"?><iets/>') },
+    { name: 'te-groot.pdf', mimeType: 'application/pdf', buffer: Buffer.concat([generatedPdf(), Buffer.alloc(20 * 1024 * 1024)]) },
+    { name: 'kopie.pdf', mimeType: 'application/pdf', buffer: known },
+    { name: 'nieuw-1.pdf', mimeType: 'application/pdf', buffer: generatedPdf() },
+    { name: 'nieuw-2.pdf', mimeType: 'application/pdf', buffer: generatedPdf() },
+  ]);
+  const results = page.getByTestId('upload-result');
+  await expect(results).toHaveCount(5);
+  await expect(results.nth(4)).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  await expect(results.nth(0)).toHaveAttribute('data-state', 'refused');
+  await expect(results.nth(1)).toContainText('groter dan 20 MB');
+  await expect(results.nth(2)).toHaveAttribute('data-state', 'duplicate');
+  await expect(results.nth(2).getByRole('link')).toHaveAttribute('href', `/inkoop/${knownId}`);
+  await expect(results.nth(3)).toHaveAttribute('data-state', 'done');
+
+  // The user stays on the list, which shows the new drafts.
+  await expect(page).toHaveURL(/\/inkoop$/);
+  await expect(page.getByTestId('purchase-list').getByRole('row')).toHaveCount(4);
+  await results.nth(3).getByRole('link').click();
+  await expect(page).toHaveURL(ID_URL);
+});
+
+test('several files dropped at once are all uploaded', async ({ page }) => {
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  await page.goto('/inkoop');
+  await page.waitForLoadState('networkidle');
+  const transfer = await page.evaluateHandle((contents) => {
+    const t = new DataTransfer();
+    contents.forEach((c, i) => t.items.add(new File([c], `bon-${i}.pdf`, { type: 'application/pdf' })));
+    return t;
+  }, [generatedPdf().toString('latin1'), generatedPdf().toString('latin1')]);
+  await page.getByTestId('upload-area').dispatchEvent('drop', { dataTransfer: transfer });
+  await expect(page.locator('[data-testid="upload-result"][data-state="done"]')).toHaveCount(2, { timeout: 60_000 });
+});

@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
 // A second server (port 3201) has mail on, to a folder, for tests/e2e/mail; the first one has none, as an
 // installation without SMTP_URL.
 const port = Number(process.env.E2E_PORT ?? 3200);
+/** Nothing listens here, except the stand-in for OpenAI while a test signs in with ChatGPT. Not 3201: that is the server with mail. */
+export const FAKE_OPENAI_PORT = port + 2;
 const baseURL = `http://localhost:${port}`;
 const mailPort = Number(process.env.E2E_MAIL_PORT ?? 3201);
 const mailURL = `http://localhost:${mailPort}`;
@@ -14,8 +16,11 @@ export const E2E_MAIL_DIR = 'test-results/mail';
 /** The backup folder the e2e server reads; inside an ignored folder, so it never is the real one. */
 export const E2E_BACKUP_DIR = 'test-results/backups';
 
+/** The folder the e2e server shares with the Expert/M converter; the test answers instead of SQL Server. */
+export const E2E_EXPERTM_DIR = 'test-results/expertm';
+
 function serverEnv(appUrl: string) {
-  return { EXTRACTION_MOCK: '1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1', APP_URL: appUrl, BACKUP_DIR: E2E_BACKUP_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' };
+  return { EXTRACTION_MOCK: '1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`, OPENAI_AUTH_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}`, APP_URL: appUrl, BACKUP_DIR: E2E_BACKUP_DIR, EXPERTM_DIR: E2E_EXPERTM_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' };
 }
 
 export default defineConfig({

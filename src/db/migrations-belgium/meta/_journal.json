@@ -120,6 +120,27 @@
       "when": 1798700000000,
       "tag": "0016_ai_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0017_chatgpt_sign_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0018_sales_invoice_imports",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1799000000000,
+      "tag": "0019_expertm_import",
+      "breakpoints": true
     }
   ]
 }

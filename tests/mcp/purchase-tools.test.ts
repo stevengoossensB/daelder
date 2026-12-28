@@ -81,6 +81,21 @@ describe('tools/list', () => {
   });
 });
 
+describe('several documents through MCP', () => {
+  it('one call per file: each its own draft, and a refused file does not stop the next', async () => {
+    const client = await connect(A);
+    extractorAnswers(answer());
+    const ids: string[] = [];
+    for (const n of [1, 2]) ids.push((await call<{ id: string }>(client, 'upload_purchase_document', { filename: `stuk-${n}.pdf`, content_base64: b64(pdfBytes()), idempotency_key: `many-${n}` })).id);
+    expect(await callError(client, 'upload_purchase_document', { filename: 'x.pdf', content_base64: b64(new TextEncoder().encode('<html>niet een pdf</html>')), idempotency_key: 'many-3' })).toMatch(/een pdf, een foto/);
+    ids.push((await call<{ id: string }>(client, 'upload_purchase_document', { filename: 'stuk-4.pdf', content_base64: b64(pdfBytes()), idempotency_key: 'many-4' })).id);
+    expect(new Set(ids).size).toBe(3);
+    const list = await call<{ items: { id: string }[] }>(client, 'list_purchase_documents', {});
+    expect(list.items.map((d) => d.id)).toEqual(expect.arrayContaining(ids));
+    await client.close();
+  });
+});
+
 describe('from upload to booked journal entry through MCP', () => {
   it('upload makes a draft without journal entry; book makes the entry; the supplier remembers the category', async () => {
     const client = await connect(A);

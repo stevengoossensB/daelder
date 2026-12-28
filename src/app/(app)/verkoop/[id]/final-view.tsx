@@ -28,14 +28,19 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const kind = invoice.kind;
   const imported = isImportedInvoice(invoice);
+  const fromImport = imported || invoice.importTreatment !== null;
+  // An imported invoice only has a PDF when the original came along (BE55).
+  const hasPdf = !fromImport || invoice.pdfDocumentId !== null;
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
   const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
   const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
 
+  const download = hasPdf && <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>;
+
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       <TitleRow title={`${kind === 'credit_note' ? 'Creditfactuur' : 'Factuur'} ${invoice.number ?? ''}`} description={`Klant: ${invoice.contactName}`}>
-        <span className="flex gap-1" data-testid="invoice-status"><StatusBadge status="final" paid={invoice.paid} overdue={overdue} />{imported && <ImportedBadge />}</span>
+        <span className="flex gap-1" data-testid="invoice-status"><StatusBadge status="final" paid={invoice.paid} overdue={overdue} />{fromImport && <ImportedBadge />}</span>
       </TitleRow>
       <span className="sr-only" data-testid="invoice-number">{invoice.number}</span>
       {kind === 'credit_note' && invoice.creditedInvoiceId && (
@@ -54,7 +59,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
       </dl>
 
       <div className="flex flex-col gap-3">
-        <Table data-testid="invoice-lines">
+        {(invoice.lines.length > 0 || invoice.importTreatment === null) && <Table data-testid="invoice-lines">
           <TableHeader>
             <TableRow>
               <TableHead>Omschrijving</TableHead>
@@ -75,7 +80,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </Table>}
 
         <Totals data-testid="invoice-totals">
           {withVat && <TotalRow label="Subtotaal">{amountOf(invoice.subtotalCents)}</TotalRow>}
@@ -86,14 +91,8 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5 border-t border-rule pt-5">
-        {!imported && <Button nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf`} target="_blank" rel="noreferrer" />}>Pdf bekijken</Button>}
-        {!imported && (kind === 'invoice' && canCredit ? (
-          <CreditButton invoiceId={invoice.id}>
-            <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>
-          </CreditButton>
-        ) : (
-          <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>
-        ))}
+        {hasPdf && <Button nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf`} target="_blank" rel="noreferrer" />}>Pdf bekijken</Button>}
+        {!imported && kind === 'invoice' && canCredit ? <CreditButton invoiceId={invoice.id}>{download}</CreditButton> : download}
         <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/verkoop" />}>Terug naar verkoop</Button>
       </div>
 

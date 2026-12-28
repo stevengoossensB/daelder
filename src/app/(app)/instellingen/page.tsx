@@ -48,8 +48,8 @@ export default async function InstellingenPage() {
                 AI-instellingen
               </Button>
             )}
-            {/* The XAF auditfile is Dutch; there is no import for a Belgian administration yet. */}
-            {administration.bookkeepingCountry === 'NL' && mayImport && (
+            {/* An auditfile (XAF) for a Dutch administration, past years from Expert/M for a Belgian one (BE57). */}
+            {mayImport && (
               <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/import" />}>
                 Boekhouding importeren
               </Button>

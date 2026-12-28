@@ -20,3 +20,4 @@ for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODE
 }
 process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:9';
 process.env.OPENAI_BASE_URL = 'http://127.0.0.1:9/v1';
+process.env.OPENAI_AUTH_URL = 'http://127.0.0.1:9';

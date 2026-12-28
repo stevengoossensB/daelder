@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { PageHeader } from '@/components/form-bits';
 import { RoleNotice } from '@/components/role-notice';
 import { Button } from '@/components/ui/button';
@@ -14,14 +13,17 @@ import { getLegalFormProfile } from '@/services/legal-form';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
 import { listLedgerImports } from '@/services/ledger-import';
 import { getVatPeriod } from '@/services/vat-period';
+import { ExpertmImportPage } from './expertm/page-content';
 import { ImportFlow } from './import-flow';
 
-export const metadata: Metadata = { title: 'Boekhouding importeren (XAF)' };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getBookkeepingCountry(await requireSessionCtx())) === 'NL' ? 'Boekhouding importeren (XAF)' : 'Boekjaren importeren uit Expert/M' };
+}
 
 export default async function ImportPage() {
   const ctx = await requireSessionCtx();
-  // The XAF auditfile is Dutch.
-  if ((await getBookkeepingCountry(ctx)) !== 'NL') notFound();
+  // The XAF auditfile is Dutch; a Belgian administration takes its past years from Expert/M (BE57).
+  if ((await getBookkeepingCountry(ctx)) !== 'NL') return <ExpertmImportPage ctx={ctx} />;
   const [accounts, vatCodes, imports, vatPeriod, { words }] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), allVatCodes(ctx), listLedgerImports(ctx), getVatPeriod(ctx), getLegalFormProfile(ctx)]);
   const canImport = await sessionCan('ledger_import.confirm');
   return (

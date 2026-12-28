@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { isAppropriation } from '@/core/belgium/appropriation';
 import { vatPeriodName, vatPeriodsToClose } from '@/core/belgium/periods';
 import { FIRST_ENTRY_YEAR } from '@/core/journal';
 import { RUBRICS } from '@/core/vat';
@@ -359,11 +360,13 @@ export async function listFiscalYearClosings(ctx: Ctx): Promise<{ items: FiscalY
 }
 
 async function yearView(tx: Tx, ctx: Ctx, c: typeof fiscalYearClosings.$inferSelect, entryId: string | null): Promise<FiscalYearClosing> {
-  // Result and private amounts from the closing entry itself: what went to the account with the role equity.
+  // Result and private amounts from the closing entry itself: what went to the account with the role equity. The Belgian
+  // classes 69 and 79 are no part of the result, as in the profit and loss account (BE58).
   const r = await tx.execute<{ result: string; priv: string }>(sql`
-    select coalesce(sum(case when a.type in ('revenue', 'expense') then l.amount_cents end), 0)::text as result,
+    select coalesce(sum(case when a.type in ('revenue', 'expense') and not (d.bookkeeping_country = 'BE' and a.code ~ '^[67]9') then l.amount_cents end), 0)::text as result,
            coalesce(sum(case when a.type = 'equity' and a.closes_at_year_end then -l.amount_cents end), 0)::text as priv
       from journal_lines l join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
+      join administrations d on d.id = l.administration_id
      where l.administration_id = ${ctx.administrationId} and l.entry_id = ${entryId ?? '00000000-0000-0000-0000-000000000000'}::uuid`);
   const norm = (s: string | undefined) => {
     const n = Number(s ?? 0);
@@ -513,15 +516,15 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
     if (open.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-kwartalen af: ${open.join(', ')} ${data.year}.`, { openQuarters: open });
 
     const balancesOn = async (date: string) => {
-      const r = await tx.execute<{ id: string; type: string; system_role: string | null; closes: boolean; partner_id: string | null; balance: string }>(sql`
-        select a.id, a.type, a.system_role, a.closes_at_year_end as closes, a.partner_id, sum(l.amount_cents)::text as balance
+      const r = await tx.execute<{ id: string; code: string; type: string; system_role: string | null; closes: boolean; partner_id: string | null; balance: string }>(sql`
+        select a.id, a.code, a.type, a.system_role, a.closes_at_year_end as closes, a.partner_id, sum(l.amount_cents)::text as balance
           from journal_entries e
           join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
           join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
          where e.administration_id = ${ctx.administrationId} and e.date <= ${date}::date
          group by a.id, a.type, a.system_role, a.closes_at_year_end, a.partner_id, a.code
          order by a.code`);
-      return r.rows.map((b) => ({ accountId: b.id, type: b.type, systemRole: b.system_role, closesAtYearEnd: b.closes, partnerId: b.partner_id, balanceCents: Number(b.balance) }));
+      return r.rows.map((b) => ({ accountId: b.id, code: b.code, type: b.type, systemRole: b.system_role, closesAtYearEnd: b.closes, partnerId: b.partner_id, balanceCents: Number(b.balance) }));
     };
     const { words, hasPartners } = await loadProfile(tx, ctx.administrationId);
     const equity = await systemAccount(tx, ctx, 'equity', words.equity);
@@ -532,7 +535,8 @@ export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFisca
       ? closePartnership(balances, partners, await loadPartnerAccounts(tx, ctx.administrationId), data.distribution)
       : buildYearClosing({ balances, equityAccountId: equity, closingLine: words.closingLine });
     const priorYearsResultCents = await openingResult(tx, ctx, data.year);
-    const resultCents = closing.resultCents - priorYearsResultCents;
+    const appropriated = country === 'BE' ? balances.filter((b) => (b.type === 'revenue' || b.type === 'expense') && isAppropriation(b.code)).reduce((n, b) => n + b.balanceCents, 0) : 0;
+    const resultCents = closing.resultCents + appropriated - priorYearsResultCents;
 
     // Before this closing exists: a year that was reopened keeps the percentages it had.
     const shares = await loadYearShares(tx, ctx.administrationId, data.year, partners);

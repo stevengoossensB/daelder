@@ -69,12 +69,14 @@ async function live(tx: Tx, ctx: Ctx, s: Saved): Promise<(Statement & { period: 
 async function load(tx: Tx, ctx: Ctx, year: number): Promise<PayrollYear> {
   const s = await saved(tx, ctx, year);
   const statements = await live(tx, ctx, s);
+  // In an imported year (BE57) nothing says which entry came from the bank: what lowers the debt there is a payment.
+  const payment = sql`(e.bank_transaction_id is not null or (e.source_type = 'ledger_import' and l.amount_cents > 0))`;
   const r = await tx.execute<{ code: string; year: string; opening: string; paid: string; january: string }>(sql`
     select a.code,
-           coalesce(sum(l.amount_cents) filter (where e.date >= ${`${year}-01-01`}::date and e.date <= ${`${year}-12-31`}::date and e.source_type not in ('year_close', 'opening_balance', 'ledger_import')), 0)::text as year,
-           coalesce(sum(l.amount_cents) filter (where e.date < ${`${year}-01-01`}::date or (e.source_type in ('opening_balance', 'ledger_import') and e.date <= ${`${year}-12-31`}::date)), 0)::text as opening,
-           coalesce(sum(l.amount_cents) filter (where e.date >= ${`${year}-01-01`}::date and e.date <= ${`${year}-12-31`}::date and e.bank_transaction_id is not null), 0)::text as paid,
-           coalesce(sum(l.amount_cents) filter (where e.date >= ${`${year + 1}-01-01`}::date and e.date <= ${`${year + 1}-01-31`}::date and e.bank_transaction_id is not null), 0)::text as january
+           coalesce(sum(l.amount_cents) filter (where e.date >= ${`${year}-01-01`}::date and e.date <= ${`${year}-12-31`}::date and e.source_type not in ('year_close', 'opening_balance')), 0)::text as year,
+           coalesce(sum(l.amount_cents) filter (where e.date < ${`${year}-01-01`}::date or (e.source_type = 'opening_balance' and e.date <= ${`${year}-12-31`}::date)), 0)::text as opening,
+           coalesce(sum(l.amount_cents) filter (where e.date >= ${`${year}-01-01`}::date and e.date <= ${`${year}-12-31`}::date and ${payment}), 0)::text as paid,
+           coalesce(sum(l.amount_cents) filter (where e.date >= ${`${year + 1}-01-01`}::date and e.date <= ${`${year + 1}-01-31`}::date and ${payment}), 0)::text as january
       from journal_lines l
       join journal_entries e on e.administration_id = l.administration_id and e.id = l.entry_id
       join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id

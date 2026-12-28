@@ -68,6 +68,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   tax_advices: ['INSERT', 'SELECT'],
   // Personal data for the slips 281.50; it must be possible to delete it (Belgium, BE37).
   fee_beneficiaries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+  // An import of past sales invoices never changes (Belgium, BE55).
+  sales_invoice_imports: APPEND_ONLY,
   // For both countries
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
   // The AI that reads purchase documents, with its encrypted key (BE52)

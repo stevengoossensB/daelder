@@ -34,6 +34,12 @@ describe('division of the result', () => {
     expect(carriedForward(r)).toBe(10_000_00);
   });
 
+  it('counts an entry that names the destination on 69 and moves it to equity once', () => {
+    const r = appropriationRubrics({ ...base, movements: [e('692000', 450_00), e('693000', 9_550_00), e('130000', -450_00), e('140000', -9_550_00)], accounts: acc({ '692000': 450_00, '693000': 9_550_00 }) });
+    expect(r).toMatchObject({ '6920': 450_00, '694/7': 0 });
+    expect(carriedForward(r)).toBe(8_550_00);
+  });
+
   it('also reads a division booked on 69', () => {
     const r = appropriationRubrics({ ...base, movements: [], accounts: acc({ '692000': 450_00, '692100': 50_00, '694000': 1_000_00, '695000': 200_00, '693000': 7_300_00 }) });
     expect(r).toMatchObject({ '6920': 450_00, '6921': 50_00, '694/7': 1_200_00, '694': 1_000_00, '695': 200_00 });

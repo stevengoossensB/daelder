@@ -79,12 +79,12 @@ interface Row extends Record<string, unknown> {
   reverses: string | null;
 }
 
-/** Every line up to the end of the year, with the opening balance (from an import or from filed accounts) set apart. */
+/** Every line up to the end of the year, with the opening balance (from an import or from filed accounts) set apart. The other entries of an imported year are entries of that year. */
 async function linesOf(tx: Tx, ctx: Ctx, year: number): Promise<Row[]> {
   const r = await tx.execute<Row>(sql`
     select e.id as entry_id, a.code, a.type, l.amount_cents::text as amount, e.source_type, e.reverses_entry_id as reverses,
            case when e.date < ${`${year}-01-01`}::date then 'before'
-                when e.source_type in ('opening_balance', 'ledger_import') or exists (select 1 from filed_accounts f where f.administration_id = e.administration_id and f.opening_entry_id = e.manual_entry_id) then 'opening'
+                when e.source_type = 'opening_balance' or exists (select 1 from filed_accounts f where f.administration_id = e.administration_id and f.opening_entry_id = e.manual_entry_id) then 'opening'
                 else 'year' end as phase
       from journal_entries e
       join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id

@@ -190,6 +190,10 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   sleutel voor een AI-aanbieder, met vooraf een schatting van de kosten. Er verandert geen boeking.
 - Fiscaal advies voor een vennootschap: de app geeft zelf alleen cijfers en signalen, en bewaart het advies dat de gebruiker of een
   verbonden assistent schrijft, per versie en met een wettelijke basis, een bedrag en een datum per aanbeveling (BE44).
+- Oude verkoopfacturen en creditnota's uit een vorig programma inlezen, uit e-facturen of een tabel, met hun pdf (BE55, BE56). Wat al
+  in de vorige boekhouding staat, wordt bewaard zonder boeking. Via de UI; via MCP het voorbeeld en de facturen die geen boeking geven.
+- Vorige boekjaren uit een back-up van Expert/M Plus overnemen: boekingen, klanten, leveranciers, bankrekeningen en wat nog openstaat
+  (BE57 tot BE59). Alleen in de UI, niet via MCP.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat
@@ -197,6 +201,9 @@ Voor beide landen:
 - AI-instellingen: de eigenaar kiest per administratie de AI-aanbieder (Claude, OpenAI of alleen lezen op deze computer), het model en
   de API-sleutel, en test de verbinding (BE52). Zonder keuze gelden de instellingen van de server. Alleen in de app en niet via MCP,
   ook niet om te lezen: een sleutel hoort niet in een gesprek met een assistent.
+- OpenAI kan de eigenaar ook koppelen door aan te melden met ChatGPT, als Daelder op zijn eigen computer draait (BE54). Ook dat kan
+  alleen in de app en niet via MCP: tokens horen evenmin in een gesprek met een assistent.
+- Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
 Peppol/UBL, CODA, de jaarrekening voor de NBB, een gebroken boekjaar en de import van een oude boekhouding.
