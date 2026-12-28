@@ -16,6 +16,8 @@ export interface ReportAccount {
   name: string;
   type: AccountType;
   systemRole?: string | null;
+  /** Belgium, classes 69 and 79: says where the result went, and is no part of it (BE58). */
+  appropriation?: boolean;
 }
 
 /** A journal line with what reports need of its entry. */
@@ -248,7 +250,7 @@ export function profitAndLoss(accounts: readonly ReportAccount[], lines: readonl
   for (const l of lines) {
     if (!inPeriod(l.date, period) || l.fiscalYearClosingId || isResultOfEarlierYears(l)) continue;
     const a = accountOf(index, l.accountId);
-    if (a.type === 'revenue' || a.type === 'expense') sums.add(a.id, l.amountCents);
+    if ((a.type === 'revenue' || a.type === 'expense') && !a.appropriation) sums.add(a.id, l.amountCents);
   }
   const revenue = rows(index, sums, 'revenue', -1);
   const tax = accounts.find((a) => a.systemRole === 'corporate_income_tax');

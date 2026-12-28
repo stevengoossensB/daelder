@@ -34,7 +34,7 @@ export interface GuardOptions {
 }
 
 /** Route handlers that limit the body themselves. A server action cannot run on these paths. */
-const OWN_LIMIT = /^\/(mcp|api\/uploads|api\/auth\/.+)$/;
+const OWN_LIMIT = /^\/(mcp|api\/uploads|api\/expertm|api\/auth\/.+)$/;
 
 function refuse(res: ServerResponse, status: number, message: string, headers: Record<string, string> = {}): false {
   res.writeHead(status, { 'content-type': 'text/plain', ...headers });

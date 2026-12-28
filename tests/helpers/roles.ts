@@ -30,7 +30,7 @@ const LINES: Record<string, Action[]> = {
   ],
   'België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45)': [
     'accrual.post', 'accrual.reverse', 'vat_period.close', 'annual_accounts.save', 'car.assign_costs', 'car.save', 'car.set_benefit', 'corporate_tax.save',
-    'currency.create_account', 'currency.statement', 'fee_slips.accounts', 'fee_slips.decide', 'fee_slips.identity', 'fee_slips.identity_delete',
+    'currency.create_account', 'currency.statement', 'expertm.import', 'expertm.upload', 'fee_slips.accounts', 'fee_slips.decide', 'fee_slips.identity', 'fee_slips.identity_delete',
     'filed_accounts.delete', 'filed_accounts.import', 'fixed_asset.create', 'fixed_asset.delete', 'payroll.explain', 'payroll.no_wages', 'sales_invoice.import',
     'year_check.explain', 'year_check.withdraw',
   ],

@@ -32,6 +32,7 @@ import {
 } from '@/core/reports';
 import { previousVatPeriod, belgianVatReturnDueDate, vatPeriodLabel, type VatPeriod } from '@/core/belgium/periods';
 import { type VatPeriodStatus, belgianVatReport, vatPeriodStatus } from '@/core/belgium/vat-report';
+import { isAppropriation } from '@/core/belgium/appropriation';
 import { type Grid } from '@/core/belgium/grids';
 import { type AnnualAccountsDates, annualAccountsDates, excessiveLoan, foundationAccountsDates } from '@/core/company-notices';
 import { type ResultWords, appropriatesResult } from '@/core/legal-form-profiles';
@@ -125,7 +126,8 @@ export async function loadBooks(tx: Tx, administrationId: string): Promise<Books
     .from(ledgerAccounts)
     .where(eq(ledgerAccounts.administrationId, administrationId))
     .orderBy(asc(ledgerAccounts.code));
-  const accounts = rows.map((r) => ({ ...r, type: r.type as AccountType }));
+  const belgian = (await countryOf(tx, administrationId)) === 'BE';
+  const accounts = rows.map((r) => ({ ...r, type: r.type as AccountType, ...(belgian && isAppropriation(r.code) ? { appropriation: true } : {}) }));
   const codes = await tx.select({ id: vatCodes.id, code: vatCodes.code }).from(vatCodes).where(eq(vatCodes.administrationId, administrationId));
   return { accounts, byId: new Map(accounts.map((a) => [a.id, a])), vatCodeById: new Map(codes.map((c) => [c.id, c.code])) };
 }

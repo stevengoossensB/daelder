@@ -1358,6 +1358,14 @@ controles op ingelezen facturen, met dezelfde regels voor de auditfile. MCP: `pr
 tweede zonder boekingen. In de tabel van fase 12 hoort inlezen bij de regel met de registers. Niet gebouwd: andere munten, betalingen mee inlezen, en facturen uit een pdf zelf lezen. Alleen getest met
 verzonnen facturen.
 
+**Boekjaren uit Expert/M (27-12-2026, BE57 tot BE59).** Instellingen, Importeren leest in een Belgische administratie de back-up van een
+dossier uit Expert/M Plus. De container `expertm` (`docker/expertm`, profiel `expertm`) zet ze om in regels JSON; `src/core/belgium/expertm.ts`
+maakt daar een reeks boekjaren van en `src/services/belgium/expertm-import.ts` boekt die als één rij in `ledger_imports`, met formaat
+`expertm_1`. Migratie `0019_expertm_import` staat dat formaat toe, met een import die langer is dan een jaar. Uitleg voor de gebruiker:
+[docs/expertm.md](docs/expertm.md). Niet via MCP. In de tabel van fase 12 hoort deze import bij de regel met de registers. De winst-en-verliesrekening
+van een Belgische administratie telt 69 en 79 niet meer mee. Niet gebouwd: vaste activa, analytische boekingen, documenten bij de
+boekingen, en een tweede import in dezelfde administratie.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar

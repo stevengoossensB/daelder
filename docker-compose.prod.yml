@@ -40,6 +40,7 @@ services:
       - "127.0.0.1:${DAELDER_PORT:-${FRUGALBIRD_PORT:-3100}}:3000"
     volumes:
       - storage:/data/storage
+      - expertm:/data/expertm
       - ${DAELDER_BACKUP_DIR:-${FRUGALBIRD_BACKUP_DIR:-./backups}}:/backups
     depends_on:
       db:
@@ -81,6 +82,28 @@ services:
       app:
         condition: service_healthy
 
+  # Reads backups of Expert/M (Belgium), to import past financial years. Off unless you start it, and only needed for that
+  # import. It is Microsoft SQL Server Express: read its licence (https://go.microsoft.com/fwlink/?LinkId=746388) and put
+  # EXPERTM_ACCEPT_EULA=Y in .env.prod to accept it. No network, no ports. See docs/expertm.md.
+  expertm:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    profiles: ["expertm"]
+    restart: "no"
+    logging: *logging
+    network_mode: none
+    environment:
+      ACCEPT_EULA: ${EXPERTM_ACCEPT_EULA:-N}
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    # The app puts this script in the volume when it starts.
+    entrypoint: ["bash", "/exchange/converter/run.sh"]
+    volumes:
+      - expertm:/exchange
+    depends_on:
+      app:
+        condition: service_healthy
+
 volumes:
   pgdata:
   storage:
+  expertm:

@@ -10,6 +10,9 @@ const baseURL = `http://localhost:${port}`;
 /** The backup folder the e2e server reads; inside an ignored folder, so it never is the real one. */
 export const E2E_BACKUP_DIR = 'test-results/backups';
 
+/** The folder the e2e server shares with the Expert/M converter; the test answers instead of SQL Server. */
+export const E2E_EXPERTM_DIR = 'test-results/expertm';
+
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
@@ -21,7 +24,7 @@ export default defineConfig({
   webServer: {
     command: `pnpm exec next dev -p ${port}`,
     url: `${baseURL}/login`,
-    env: { NEXT_DIST_DIR: '.next-e2e', EXTRACTION_MOCK: '1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`, OPENAI_AUTH_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}`, APP_URL: baseURL, BACKUP_DIR: E2E_BACKUP_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' },
+    env: { NEXT_DIST_DIR: '.next-e2e', EXTRACTION_MOCK: '1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`, OPENAI_AUTH_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}`, APP_URL: baseURL, BACKUP_DIR: E2E_BACKUP_DIR, EXPERTM_DIR: E2E_EXPERTM_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' },
     reuseExistingServer: false,
     timeout: 120_000,
   },
