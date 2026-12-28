@@ -92,7 +92,7 @@ describe('an invitation', () => {
   it.each(['bookkeeper', 'preparer', 'viewer'] as const)('lets a new person in as %s, with a passkey of their own', async (role) => {
     const o = await ownerOf(`Uitnodigen ${role}`);
     const i = await invite(o, { role, name: 'Nieuw Persoon' });
-    expect(new URL(i.url).pathname).toBe('/uitnodiging');
+    expect(new URL(i.url!).pathname).toBe('/uitnodiging');
     expect(await resolveInvitation(i.token)).toEqual({ administrationName: `Uitnodigen ${role}`, name: 'Nieuw Persoon', email: i.email, role, invitedBy: `Uitnodigen ${role}`, hasAccount: false });
     // Nobody exists until the passkey is there.
     expect((await asOwner('select 1 from auth.users where email = $1', [i.email])).rowCount).toBe(0);
@@ -691,7 +691,7 @@ describe('after the review', () => {
     const db = { query: async (q: string) => (asked.push(q), { rowCount: 1, rows: [{}] }) } as unknown as pg.Client;
     await expect(removeWaysIn(db, 'usr_x', 0)).rejects.toThrow('Stop the app');
     // The address does not count as checked, so the next run asks again.
-    expect(asked.filter((q) => q.includes('email_verified'))).toEqual([]);
+    expect(asked.filter((q) => /^update auth\.users/.test(q) && q.includes('email_verified'))).toEqual([]);
   });
 
   it('shows names in a terminal without what they could do there', () => {

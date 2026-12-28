@@ -6,6 +6,7 @@ tests
 node_modules
 .next
 .next-e2e
+.next-e2e-mail
 dist
 storage
 test-storage

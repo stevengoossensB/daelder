@@ -3,10 +3,20 @@ import { defineConfig, devices } from '@playwright/test';
 // e2e runs on its own dev server (port 3200, build folder .next-e2e) with a mocked extraction, so it
 // never calls the Claude API and can run next to `pnpm dev` (3000) and the local production app (3100).
 // It never reuses a running server: that could be the production app with real bookkeeping data.
+// A second server (port 3201) has mail on, to a folder, for tests/e2e/mail; the first one has none, as an
+// installation without SMTP_URL.
 const port = Number(process.env.E2E_PORT ?? 3200);
 const baseURL = `http://localhost:${port}`;
+const mailPort = Number(process.env.E2E_MAIL_PORT ?? 3201);
+const mailURL = `http://localhost:${mailPort}`;
+/** Where the server with mail puts what it would send. */
+export const E2E_MAIL_DIR = 'test-results/mail';
 /** The backup folder the e2e server reads; inside an ignored folder, so it never is the real one. */
 export const E2E_BACKUP_DIR = 'test-results/backups';
+
+function serverEnv(appUrl: string) {
+  return { EXTRACTION_MOCK: '1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1', APP_URL: appUrl, BACKUP_DIR: E2E_BACKUP_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' };
+}
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -15,12 +25,26 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: { baseURL, trace: 'on-first-retry' },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: {
-    command: `pnpm exec next dev -p ${port}`,
-    url: `${baseURL}/login`,
-    env: { NEXT_DIST_DIR: '.next-e2e', EXTRACTION_MOCK: '1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1', APP_URL: baseURL, BACKUP_DIR: E2E_BACKUP_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' },
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  projects: [
+    { name: 'chromium', testIgnore: 'mail/**', use: { ...devices['Desktop Chrome'] } },
+    // Its flows wait for mails and go through several screens.
+    { name: 'mail', testMatch: 'mail/**/*.spec.ts', timeout: 90_000, use: { ...devices['Desktop Chrome'], baseURL: mailURL } },
+  ],
+  webServer: [
+    {
+      command: `pnpm exec next dev -p ${port}`,
+      url: `${baseURL}/login`,
+      // Empty, so that nothing from .env turns mail on here.
+      env: { NEXT_DIST_DIR: '.next-e2e', SMTP_URL: '', MAIL_FROM: '', MAIL_DIR: '', ...serverEnv(baseURL) },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+    {
+      command: `pnpm exec next dev -p ${mailPort}`,
+      url: `${mailURL}/login`,
+      env: { NEXT_DIST_DIR: '.next-e2e-mail', SMTP_URL: '', MAIL_FROM: '', MAIL_DIR: E2E_MAIL_DIR, ...serverEnv(mailURL) },
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });

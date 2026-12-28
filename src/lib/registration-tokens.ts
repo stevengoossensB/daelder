@@ -3,8 +3,8 @@ import type pg from 'pg';
 import { authPool } from '@/db/pools';
 
 /**
- * One-time links to register the first passkey of a user (no public sign-up). The token is stored
- * hashed in auth.verifications and consumed when the passkey is registered.
+ * One-time links to make the first passkey or password of a user (no public sign-up). The token is stored
+ * hashed in auth.verifications and consumed when that is made.
  */
 
 const PREFIX = 'passkey-registration:';
@@ -35,7 +35,7 @@ export async function resolveRegistrationToken(token: string): Promise<{ id: str
 }
 
 /** Uses up the link. Returns false when it was used or expired in the meantime. */
-export async function consumeRegistrationToken(token: string): Promise<boolean> {
-  const r = await authPool().query('delete from auth.verifications where identifier = $1 and expires_at > now()', [PREFIX + hash(token)]);
+export async function consumeRegistrationToken(token: string, db: Queryable = authPool()): Promise<boolean> {
+  const r = await db.query('delete from auth.verifications where identifier = $1 and expires_at > now()', [PREFIX + hash(token)]);
   return r.rowCount === 1;
 }

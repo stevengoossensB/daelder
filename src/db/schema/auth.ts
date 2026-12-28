@@ -25,6 +25,7 @@ export const users = authSchema.table("users", {
     .defaultNow()
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
+  twoFactorEnabled: boolean("two_factor_enabled").default(false),
 });
 
 export const sessions = authSchema.table(
@@ -85,6 +86,25 @@ export const verifications = authSchema.table(
       .notNull(),
   },
   (table) => [index("verifications_identifier_idx").on(table.identifier)],
+);
+
+export const twoFactors = authSchema.table(
+  "two_factors",
+  {
+    id: text("id").primaryKey(),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    verified: boolean("verified").default(true),
+    failedVerificationCount: integer("failed_verification_count").default(0),
+    lockedUntil: timestamp("locked_until"),
+  },
+  (table) => [
+    index("twoFactors_secret_idx").on(table.secret),
+    index("twoFactors_userId_idx").on(table.userId),
+  ],
 );
 
 export const passkeys = authSchema.table(
@@ -313,6 +333,7 @@ export const oauthClientAssertions = authSchema.table("oauth_client_assertions",
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
   accounts: many(accounts),
+  twoFactors: many(twoFactors),
   passkeys: many(passkeys),
   oauthClients: many(oauthClients),
   oauthRefreshTokens: many(oauthRefreshTokens),
@@ -332,6 +353,13 @@ export const sessionsRelations = relations(sessions, ({ one, many }) => ({
 export const accountsRelations = relations(accounts, ({ one }) => ({
   user: one(users, {
     fields: [accounts.userId],
+    references: [users.id],
+  }),
+}));
+
+export const twoFactorsRelations = relations(twoFactors, ({ one }) => ({
+  user: one(users, {
+    fields: [twoFactors.userId],
     references: [users.id],
   }),
 }));

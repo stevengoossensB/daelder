@@ -46,8 +46,8 @@ Kreeg je geen antwoord, stuur dan precies hetzelfde verzoek met dezelfde sleutel
 
 Momenten zijn in UTC, zoals `2026-12-27T14:30:00.000Z`, of `null`.
 
-**Aanmaken.** De startlink werkt een keer, 24 uur lang, en alleen voor dat e-mailadres. Daelder verstuurt geen e-mail: dat doet het andere programma. Wie nog geen
-account heeft, maakt met de link een passkey aan. Wie er al een heeft, moet eerst met de eigen passkey inloggen. Is de link verlopen, stuur het
+**Aanmaken.** De startlink werkt een keer, 24 uur lang, en alleen voor dat e-mailadres. Daelder mailt deze link nooit, ook niet als mail is ingesteld: dat doet het andere programma. Wie nog geen
+account heeft, maakt met de link een passkey aan, of met mail een wachtwoord. Wie er al een heeft, moet eerst op de eigen manier inloggen. Is de link verlopen, stuur het
 verzoek dan opnieuw met dezelfde `Idempotency-Key`: je krijgt een nieuwe link en de oude vervalt. Heeft iemand de link gebruikt,
 dan is `startLink` `null`.
 

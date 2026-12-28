@@ -13,7 +13,7 @@ import { required } from './env';
 // equity accounts follow from that choice, so nothing can be booked before it. --administration adds
 // another administration with that name; for a user who has one already, leaving it out only makes a new link.
 // An account that came from an invitation has an address nobody checked. For a new link to it you choose what
-// happens to its passkeys: --remove-passkeys (also ends its sessions and connected apps) or --keep-passkeys.
+// happens to its passkeys: --remove-passkeys (also ends its password, sessions and connected apps) or --keep-passkeys.
 // Usage: pnpm create-user --email jij@example.nl --name "Jouw Naam" [--administration "Bedrijfsnaam"]
 const { values } = parseArgs({
   options: { email: { type: 'string' }, name: { type: 'string' }, administration: { type: 'string' }, 'remove-passkeys': { type: 'boolean' }, 'keep-passkeys': { type: 'boolean' } },
@@ -31,15 +31,15 @@ try {
   if (existing && needsChoice(existing) && !values['remove-passkeys'] && !values['keep-passkeys']) {
     console.error(
       // The names were chosen by whoever may be the stranger: never send them to the terminal as they are.
-      `${printable(values.email)} already has an account, made with an invitation: ${printable(existing.name)}, ${existing.passkeys} passkey(s), access to: ${existing.administrations.map(printable).join(', ') || 'nothing'}.\n` +
+      `${printable(values.email)} already has an account, made with an invitation: ${printable(existing.name)}, ${existing.passkeys} passkey(s)${existing.password ? ' and a password' : ''}, access to: ${existing.administrations.map(printable).join(', ') || 'nothing'}.\n` +
         'Nobody checked that this address belongs to whoever made it. Run this again with\n' +
-        '  --remove-passkeys  if you are not sure: only the new link gives access, the old passkeys, sessions and connected apps stop working\n' +
-        '  --keep-passkeys    if you know that the passkeys are of this person',
+        '  --remove-passkeys  if you are not sure: only the new link gives access, the old passkeys, password, sessions and connected apps stop working\n' +
+        '  --keep-passkeys    if you know that the passkeys and the password are of this person',
     );
     process.exit(1);
   }
   if (existing && values['remove-passkeys']) await removeWaysIn(client, existing.id);
-  else if (existing?.passkeys === 0) await vouchFor(client, existing.id);
+  else if (existing?.passkeys === 0 && !existing.password) await vouchFor(client, existing.id);
   const userId = existing?.id ?? `usr_${randomUUID()}`;
   if (!existing) {
     await client.query(
@@ -59,7 +59,7 @@ try {
     }
   }
   const token = await createRegistrationToken(client, userId);
-  console.log(`Passkey registration link (valid 24 hours, single use):\n${required('APP_URL')}/registreren?token=${token}`);
+  console.log(`Registration link (valid 24 hours, single use):\n${required('APP_URL')}/registreren?token=${token}`);
 } finally {
   await client.end();
 }

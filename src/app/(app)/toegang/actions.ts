@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { type ActionResult, runAction } from '@/lib/action';
 import { requireAccessSession } from '@/lib/session';
-import { removePasskey, replaceSession, revokeClient, revokeOtherSessions, revokeSession } from '@/services/access';
+import { removeMyPassword, removePasskey, replaceSession, revokeClient, revokeOtherSessions, revokeSession, setMyPassword } from '@/services/access';
 
 // The user always comes from the session cookie, never from the client.
 
@@ -11,6 +11,23 @@ export async function removePasskeyAction(id: string): Promise<ActionResult> {
   const session = await requireAccessSession();
   const result = await runAction(async () => {
     await removePasskey(session, { id });
+    return undefined;
+  });
+  if (result.ok) revalidatePath('/toegang');
+  return result;
+}
+
+export async function setPasswordAction(password: string): Promise<ActionResult<{ changed: boolean }>> {
+  const session = await requireAccessSession();
+  const result = await runAction(() => setMyPassword(session, { password }));
+  if (result.ok) revalidatePath('/toegang');
+  return result;
+}
+
+export async function removePasswordAction(): Promise<ActionResult> {
+  const session = await requireAccessSession();
+  const result = await runAction(async () => {
+    await removeMyPassword(session);
     return undefined;
   });
   if (result.ok) revalidatePath('/toegang');
@@ -48,8 +65,8 @@ export async function revokeClientAction(clientId: string, administrationId: str
 }
 
 /**
- * Called after signing in with the passkey again: the new session takes over from the previous one.
- * `same` is false when the passkey was somebody else's; then there is nothing to show here.
+ * Called after signing in again, with the passkey or the password: the new session takes over from the previous one.
+ * `same` is false when somebody else signed in; then there is nothing to show here.
  */
 export async function confirmIdentityAction(previousId: string): Promise<ActionResult<{ same: boolean }>> {
   const session = await requireAccessSession();

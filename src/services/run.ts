@@ -23,6 +23,7 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/last owner of an administration must stay/, 'Een administratie heeft altijd minstens één eigenaar. Maak eerst iemand anders eigenaar.'],
   [/user already has access/, 'Deze persoon heeft al toegang tot de administratie.'],
   [/user already has an account/, 'Er is al een account met dit e-mailadres. Log in om de uitnodiging te accepteren.'],
+  [/Too many invitation mails/, 'Je kunt per dag 3 uitnodigingen mailen, en opnieuw versturen telt mee. Probeer het morgen weer.'],
   [/invitation is not valid any more/, 'Deze uitnodiging is ongeldig, verlopen of al gebruikt.'],
   // Phase 10 (0016_no_vat_return.sql); before the generic patterns below.
   [/files no VAT returns/, 'Deze administratie doet geen btw-aangifte: een boeking kan geen btw-rubriek hebben en niet op een btw-rekening staan, en er zijn geen btw-kwartalen. Btw hoort bij de kosten.'],

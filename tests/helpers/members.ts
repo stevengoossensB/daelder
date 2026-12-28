@@ -40,4 +40,4 @@ export async function tenantWithRoles(name: string, options?: Parameters<typeof 
 
 export const roleOf = async (administrationId: string, userId: string) => (await asOwner<{ role: string }>('select role from memberships where administration_id = $1 and user_id = $2', [administrationId, userId])).rows[0]?.role;
 
-export const tokenOf = (url: string) => new URL(url).searchParams.get('token')!;
+export const tokenOf = (url: string | null) => new URL(url!).searchParams.get('token')!;

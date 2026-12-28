@@ -5,6 +5,7 @@ fixtures/*
 node_modules/
 .next/
 .next-e2e/
+.next-e2e-mail/
 dist/
 coverage/
 playwright-report/

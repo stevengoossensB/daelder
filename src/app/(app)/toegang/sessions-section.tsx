@@ -18,7 +18,7 @@ export interface SessionRow {
   expiresOn: string;
 }
 
-export function SessionsSection({ sessions }: { sessions: SessionRow[] }) {
+export function SessionsSection({ sessions, mail }: { sessions: SessionRow[]; mail: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -64,7 +64,7 @@ export function SessionsSection({ sessions }: { sessions: SessionRow[] }) {
         <FormError error={error} />
         {sessions.some((s) => !s.current) && (
           <div className="flex flex-col items-start gap-2">
-            <p className="text-sm text-muted-foreground">Gekoppelde apps blijven gekoppeld; die ontkoppel je hieronder bij Gekoppelde apps.</p>
+            <p className="text-sm text-muted-foreground">Gekoppelde apps blijven gekoppeld; die ontkoppel je hieronder bij Gekoppelde apps.{mail ? ' Ook onthouden apparaten vragen daarna weer om een code.' : ''}</p>
             <Button type="button" variant="outline" disabled={pending} onClick={() => run(revokeOtherSessionsAction)}>
               Alle andere uitloggen
             </Button>

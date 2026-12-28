@@ -140,14 +140,39 @@ hetzelfde e-mailadres en zonder `--administration`; je krijgt een nieuwe registr
 
 #### Wat de app doet
 
-- Inloggen kan alleen met een passkey. Een nieuwe gebruiker komt binnen met een uitnodiging van de eigenaar, of je maakt hem op
-  de server. Er is geen openbare aanmelding.
-- Een sessie duurt hooguit 7 dagen. Voor het toevoegen of verwijderen van een passkey vraagt de app je passkey opnieuw als je
-  langer dan 10 minuten geleden inlogde, en ook als je een app via MCP koppelt. Onder **Mijn toegang** zie je je passkeys, sessies en gekoppelde apps en trek je ze in.
-- Er zijn limieten per bezoeker of gebruiker op inloggen, registratielinks, `/mcp`, uploaden en het uitlezen van bonnen
+- Inloggen kan met een passkey, en als je [mail instelt](#mail-instellen) ook met e-mailadres en wachtwoord. Een nieuwe gebruiker
+  komt binnen met een uitnodiging van de eigenaar, of je maakt hem op de server. Er is geen openbare aanmelding.
+- Een sessie duurt hooguit 7 dagen. Voor het toevoegen of verwijderen van een passkey moet je opnieuw inloggen als je
+  langer dan 10 minuten geleden inlogde, en ook als je een app via MCP koppelt. Onder **Mijn toegang** zie je je passkeys, wachtwoord, sessies en gekoppelde apps en trek je ze in.
+- Er zijn limieten per bezoeker of gebruiker op inloggen, codes, herstellen, registratielinks, `/mcp`, uploaden en het uitlezen van bonnen
   (300 per uur en 1000 per dag per administratie). Ze staan in het geheugen en beginnen na een herstart opnieuw.
 - Elk antwoord heeft beveiligingsheaders. Met https hoort daar HSTS bij: browsers openen dit adres dan een jaar lang alleen via
   https. Subdomeinen vallen er niet onder.
+
+#### Mail instellen
+
+Dit hoeft niet. Zonder mail kent Daelder alleen passkeys, stuur je uitnodigingen zelf door, en maak je met `create-user` een nieuwe
+link voor wie zijn passkey kwijt is. Met mail kan iedereen:
+
+- ook een wachtwoord kiezen, met op een nieuw apparaat een code uit de mail;
+- zelf de toegang herstellen met **Lukt inloggen niet?** op de inlogpagina;
+- een uitnodiging per mail krijgen, hooguit drie per administratie per dag.
+
+Zet in `.env` de gegevens van je mailprovider, en voer `docker compose up -d` uit:
+
+```
+SMTP_URL=smtp://gebruiker:wachtwoord@smtp.example.nl:587
+MAIL_FROM=Daelder <daelder@example.nl>
+```
+
+Gebruik `smtps://` voor poort 465. Daelder verstuurt nooit zonder TLS. Staan er tekens als `@`, `/` of `:` in het wachtwoord, schrijf ze dan
+als `%40`, `%2F` en `%3A`. Vul beide in: met maar een van de twee start de app niet. Gebruik een afzender waarvoor je domein SPF en DKIM
+heeft, anders belandt een code in de spam.
+
+**Bedenk vooraf:** wie bij een mailbox kan, kan daarna bij de boekhouding. Dat geldt ook voor wie nu alleen een passkey heeft, want
+herstellen kan dan voor iedereen. In de mail staat nooit iets uit de boekhouding zelf, behalve de naam van een administratie.
+
+Haal je de instellingen weer weg, dan werken wachtwoorden niet meer. Maak eerst zelf een passkey.
 
 #### Wat je zelf moet doen
 
@@ -168,10 +193,11 @@ hetzelfde e-mailadres en zonder `--administration`; je krijgt een nieuwe registr
 De app moet voor die persoon bereikbaar zijn: zie [hierboven](#wat-de-app-doet) voor een openbaar adres, of gebruik een VPN.
 
 1. Ga als eigenaar naar **Instellingen**, **Mensen met toegang** en vul naam, e-mailadres en rol in.
-2. Stuur de link zelf door, liefst via een kanaal waarvan je weet dat het bij deze persoon hoort. De app verstuurt geen e-mail en
-   toont de link maar een keer. Hij werkt een keer en zeven dagen. Wie hem in handen krijgt kan hem gebruiken, dus is hij bij de
+2. Heb je [mail ingesteld](#mail-instellen), dan mailt de app de link en krijg jij hem niet te zien. Neem een persoonlijk adres: bij een
+   gedeelde mailbox, zoals info@, kan iedereen die meeleest naar binnen. Zonder mail toont de app de link een keer en stuur je hem
+   zelf door, liefst via een kanaal waarvan je weet dat het bij deze persoon hoort. Hij werkt een keer en zeven dagen. Wie hem in handen krijgt kan hem gebruiken, dus is hij bij de
    verkeerde beland, trek hem dan meteen in.
-3. Die persoon maakt een passkey, of logt in als er op deze installatie al een account met dat e-mailadres is.
+3. Die persoon maakt een passkey (of met mail een wachtwoord), of logt in als er op deze installatie al een account met dat e-mailadres is.
 
 | Rol | Mag |
 |---|---|
@@ -187,10 +213,11 @@ iemand al heeft gedownload, haal je met intrekken niet terug.
 Is iemand een apparaat kwijt, trek dan de toegang in en laat die persoon onder **Mijn toegang** de passkey van dat apparaat
 verwijderen. Accepteert die persoon later een nieuwe uitnodiging, dan stoppen alle andere sessies.
 
-Staan er administraties van meer eigenaren op een installatie, dan deelt iedereen dezelfde accounts. De app controleert niet of een
+Staan er administraties van meer eigenaren op een installatie, dan deelt iedereen dezelfde accounts. Zonder mail controleert de app niet of een
 e-mailadres echt van degene is die de link opent. Vraagt iemand om een nieuwe registratielink voor een account dat met een
 uitnodiging is gemaakt, dan laat `create-user` je kiezen: met `--remove-passkeys` werkt alleen de nieuwe link nog, met
 `--keep-passkeys` blijven de bestaande passkeys geldig. Weet je niet zeker van wie die zijn, kies dan verwijderen.
+Een wachtwoord telt daarbij mee als passkey.
 
 Een passkey hoort bij een adres. Een boekhouder met klanten die elk zelf een Daelder draaien, maakt dus bij elke klant een eigen
 passkey. Staan er meer administraties op dezelfde installatie, dan is een passkey genoeg en wissel je onderin het menu.
@@ -299,6 +326,7 @@ is van een tabel.
 | `BACKUP_EVERY_HOURS` | interval van de backupservice (standaard 24) |
 | `BACKUP_KEEP` | aantal backups dat blijft staan (standaard 30) |
 | `DATABASE_MANAGEMENT_URL`, `MANAGEMENT_KEY` | alleen voor de [beheerkoppeling](beheerkoppeling.md); de app zelf krijgt ze niet te zien |
+| `SMTP_URL`, `MAIL_FROM` | mail versturen, voor wachtwoorden, herstellen en uitnodigingen; zie [Mail instellen](#mail-instellen) (optioneel, samen) |
 | `READ_ONLY_HELP_URL` | adres waar iemand verder kan als de administratie [op alleen-lezen staat](#een-administratie-op-alleen-lezen-zetten) (optioneel) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | pdf's en foto's uitlezen met AI (optioneel). Zonder sleutel leest de app zelf e-facturen (UBL) en pdf's met tekst, en scans en foto's met OCR op deze computer. Een Belgische administratie leest altijd eerst zelf (BE47, BE49) |
 | `EXTRACTION_PROVIDER` | `anthropic`, `openai`, of `local`: niets naar een AI sturen, ook niet als er een sleutel staat (optioneel) |

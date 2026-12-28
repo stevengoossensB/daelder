@@ -3,7 +3,9 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/form-bits';
 import { RoleNotice } from '@/components/role-notice';
 import { Button } from '@/components/ui/button';
-import { requireAccessSession, requireSessionCtx, sessionCan } from '@/lib/session';
+import { mailEnabled } from '@/lib/mail';
+import { getSession, requireAccessSession, requireSessionCtx, sessionCan } from '@/lib/session';
+import { getMyWaysIn } from '@/services/access';
 import { getAdministration } from '@/services/administration';
 import { listMembers } from '@/services/members';
 import { InviteSection } from './invite-section';
@@ -32,11 +34,12 @@ export default async function PersonenPage() {
     );
   }
   const [{ members, invitations }, session, { name }] = await Promise.all([listMembers(ctx), requireAccessSession(), getAdministration(ctx)]);
+  const identity = { ways: await getMyWaysIn(session), email: (await getSession())!.user.email };
   return (
     <div className="flex max-w-4xl flex-col">
       {header}
-      <MembersSection key={`members-${ctx.administrationId}`} administration={{ id: ctx.administrationId, name }} sessionId={session.id} members={members.map((m) => ({ userId: m.userId, name: m.name, email: m.email, role: m.role, since: date(m.since), isYou: m.isYou }))} />
-      <InviteSection key={`invite-${ctx.administrationId}`} administration={{ id: ctx.administrationId, name }} sessionId={session.id} invitations={invitations.map((i) => ({ id: i.id, name: i.name, email: i.email, role: i.role, expiresOn: date(i.expiresAt), expired: i.expired }))} />
+      <MembersSection identity={identity} key={`members-${ctx.administrationId}`} administration={{ id: ctx.administrationId, name }} sessionId={session.id} members={members.map((m) => ({ userId: m.userId, name: m.name, email: m.email, role: m.role, since: date(m.since), isYou: m.isYou }))} />
+      <InviteSection identity={identity} mail={mailEnabled()} key={`invite-${ctx.administrationId}`} administration={{ id: ctx.administrationId, name }} sessionId={session.id} invitations={invitations.map((i) => ({ id: i.id, name: i.name, email: i.email, role: i.role, expiresOn: date(i.expiresAt), expired: i.expired }))} />
     </div>
   );
 }

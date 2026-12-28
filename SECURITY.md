@@ -41,6 +41,10 @@ upload link of somebody else, an old session that worked again after a new invit
 their own on a shared installation who could claim another person's address before that person was invited, and an old browser
 tab that changed another administration than it showed.
 
+Signing in with a password, recovery and invitations by mail (PLAN.md, phase 18) were reviewed the same way. Nobody got in with only a
+password. Two findings were rated medium and fixed: an app that a thief had connected could survive a recovery, and a stranger who kept
+guessing could keep out somebody without a passkey.
+
 Known and still open, all rated low:
 
 - Any passkey counts, also one that does not ask for a PIN, fingerprint or face. Requiring that would lock out existing users.
@@ -48,7 +52,9 @@ Known and still open, all rated low:
 - About fifty addresses together can hold up MCP connections for as long as they keep sending requests.
 - An earlier registration link stays valid until it is used or expires, also after a newer one is made, and removing a passkey
   does not end the sessions it started. Revoke those under **Mijn toegang**.
-- Nobody checks that an address in an invitation belongs to whoever opens the link. Send the link to that person only.
+- Without mail, nobody checks that an address in an invitation belongs to whoever opens the link. Send the link to that person only.
+- Many addresses together can still use up the attempts for the password of one account. A passkey, a remembered device and a recovery keep working.
+- With mail set up, whoever can read a mailbox can get into that account, also when it only has a passkey: recovery works for everybody.
 - An owner who invites an address can see from the link whether it has an account on that installation.
 - Restoring a backup also restores access that was revoked after it was made. Check **Mensen met toegang** after a restore.
 - A change that is already being saved when access is revoked is still completed.

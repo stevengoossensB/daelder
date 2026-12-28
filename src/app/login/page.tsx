@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { AuthShell } from '@/components/auth-shell';
+import { mailEnabled } from '@/lib/mail';
 import { getSession } from '@/lib/session';
 import { LoginForm } from './login-form';
 
@@ -12,7 +13,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (!('sig' in params) && (await getSession())) redirect('/');
   return (
     <AuthShell>
-      <LoginForm />
+      <LoginForm mail={mailEnabled()} />
     </AuthShell>
   );
 }

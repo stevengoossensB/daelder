@@ -43,7 +43,7 @@ export async function registerAndSignIn(page: Page, registrationPath: string, ad
   await page.getByRole('button', { name: /passkey/i }).click();
   // The dev server may still have to compile the page, which takes a while on a CI runner.
   await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
-  await page.getByRole('button', { name: /passkey|inloggen/i }).click();
+  await page.getByRole('button', { name: 'Inloggen met passkey' }).click();
   await finishOnboarding(page);
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
 }

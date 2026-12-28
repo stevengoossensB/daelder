@@ -8,7 +8,7 @@ import { appClient, asOwner, ownerUrl } from '../helpers/db';
 
 const BETTER_AUTH_TABLES = [
   'accounts', 'jwks', 'oauth_access_tokens', 'oauth_client_assertions', 'oauth_client_resources', 'oauth_clients',
-  'oauth_consents', 'oauth_refresh_tokens', 'oauth_resources', 'passkeys', 'sessions', 'users', 'verifications',
+  'oauth_consents', 'oauth_refresh_tokens', 'oauth_resources', 'passkeys', 'sessions', 'two_factors', 'users', 'verifications',
 ];
 
 describe('catalog', () => {

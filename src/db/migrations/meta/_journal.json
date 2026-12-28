@@ -183,6 +183,13 @@
       "when": 1798380000000,
       "tag": "0025_management",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798383600000,
+      "tag": "0026_sign_in_and_recovery",
+      "breakpoints": true
     }
   ]
 }
