@@ -274,6 +274,17 @@ describe('making an administration', () => {
     expect((await status(other)).readOnlySince).toBeNull();
   });
 
+  it('names the administration when asked, and only the first time', async () => {
+    const [who, key] = [person(), newKey()];
+    const made = await create({ ...who, administrationName: '  Bakkerij Zonneveld ' }, key);
+    const nameOf = async () => (await asOwner<{ name: string }>('select name from administrations where id = $1', [made.body.administrationId])).rows[0]!.name;
+    expect(made.status).toBe(200);
+    expect(await nameOf()).toBe('Bakkerij Zonneveld');
+    expect((await create({ ...who, administrationName: 'Iets anders' }, key)).body.administrationId).toBe(made.body.administrationId);
+    expect(await nameOf()).toBe('Bakkerij Zonneveld');
+    for (const administrationName of ['', '  ', 'x'.repeat(201), 'Bak\u0007kerij', 5]) expect(await create({ ...person(), administrationName })).toEqual(refused('invalid_input', 400));
+  });
+
   it('at the same time under one key makes one, with one link that works', async () => {
     const [who, key] = [person(), newKey()];
     const answers = await Promise.all(Array.from({ length: 5 }, () => create(who, key)));

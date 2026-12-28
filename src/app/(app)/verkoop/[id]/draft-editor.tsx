@@ -29,6 +29,7 @@ import { type DraftValues, type LineValues, deleteDraft, saveAndFinalize, saveDr
 import { StatusBadge } from '../status-badge';
 import { TitleRow } from '../title-row';
 import { TotalRow, Totals } from '../totals';
+import { SellerDetails, type SellerDetailsProps } from './seller-details';
 
 const noSubscription = () => () => {};
 
@@ -40,7 +41,15 @@ const lineLabel = 'px-3 pt-2 text-xs @4xl/main:sr-only';
 const control = `${LINE_CONTROL} @4xl/main:h-11 @4xl/main:pb-0`;
 const head = 'h-10 px-3 first:pl-3';
 
-export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, revenueWord }: { invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[]; revenueWord: string }) {
+/** The invoice has no IBAN; the value says where this user can do something about it. */
+export type MissingIban = keyof typeof ADD_IBAN;
+const ADD_IBAN = {
+  here: 'Vul het dan hierboven in bij Jouw gegevens op de factuur.',
+  settings: 'Sla dan het concept op en vul het IBAN in bij Instellingen.',
+  owner: 'Sla dan het concept op en vraag de eigenaar om het IBAN in te vullen bij Instellingen.',
+};
+
+export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, revenueWord, sellerDetails, missingIban }: { invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[]; revenueWord: string; sellerDetails?: SellerDetailsProps; missingIban?: MissingIban }) {
   const router = useRouter();
   const may = useCan();
   const canEdit = may('sales_invoice.update_draft');
@@ -271,6 +280,8 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, re
         </LineSheet>
       </section>
 
+      {sellerDetails && <SellerDetails {...sellerDetails} onSaved={reset} />}
+
       <FormError error={error} details={details} />
       {outdated && <div><Button type="button" variant="outline" onClick={() => window.location.reload()}>Nieuwste versie laden</Button></div>}
       <FormSuccess message={saved} />
@@ -279,6 +290,7 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, re
         <Alert data-testid="confirm-finalize">
           <AlertDescription className="flex flex-col gap-3">
             <p>Na definitief maken krijgt de factuur een nummer, wordt de journaalpost geboekt en kan de factuur niet meer worden gewijzigd. Wijzigingen worden eerst opgeslagen.</p>
+            {missingIban && <p className="font-semibold">Er staat geen IBAN op deze factuur, dus je klant ziet niet waar het geld heen moet. Wil je het erop? {ADD_IBAN[missingIban]}</p>}
             <div className="flex flex-wrap gap-2.5">
               <Button type="button" onClick={() => finalize()} disabled={pending}>Ja, definitief maken</Button>
               <Button type="button" variant="outline" onClick={() => setConfirming(null)}>Annuleren</Button>

@@ -22,33 +22,25 @@ test('a vof with two partners, from the first setup to an adjusted division of t
   test.setTimeout(300_000);
   const { administration } = await startSetup(page);
 
-  // Step 1 says beforehand what is not possible.
-  const limits = page.getByTestId('partnership-limits');
-  await expect(limits).toHaveCount(0);
   await page.getByRole('radio', { name: 'Vof of maatschap' }).check();
-  await expect(limits).toContainText('commanditaire vennootschap');
-  await expect(limits).toContainText('tijdens het jaar');
-  await expect(limits).toContainText('inkomstenbelasting per vennoot');
-  await expect(limits).toContainText('arbeidsbeloning of rente');
-  await page.getByRole('button', { name: 'Verder' }).click();
 
-  // Step 2: two rows at 50/50; errors stop before step 3.
+  // Two rows at 50/50; errors stop the setup.
   await expect(page.getByTestId('partner-row')).toHaveCount(2);
   await expect(page.getByLabel('Aandeel vennoot 1 (%)')).toHaveValue('50');
   await expect(page.getByRole('button', { name: 'Vennoot 1 verwijderen' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('form-error')).toContainText('Vul van elke vennoot de naam in.');
   await fillPartner(page, 1, 'Anna Test', '60');
   await fillPartner(page, 2, 'Bram Test', '30');
   await expect(page.getByTestId('partner-total')).toContainText('Samen 90%');
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('form-error')).toContainText('dat moet precies 100% zijn');
   await page.getByLabel('Aandeel vennoot 2 (%)').fill('0');
   await expect(page.getByTestId('partner-zero-hint')).toContainText('niet blijvend van alle winst uitsluiten');
   await page.getByLabel('Aandeel vennoot 2 (%)').fill('40');
   await expect(page.getByTestId('partner-total')).toHaveText('Samen 100%.');
   await expect(page.getByTestId('partner-zero-hint')).toHaveCount(0);
-  await expect(page.getByText('Stap 2 van 3')).toBeVisible();
+  await expect(page).toHaveURL(/\/start$/);
   await finishSetup(page, `${YEAR}-01-01`, administration);
 
   // A rule for a partner
@@ -189,7 +181,6 @@ test('a vof with three partners: the owner changes them, somebody with role Voll
   const { administration } = await startSetup(page);
   await page.getByRole('radio', { name: 'Vof of maatschap' }).check();
   await page.getByRole('radio', { name: 'Nee', exact: true }).check();
-  await page.getByRole('button', { name: 'Verder' }).click();
   await page.getByRole('button', { name: 'Vennoot toevoegen' }).click();
   await expect(page.getByTestId('partner-row')).toHaveCount(3);
   await page.getByRole('button', { name: 'Vennoot 3 verwijderen' }).click();
@@ -281,7 +272,6 @@ test('a maatschap without VAT returns, from the first setup to closing the year'
   const { administration } = await startSetup(page);
   await page.getByRole('radio', { name: 'Vof of maatschap' }).check();
   await page.getByRole('radio', { name: 'Nee', exact: true }).check();
-  await page.getByRole('button', { name: 'Verder' }).click();
   await fillPartner(page, 1, 'Fien Maat');
   await fillPartner(page, 2, 'Gijs Maat');
   await finishSetup(page, `${YEAR}-01-01`, administration);

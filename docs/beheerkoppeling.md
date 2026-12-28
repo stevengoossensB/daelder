@@ -39,7 +39,7 @@ Kreeg je geen antwoord, stuur dan precies hetzelfde verzoek met dezelfde sleutel
 
 | Opdracht | Verzoek | Antwoord |
 |---|---|---|
-| Aanmaken | `POST /v1/administrations` met `{"name": "...", "email": "..."}` van de eerste eigenaar | `administrationId`, `startLink`, `startLinkExpiresAt` |
+| Aanmaken | `POST /v1/administrations` met `{"name": "...", "email": "..."}` van de eerste eigenaar, en als je die weet `"administrationName"` | `administrationId`, `startLink`, `startLinkExpiresAt` |
 | Alleen-lezen | `PUT /v1/administrations/<id>/read-only` met `{"on": true}` of `{"on": false}` | `readOnlySince` |
 | Verwijderen | `DELETE /v1/administrations/<id>` | `deletedAt` |
 | Status | `GET /v1/administrations/<id>` | `exists`, `startLinkUsed`, `readOnlySince`, `deletedAt`, `filesDeletedAt`, `version` |
@@ -50,6 +50,9 @@ Momenten zijn in UTC, zoals `2026-12-27T14:30:00.000Z`, of `null`.
 account heeft, maakt met de link een passkey aan, of met mail een wachtwoord. Wie er al een heeft, moet eerst op de eigen manier inloggen. Is de link verlopen, stuur het
 verzoek dan opnieuw met dezelfde `Idempotency-Key`: je krijgt een nieuwe link en de oude vervalt. Heeft iemand de link gebruikt,
 dan is `startLink` `null`.
+
+Met `administrationName`, zoals de bedrijfsnaam, hoeft de eigenaar die bij de start niet meer in te vullen. Wijzigen kan daar nog wel. De naam telt alleen bij het
+eerste verzoek: bij een herhaling verandert hij niets.
 
 Daelder controleert niet of het e-mailadres van die persoon is. Doe dat in het andere programma, voordat je de link verstuurt.
 

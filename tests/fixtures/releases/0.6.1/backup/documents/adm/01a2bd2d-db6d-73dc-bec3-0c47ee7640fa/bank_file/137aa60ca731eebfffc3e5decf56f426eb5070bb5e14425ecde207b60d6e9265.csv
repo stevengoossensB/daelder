@@ -1,0 +1,4 @@
+"Date";"Name / Description";"Account";"Counterparty";"Code";"Debit/credit";"Amount (EUR)";"Transaction type";"Notifications";"Resulting balance";"Tag"
+"20260406";"Klant BV";"NL61TEST0001234567";"NL02TEST0123456789";"OV";"Credit";"1493,75";"Transfer";"Name: Klant BV Description: Betaling factuur IBAN: NL02TEST0123456789 Value date: 06/04/2026";"2456,25";""
+"20260405";"Kantoorwinkel";"NL61TEST0001234567";"";"GT";"Debit";"12,50";"Transfer";"Name: Kantoorwinkel Description: Papier IBAN:  Value date: 05/04/2026";"962,50";""
+"20260305";"Bank";"NL61TEST0001234567";"";"GT";"Debit";"25,00";"Transfer";"Name: Bank Description: Kosten IBAN:  Value date: 05/03/2026";"975,00";""

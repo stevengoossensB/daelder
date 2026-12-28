@@ -85,6 +85,42 @@ describe('a Belgian invoice', () => {
   });
 });
 
+describe('the total of a document with totals per line', () => {
+  const head = 'Drukkerij Voorbeeld BV\nBTW BE 0876.543.270\nFactuur nr. F-12\nFactuurdatum: 05/12/2026\n';
+  const items = (header: string) => `${head}\nArtikel        Excl       Btw       ${header}\nHosting        100,00     21,00     121,00\nDomein         10,00      2,10      12,10\n`;
+
+  it('the header of a column is not the label of the total', () => {
+    for (const header of ['Totaal incl. btw', 'Totaal', 'Total TVAC']) {
+      for (const end of ['Totaal', 'Totaal incl. btw', 'Te betalen']) {
+        const r = read(`${items(header)}\nSubtotaal      110,00\nBtw 21 %       23,10\n${end}         133,10`);
+        expect(r, `${header} / ${end}`).toMatchObject({ totalCents: 13310, vatLines: [{ rateBps: 2100, baseCents: 11000, vatCents: 2310 }] });
+      }
+    }
+  });
+
+  it('a part of a larger total stays open, and is never certain', () => {
+    const end = (label: string) => `\nNetto          110,00\nBtw 21 %       23,10\n${label}     133,10`;
+    const group = `${head}Hosting   100,00   21,00\nTotaal hosting   121,00\n`;
+    const texts = [
+      ...['Eindbedrag', 'Saldo'].map((l) => items('Totaal incl. btw') + end(l)),
+      `${group}Domein   10,00   2,10\nTotaal domein   12,10\nSubtotaal   110,00\nBtw 21 %   23,10\nTotaal   133,10`,
+      `${group}Domein   10,00   2,10   12,10\n\nExcl. btw   Btw 21 %   Totaal incl. btw\n110,00      23,10      133,10`,
+    ];
+    for (const text of texts) {
+      const r = read(text);
+      expect(r, text).toMatchObject({ totalCents: null, vatLines: [], certain: false });
+      expect(r.missing).toContain('total');
+    }
+  });
+
+  it('one line under the header, with or without a total below it', () => {
+    for (const end of ['', '\n\nSubtotaal   100,00\nBtw 21 %     21,00\nTotaal      121,00']) {
+      const r = read(`${head}\nArtikel      Excl       Btw 21 %   Totaal incl. btw\nHosting      100,00     21,00      121,00${end}`);
+      expect(r, end).toMatchObject({ totalCents: 12100, vatLines: [{ baseCents: 10000, vatCents: 2100 }] });
+    }
+  });
+});
+
 describe('a Dutch document', () => {
   it('uses the KVK number and Dutch VAT', () => {
     expect(read('Kantoorshop Proef B.V.\nKvK 87654321\nFactuurnummer: INV 2026-9\nFactuurdatum: 01-12-2026\nSubtotaal   100,00\nBtw 9%   9,00\nTotaal incl. btw   109,00', NL)).toMatchObject({

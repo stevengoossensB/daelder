@@ -28,10 +28,13 @@ const REFUSED_BY_DATABASE: readonly string[] = ['not_found', 'deleted', 'key_reu
 
 const key = z.string().regex(/^[A-Za-z0-9_-]{16,100}$/);
 const administrationId = z.uuid().toLowerCase();
+// As inviteMemberInput: a name is shown in a terminal too, where control characters could hide something.
+const personOrCompany = z.string().trim().min(1).max(200).refine((n) => !/\p{Cc}/u.test(n));
 const createInput = z
   .object({
-    // As inviteMemberInput: the name is shown in a terminal too, where control characters could hide something.
-    name: z.string().trim().min(1).max(200).refine((n) => !/\p{Cc}/u.test(n)),
+    name: personOrCompany,
+    /** Prefilled in the first setup, where the owner can still change it. */
+    administrationName: personOrCompany.optional(),
     email: z.string().trim().toLowerCase().pipe(z.email().max(320)),
   })
   .strict();
@@ -85,7 +88,7 @@ export function createManagement(opts: { db: Pick<pg.Pool, 'query'>; storage: Er
       const [id, data] = [parse(key, k), parse(createInput, input)];
       const token = newInvitationToken();
       const r = await one<{ administration_id: string; link_expires_at: Date | null }>('select administration_id, link_expires_at from app.management_create($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)', [
-        id, data.name, data.email, hashInvitationToken(token), UNNAMED_ADMINISTRATION, JSON.stringify(STANDARD_VAT_CODES), JSON.stringify(SHARED_CHART),
+        id, data.name, data.email, hashInvitationToken(token), data.administrationName ?? UNNAMED_ADMINISTRATION, JSON.stringify(STANDARD_VAT_CODES), JSON.stringify(SHARED_CHART),
       ]);
       const link = new URL('/uitnodiging', opts.appUrl);
       link.searchParams.set('token', token);

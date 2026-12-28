@@ -54,8 +54,7 @@ export async function registerAndSignIn(page: Page, registrationPath: string, ad
  */
 export async function finishOnboarding(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill('');
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
 }
