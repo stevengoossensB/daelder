@@ -10,6 +10,7 @@ import { expertmConverterRuns, getExpertmHistory } from '@/services/belgium/expe
 import type { Ctx } from '@/services/context';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
 import { ExpertmFlow } from './expertm-flow';
+import { PaidInvoices } from './paid-invoices';
 
 /** The import page of a Belgian administration: financial years from Expert/M (docs/expertm.md). */
 export async function ExpertmImportPage({ ctx }: { ctx: Ctx }) {
@@ -42,6 +43,7 @@ export async function ExpertmImportPage({ ctx }: { ctx: Ctx }) {
                 ))}
               </TableBody>
             </Table>
+            <PaidInvoices missing={history.notListed} canImport={canImport} />
           </section>
           <section className="flex flex-col gap-3 border-t border-rule pt-5" aria-labelledby="vat-history">
             <h2 id="vat-history" className="text-lg">Btw-aangiften uit Expert/M</h2>

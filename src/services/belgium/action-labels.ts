@@ -19,6 +19,7 @@ export const BELGIAN_ACTION_LABELS: Record<BelgianAction | 'vat_month.reopen', s
   'document_review.result': 'Inkoopstuk opnieuw gelezen',
   'document_review.start': 'Steekproef van inkoopstukken gestart',
   'expertm.import': 'Boekjaren uit Expert/M geïmporteerd',
+  'expertm.list_paid': 'Betaalde facturen uit Expert/M toegevoegd aan de lijsten',
   'expertm.upload': 'Dossier van Expert/M geüpload',
   'fee_slips.accounts': 'Rekeningen voor de fiches gewijzigd',
   'fee_slips.decide': 'Keuze voor een fiche vastgelegd',

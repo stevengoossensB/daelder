@@ -40,7 +40,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       <TitleRow title={`${kind === 'credit_note' ? 'Creditfactuur' : 'Factuur'} ${invoice.number ?? ''}`} description={`Klant: ${invoice.contactName}`}>
-        <span className="flex gap-1" data-testid="invoice-status"><StatusBadge status="final" paid={invoice.paid} overdue={overdue} />{fromImport && <ImportedBadge />}</span>
+        <span className="flex gap-1" data-testid="invoice-status">{!(kind === 'credit_note' && invoice.importTreatment === 'reference' && !invoice.openCents) && <StatusBadge status="final" paid={invoice.paid} overdue={overdue} />}{fromImport && <ImportedBadge />}</span>
       </TitleRow>
       <span className="sr-only" data-testid="invoice-number">{invoice.number}</span>
       {kind === 'credit_note' && invoice.creditedInvoiceId && (

@@ -1,7 +1,8 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { and, eq, lte, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  EXPERTM_SUFFIX,
   type ExpertmDossier,
   ExpertmError,
   type ExpertmPlan,
@@ -19,6 +20,7 @@ import {
 import { isValidEnterpriseNumber, isValidVatId, normalizeEnterpriseNumber } from '@/core/belgium/identifiers';
 import { seriesValue } from '@/core/belgium/sales-import';
 import { closesAtYearEnd } from '@/core/legal-form-profiles';
+import { formatEuro } from '@/core/money';
 import { addDays, formatDateNl, invoiceSeriesKey } from '@/core/sales-invoice';
 import { type AccountType } from '@/core/seed-data';
 import { today } from '@/core/today';
@@ -40,7 +42,8 @@ import { inUploadTurn, inUserTurn, limitUploads } from '../upload-limit';
  * Past financial years from Expert/M Plus (docs/beslissingen-belgie.md BE57 to BE59, docs/expertm.md). The user uploads the
  * backup of a dossier, a separate container turns it into records (docker/expertm), and the records are kept as a
  * document. The preview shows what a run of years becomes; confirm books it as one ledger import, with the rules of the
- * XAF import: all or nothing, once, and read-only afterwards. Not via MCP, like that import.
+ * XAF import: all or nothing, once, and read-only afterwards. Not via MCP, like that import. Invoices that were paid are
+ * listed without a booking (BE62), and an import from before that can still get them.
  */
 
 const WHAT = 'De import uit Expert/M';
@@ -89,7 +92,7 @@ export const expertmPreviewSchema = z.object({
   years: z.array(z.object({ id: z.number().int(), label: z.string(), from: z.string(), to: z.string(), closed: z.boolean(), over: z.boolean(), documents: z.number().int(), lines: z.number().int(), resultCents: cents })),
   /** Null when no year of the dossier is over. */
   selection: z.object({ firstYear: z.number().int(), lastYear: z.number().int(), periodStart: z.string(), periodEnd: z.string() }).nullable(),
-  counts: z.object({ entries: z.number().int(), relations: z.number().int(), openItems: z.number().int() }),
+  counts: z.object({ entries: z.number().int(), relations: z.number().int(), openItems: z.number().int(), listedItems: z.number().int() }),
   accounts: z.array(z.object({ code: z.string(), name: z.string(), type: z.enum(ACCOUNT_TYPES), documents: z.enum(['debtors', 'creditors']).nullable(), openingCents: cents, debitCents: cents, creditCents: cents, closingCents: cents, suggestion: suggestionSchema })),
   openItems: z.array(z.object({ side: z.enum(['debtors', 'creditors']), relationName: z.string().nullable(), number: z.string(), date: z.string(), totalCents: cents, openCents: cents })),
   vatReturns: z.number().int(),
@@ -108,6 +111,9 @@ export const expertmResultSchema = z.object({
   contactsMatched: z.number().int(),
   salesInvoicesImported: z.number().int(),
   purchaseDocumentsImported: z.number().int(),
+  /** Invoices and credit notes that are no open item, without a booking of their own. */
+  salesInvoicesListed: z.number().int(),
+  purchaseDocumentsListed: z.number().int(),
   bankAccountsCreated: z.number().int(),
   bookkeepingStartDate: z.string(),
   warnings: z.array(z.string()),
@@ -118,6 +124,8 @@ export type ExpertmUpload = { kind: 'job'; job: string } | { kind: 'document'; d
 export type ExpertmProgress = { state: 'waiting'; converterRuns: boolean } | { state: 'done'; documentId: string };
 
 export interface ExpertmHistory {
+  /** Paid invoices of these years that are not in the lists yet: the import was done before Daelder took them along. */
+  notListed: { sales: number; purchases: number };
   /** The years of the dossier that were imported. */
   years: { label: string; from: string; to: string }[];
   vatReturns: { label: string; date: string | null; final: boolean; dueCents: number; refundCents: number }[];
@@ -360,7 +368,7 @@ export async function previewExpertmImport(ctx: Ctx, input: z.input<typeof previ
     const first = firstYear ?? suggested?.first;
     const last = lastYear ?? suggested?.last;
     if (first === undefined || last === undefined) {
-      return expertmPreviewSchema.parse({ ...base, selection: null, counts: { entries: 0, relations: 0, openItems: 0 }, accounts: [], openItems: [], vatReturns: 0, blockers: ['Geen enkel boekjaar in dit dossier is al voorbij.'], warnings: [] });
+      return expertmPreviewSchema.parse({ ...base, selection: null, counts: { entries: 0, relations: 0, openItems: 0, listedItems: 0 }, accounts: [], openItems: [], vatReturns: 0, blockers: ['Geen enkel boekjaar in dit dossier is al voorbij.'], warnings: [] });
     }
     const p = plan(dossier, first, last);
     const { accounts, banks } = await loadChart(tx, ctx);
@@ -370,7 +378,7 @@ export async function previewExpertmImport(ctx: Ctx, input: z.input<typeof previ
     return expertmPreviewSchema.parse({
       ...base,
       selection: { firstYear: first, lastYear: last, periodStart: p.periodStart, periodEnd: p.periodEnd },
-      counts: { entries: p.entries.length, relations: p.relations.length, openItems: p.openItems.length },
+      counts: { entries: p.entries.length, relations: p.relations.length, openItems: p.openItems.length, listedItems: p.listedItems.length },
       accounts: p.accounts.map((a) => {
         const s = suggestions.get(a.code)!;
         const existing = s.kind === 'existing' ? byCode.get(s.code)! : null;
@@ -472,10 +480,13 @@ async function resolveAccounts(tx: Tx, ctx: Ctx, p: ExpertmPlan, mapping: z.outp
 }
 
 const clip = (s: string | null, max: number) => s?.trim().slice(0, max) || null;
+const importNotes = (p: ExpertmPlan) => `Geïmporteerd uit Expert/M (${p.firstLabel === p.lastLabel ? p.lastLabel : `${p.firstLabel} t/m ${p.lastLabel}`})`;
 const plainName = (s: string) => s.toLowerCase().normalize('NFD').replace(/\b(b\.?v\.?b\.?a|b\.?v|n\.?v|c\.?v|v\.?o\.?f|s\.?r\.?l|s\.?a|vzw|asbl)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
 
+const refOf = (id: string) => `expertm:${id}`.slice(0, 100);
+
 /** Customers and suppliers become contacts; one that is both, or that is already there, is one contact. */
-async function importContacts(tx: Tx, ctx: Ctx, p: ExpertmPlan) {
+async function importContacts(tx: Tx, ctx: Ctx, relations: ExpertmPlan['relations']) {
   type Contact = typeof contacts.$inferSelect;
   const known = await tx.select().from(contacts).where(eq(contacts.administrationId, ctx.administrationId));
   const byNumber = new Map<string, Contact>();
@@ -486,16 +497,18 @@ async function importContacts(tx: Tx, ctx: Ctx, p: ExpertmPlan) {
     if (name && !byName.has(name)) byName.set(name, c);
   };
   known.filter((c) => !c.archivedAt).forEach(remember);
+  // A contact that came from this dossier before, also when it was renamed since.
+  const byRef = new Map(known.filter((c) => c.externalRef?.startsWith('expertm:')).map((c) => [c.externalRef!, c]));
   const ids = new Map<string, string>();
   const matched = new Set<string>();
   const created = new Set<string>();
-  for (const r of p.relations) {
+  for (const r of relations) {
     const role = r.id.startsWith('C') ? ({ isCustomer: true } as const) : ({ isSupplier: true } as const);
     const vat = identify(r);
     const name = clip(r.name, 200) ?? `Relatie ${r.id}`;
     const sameName = byName.get(plainName(name));
     // The same name with another number is somebody else.
-    const found = (vat.vatId ? byNumber.get(vat.vatId) : undefined) ?? (vat.enterpriseNumber ? byNumber.get(`BE${vat.enterpriseNumber}`) : undefined) ?? (sameName && !(vat.vatId && sameName.vatId && sameName.vatId !== vat.vatId) ? sameName : undefined);
+    const found = byRef.get(refOf(r.id)) ?? (vat.vatId ? byNumber.get(vat.vatId) : undefined) ?? (vat.enterpriseNumber ? byNumber.get(`BE${vat.enterpriseNumber}`) : undefined) ?? (sameName && !(vat.vatId && sameName.vatId && sameName.vatId !== vat.vatId) ? sameName : undefined);
     if (found) {
       if (('isCustomer' in role && !found.isCustomer) || ('isSupplier' in role && !found.isSupplier)) {
         await tx.update(contacts).set(role).where(and(eq(contacts.administrationId, ctx.administrationId), eq(contacts.id, found.id)));
@@ -521,7 +534,7 @@ async function importContacts(tx: Tx, ctx: Ctx, p: ExpertmPlan) {
         email: r.email && z.email().safeParse(r.email).success ? r.email : null,
         phone: clip(r.phone, 40),
         ...vat,
-        externalRef: `expertm:${r.id}`.slice(0, 100),
+        externalRef: refOf(r.id),
       })
       .returning();
     ids.set(r.id, row!.id);
@@ -545,6 +558,24 @@ function identify(r: { vat: string | null; vatCountry: string | null }): { vatId
   return { vatId: isValidVatId(vatId) ? vatId : null, enterpriseNumber: null };
 }
 
+const sellerOf = (adm: typeof administrations.$inferSelect) => ({
+  name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode,
+  kvkNumber: adm.kvkNumber, vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId,
+});
+const buyerOf = (c: typeof contacts.$inferSelect) => ({ companyName: c.companyName, attention: c.attention, addressLine1: c.addressLine1, addressLine2: c.addressLine2, postalCode: c.postalCode, city: c.city, countryCode: c.countryCode, vatId: c.vatId, kvkNumber: c.kvkNumber });
+
+/** The contact for documents without a customer or supplier. */
+async function nobody(tx: Tx, ctx: Ctx, side: 'debtors' | 'creditors'): Promise<string> {
+  const externalRef = refOf(`onbekend:${side}`);
+  const [have] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.administrationId, ctx.administrationId), eq(contacts.externalRef, externalRef))).limit(1);
+  if (have) return have.id;
+  const [row] = await tx
+    .insert(contacts)
+    .values({ administrationId: ctx.administrationId, isCustomer: side === 'debtors', isSupplier: side === 'creditors', companyName: `Onbekend (${side === 'debtors' ? 'klanten' : 'leveranciers'} uit Expert/M)`, countryCode: 'BE', externalRef })
+    .returning({ id: contacts.id });
+  return row!.id;
+}
+
 type DocumentRef = { kind: 'sales' | 'purchase'; id: string; contactId: string };
 
 /** What is still open becomes an imported invoice, so that a later payment finds it. */
@@ -552,18 +583,7 @@ async function importOpenItems(tx: Tx, ctx: Ctx, p: ExpertmPlan, ledgerImportId:
   const [adm] = await tx.select().from(administrations).where(eq(administrations.id, ctx.administrationId));
   if (!adm) throw notFound('Administratie');
   const refs = new Map<string, DocumentRef>();
-  const notes = `Geïmporteerd uit Expert/M (${p.firstLabel === p.lastLabel ? p.lastLabel : `${p.firstLabel} t/m ${p.lastLabel}`})`;
-  const unknown = new Map<string, string>();
-  const nobody = async (side: 'debtors' | 'creditors') => {
-    const have = unknown.get(side);
-    if (have) return have;
-    const [row] = await tx
-      .insert(contacts)
-      .values({ administrationId: ctx.administrationId, isCustomer: side === 'debtors', isSupplier: side === 'creditors', companyName: `Onbekend (${side === 'debtors' ? 'klanten' : 'leveranciers'} uit Expert/M)`, countryCode: 'BE', externalRef: `expertm:onbekend:${side}` })
-      .returning({ id: contacts.id });
-    unknown.set(side, row!.id);
-    return row!.id;
-  };
+  const notes = importNotes(p);
   const present = await tx
     .select({ id: salesInvoices.id, number: salesInvoices.number, kind: salesInvoices.kind, contactId: salesInvoices.contactId, date: salesInvoices.invoiceDate, totalCents: salesInvoices.totalCents, treatment: salesInvoices.importTreatment })
     .from(salesInvoices)
@@ -583,17 +603,14 @@ async function importOpenItems(tx: Tx, ctx: Ctx, p: ExpertmPlan, ledgerImportId:
   // The number first, for all of them: another invoice of that customer can have the same date and amount.
   for (const x of items) claim(x, (r) => r.number === x.item.number);
   for (const x of items) claim(x, (r) => r.contactId === x.contactId);
-  const seller = {
-    name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode,
-    kvkNumber: adm.kvkNumber, vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId,
-  };
+  const seller = sellerOf(adm);
   const count = { sales: 0, purchases: 0 };
   for (const { item, contactId: known, existing } of items) {
     if (existing) {
       refs.set(item.document, { kind: 'sales', id: existing.id, contactId: existing.contactId });
       continue;
     }
-    const contactId = known ?? (await nobody(item.side));
+    const contactId = known ?? (await nobody(tx, ctx, item.side));
     const amounts = { subtotalCents: item.subtotalCents, vatCents: item.vatCents, totalCents: item.totalCents };
     if (item.side === 'creditors') {
       const [row] = await tx
@@ -623,7 +640,7 @@ async function importOpenItems(tx: Tx, ctx: Ctx, p: ExpertmPlan, ledgerImportId:
         notes,
         ...amounts,
         sellerSnapshot: seller,
-        buyerSnapshot: { companyName: c.companyName, attention: c.attention, addressLine1: c.addressLine1, addressLine2: c.addressLine2, postalCode: c.postalCode, city: c.city, countryCode: c.countryCode, vatId: c.vatId, kvkNumber: c.kvkNumber },
+        buyerSnapshot: buyerOf(c),
         vatSnapshot: { perCode: [], credited: null },
         isImported: true,
         ledgerImportId,
@@ -635,6 +652,97 @@ async function importOpenItems(tx: Tx, ctx: Ctx, p: ExpertmPlan, ledgerImportId:
     count.sales++;
   }
   return { refs, ...count };
+}
+
+type ListedItem = ExpertmPlan['listedItems'][number];
+
+/** The paid invoices and unused credit notes that are not here yet: an invoice that was read from a file (BE55) already is. */
+async function toList(tx: Tx, ctx: Ctx, p: ExpertmPlan): Promise<ListedItem[]> {
+  const rows = await tx
+    .select({ number: salesInvoices.number, kind: salesInvoices.kind, date: salesInvoices.invoiceDate, totalCents: salesInvoices.totalCents, name: contacts.companyName, vatId: contacts.vatId })
+    .from(salesInvoices)
+    .innerJoin(contacts, and(eq(contacts.administrationId, salesInvoices.administrationId), eq(contacts.id, salesInvoices.contactId)))
+    .where(and(eq(salesInvoices.administrationId, ctx.administrationId), isNotNull(salesInvoices.salesImportId),
+      // Not one that already stands for an open item of the dossier.
+      sql`not (${salesInvoices.importTreatment} = 'reference' and exists (select 1 from journal_lines l where l.administration_id = ${salesInvoices.administrationId} and l.sales_invoice_id = ${salesInvoices.id}))`));
+  const present = new Map<string, typeof rows>();
+  const key = (kind: string, date: string, cents: number) => `${kind}|${date}|${cents}`;
+  for (const r of rows) present.set(key(r.kind, r.date, r.totalCents ?? 0), [...(present.get(key(r.kind, r.date, r.totalCents ?? 0)) ?? []), r]);
+  const relations = new Map(p.relations.map((r) => [r.id, r]));
+  const missing = p.listedItems.filter((i) => {
+    if (i.side === 'creditors') return true;
+    const alike = present.get(key(i.totalCents < 0 ? 'credit_note' : 'invoice', i.date, Math.abs(i.totalCents)));
+    const at = alike?.findIndex((r) => r.number === i.number) ?? -1;
+    if (at !== -1) alike!.splice(at, 1);
+    return at === -1;
+  });
+  // Then by customer: the file can have another number than Expert/M.
+  return missing.filter((i) => {
+    if (i.side === 'creditors') return true;
+    const relation = i.relation ? relations.get(i.relation) : undefined;
+    if (!relation) return true;
+    const alike = present.get(key(i.totalCents < 0 ? 'credit_note' : 'invoice', i.date, Math.abs(i.totalCents)));
+    const vatId = identify(relation).vatId;
+    const same = (r: (typeof rows)[number]) => (vatId !== null && r.vatId === vatId) || plainName(r.name) === plainName(relation.name);
+    if (alike?.filter(same).length !== 1) return true;
+    alike.splice(alike.findIndex(same), 1);
+    return false;
+  });
+}
+
+/** Puts them in the lists of sales and purchases. The entries of the import are the bookkeeping: nothing is booked, and no line refers to them. */
+async function listItems(tx: Tx, ctx: Ctx, p: ExpertmPlan, items: ListedItem[], ledgerImportId: string, contactIds: Map<string, string>): Promise<{ sales: number; purchases: number }> {
+  const [adm] = await tx.select().from(administrations).where(eq(administrations.id, ctx.administrationId));
+  if (!adm) throw notFound('Administratie');
+  const people = new Map((await tx.select().from(contacts).where(eq(contacts.administrationId, ctx.administrationId))).map((c) => [c.id, c]));
+  const taken = new Set((await tx.select({ number: salesInvoices.number }).from(salesInvoices).where(eq(salesInvoices.administrationId, ctx.administrationId))).map((r) => r.number));
+  const own = invoiceSeriesKey(adm.invoiceNumberFormat, p.periodEnd) === 'all';
+  const seller = sellerOf(adm);
+  const sales: (typeof salesInvoices.$inferInsert)[] = [];
+  const purchases: (typeof purchaseDocuments.$inferInsert)[] = [];
+  // The lists show the newest id first, so an old invoice gets an id of its own day.
+  const idOn = (date: string) => sql`uuidv7(${date}::date::timestamptz - clock_timestamp())` as unknown as string;
+  for (const i of items) {
+    let contactId = i.relation ? contactIds.get(i.relation) : undefined;
+    if (!contactId) {
+      contactId = await nobody(tx, ctx, i.side);
+      if (!people.has(contactId)) people.set(contactId, (await tx.select().from(contacts).where(and(eq(contacts.administrationId, ctx.administrationId), eq(contacts.id, contactId))))[0]!);
+    }
+    const rest = i.restCents === 0 ? '' : ` Op het einde van ${p.lastLabel} was hiervan ${formatEuro(Math.abs(i.restCents))} nog niet verrekend.`;
+    const about = `${importNotes(p)}, boeking ${i.entry}.${rest}`;
+    const due = i.due && i.due >= i.date ? i.due : null;
+    const base = { id: idOn(i.date), administrationId: ctx.administrationId, contactId, invoiceDate: i.date, isImported: true, ledgerImportId };
+    if (i.side === 'creditors') {
+      purchases.push({ ...base, status: 'booked', invoiceNumber: i.number.slice(0, 100), dueDate: due, /* The list shows no number. */ description: `${i.number.slice(0, 100)}. ${about}`, currency: 'EUR', subtotalCents: i.subtotalCents, vatCents: i.vatCents, totalCents: i.totalCents, importTreatment: i.restCents === 0 ? 'reference' : 'unsettled', bookedAt: new Date(), bookedByUserId: ctx.userId });
+      continue;
+    }
+    // Without a year in its numbers the app could give this one again itself.
+    const wanted = `${i.number.slice(0, 75)}${own && seriesValue(adm.invoiceNumberFormat, i.date, i.number) !== null ? EXPERTM_SUFFIX : ''}`;
+    let number = wanted;
+    for (let n = 2; taken.has(number); n++) number = `${wanted} (${n})`;
+    taken.add(number);
+    const abs = Math.abs;
+    sales.push({
+      ...base,
+      kind: i.totalCents < 0 ? 'credit_note' : 'invoice',
+      status: 'final',
+      number,
+      dueDate: due ?? i.date,
+      notes: about,
+      subtotalCents: abs(i.subtotalCents),
+      vatCents: abs(i.vatCents),
+      totalCents: abs(i.totalCents),
+      sellerSnapshot: seller,
+      buyerSnapshot: buyerOf(people.get(contactId)!),
+      vatSnapshot: { perCode: [], credited: null },
+      importTreatment: 'reference',
+      finalizedAt: new Date(),
+      finalizedByUserId: ctx.userId,
+    });
+  }
+  for (let n = 0; n < sales.length; n += 200) await tx.insert(salesInvoices).values(sales.slice(n, n + 200));
+  for (let n = 0; n < purchases.length; n += 200) await tx.insert(purchaseDocuments).values(purchases.slice(n, n + 200));
+  return { sales: sales.length, purchases: purchases.length };
 }
 
 /** Each euro bank account of the dossier, on the ledger account it went to, so that a later bank file continues its balance. */
@@ -679,7 +787,7 @@ export async function confirmExpertmImport(ctx: Ctx, input: z.input<typeof confi
     if (p.entries.length === 0 && !p.opening) throw new ServiceError('validation', 'In de gekozen jaren staat geen enkele boeking.');
 
     const { targets, created } = await resolveAccounts(tx, ctx, p, data.accountMapping);
-    const people = await importContacts(tx, ctx, p);
+    const people = await importContacts(tx, ctx, p.relations);
     const [imp] = await tx
       .insert(ledgerImports)
       .values({
@@ -721,6 +829,7 @@ export async function confirmExpertmImport(ctx: Ctx, input: z.input<typeof confi
       });
     if (p.opening) await store(p.opening);
     for (const e of p.entries) await store(e);
+    const listed = await listItems(tx, ctx, p, await toList(tx, ctx, p), ledgerImportId, people.ids);
 
     const start = addDays(p.periodEnd, 1);
     const banks = await importBankAccounts(tx, ctx, p, targets, start);
@@ -739,23 +848,63 @@ export async function confirmExpertmImport(ctx: Ctx, input: z.input<typeof confi
         contactsMatched: people.matched,
         salesInvoicesImported: docs.sales,
         purchaseDocumentsImported: docs.purchases,
+        salesInvoicesListed: listed.sales,
+        purchaseDocumentsListed: listed.purchases,
         bankAccountsCreated: banks.created,
         bookkeepingStartDate,
         warnings: [...(await warningsFor(tx, ctx, dossier, p, data.firstYear, data.lastYear)), ...banks.skipped],
       },
       entityId: ledgerImportId,
-      summary: { from: p.periodStart, to: p.periodEnd, years: p.yearCount, entries: p.entries.length, openItems: docs.sales + docs.purchases },
+      summary: { from: p.periodStart, to: p.periodEnd, years: p.yearCount, entries: p.entries.length, openItems: docs.sales + docs.purchases, listed: listed.sales + listed.purchases },
     };
+  });
+}
+
+/** The plan of the years that were imported, from the file that was kept with the import. */
+function planOfImport(dossier: ExpertmDossier, imp: { periodStart: string; periodEnd: string }): ExpertmPlan {
+  const years = dossier.years.filter((y) => y.from >= imp.periodStart && y.to <= imp.periodEnd);
+  return plan(dossier, years[0]!.id, years.at(-1)!.id);
+}
+
+const importOf = async (tx: Tx, ctx: Ctx) =>
+  (await tx.select().from(ledgerImports).where(and(eq(ledgerImports.administrationId, ctx.administrationId), eq(ledgerImports.format, 'expertm_1'))))[0];
+
+/** What an earlier import did not list yet. It is all or nothing, so one listed document means that it was done. */
+async function notListedYet(tx: Tx, ctx: Ctx, ledgerImportId: string, p: ExpertmPlan): Promise<ListedItem[]> {
+  const r = await tx.execute(sql`
+    select 1 from sales_invoices where administration_id = ${ctx.administrationId} and ledger_import_id = ${ledgerImportId} and import_treatment is not null
+    union all select 1 from purchase_documents where administration_id = ${ctx.administrationId} and ledger_import_id = ${ledgerImportId} and import_treatment is not null limit 1`);
+  return r.rows.length > 0 ? [] : toList(tx, ctx, p);
+}
+
+/** Adds the paid invoices to an import that was done before they came along (BE62). Nothing is booked, and a second time adds nothing. */
+export async function listPaidExpertmInvoices(ctx: Ctx, input: { idempotencyKey?: string } = {}): Promise<{ sales: number; purchases: number }> {
+  const { idempotencyKey: key } = parseInput(z.object({ idempotencyKey: z.string().min(1).max(200).optional() }).strict(), input);
+  return mutate(ctx, { action: 'expertm.list_paid', entityType: 'ledger_import', input: {}, idempotencyKey: key }, async (tx) => {
+    await requireCountry(tx, ctx, 'BE', WHAT);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`expertm-list:${ctx.administrationId}`}, 0))`);
+    const imp = await importOf(tx, ctx);
+    if (!imp) throw notFound('Import uit Expert/M');
+    const { dossier } = await loadDossier(tx, ctx, imp.documentId);
+    const p = planOfImport(dossier, imp);
+    const items = await notListedYet(tx, ctx, imp.id, p);
+    const used = new Set(items.map((i) => i.relation));
+    const people = await importContacts(tx, ctx, p.relations.filter((r) => used.has(r.id)));
+    const result = await listItems(tx, ctx, p, items, imp.id, people.ids);
+    return { result, entityId: imp.id, summary: result };
   });
 }
 
 /** The years that were imported and the VAT returns Expert/M filed for them, from the stored file. Null without an import. */
 export async function getExpertmHistory(ctx: Ctx): Promise<ExpertmHistory | null> {
   return read(ctx, async (tx) => {
-    const [imp] = await tx.select().from(ledgerImports).where(and(eq(ledgerImports.administrationId, ctx.administrationId), eq(ledgerImports.format, 'expertm_1')));
+    const imp = await importOf(tx, ctx);
     if (!imp) return null;
     const { dossier } = await loadDossier(tx, ctx, imp.documentId);
+    const missing = await notListedYet(tx, ctx, imp.id, planOfImport(dossier, imp));
+    const sales = missing.filter((i) => i.side === 'debtors').length;
     return {
+      notListed: { sales, purchases: missing.length - sales },
       years: dossier.years.filter((y) => y.from >= imp.periodStart && y.to <= imp.periodEnd).map(({ label, from, to }) => ({ label, from, to })),
       vatReturns: vatHistory(dossier, imp.periodEnd).map(({ label, date, final, dueCents, refundCents }) => ({ label, date, final, dueCents, refundCents })),
     };

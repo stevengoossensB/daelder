@@ -5,6 +5,9 @@ import { getBookkeepingCountry } from '@/services/country';
 import { listPeople } from '@/services/advances';
 import { getVatPeriod } from '@/services/vat-period';
 
+/** Old invoices that are only listed would fill the choice with settled documents (BE55, BE62). */
+const selectable = (d: { importTreatment: string | null; openCents: number | null }) => d.openCents !== 0 || (d.importTreatment !== 'reference' && d.importTreatment !== 'unsettled');
+
 export interface FormOptions {
   country: BookkeepingCountry;
   /** False without VAT returns: no VAT code per line. */
@@ -34,7 +37,7 @@ export async function loadFormOptions(): Promise<FormOptions> {
     people: people?.map((p) => ({ id: p.id, label: p.name })) ?? null,
     accounts: accounts.map((a) => ({ id: a.id, label: `${a.code} - ${a.name}`, role: a.systemRole })),
     vatCodes: codes.map((c) => ({ id: c.id, label: `${c.code} - ${c.name}` })),
-    salesInvoices: sales.map((s) => ({ id: s.id, label: `${s.number ?? 'Factuur'} - ${s.contactName}` })),
-    purchaseDocuments: purchases.map((p) => ({ id: p.id, label: `${p.invoiceNumber ?? 'Bon'} - ${p.contactName ?? 'onbekend'}` })),
+    salesInvoices: sales.filter(selectable).map((s) => ({ id: s.id, label: `${s.number ?? 'Factuur'} - ${s.contactName}` })),
+    purchaseDocuments: purchases.filter(selectable).map((p) => ({ id: p.id, label: `${p.invoiceNumber ?? 'Bon'} - ${p.contactName ?? 'onbekend'}` })),
   };
 }

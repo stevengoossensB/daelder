@@ -1366,6 +1366,11 @@ maakt daar een reeks boekjaren van en `src/services/belgium/expertm-import.ts` b
 van een Belgische administratie telt 69 en 79 niet meer mee. Niet gebouwd: vaste activa, analytische boekingen, documenten bij de
 boekingen, en een tweede import in dezelfde administratie.
 
+**Betaalde facturen uit Expert/M in de lijsten (28-12-2026, BE62).** De import zet ook de facturen en creditnota's die niet meer openstaan bij
+Inkoop en Verkoop, zonder journaalregels. Migratie `0020_expertm_paid_documents` voegt `purchase_documents.import_treatment` toe en laat deze
+rijen ook na de import toe. Voor een import van daarvoor staat op de importpagina de knop **Facturen toevoegen**
+(`listPaidExpertmInvoices`, actie `expertm.list_paid`), die het bewaarde bestand gebruikt. Net als de import niet via MCP.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar

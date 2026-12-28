@@ -174,6 +174,7 @@ export function ExpertmFlow({ imported, converterRuns, accounts }: { imported: b
               <li>{result.accountsCreated} nieuwe grootboekrekeningen en {result.bankAccountsCreated} bankrekeningen</li>
               <li>{result.contactsCreated} nieuwe contacten, {result.contactsMatched} bestaande contacten herkend</li>
               <li>{result.salesInvoicesImported} openstaande verkoopfacturen en {result.purchaseDocumentsImported} openstaande inkoopfacturen</li>
+              <li>{result.salesInvoicesListed} andere verkoopfacturen en {result.purchaseDocumentsListed} andere inkoopfacturen, alleen in de lijsten</li>
               <li>In Daelder boek je vanaf {formatDateNl(result.bookkeepingStartDate)}</li>
             </ul>
             <p className="mt-2">Sluit de geïmporteerde jaren nog af bij Afsluiten, het oudste jaar eerst. Zo kan ook het eerste jaar in Daelder later worden afgesloten.</p>
@@ -270,6 +271,7 @@ export function ExpertmFlow({ imported, converterRuns, accounts }: { imported: b
                   </TableBody>
                 </Table>
                 {preview.counts.openItems > preview.openItems.length && <p className="text-sm text-muted-foreground">En nog {preview.counts.openItems - preview.openItems.length} facturen.</p>}
+                {preview.counts.listedItems > 0 && <p className="text-sm text-muted-foreground">Ook {preview.counts.listedItems} andere facturen en creditnota&apos;s komen in de lijsten van Inkoop en Verkoop. Ze staan niet meer open.</p>}
               </section>
 
               <section className="flex flex-col gap-3 border-t border-rule pt-5" aria-labelledby="expertm-accounts">
