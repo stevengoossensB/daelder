@@ -23,7 +23,8 @@ fixes.
   [docs/deploy.md](docs/deploy.md#wat-je-zelf-moet-doen).
 - The passwords in `docker-compose.yml` and `.env.example` are public and for development only.
   `daelder init` and `scripts/init-prod-env.sh` generate random ones for real use.
-- Backups and stored documents are not encrypted by Daelder. Protect the disk they are on.
+- The database and stored documents are not encrypted by Daelder. Protect the disk they are on. Backups are encrypted only when you set
+  `BACKUP_ENCRYPT_TO`. That keeps them from being read, not from being replaced: anybody with the public key can make a backup that opens.
 
 ## What was reviewed
 
@@ -66,7 +67,7 @@ Known and still open, all rated low:
 - Import files are read in the server itself, not in a separate process with a time limit.
 - Chromium, which makes the PDF files, runs without its own sandbox. It has no network and no secrets. A logo is used as uploaded.
 - A receipt can have any number of pages. Set a spending limit at your AI provider.
-- Backup files can be read by other users of the same computer, unless you close the folder.
+- Backup files can be read by other users of the same computer, unless you close the folder or encrypt them.
 - Unknown clients at the sign-out address of OAuth each write an error to the log.
 
 Not tested: a memory limit on the container, a real domain and certificate, HTTP/2 and HTTP/3, physical security keys, IPv6 on a Linux server and S3 storage.

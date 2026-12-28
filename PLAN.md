@@ -2053,6 +2053,30 @@ Bronnen: [AP over meerfactorauthenticatie](https://www.autoriteitpersoonsgegeven
 [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) (minstens 8 tekens met een tweede stap, geen verplichte tekens),
 [NIST over mail](https://pages.nist.gov/800-63-FAQ/).
 
+### Fase 19: versleutelde backups
+
+Gebouwd op 28-12-2026. Aanleiding: een backup was leesbaar voor wie erbij kon, elke backup bevatte alle documenten opnieuw, en sommige bleven
+staan hoe oud ze ook werden.
+
+- **Versleuteld (B190)**, als `BACKUP_ENCRYPT_TO` is ingesteld. De database gaat versleuteld naar de schijf, zonder leesbare tussenstap. Bestandsnamen
+  verraden geen administratie en geen document. Een foute sleutel stopt de backup.
+- **Een document staat een keer op de schijf (B191)**, ook zonder versleuteling.
+- **Beschadigd document:** de volgende backup herstelt en meldt het. `restore --skip-damaged` zet een oudere backup terug zonder dat document.
+- **Weg na een aantal dagen (B192)** met `BACKUP_MAX_DAYS`. Resten van een afgebroken backup gaan na een dag weg.
+- **Commando's:** `backup-key` maakt een sleutel, `restore --key` zet terug, `decrypt-backup` maakt een leesbare kopie voor een oudere versie.
+- **In de app** staat bij de laatste backup of die versleuteld is.
+- **Bestaande installaties** houden dezelfde backups, in hetzelfde formaat, zonder nieuwe instelling.
+- Niet via MCP en niet in de app, net als de rest van de backups: het zijn opdrachten op de server.
+- **Opgelost:** twee backups in dezelfde seconde (met de hand en door de service) kregen dezelfde naam, en dan mislukte er een.
+
+Tests: `tests/integration/backup-encryption.test.ts`, en `tests/docker/backup.spec.ts` (update vanaf 0.5.0 met versleuteling, terugzetten met de
+sleutel, en terug naar 0.5.0).
+
+Een subagent die de code niet had geschreven, heeft haar nagekeken: niets ernstigs, drie middel en vijf laag, allemaal opgelost. De belangrijkste: twee
+sleutels die niet samen kunnen, lieten de backup eeuwig wachten.
+
+Nog niet gebouwd: een kopie naar een andere plek, en een melding als backups een tijd niet lukken.
+
 ## 10. Risico's
 
 | Risico | Gevolg | Waar opgelost |

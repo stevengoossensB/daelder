@@ -12,7 +12,7 @@ import { type SoftBrowser } from '../helpers/authenticator';
 const exec = promisify(execFile);
 export const ROOT = path.resolve(import.meta.dirname, '../..');
 /** The tag of the image of this code, see playwright.docker.config.ts. */
-export const NEW = 'docker-test';
+export const NEW = process.env.DOCKER_TEST_TAG ?? 'docker-test';
 const NEW_IMAGE = `ghcr.io/jelmerijff/daelder:${NEW}`;
 
 export async function freePort(): Promise<number> {

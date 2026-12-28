@@ -16,6 +16,7 @@ await updateDatabase({
   ownerUrl: required('DATABASE_OWNER_URL'),
   backupUrl: process.env.DATABASE_BACKUP_URL,
   backupDir: process.env.BACKUP_DIR,
+  encryptTo: process.env.BACKUP_ENCRYPT_TO,
   storageDir: path.resolve(process.env.STORAGE_DIR ?? './storage'),
   storage: getStorage,
 });

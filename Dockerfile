@@ -23,6 +23,11 @@ RUN set -eu; pw=$(readlink -f node_modules/playwright); core=$(readlink -f "$(di
       target=".next/standalone/${dir#/app/}"; rm -rf "$target"; mkdir -p "$(dirname "$target")"; cp -R "$dir" "$target"; \
     done
 
+# The installed version of Playwright, for the Chromium that belongs to it. In a file of its own, so that Chromium is
+# only downloaded again when this version changes.
+FROM deps AS playwright-version
+RUN node -p "require('playwright/package.json').version" > /playwright-version
+
 FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -35,7 +40,9 @@ ENV NODE_ENV=production \
     EXPERTM_DIR=/data/expertm \
     BACKUP_DIR=/backups
 # Postgres 18 client from the PGDG repository (Debian ships an older one), then Chromium for the
-# pdf rendering, with its system libraries. Tesseract and Poppler read scanned invoices without AI (BE47). Playwright's version matches package.json.
+# pdf rendering, with its system libraries. Another version of Playwright looks for another Chromium.
+# Tesseract and Poppler read scanned invoices without AI (BE47).
+COPY --from=playwright-version /playwright-version /tmp/playwright-version
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg openssl \
  && install -d /usr/share/postgresql-common/pgdg \
@@ -44,7 +51,7 @@ RUN apt-get update \
  && apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client-18 \
  && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-nld tesseract-ocr-fra tesseract-ocr-deu \
- && npx -y playwright@1.65.0 install --with-deps --only-shell chromium \
+ && npx -y "playwright@$(cat /tmp/playwright-version)" install --with-deps --only-shell chromium \
  && apt-get purge -y gnupg && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* /root/.npm
 WORKDIR /app

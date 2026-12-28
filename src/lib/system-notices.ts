@@ -52,6 +52,7 @@ export interface LastBackup {
   at: Date;
   /** Documents that are missing or damaged, so not in this backup; null when its manifest cannot be read. */
   missing: number | null;
+  encrypted: boolean;
 }
 
 /** The newest backup in the folder; null without a folder or without a backup. */
@@ -64,10 +65,11 @@ export async function lastBackup(backupDir: string | undefined = process.env.BAC
     })
     .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
   if (!newest) return null;
-  const missing = await readFile(path.join(backupDir!, newest.name, 'manifest.json'), 'utf8').then(
-    (s) => (JSON.parse(s) as { missing?: unknown[] }).missing?.length ?? 0,
-  ).catch(() => null);
-  return { ...newest, missing };
+  // An encrypted backup only says how many: see EncryptedManifest in src/db/backup.ts.
+  const manifest = await readFile(path.join(backupDir!, newest.name, 'manifest.json'), 'utf8')
+    .then((s) => JSON.parse(s) as { missing?: unknown[]; missingCount?: number; encryption?: string })
+    .catch(() => null);
+  return { ...newest, missing: manifest && (manifest.missingCount ?? manifest.missing?.length ?? 0), encrypted: manifest?.encryption !== undefined };
 }
 
 const MOMENT = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
@@ -80,7 +82,7 @@ async function incompleteBackupNotice(backupDir: string | undefined): Promise<Sy
   return {
     code: 'backup_incomplete',
     title: 'In de laatste backup ontbreken documenten',
-    message: `In de backup van ${MOMENT.format(last.at)} ${one ? 'ontbreekt 1 document' : `ontbreken ${last.missing} documenten`}: het bestand is weg of beschadigd. Welke dat ${one ? 'is' : 'zijn'}, staat onder "missing" in ${last.name}/manifest.json in de backupmap. Zet ${one ? 'het' : 'ze'} terug in de opslag, bijvoorbeeld uit een oudere backup; hoe dat moet staat in docs/deploy.md.`,
+    message: `In de backup van ${MOMENT.format(last.at)} ${one ? 'ontbreekt 1 document' : `ontbreken ${last.missing} documenten`}: het bestand is weg of beschadigd. Welke dat ${one ? 'is' : 'zijn'}, staat ${last.encrypted ? 'in de log van de backup: docker compose logs backup' : `onder "missing" in ${last.name}/manifest.json in de backupmap`}. Zet ${one ? 'het' : 'ze'} terug in de opslag, bijvoorbeeld uit een oudere backup; hoe dat moet staat in docs/deploy.md.`,
   };
 }
 

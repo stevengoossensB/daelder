@@ -55,6 +55,13 @@ for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.5.0']) {
       expect(page.html).toContain('data-testid="dashboard"');
       expect(page.html).not.toContain('data-testid="system-notice"');
 
+      // No invoice in the fixture has a PDF yet, so the Chromium in the new image has to make this one.
+      const invoice = (await i.sql(`select id from sales_invoices where status = 'final' order by number limit 1`)).trim();
+      const pdf = await i.page(browser, `/verkoop/${invoice}/pdf`);
+      expect(pdf.status).toBe(200);
+      expect(pdf.headers.get('content-type')).toBe('application/pdf');
+      expect(pdf.html).toMatch(/^%PDF-/);
+
       const check = async (refreshToken: string) => {
         const tokens = await refreshMcp(browser, fixture.mcp.clientId, refreshToken);
         const client = await mcpClient(target, tokens.access_token);

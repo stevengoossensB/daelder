@@ -237,4 +237,5 @@ gebruiker de meeste tijd doorbrengt.
   administratie uit het token, nooit uit de invoer. De beheerkoppeling krijgt de administratie wel als invoer;
   een test bewijst dat een opdracht voor A niets van B wijzigt en dat geen antwoord boekhoudgegevens bevat.
 - Backups: script voor database-dump plus documenten naar object storage, en een
-  restore-script dat getest is.
+  restore-script dat getest is. Naar keuze versleuteld met een publieke sleutel, en met een
+  maximale leeftijd (PLAN.md fase 19).
