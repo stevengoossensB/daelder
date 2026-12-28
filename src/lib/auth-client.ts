@@ -1,5 +1,6 @@
 import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 import { passkeyClient } from '@better-auth/passkey/client';
+import { twoFactorClient } from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/react';
 
 /**
@@ -8,7 +9,7 @@ import { createAuthClient } from 'better-auth/react';
  * the running OAuth flow. Responses of the form { redirect: true, url } are followed by the client.
  */
 export const authClient = createAuthClient({
-  plugins: [passkeyClient(), oauthProviderClient()],
+  plugins: [passkeyClient(), twoFactorClient(), oauthProviderClient()],
 });
 
 /** True when the current page was reached from an OAuth authorization request (signed query). */

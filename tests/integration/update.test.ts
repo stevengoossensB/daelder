@@ -191,7 +191,7 @@ describe('the notice about an update without a backup', () => {
     expect(notice!.message).toMatch(/2 juni 2026.*00:30.*ontbreken 2 documenten.*daelder-2026-06-01T22-30-00Z/);
     expect(notice!.message).not.toContain('geheim');
     await make('daelder-2026-06-02T22-30-00Z', 'half');
-    expect([await lastBackup(BACKUP_DIR), await shown()]).toEqual([{ name: 'daelder-2026-06-02T22-30-00Z', at: new Date('2026-06-02T22:30:00Z'), missing: null }, []]);
+    expect([await lastBackup(BACKUP_DIR), await shown()]).toEqual([{ name: 'daelder-2026-06-02T22-30-00Z', at: new Date('2026-06-02T22:30:00Z'), missing: null, encrypted: false }, []]);
     await make('daelder-2026-06-03T22-30-00Z', '{}');
     expect(await lastBackup(BACKUP_DIR)).toMatchObject({ missing: 0 });
   });

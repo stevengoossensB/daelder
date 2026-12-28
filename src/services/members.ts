@@ -3,8 +3,11 @@ import { z } from 'zod';
 import { env } from '@/env';
 import { authPool } from '@/db/pools';
 import { users } from '@/db/schema/auth';
-import { invitations, memberships } from '@/db/schema/public';
-import { hashInvitationToken, newInvitationToken } from '@/lib/invitations';
+import { administrations, invitations, memberships } from '@/db/schema/public';
+import { type Tx } from '@/db/types';
+import { invitationMail } from '@/lib/account-mails';
+import { hashInvitationToken, newInvitationToken, tellInviter } from '@/lib/invitations';
+import { mailEnabled, sendMail } from '@/lib/mail';
 import { signedInRecently } from '@/lib/recent-sign-in';
 import { type Ctx, RECENT_SIGN_IN_NEEDED, ServiceError, notFound } from './context';
 import { INVITABLE_ROLES, type MembershipRole, ROLES, can, refusal } from './permissions';
@@ -83,24 +86,63 @@ export const inviteMemberInput = z
 
 export interface NewInvitation {
   id: string;
-  /** Only now: the database keeps a hash of it. */
-  url: string;
+  /** Only now: the database keeps a hash of it. Null when the app mailed it: then nobody else gets to see it. */
+  url: string | null;
   expiresAt: string;
 }
 
-/** Makes a link for one person. The app sends no e-mail: the owner passes it on. A new link replaces the open one. */
+const DATE = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Amsterdam' });
+
+/** Whether the app mails an invitation itself, or the owner passes on the link. */
+export const invitationsByMail = mailEnabled;
+
+/**
+ * Makes the link for one person, replacing an open one for the same address. With mail the app sends it, and it is in no
+ * answer: only somebody who can read the mail of that address has it. A mail that cannot be sent leaves nothing behind.
+ */
+async function makeInvitation(tx: Tx, ctx: Ctx, session: OwnerSession, data: { name: string; email: string; role: MembershipRole }): Promise<NewInvitation> {
+  const token = newInvitationToken();
+  const byMail = mailEnabled();
+  const r = await tx.execute<{ id: string; expires_at: string }>(
+    sql`select id, to_char(expires_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as expires_at from app.create_invitation(${session.token}, ${data.name}, ${data.email}, ${data.role}, ${hashInvitationToken(token)}, ${byMail})`,
+  );
+  const row = r.rows[0]!;
+  if (!byMail) {
+    const url = new URL('/uitnodiging', env().APP_URL);
+    url.searchParams.set('token', token);
+    return { id: row.id, url: url.toString(), expiresAt: row.expires_at };
+  }
+  const [about] = await tx.select({ administrationName: administrations.name, invitedBy: users.name }).from(administrations).innerJoin(users, eq(users.id, ctx.userId)).where(eq(administrations.id, ctx.administrationId));
+  try {
+    await sendMail(invitationMail(data.email, { administrationName: about!.administrationName, invitedBy: about!.invitedBy, role: data.role, token, expiresOn: DATE.format(new Date(row.expires_at)) }));
+  } catch (e) {
+    console.error(`Invitation: ${(e as Error).message}`);
+    throw new ServiceError('conflict', 'De mail is niet verstuurd, dus er is geen uitnodiging gemaakt. Probeer het later opnieuw.');
+  }
+  return { id: row.id, url: null, expiresAt: row.expires_at };
+}
+
 export async function inviteMember(ctx: Ctx, session: OwnerSession, input: z.input<typeof inviteMemberInput>): Promise<NewInvitation> {
   const data = parseInput(inviteMemberInput, input);
   return mutate(ctx, { action: 'member.invite', entityType: 'invitation', input: data }, async (tx) => {
     requireRecentSignIn(session);
-    const token = newInvitationToken();
-    const r = await tx.execute<{ id: string; expires_at: string }>(
-      sql`select id, to_char(expires_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as expires_at from app.create_invitation(${session.token}, ${data.name}, ${data.email}, ${data.role}, ${hashInvitationToken(token)})`,
-    );
-    const row = r.rows[0]!;
-    const url = new URL('/uitnodiging', env().APP_URL);
-    url.searchParams.set('token', token);
-    return { result: { id: row.id, url: url.toString(), expiresAt: row.expires_at }, entityId: row.id, summary: { name: data.name, role: data.role } };
+    const result = await makeInvitation(tx, ctx, session, data);
+    return { result, entityId: result.id, summary: { name: data.name, role: data.role } };
+  });
+}
+
+/** The same invitation with a new link and seven new days; the link before it stops working. Also for one that expired. */
+export async function resendInvitation(ctx: Ctx, session: OwnerSession, input: { id: string }): Promise<NewInvitation> {
+  const { id } = parseInput(z.object({ id: z.uuid() }).strict(), input);
+  return mutate(ctx, { action: 'member.invite', entityType: 'invitation', input: { id } }, async (tx) => {
+    requireRecentSignIn(session);
+    const [open] = await tx
+      .select({ name: invitations.name, email: invitations.email, role: invitations.role })
+      .from(invitations)
+      .where(and(eq(invitations.administrationId, ctx.administrationId), eq(invitations.id, id), isNull(invitations.acceptedAt), isNull(invitations.revokedAt)));
+    if (!open || open.role === 'owner') throw notFound('Uitnodiging');
+    const result = await makeInvitation(tx, ctx, session, { ...open, role: open.role as MembershipRole });
+    return { result, entityId: result.id, summary: { name: open.name, role: open.role } };
   });
 }
 
@@ -146,10 +188,13 @@ export async function removeMember(ctx: Ctx, session: OwnerSession, input: { use
 /** Accepts an invitation as the user who signed in a moment ago, whose address it must be for. Ends their other sessions. Returns the administration. */
 export async function acceptInvitation(session: { token: string }, input: { token: string }): Promise<{ administrationId: string }> {
   const { token } = parseInput(z.object({ token: z.string().min(1).max(200) }).strict(), input);
+  let administrationId: string;
   try {
     const r = await authPool().query<{ id: string }>('select app.accept_invitation($1, $2) as id', [hashInvitationToken(token), session.token]);
-    return { administrationId: r.rows[0]!.id };
+    administrationId = r.rows[0]!.id;
   } catch (e) {
     throw mapDbError(e);
   }
+  await tellInviter(token);
+  return { administrationId };
 }

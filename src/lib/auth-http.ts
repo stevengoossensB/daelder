@@ -1,5 +1,6 @@
 import { getAuth } from '@/lib/auth';
 import { currentIp } from '@/lib/client-ip';
+import { mailEnabled } from '@/lib/mail';
 import { consumeForAddress, tooManyRequests } from '@/lib/rate-limit';
 import { tooLarge, withLimitedBody } from '@/lib/read-body';
 
@@ -31,6 +32,8 @@ const PATHS = new Set([
   '/.well-known/oauth-authorization-server',
   '/.well-known/openid-configuration',
 ]);
+/** Only with mail: without it there is no code and no way back, so no password (mail.ts). */
+const PASSWORD = new Set(['/sign-in/email', '/two-factor/send-otp', '/two-factor/verify-otp']);
 const REGISTRATION = new Set(['/passkey/generate-register-options', '/passkey/verify-registration']);
 const BASE = '/api/auth';
 
@@ -44,10 +47,14 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
   // Discovery documents live at the root of the site (RFC 8414, RFC 9728).
   if (!pathname.startsWith('/.well-known/')) {
     const path = pathname.startsWith(`${BASE}/`) ? pathname.slice(BASE.length) : '';
-    if (!PATHS.has(path)) return Response.json({ message: 'Not found' }, { status: 404 });
+    if (!PATHS.has(path) && !(PASSWORD.has(path) && mailEnabled())) return Response.json({ message: 'Not found' }, { status: 404 });
     // guardConnecting in auth.ts sets max_age in the query, and Better Auth would read a POST from its body.
     // Apps open this address in a browser, which is a GET.
     if (path === '/oauth2/authorize' && request.method !== 'GET') return Response.json({ message: 'Method not allowed' }, { status: 405, headers: { allow: 'GET' } });
+    if (PASSWORD.has(path)) {
+      const password = consumeForAddress('password');
+      if (password) return tooManyRequests(password);
+    }
     if (REGISTRATION.has(path)) {
       const registration = consumeForAddress('registration');
       if (registration) return tooManyRequests(registration);

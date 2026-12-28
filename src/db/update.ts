@@ -1,7 +1,8 @@
 import { writeUpdateNotice } from '../lib/system-notices';
 import { type Storage } from '../lib/storage';
 import { pendingMigrations, runMigrations } from './admin';
-import { createMigrationBackup } from './backup';
+import { createMigrationBackup, repairedMessage } from './backup';
+import { recipientsFrom } from './backup-encryption';
 
 /**
  * Updates the database when the app starts (PLAN.md fase 8, B93). Only when there is something to migrate in
@@ -13,6 +14,8 @@ export async function updateDatabase(opts: {
   backupUrl: string | undefined;
   backupDir: string | undefined;
   storageDir: string;
+  /** BACKUP_ENCRYPT_TO as it is in the settings. */
+  encryptTo?: string;
   storage: () => Storage;
   migrationsFolder?: string;
   log?: (line: string) => void;
@@ -25,9 +28,10 @@ export async function updateDatabase(opts: {
     log(`Updating the database from ${step.from} to ${step.to}. Making a backup first...`);
     try {
       if (!opts.backupUrl || !opts.backupDir) throw new Error('DATABASE_BACKUP_URL of BACKUP_DIR ontbreekt.');
-      const made = await createMigrationBackup({ backupUrl: opts.backupUrl, storage: opts.storage(), dir: opts.backupDir, step });
+      const made = await createMigrationBackup({ backupUrl: opts.backupUrl, storage: opts.storage(), dir: opts.backupDir, step, recipients: await recipientsFrom(opts.encryptTo) });
       backup = made.path;
       log(`Backup written: ${made.path} (${made.manifest.documents.length} documents)`);
+      if (made.repaired.length) log(repairedMessage(made.repaired));
       for (const m of made.manifest.missing ?? []) log(`WARNING: not in this backup: ${m.filename} (${m.key}): ${m.reason}`);
     } catch (e) {
       failed = e instanceof Error ? e.message : String(e);

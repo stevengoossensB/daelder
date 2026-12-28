@@ -1,12 +1,18 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { ChoosePassword } from '@/components/auth/choose-password';
+import { ConfirmSignIn, type Identity } from '@/components/auth/confirm-sign-in';
+import { OrDivider } from '@/components/auth/or-divider';
+import { PasswordSignIn } from '@/components/auth/password-sign-in';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
 import { openApp } from '@/lib/shown-administration';
 import { type MembershipRole, ROLE_DESCRIPTIONS, ROLE_NAMES } from '@/services/permissions';
+import { registerWithPasswordAction } from '../herstellen/actions';
 import { AUTH_TITLE, AuthColumn } from '../login/auth-column';
 import { acceptInvitationAction } from './actions';
 
@@ -19,11 +25,15 @@ interface Props {
   email: string;
   role: MembershipRole;
   signedInAs: string | null;
+  /** Whether the app sends mail; without it there are only passkeys. */
+  mail: boolean;
+  /** For confirming an old sign-in in mode accept. */
+  ways: Identity['ways'];
 }
 
 const endsSessions = (isStart: boolean) => `${isStart ? 'Als je verdergaat' : 'Bij het accepteren'} word je op al je andere apparaten uitgelogd.`;
 
-export function InvitationFlow({ token, mode, administrationName, invitedBy, email, role, signedInAs }: Props) {
+export function InvitationFlow({ token, mode, administrationName, invitedBy, email, role, signedInAs, mail, ways }: Props) {
   const router = useRouter();
   // The link of a new administration, for its first owner: nobody in the app made it.
   const isStart = role === 'owner';
@@ -31,7 +41,9 @@ export function InvitationFlow({ token, mode, administrationName, invitedBy, ema
   const [error, setError] = useState<string | null>(null);
   // The passkey is made and the link used up; only signing in is left.
   const [registered, setRegistered] = useState(false);
-  // Accepting needs a sign-in of a moment ago; an older session confirms with the passkey first.
+  // A password was stored or the code step of signing in began: the passkey is not offered next to it.
+  const [withPassword, setWithPassword] = useState(false);
+  // Accepting needs a sign-in of a moment ago; an older session confirms first.
   const [confirm, setConfirm] = useState(false);
 
   async function run(fn: () => Promise<string | null>, failure: string) {
@@ -86,14 +98,11 @@ export function InvitationFlow({ token, mode, administrationName, invitedBy, ema
 
   const accept = () => run(acceptNow, 'Accepteren is niet gelukt. Probeer het opnieuw.');
 
-  const confirmAndAccept = () =>
-    run(async () => {
-      const res = await authClient.signIn.passkey();
-      if (res.error) return 'Bevestigen is niet gelukt. Probeer het opnieuw.';
-      // With somebody else's passkey the page now says whom the invitation is for.
-      router.refresh();
-      return acceptNow();
-    }, 'Accepteren is niet gelukt. Probeer het opnieuw.');
+  async function acceptConfirmed() {
+    // With somebody else's passkey the page now says whom the invitation is for.
+    router.refresh();
+    await run(acceptNow, 'Accepteren is niet gelukt. Probeer het opnieuw.');
+  }
 
   const signOut = () =>
     run(async () => {
@@ -134,23 +143,62 @@ export function InvitationFlow({ token, mode, administrationName, invitedBy, ema
       )}
       {mode === 'register' && (
         <>
-          <p className="mb-5 wrap-anywhere">
-            {registered ? 'Je passkey is aangemaakt. Log ermee in om de administratie te openen.' : `Maak een passkey aan om in te loggen als ${email}, met je vingerafdruk, gezicht of beveiligingssleutel.${isStart ? '' : ' De passkey hoort bij dit adres (deze installatie van Daelder).'}`}
-          </p>
-          {registered ? action('Inloggen met passkey', () => run(signInAfterRegistering, 'Inloggen is niet gelukt. Probeer het opnieuw.')) : action('Passkey aanmaken', register)}
+          {!withPassword && (
+            <>
+              <p className="mb-5 wrap-anywhere">
+                {registered
+                  ? 'Je passkey is aangemaakt. Log ermee in om de administratie te openen.'
+                  : mail
+                    ? `Kies hoe je inlogt als ${email}. Met een passkey (vingerafdruk, gezicht of beveiligingssleutel) is het makkelijkst en het veiligst.`
+                    : `Maak een passkey aan om in te loggen als ${email}, met je vingerafdruk, gezicht of beveiligingssleutel.${isStart ? '' : ' De passkey hoort bij dit adres (deze installatie van Daelder).'}`}
+              </p>
+              {registered ? action('Inloggen met passkey', () => run(signInAfterRegistering, 'Inloggen is niet gelukt. Probeer het opnieuw.')) : action('Passkey aanmaken', register)}
+            </>
+          )}
+          {mail && !registered && (
+            <>
+              {!withPassword && <OrDivider>of met een wachtwoord</OrDivider>}
+              <ChoosePassword
+                email={email}
+                label="Wachtwoord"
+                submitLabel="Verder met wachtwoord"
+                save={(password) => registerWithPasswordAction({ token, password })}
+                onSaved={() => setWithPassword(true)}
+                onDone={() => openApp(router)}
+              />
+            </>
+          )}
         </>
       )}
       {mode === 'sign-in' && (
         <>
-          <p className="mb-5 wrap-anywhere">Er is al een account voor {email}. Log in met je passkey om {isStart ? 'de nieuwe administratie te openen' : 'de uitnodiging te accepteren'}. {endsSessions(isStart)}</p>
-          {action('Inloggen met passkey', signIn)}
-          <p className="mt-7 text-base leading-6 text-muted-foreground">Kun je niet inloggen? Vraag de beheerder van deze installatie om een nieuwe registratielink.</p>
+          <p className="mb-5 wrap-anywhere">
+            Er is al een account voor {email}. Log in {mail ? 'met je passkey of wachtwoord' : 'met je passkey'} om {isStart ? 'de nieuwe administratie te openen' : 'de uitnodiging te accepteren'}. {endsSessions(isStart)}
+          </p>
+          {!withPassword && action('Inloggen met passkey', signIn)}
+          {mail && (
+            <>
+              {!withPassword && <OrDivider>of</OrDivider>}
+              {/* Stays on this link, which then shows the button to accept. */}
+              <PasswordSignIn email={email} onCodeStep={setWithPassword} onDone={() => router.refresh()} />
+            </>
+          )}
+          <p className="mt-7 text-base leading-6 text-muted-foreground">
+            {mail ? (
+              <Link href="/herstellen" className="underline underline-offset-4">Lukt inloggen niet?</Link>
+            ) : (
+              'Kun je niet inloggen? Vraag de beheerder van deze installatie om een nieuwe registratielink.'
+            )}
+          </p>
         </>
       )}
       {mode === 'accept' && (
         <>
-          <p className="mb-5">{confirm ? 'Bevestig eerst met je passkey dat jij het bent. ' : ''}{endsSessions(isStart)}</p>
-          {confirm ? action('Bevestig met je passkey', confirmAndAccept) : action(isStart ? 'Administratie openen' : 'Uitnodiging accepteren', accept)}
+          <p className="mb-5">
+            {confirm ? (mail ? 'Bevestig eerst dat jij het bent. ' : 'Bevestig eerst met je passkey dat jij het bent. ') : ''}
+            {endsSessions(isStart)}
+          </p>
+          {confirm ? <ConfirmSignIn identity={{ ways, email }} onSignedIn={acceptConfirmed} disabled={pending} large /> : action(isStart ? 'Administratie openen' : 'Uitnodiging accepteren', accept)}
         </>
       )}
       {mode === 'other' && (

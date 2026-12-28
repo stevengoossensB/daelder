@@ -9,6 +9,22 @@ import { currentIp } from './client-ip';
 export const LIMITS = {
   /** Opening a registration link and registering a passkey with it, per address. */
   registration: { max: 100, windowMs: 10 * 60_000 },
+  /** Passwords and codes that are tried or asked for, per address. */
+  password: { max: 100, windowMs: 10 * 60_000 },
+  /**
+   * Passwords tried for one account, whether that exists or not: by one visitor, by everybody together, and on a device
+   * that the account remembers. Separate, so that a stranger who keeps guessing does not keep out the owner.
+   */
+  passwordAccountAddress: { max: 10, windowMs: 15 * 60_000 },
+  passwordAccount: { max: 100, windowMs: 15 * 60_000 },
+  passwordDevice: { max: 10, windowMs: 15 * 60_000 },
+  /** Codes mailed for one account: to one visitor, and in a day. With 5 tries per code this makes guessing hopeless. */
+  codeAccountAddress: { max: 5, windowMs: 15 * 60_000 },
+  codeAccountDay: { max: 20, windowMs: 24 * 60 * 60_000 },
+  /** Asking for a recovery link, per address, and links mailed for one account: by one visitor, and by everybody. */
+  recovery: { max: 30, windowMs: 10 * 60_000 },
+  recoveryAccountAddress: { max: 5, windowMs: 60 * 60_000 },
+  recoveryAccount: { max: 15, windowMs: 60 * 60_000 },
   /** Everything under /api/auth, per address, on top of the limits per route of Better Auth. */
   auth: { max: 600, windowMs: 60_000 },
   /** Looking up MCP clients nobody has connected yet: per signed-in user, per address, and for all strangers together. */
@@ -96,7 +112,14 @@ export function addressKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-export const consumeForAddress = (name: LimitName) => consume(name, addressKey(currentIp()));
+/** Per address of the visitor, and with `key` for that key only. */
+export const consumeForAddress = (name: LimitName, key?: string) => consume(name, `${key ? `${key}|` : ''}${addressKey(currentIp())}`);
+
+/** Starts counting again for a key, whatever visitors it was counted for. */
+export function clearLimit(name: LimitName, key: string): void {
+  const id = `${name}|${key}`;
+  for (const k of state().entries.keys()) if (k === id || k.startsWith(`${id}|`)) state().entries.delete(k);
+}
 
 export function tooManyRequests(retryAfter: number, body: unknown = { error: 'Te veel verzoeken. Probeer het later opnieuw.' }): Response {
   return Response.json(body, { status: 429, headers: { 'retry-after': String(retryAfter) } });

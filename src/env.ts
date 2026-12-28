@@ -13,6 +13,9 @@ const storageSchema = z.object({
 
 export const storageEnv = () => storageSchema.parse(process.env);
 
+/** `SMTP_URL=` in an .env file means that it is not there. */
+const optional = <T extends z.ZodType>(type: T) => z.preprocess((v) => (v === '' ? undefined : v), type.optional());
+
 const schema = z.object({
   ...storageSchema.shape,
   DATABASE_APP_URL: z.string().min(1),
@@ -24,7 +27,14 @@ const schema = z.object({
   /** Where somebody can go when their administration is read-only; without it the app shows no link. */
   READ_ONLY_HELP_URL: z.url({ protocol: /^https?$/ }).optional(),
   BETTER_AUTH_SECRET: z.string().min(32),
-});
+  /** Sending mail. Without these two there is none, and signing in works with a passkey only (src/lib/mail.ts). */
+  SMTP_URL: optional(z.url({ protocol: /^smtps?$/ })),
+  MAIL_FROM: optional(z.string().max(320).regex(/^[^\r\n]*@[^\r\n]+$/)),
+  /** Development and tests: mails go to this folder and are not sent. */
+  MAIL_DIR: optional(z.string()),
+}).refine((e) => !e.SMTP_URL === !e.MAIL_FROM, { message: 'Set both SMTP_URL and MAIL_FROM, or neither', path: ['MAIL_FROM'] })
+  // It would leave codes and links that open an account on the disk.
+  .refine((e) => !e.MAIL_DIR || process.env.NODE_ENV !== 'production', { message: 'MAIL_DIR is for development and tests; use SMTP_URL', path: ['MAIL_DIR'] });
 
 export type Env = z.infer<typeof schema>;
 

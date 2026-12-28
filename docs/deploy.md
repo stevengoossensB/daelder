@@ -35,7 +35,7 @@ bewaar het bestand, ook bij je backups, en maak het niet opnieuw. Open de link v
 passkey. De app staat op http://localhost:3100. Een andere poort: `init http://localhost:3200`, of
 `DAELDER_URL=http://localhost:3200` bij het script.
 
-- **Bijwerken:** `docker compose pull && docker compose up -d`. Met `DAELDER_VERSION=0.5.0` in `.env` blijf je op één versie.
+- **Bijwerken:** `docker compose pull && docker compose up -d`. Met `DAELDER_VERSION=0.6.0` in `.env` blijf je op één versie.
 - **Op Linux** moet de map `backups` schrijfbaar zijn voor gebruiker 1000. Maakte Docker de map aan, dan is hij van root en
   meldt `docker compose logs backup` dat; los het op met `sudo chown 1000 backups`.
 - **De rest van deze pagina** geldt ook voor deze manier: lees `docker compose` waar `pnpm prod` staat, `.env` in plaats van
@@ -54,8 +54,8 @@ De databaserollen, de database en het project `frugalbird-prod` hieronder houden
 ### Teruggaan naar de vorige versie
 
 Vanaf versie 0.3.0 maakt de app vlak voor een databasewijziging zelf een backup in `backups/`, en alleen dan. Lukt dat niet,
-dan gaat de update door en toont het dashboard een waarschuwing. De laatste backup van voor een wijziging blijft altijd staan,
-hoeveel nieuwere er ook zijn. Zo ga je terug; alles wat je na de update hebt ingevoerd, ben je dan kwijt.
+dan gaat de update door en toont het dashboard een waarschuwing. De laatste backup van voor een wijziging blijft staan,
+hoeveel nieuwere er ook zijn, tenzij je een [maximale leeftijd](#na-een-aantal-dagen-weg) hebt ingesteld. Zo ga je terug; alles wat je na de update hebt ingevoerd, ben je dan kwijt.
 
 Zoek de backup van voor de update. In het `manifest.json` staat `beforeMigration`:
 
@@ -63,7 +63,8 @@ Zoek de backup van voor de update. In het `manifest.json` staat `beforeMigration
 grep -l beforeMigration backups/*/manifest.json
 ```
 
-Kopieer die map naar een andere schijf. Zet daarna in `.env` de versie die je had, bijvoorbeeld `DAELDER_VERSION=0.2.0`
+Kopieer die map naar een andere schijf. Is hij [versleuteld](#backups-versleutelen), maak er dan eerst een leesbare kopie van: een oudere versie kan
+hem niet openen. Zet daarna in `.env` de versie die je had, bijvoorbeeld `DAELDER_VERSION=0.2.0`
 (`FRUGALBIRD_VERSION=0.1.0` bij een installatie als Frugalbird). Volg dan
 [Terugzetten na verlies van de database](#terugzetten-na-verlies-van-de-database) met die backup. Een oudere versie op een nieuwere
 database zetten zonder de backup terug te zetten kan niet.
@@ -140,14 +141,39 @@ hetzelfde e-mailadres en zonder `--administration`; je krijgt een nieuwe registr
 
 #### Wat de app doet
 
-- Inloggen kan alleen met een passkey. Een nieuwe gebruiker komt binnen met een uitnodiging van de eigenaar, of je maakt hem op
-  de server. Er is geen openbare aanmelding.
-- Een sessie duurt hooguit 7 dagen. Voor het toevoegen of verwijderen van een passkey vraagt de app je passkey opnieuw als je
-  langer dan 10 minuten geleden inlogde, en ook als je een app via MCP koppelt. Onder **Mijn toegang** zie je je passkeys, sessies en gekoppelde apps en trek je ze in.
-- Er zijn limieten per bezoeker of gebruiker op inloggen, registratielinks, `/mcp`, uploaden en het uitlezen van bonnen
+- Inloggen kan met een passkey, en als je [mail instelt](#mail-instellen) ook met e-mailadres en wachtwoord. Een nieuwe gebruiker
+  komt binnen met een uitnodiging van de eigenaar, of je maakt hem op de server. Er is geen openbare aanmelding.
+- Een sessie duurt hooguit 7 dagen. Voor het toevoegen of verwijderen van een passkey moet je opnieuw inloggen als je
+  langer dan 10 minuten geleden inlogde, en ook als je een app via MCP koppelt. Onder **Mijn toegang** zie je je passkeys, wachtwoord, sessies en gekoppelde apps en trek je ze in.
+- Er zijn limieten per bezoeker of gebruiker op inloggen, codes, herstellen, registratielinks, `/mcp`, uploaden en het uitlezen van bonnen
   (300 per uur en 1000 per dag per administratie). Ze staan in het geheugen en beginnen na een herstart opnieuw.
 - Elk antwoord heeft beveiligingsheaders. Met https hoort daar HSTS bij: browsers openen dit adres dan een jaar lang alleen via
   https. Subdomeinen vallen er niet onder.
+
+#### Mail instellen
+
+Dit hoeft niet. Zonder mail kent Daelder alleen passkeys, stuur je uitnodigingen zelf door, en maak je met `create-user` een nieuwe
+link voor wie zijn passkey kwijt is. Met mail kan iedereen:
+
+- ook een wachtwoord kiezen, met op een nieuw apparaat een code uit de mail;
+- zelf de toegang herstellen met **Lukt inloggen niet?** op de inlogpagina;
+- een uitnodiging per mail krijgen, hooguit drie per administratie per dag.
+
+Zet in `.env` de gegevens van je mailprovider, en voer `docker compose up -d` uit:
+
+```
+SMTP_URL=smtp://gebruiker:wachtwoord@smtp.example.nl:587
+MAIL_FROM=Daelder <daelder@example.nl>
+```
+
+Gebruik `smtps://` voor poort 465. Daelder verstuurt nooit zonder TLS. Staan er tekens als `@`, `/` of `:` in het wachtwoord, schrijf ze dan
+als `%40`, `%2F` en `%3A`. Vul beide in: met maar een van de twee start de app niet. Gebruik een afzender waarvoor je domein SPF en DKIM
+heeft, anders belandt een code in de spam.
+
+**Bedenk vooraf:** wie bij een mailbox kan, kan daarna bij de boekhouding. Dat geldt ook voor wie nu alleen een passkey heeft, want
+herstellen kan dan voor iedereen. In de mail staat nooit iets uit de boekhouding zelf, behalve de naam van een administratie.
+
+Haal je de instellingen weer weg, dan werken wachtwoorden niet meer. Maak eerst zelf een passkey.
 
 #### Wat je zelf moet doen
 
@@ -155,11 +181,11 @@ hetzelfde e-mailadres en zonder `--administration`; je krijgt een nieuwe registr
   besturingssysteem en Docker bij.
 - **Firewall.** Laat alleen 80, 443 en je eigen toegang tot de server open. Docker zet poorten open buiten `ufw` om; daarom
   luistert de app zelf alleen op `127.0.0.1`. Laat dat zo.
-- **Versleutelde schijf.** Daelder versleutelt de database, documenten en backups niet.
+- **Versleutelde schijf.** Daelder versleutelt de database en de documenten niet. Backups kun je wel laten [versleutelen](#backups-versleutelen).
 - **Andere gebruikers van de computer.** Hebben anderen er een account, sluit dan de map af: `chmod 700` op de map waar
   `.env` en `backups/` in staan.
 - **Een backup buiten de server.** Kopieer `backups/` en `.env` naar een andere plek, en zet er af en toe een terug om te
-  controleren of het werkt.
+  controleren of het werkt. Vertrouw je die plek niet helemaal, [versleutel ze](#backups-versleutelen) dan.
 - **Een limiet bij de AI-provider.** Laat je bonnen uitlezen met AI, stel dan bij de provider een maximumbedrag per maand in.
 - **Toegang tot de server.** Wie daar in kan, kan bij alle boekingen en kan een registratielink maken.
 
@@ -168,10 +194,11 @@ hetzelfde e-mailadres en zonder `--administration`; je krijgt een nieuwe registr
 De app moet voor die persoon bereikbaar zijn: zie [hierboven](#wat-de-app-doet) voor een openbaar adres, of gebruik een VPN.
 
 1. Ga als eigenaar naar **Instellingen**, **Mensen met toegang** en vul naam, e-mailadres en rol in.
-2. Stuur de link zelf door, liefst via een kanaal waarvan je weet dat het bij deze persoon hoort. De app verstuurt geen e-mail en
-   toont de link maar een keer. Hij werkt een keer en zeven dagen. Wie hem in handen krijgt kan hem gebruiken, dus is hij bij de
+2. Heb je [mail ingesteld](#mail-instellen), dan mailt de app de link en krijg jij hem niet te zien. Neem een persoonlijk adres: bij een
+   gedeelde mailbox, zoals info@, kan iedereen die meeleest naar binnen. Zonder mail toont de app de link een keer en stuur je hem
+   zelf door, liefst via een kanaal waarvan je weet dat het bij deze persoon hoort. Hij werkt een keer en zeven dagen. Wie hem in handen krijgt kan hem gebruiken, dus is hij bij de
    verkeerde beland, trek hem dan meteen in.
-3. Die persoon maakt een passkey, of logt in als er op deze installatie al een account met dat e-mailadres is.
+3. Die persoon maakt een passkey (of met mail een wachtwoord), of logt in als er op deze installatie al een account met dat e-mailadres is.
 
 | Rol | Mag |
 |---|---|
@@ -187,10 +214,11 @@ iemand al heeft gedownload, haal je met intrekken niet terug.
 Is iemand een apparaat kwijt, trek dan de toegang in en laat die persoon onder **Mijn toegang** de passkey van dat apparaat
 verwijderen. Accepteert die persoon later een nieuwe uitnodiging, dan stoppen alle andere sessies.
 
-Staan er administraties van meer eigenaren op een installatie, dan deelt iedereen dezelfde accounts. De app controleert niet of een
+Staan er administraties van meer eigenaren op een installatie, dan deelt iedereen dezelfde accounts. Zonder mail controleert de app niet of een
 e-mailadres echt van degene is die de link opent. Vraagt iemand om een nieuwe registratielink voor een account dat met een
 uitnodiging is gemaakt, dan laat `create-user` je kiezen: met `--remove-passkeys` werkt alleen de nieuwe link nog, met
 `--keep-passkeys` blijven de bestaande passkeys geldig. Weet je niet zeker van wie die zijn, kies dan verwijderen.
+Een wachtwoord telt daarbij mee als passkey.
 
 Een passkey hoort bij een adres. Een boekhouder met klanten die elk zelf een Daelder draaien, maakt dus bij elke klant een eigen
 passkey. Staan er meer administraties op dezelfde installatie, dan is een passkey genoeg en wissel je onderin het menu.
@@ -298,7 +326,10 @@ is van een tabel.
 | `DAELDER_DOMAIN`, `COMPOSE_PROFILES=https` | alleen bij het kant-en-klare image: Caddy met een certificaat voor dit domein |
 | `BACKUP_EVERY_HOURS` | interval van de backupservice (standaard 24) |
 | `BACKUP_KEEP` | aantal backups dat blijft staan (standaard 30) |
+| `BACKUP_MAX_DAYS` | geen backup wordt ouder dan dit aantal dagen; zie [hieronder](#na-een-aantal-dagen-weg) (optioneel) |
+| `BACKUP_ENCRYPT_TO` | publieke sleutel waarmee backups worden [versleuteld](#backups-versleutelen); meer dan een kan, met een komma ertussen (optioneel) |
 | `DATABASE_MANAGEMENT_URL`, `MANAGEMENT_KEY` | alleen voor de [beheerkoppeling](beheerkoppeling.md); de app zelf krijgt ze niet te zien |
+| `SMTP_URL`, `MAIL_FROM` | mail versturen, voor wachtwoorden, herstellen en uitnodigingen; zie [Mail instellen](#mail-instellen) (optioneel, samen) |
 | `READ_ONLY_HELP_URL` | adres waar iemand verder kan als de administratie [op alleen-lezen staat](#een-administratie-op-alleen-lezen-zetten) (optioneel) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | pdf's en foto's uitlezen met AI (optioneel). Zonder sleutel leest de app zelf e-facturen (UBL) en pdf's met tekst, en scans en foto's met OCR op deze computer. Een Belgische administratie leest altijd eerst zelf (BE47, BE49) |
 | `EXTRACTION_PROVIDER` | `anthropic`, `openai`, of `local`: niets naar een AI sturen, ook niet als er een sleutel staat (optioneel) |
@@ -323,7 +354,7 @@ app zichzelf bereikt voor de tokencontrole van MCP; `APP_URL` werkt binnen de co
 ## Backups
 
 De service `backup` maakt een backup bij de start en daarna elke `BACKUP_EVERY_HOURS` uur. Hij
-houdt de nieuwste `BACKUP_KEEP` backups, en altijd de laatste van voor een update van de database. Een backup is een map
+houdt de nieuwste `BACKUP_KEEP` backups, en daarnaast de laatste van voor een update van de database. Een backup is een map
 `daelder-<datum>T<tijd>Z` (vóór versie 0.2.0 `frugalbird-<datum>T<tijd>Z`) met:
 
 - `database.dump`: `pg_dump --format=custom` onder de backup-rol;
@@ -332,7 +363,17 @@ houdt de nieuwste `BACKUP_KEEP` backups, en altijd de laatste van voor een updat
 
 Een document dat niet te lezen is of niet bij zijn sha256 past, houdt de backup niet tegen: de rest wordt
 bewaard, het dashboard toont een melding en het logboek noemt het document (`pnpm prod logs backup`). Zet het bestand terug in de opslag,
-bijvoorbeeld uit een oudere backup. De nieuwste backup waarin alle documenten zitten, blijft altijd staan.
+bijvoorbeeld uit een oudere backup. De nieuwste backup waarin alle documenten zitten, blijft ook staan. Met
+[`BACKUP_MAX_DAYS`](#na-een-aantal-dagen-weg) gelden deze twee uitzonderingen niet: zet een document dan terug voor de laatste backup met dat document is
+verlopen.
+
+Elke map is op zichzelf compleet. Een document dat niet is veranderd, staat toch maar een keer op de schijf: de mappen wijzen met een
+harde link naar hetzelfde bestand, en dat verdwijnt pas met de laatste map waar het in zit. Kopieer je de backups met `rsync`, gebruik dan `-H`,
+anders wordt elk document per map gekopieerd. Kent een schijf geen harde links, dan wordt het bestand gewoon opnieuw geschreven.
+
+Raakt zo'n bestand op de schijf beschadigd, dan geldt dat voor alle mappen die ernaar wijzen. De eerstvolgende backup merkt het, schrijft een goed
+exemplaar en meldt het in het logboek. Een oudere backup met zo'n document zet je terug met `restore --skip-damaged`: alles komt dan terug, behalve
+de beschadigde documenten, en die worden genoemd. Een kopie op een andere schijf voorkomt dit.
 
 Dump en documentenlijst komen uit één snapshot. Een backup die halverwege stopt, krijgt nooit
 zijn definitieve naam. Zet `DAELDER_BACKUP_DIR` op een map die je systeembackup of een
@@ -344,11 +385,75 @@ Een backup met de hand:
 pnpm prod exec backup daelder backup
 ```
 
+### Backups versleutelen
+
+Een backup bevat je hele boekhouding. Versleuteld kan niemand hem lezen zonder de geheime sleutel, ook niet wie de server of een kopie in
+handen krijgt. De server heeft alleen de publieke sleutel: daarmee kan hij backups maken, maar ze niet openen.
+
+**Versie 0.5.0 en ouder kennen dit niet.** Die negeren de instelling en maken gewoon leesbare backups. Werk dus eerst bij. Ga je later terug naar zo'n
+oude versie, dan zijn de backups vanaf dat moment weer leesbaar.
+
+1. Maak de sleutel op je eigen computer, niet op de server. Dat kan met Docker:
+
+   ```bash
+   (umask 077; docker run --rm ghcr.io/jelmerijff/daelder backup-key > daelder-backup-key.txt)
+   ```
+
+2. **Bewaar `daelder-backup-key.txt` op twee plekken buiten de server**, bijvoorbeeld in je wachtwoordmanager en op papier. Ben je hem kwijt, dan
+   kan niemand de backups nog openen. Er is geen andere weg.
+3. Zet de regel `BACKUP_ENCRYPT_TO=age1...` die je te zien krijgt in `.env` op de server en voer `docker compose up -d` uit.
+4. Zet meteen een keer een backup terug, [zonder de echte database te raken](#een-backup-controleren-zonder-de-echte-database-te-raken).
+
+Klopt de sleutel in `.env` niet, dan maakt de app geen backup en meldt het logboek dat. Hij maakt er dan geen leesbare voor in de plaats.
+Backups van voor je dit aanzette, blijven leesbaar tot ze zijn opgeruimd; verwijder ze zelf als dat eerder moet.
+
+Wie de map ziet, kan zonder sleutel nog wel zien: wanneer de backup is gemaakt en voor welke publieke sleutel, of het er een van voor een update is en
+van welke, hoe groot de database en elk document zijn, hoeveel documenten er ontbreken, en door backups te vergelijken wanneer er documenten bij kwamen
+of weggingen. Geen namen en geen inhoud. Welke documenten ontbreken of beschadigd waren, staat met naam in `docker compose logs backup`.
+
+Bij `restore` geef je de sleutel mee. Met `--key -` leest het commando hem van de invoer, zodat hij nooit op de server komt te staan:
+
+```bash
+ssh jouw-server 'cd daelder && docker compose run --rm -T app restore --from /backups/<naam> --key -' < daelder-backup-key.txt
+```
+
+Een leesbare kopie, bijvoorbeeld voor een oudere versie van Daelder, maak je in een eigen map. Zet hem niet in `backups/`: die map gaat misschien mee naar
+een cloudschijf.
+
+```bash
+mkdir -m 700 leesbaar
+```
+
+```bash
+docker compose run --rm -T -v "$PWD/leesbaar:/leesbaar" app decrypt-backup --from /backups/<naam> --to /leesbaar/backup --key - < daelder-backup-key.txt
+```
+
+Meldt hij op Linux `EACCES: permission denied`, voer dan `sudo chown 1000 leesbaar` uit en probeer het opnieuw. Terugzetten gaat met dezelfde `-v` en `restore --from /leesbaar/backup`.
+De kopie wordt niet vanzelf opgeruimd: verwijder de map `leesbaar` als je klaar bent (op Linux met `sudo`), ook als het maken halverwege is
+gestopt.
+
+De bestanden zijn gewone [age](https://age-encryption.org)-bestanden. Ook zonder Daelder open je ze dus, met
+`age --decrypt -i daelder-backup-key.txt database.dump.age > database.dump`. In `contents.age` staat welk document welk bestand is.
+
+De versleuteling beschermt tegen meelezen, niet tegen wissen of vervangen. Wie op de server kan, kan de backups weggooien of er een andere
+neerzetten. Zorg dus voor een kopie op een plek waar de server niets kan wissen.
+
+### Na een aantal dagen weg
+
+Zonder instelling telt alleen het aantal (`BACKUP_KEEP`) en blijven er soms oudere staan. Moet een backup echt weg na een aantal dagen,
+bijvoorbeeld omdat je Daelder voor iemand anders draait, zet dan `BACKUP_MAX_DAYS=30` in `.env`. Ook de backup van voor een update en de laatste
+met alle documenten gaan dan weg. Wat voor de volgende ronde te oud zou worden, gaat een ronde eerder.
+
+De nieuwste backup blijft altijd staan, hoe oud ook. Lukt er lang geen nieuwe, dan wordt die dus ouder dan je hebt ingesteld. Kijk daarom af en toe onder
+**Instellingen** wanneer de laatste is gemaakt. Kopieën die je zelf ergens anders neerzet, ruimt Daelder niet op.
+
 ### Een backup controleren zonder de echte database te raken
 
 ```bash
 pnpm prod exec app daelder restore --from /backups/daelder-2026-11-18T22-51-04Z --database daelder_restore_check --storage-dir /tmp/restore-check
 ```
+
+Bij een versleutelde backup zet je `-T` achter `exec`, `--key -` achteraan en dan `< daelder-backup-key.txt`.
 
 ```bash
 pnpm prod exec db dropdb -U postgres daelder_restore_check
@@ -383,6 +488,8 @@ pnpm prod up -d db
 ```bash
 pnpm prod run --rm app restore --from /backups/<naam>
 ```
+
+Is de backup versleuteld, dan heb je [de sleutel](#backups-versleutelen) nodig.
 
 ```bash
 pnpm prod up -d
@@ -473,7 +580,7 @@ backup terugzet.
 
 - **Backups:** in backups van daarvoor staat de administratie nog, tot ze zijn opgeruimd. Bij de standaard van 30 backups, elke dag een,
   is dat na ongeveer een maand. De laatste backup van voor een databaseupdate en de nieuwste backup waarin alle documenten zitten
-  blijven langer staan, en kopieën die je zelf ergens anders hebt neergezet ook. Verwijder die met de hand als dat nodig is.
+  blijven langer staan. Met [`BACKUP_MAX_DAYS`](#na-een-aantal-dagen-weg) gaan ook die weg. Kopieën die je zelf ergens anders hebt neergezet blijven staan. Verwijder die met de hand als dat nodig is.
 - **Een oude backup terugzetten** brengt ook de administratie terug, met wie er toegang had. Verwijder haar dan meteen opnieuw, met
   hetzelfde id.
 - **Opslag in S3:** de sleutel heeft dan ook het recht nodig om de bucket te bekijken en bestanden te verwijderen (`s3:ListBucket` en
@@ -498,7 +605,7 @@ de connector is dan `https://boeken.example.nl/mcp`.
 
 [Dockerfile](../Dockerfile): Next.js `output: 'standalone'`, Chromium (headless shell) voor de
 pdf's, de Postgres 18-client voor `pg_dump` en `pg_restore`, en de gebundelde scripts in
-`/app/ops`. Commando's in de container: `daelder init | serve | migrate | create-user | backup | restore | reopen | read-only | delete-administration | management`.
+`/app/ops`. Commando's in de container: `daelder init | serve | migrate | create-user | backup | restore | backup-key | decrypt-backup | reopen | read-only | delete-administration | management`.
 `fixtures/`, `tests/` en `.env*` gaan niet mee in de build-context (`.dockerignore`).
 
 ### Een versie uitbrengen

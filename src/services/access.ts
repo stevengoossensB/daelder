@@ -1,12 +1,17 @@
 import { z } from 'zod';
 import { authPool } from '@/db/pools';
+import { notify } from '@/lib/account-mails';
+import { mailEnabled } from '@/lib/mail';
 import { signedInRecently } from '@/lib/recent-sign-in';
+import { clearSignInLimits } from '@/lib/sign-in-limits';
+import { deletePassword, endSessions, forgetDevicesAndLinks, inTransaction, lockUser, storePassword } from '@/lib/ways-in';
 import { listMyAdministrations } from './administration';
-import { ServiceError, notFound } from './context';
+import { RECENT_SIGN_IN_NEEDED, ServiceError, notFound } from './context';
+import { ADDRESS_TWICE, hashNewPassword, passwordInput } from './passwords';
 import { parseInput } from './run';
 
 /**
- * "Mijn toegang" (PLAN.md fase 8): a user's own passkeys, sessions and connected MCP clients. Personal, so
+ * "Mijn toegang" (PLAN.md fase 8): a user's own passkeys, password, sessions and connected MCP clients. Personal, so
  * not tied to an administration and not available through MCP: a connected client must not be able to
  * extend or hide its own access. Everything here is in schema auth and limited to the given user.
  */
@@ -46,10 +51,34 @@ export interface ConnectedClientView {
   lastUsedAt: string | null;
 }
 
+export interface MyAccess {
+  passkeys: PasskeyView[];
+  /** Null when the app sends no mail: then a password does not exist here. */
+  password: { set: boolean; since: string | null } | null;
+  sessions: SessionView[];
+  clients: ConnectedClientView[];
+  signedInRecently: boolean;
+}
+
+/** Which ways a signed-in user has to say again who they are. A password only counts when the app sends mail. */
+export interface WaysIn {
+  passkey: boolean;
+  password: boolean;
+}
+
+export async function getMyWaysIn(session: AccessSession): Promise<WaysIn> {
+  const r = await authPool().query<WaysIn>(
+    `select exists (select 1 from auth.passkeys where user_id = $1) as passkey,
+            exists (select 1 from auth.accounts where user_id = $1 and password is not null) as password`,
+    [session.userId],
+  );
+  return { passkey: r.rows[0]!.passkey, password: mailEnabled() && r.rows[0]!.password };
+}
+
 /** Better Auth stores UTC in columns without a time zone, so the queries say that. */
-export async function getMyAccess(session: AccessSession): Promise<{ passkeys: PasskeyView[]; sessions: SessionView[]; clients: ConnectedClientView[]; signedInRecently: boolean }> {
+export async function getMyAccess(session: AccessSession): Promise<MyAccess> {
   const db = authPool();
-  const [passkeys, sessions, clients, administrations] = await Promise.all([
+  const [passkeys, sessions, clients, administrations, password] = await Promise.all([
     db.query<{ id: string; name: string | null; created_at: Date | null; backed_up: boolean }>("select id, name, created_at at time zone 'UTC' as created_at, backed_up from auth.passkeys where user_id = $1 order by 3, id", [session.userId]),
     db.query<{ id: string; created_at: Date; expires_at: Date; ip_address: string | null; user_agent: string | null }>(
       "select id, created_at at time zone 'UTC' as created_at, expires_at at time zone 'UTC' as expires_at, ip_address, user_agent from auth.sessions where user_id = $1 and expires_at at time zone 'UTC' > now() order by 2 desc, id",
@@ -64,10 +93,12 @@ export async function getMyAccess(session: AccessSession): Promise<{ passkeys: P
       [session.userId],
     ),
     listMyAdministrations(session.userId),
+    db.query<{ since: Date }>("select updated_at at time zone 'UTC' as since from auth.accounts where user_id = $1 and password is not null", [session.userId]),
   ]);
   const names = new Map(administrations.map((a) => [a.id, a.name]));
   return {
     signedInRecently: signedInRecently(session),
+    password: mailEnabled() ? { set: password.rows.length > 0, since: password.rows[0]?.since.toISOString() ?? null } : null,
     passkeys: passkeys.rows.map((p) => ({ id: p.id, name: p.name || 'Passkey', createdAt: p.created_at?.toISOString() ?? null, synced: p.backed_up })),
     sessions: sessions.rows.map((s) => ({
       id: s.id,
@@ -91,26 +122,64 @@ export async function getMyAccess(session: AccessSession): Promise<{ passkeys: P
 
 const id = z.string().min(1).max(200);
 
-/** Removes a passkey, after a recent sign-in and never the last one: that would lock the user out. */
+function requireRecentSignIn(session: AccessSession): void {
+  if (!signedInRecently(session)) throw new ServiceError('forbidden', RECENT_SIGN_IN_NEEDED, [{ code: 'recent_sign_in', message: RECENT_SIGN_IN_NEEDED }]);
+}
+
+/**
+ * Removes a passkey, after a recent sign-in and never the last way in: that would lock the user out. A password only
+ * counts as one when the app sends mail, because it does not work without.
+ */
 export async function removePasskey(session: AccessSession, input: { id: string }): Promise<void> {
   const data = parseInput(z.object({ id }).strict(), input);
-  if (!signedInRecently(session)) throw new ServiceError('forbidden', 'Bevestig eerst met je passkey dat jij het bent.');
-  const client = await authPool().connect();
-  try {
-    await client.query('begin');
-    // Lock the user: two removals at once must not each see the other passkey as the one that stays.
-    await client.query('select 1 from auth.users where id = $1 for update', [session.userId]);
-    const all = await client.query<{ id: string }>('select id from auth.passkeys where user_id = $1', [session.userId]);
+  requireRecentSignIn(session);
+  await inTransaction(authPool(), async (db) => {
+    // Two removals at once must not each see the other way in as the one that stays.
+    await lockUser(db, session.userId);
+    const all = await db.query<{ id: string }>('select id from auth.passkeys where user_id = $1', [session.userId]);
     if (!all.rows.some((p) => p.id === data.id)) throw notFound('Passkey');
-    if (all.rows.length < 2) throw new ServiceError('validation', 'Dit is je enige passkey. Voeg eerst een andere toe, anders kun je niet meer inloggen.');
-    await client.query('delete from auth.passkeys where id = $1 and user_id = $2', [data.id, session.userId]);
-    await client.query('commit');
-  } catch (e) {
-    await client.query('rollback').catch(() => undefined);
-    throw e;
-  } finally {
-    client.release();
-  }
+    const password = mailEnabled() && (await db.query('select 1 from auth.accounts where user_id = $1 and password is not null', [session.userId])).rows.length > 0;
+    if (all.rows.length < 2 && !password) throw new ServiceError('validation', 'Dit is je enige passkey. Voeg eerst een andere toe, anders kun je niet meer inloggen.');
+    await db.query('delete from auth.passkeys where id = $1 and user_id = $2', [data.id, session.userId]);
+  });
+  await notify(session.userId, 'passkey_removed');
+}
+
+/**
+ * A first password next to the passkey, or another one. Asks for a recent sign-in, so that a session that was left open
+ * or stolen is not enough. Another password ends the other sessions, and every device asks for a code again.
+ */
+export async function setMyPassword(session: AccessSession, input: { password: string }): Promise<{ changed: boolean }> {
+  const { password } = parseInput(z.object({ password: passwordInput }).strict(), input);
+  if (!mailEnabled()) throw new ServiceError('validation', 'Een wachtwoord kan alleen als deze installatie e-mail verstuurt.');
+  requireRecentSignIn(session);
+  const person = (await authPool().query<{ name: string; email: string }>('select name, email from auth.users where id = $1', [session.userId])).rows[0];
+  if (!person) throw notFound('Account');
+  const hash = await hashNewPassword(password, person);
+  const changed = await inTransaction(authPool(), async (db) => {
+    await lockUser(db, session.userId);
+    // Ended while the password was hashed, for example by a recovery: then this one may not come after it.
+    if (!(await db.query('select 1 from auth.sessions where id = $1 and user_id = $2', [session.id, session.userId])).rows.length) throw new ServiceError('forbidden', 'Je bent uitgelogd. Log opnieuw in.');
+    const had = await deletePassword(db, session.userId);
+    if (!(await storePassword(db, session.userId, hash))) throw new ServiceError('conflict', ADDRESS_TWICE);
+    if (had) await endSessions(db, session.userId, session.id);
+    return had;
+  });
+  clearSignInLimits({ id: session.userId, email: person.email });
+  await notify(session.userId, changed ? 'password_changed' : 'password_added');
+  return { changed };
+}
+
+/** Goes on with passkeys only. */
+export async function removeMyPassword(session: AccessSession): Promise<void> {
+  requireRecentSignIn(session);
+  await inTransaction(authPool(), async (db) => {
+    await lockUser(db, session.userId);
+    if (!(await db.query('select 1 from auth.passkeys where user_id = $1 limit 1', [session.userId])).rows.length) throw new ServiceError('validation', 'Zonder wachtwoord kun je niet meer inloggen. Voeg eerst een passkey toe.');
+    if (!(await deletePassword(db, session.userId))) throw notFound('Wachtwoord');
+    await forgetDevicesAndLinks(db, session.userId);
+  });
+  await notify(session.userId, 'password_removed');
 }
 
 /** Signs out one other session of this user, at once: a session is looked up in the database on every request. */
@@ -122,8 +191,8 @@ export async function revokeSession(session: AccessSession, input: { id: string 
 }
 
 /**
- * After confirming with the passkey there is a new session. It takes over the administration of the one
- * before it, which ends. Returns false when the passkey belongs to somebody else: then nothing is taken over.
+ * After confirming who it is there is a new session. It takes over the administration of the one
+ * before it, which ends. Returns false when somebody else signed in: then nothing is taken over.
  */
 export async function replaceSession(session: AccessSession, input: { previousId: string }): Promise<boolean> {
   const data = parseInput(z.object({ previousId: id }).strict(), input);
@@ -136,8 +205,10 @@ export async function replaceSession(session: AccessSession, input: { previousId
   return r.rowCount === 1;
 }
 
+/** Signs out everywhere else. Remembered devices ask for a code again too, this one included. */
 export async function revokeOtherSessions(session: AccessSession): Promise<{ revoked: number }> {
   const r = await authPool().query('delete from auth.sessions where user_id = $1 and id <> $2', [session.userId, session.id]);
+  await forgetDevicesAndLinks(authPool(), session.userId);
   return { revoked: r.rowCount ?? 0 };
 }
 

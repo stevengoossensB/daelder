@@ -1,6 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type pg from 'pg';
 import { authPool } from '@/db/pools';
 import { type MembershipRole } from '@/services/permissions';
+import { acceptedMail } from './account-mails';
+import { mailEnabled, sendMailLater } from './mail';
 
 /**
  * The link of an invitation (PLAN.md fase 12). The database keeps a hash only. What a link gives is decided by
@@ -38,7 +41,19 @@ export async function resolveInvitation(token: string): Promise<InvitationView |
 export const newInvitedUserId = () => `usr_${randomUUID()}`;
 
 /** Makes the user and gives the access; returns the id of the user the passkey is for. */
-export async function registerInvitedUser(token: string, newUserId: string): Promise<string> {
-  const r = await authPool().query<{ id: string }>('select app.register_invited_user($1, $2) as id', [hashInvitationToken(token), newUserId]);
+export async function registerInvitedUser(token: string, newUserId: string, db: Pick<pg.Pool, 'query'> = authPool()): Promise<string> {
+  const r = await db.query<{ id: string }>('select app.register_invited_user($1, $2) as id', [hashInvitationToken(token), newUserId]);
   return r.rows[0]!.id;
+}
+
+/** Mails whoever invited somebody that the invitation was used. Never a reason for the accepting itself to fail. */
+export async function tellInviter(token: string): Promise<void> {
+  if (!mailEnabled()) return;
+  try {
+    const r = await authPool().query<{ owner_email: string; name: string; email: string; role: MembershipRole; administration_name: string }>('select * from app.accepted_invitation($1)', [hashInvitationToken(token)]);
+    const a = r.rows[0];
+    if (a) sendMailLater(acceptedMail(a.owner_email, { name: a.name, email: a.email, role: a.role, administrationName: a.administration_name }));
+  } catch (e) {
+    console.error(`Could not mail that an invitation was accepted: ${(e as Error).message}`);
+  }
 }

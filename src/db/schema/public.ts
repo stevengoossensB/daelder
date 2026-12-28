@@ -153,6 +153,8 @@ export const invitations = pgTable(
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
     acceptedByUserId: text('accepted_by_user_id'),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** The app sent the link itself, so whoever uses it can read the mail of this address. */
+    mailed: boolean('mailed').notNull().default(false),
   },
   (t) => [
     unique('invitations_administration_id_id_key').on(t.administrationId, t.id),

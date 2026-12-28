@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import type { Identity } from '@/components/auth/confirm-sign-in';
 import { useCan } from '@/components/access-provider';
 import { FormError, FormSuccess } from '@/components/form-bits';
 import { RemoveIcon } from '@/components/icons';
@@ -26,14 +27,15 @@ export interface MemberRow {
 /** The change that waits for a yes, one at a time. */
 type Asked = { kind: 'role'; userId: string; role: MembershipRole } | { kind: 'remove'; userId: string };
 
-export function MembersSection({ administration, members, sessionId }: { administration: { id: string; name: string }; members: MemberRow[]; sessionId: string }) {
+export function MembersSection({ administration, members, sessionId, identity: me }: { administration: { id: string; name: string }; members: MemberRow[]; sessionId: string; identity: Identity }) {
   const [asked, setAsked] = useState<Asked | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const identity = useConfirmIdentity(sessionId);
+  const identity = useConfirmIdentity(sessionId, me);
   // In a read-only administration access can still be taken away, but a role stays what it is.
   const mayChangeRole = useCan()('member.change_role');
+  const busy = pending || identity.asking;
   const onlyOwner = members.filter((m) => m.role === 'owner').length < 2;
 
   function ask(next: Asked | null) {
@@ -94,7 +96,7 @@ export function MembersSection({ administration, members, sessionId }: { adminis
                         aria-label={`Rol van ${m.name}`}
                         className="w-40"
                         value={change?.kind === 'role' ? change.role : m.role}
-                        disabled={locked || pending}
+                        disabled={locked || busy}
                         onChange={(e) => {
                           const role = e.target.value as MembershipRole;
                           ask(role === m.role ? null : { kind: 'role', userId: m.userId, role });
@@ -105,7 +107,7 @@ export function MembersSection({ administration, members, sessionId }: { adminis
                     ) : (
                       <span>{ROLE_NAMES[m.role]}</span>
                     )}
-                    <Button type="button" variant="remove" disabled={locked || pending} onClick={() => ask({ kind: 'remove', userId: m.userId })}>
+                    <Button type="button" variant="remove" disabled={locked || busy} onClick={() => ask({ kind: 'remove', userId: m.userId })}>
                       <RemoveIcon className="size-4.5" /> Toegang intrekken
                     </Button>
                   </div>
@@ -116,7 +118,7 @@ export function MembersSection({ administration, members, sessionId }: { adminis
                     testId="confirm-role"
                     question={`${m.isYou ? 'Jouw rol' : `De rol van ${m.name}`} voor ${administration.name} wijzigen van ${ROLE_NAMES[m.role]} naar ${ROLE_NAMES[change.role]}? ${ROLE_DESCRIPTIONS[change.role]}${m.isYou && change.role !== 'owner' ? ' Je kunt daarna zelf de toegang niet meer beheren.' : ''}`}
                     confirmLabel="Ja, rol wijzigen"
-                    pending={pending}
+                    pending={busy}
                     onConfirm={() => void run(change, m.name)}
                     onCancel={() => ask(null)}
                   />
@@ -126,7 +128,7 @@ export function MembersSection({ administration, members, sessionId }: { adminis
                     testId="confirm-remove-member"
                     question={`${m.isYou ? 'Je eigen toegang' : `De toegang van ${m.name}`} tot ${administration.name} intrekken? Dat werkt direct, ook voor wie nu is ingelogd en voor gekoppelde apps. Wat al is geboekt, blijft staan.`}
                     confirmLabel="Ja, toegang intrekken"
-                    pending={pending}
+                    pending={busy}
                     onConfirm={() => void run(change, m.name)}
                     onCancel={() => ask(null)}
                   />

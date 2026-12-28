@@ -96,15 +96,21 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     btw-overzicht, rapporten, open posten, grootboekrekeningen. Schrijven:
     factuurconcept, contact, bon uploaden, bankbestand importeren, transactie boeken,
     boekingsregel. Niet via MCP: factuur definitief maken, periode afsluiten
-    of heropenen, verwijderen, instellingen, mensen en rollen beheren, een administratie op alleen-lezen zetten,
-    en de beheerkoppeling. Elke mutatie komt in een audit log met bron (ui/mcp);
+    of heropenen, verwijderen, instellingen, mensen en rollen beheren, je eigen passkeys, wachtwoord en herstel, een
+    administratie op alleen-lezen zetten, en de beheerkoppeling. Elke mutatie komt in een audit log met bron (ui/mcp);
     write-tools accepteren een idempotency key.
 13. Toegang voor anderen: de eigenaar nodigt per administratie iemand uit met een link (7 dagen
-    geldig, een keer te gebruiken, in te trekken; de app verstuurt geen e-mail), wijzigt de rol en
+    geldig, een keer te gebruiken, in te trekken), wijzigt de rol en
     trekt de toegang in. Rollen: Eigenaar, Volledig (de hele boekhouding, niet de bedrijfsgegevens
     en niet de toegang van anderen), Klaarzetten (concepten en uploaden, niet boeken) en Alleen lezen
     (alles bekijken en exporteren). De rechten gelden in de UI en via MCP; de laatste eigenaar kan
     niet weg. Iedereen met toegang ziet wie wat deed. Wie bij meer administraties hoort, wisselt daartussen.
+    Is mail ingesteld, dan mailt de app de link, hooguit drie keer per administratie per dag, en ziet de
+    eigenaar hem niet. Zonder mail krijgt de eigenaar de link en stuurt die zelf door.
+    Inloggen gaat met een passkey. Is mail ingesteld, dan kan het ook met e-mailadres en wachtwoord, met op een
+    nieuw apparaat een code uit de mail. Wie er niet meer in kan, herstelt de toegang dan zelf met een link in de
+    mail. Zonder mail zijn er alleen passkeys en maakt de beheerder op de server een nieuwe link. Een account
+    ontstaat alleen met een link, nooit door openbare aanmelding, en houdt altijd minstens een manier om in te loggen.
 14. Alleen-lezen stand: wie de server beheert, kan een hele administratie op alleen-lezen zetten en weer
     vrijgeven. Iedereen met toegang kan dan nog alles bekijken, exporteren en downloaden, en een eigenaar kan
     de toegang van anderen intrekken. Eigen passkeys en sessies beheren blijft ook mogelijk. Al het andere wordt
@@ -231,4 +237,5 @@ gebruiker de meeste tijd doorbrengt.
   administratie uit het token, nooit uit de invoer. De beheerkoppeling krijgt de administratie wel als invoer;
   een test bewijst dat een opdracht voor A niets van B wijzigt en dat geen antwoord boekhoudgegevens bevat.
 - Backups: script voor database-dump plus documenten naar object storage, en een
-  restore-script dat getest is.
+  restore-script dat getest is. Naar keuze versleuteld met een publieke sleutel, en met een
+  maximale leeftijd (PLAN.md fase 19).

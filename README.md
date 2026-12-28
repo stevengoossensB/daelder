@@ -126,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/JelmerIJff/daelder/main/install.sh 
 ```
 
 This makes a folder `daelder`, asks for your e-mail address and name, generates the passwords and starts the app. The
-app never sends mail: the address only identifies your account. You can [read the script](install.sh) first; it also lists
+app sends no mail unless you set that up: the address only identifies your account. You can [read the script](install.sh) first; it also lists
 the settings, such as another port. Running it again overwrites nothing.
 
 Open the link that it prints and register a passkey. The app runs on http://localhost:3100 and asks for your company
@@ -163,9 +163,10 @@ Run these in the folder `daelder`:
 | To | Run |
 |---|---|
 | Update | `docker compose pull && docker compose up -d` |
-| Stay on one version | Set `DAELDER_VERSION=0.5.0` in `.env` |
+| Stay on one version | Set `DAELDER_VERSION=0.6.0` in `.env` |
 | Make a backup now | `docker compose exec backup daelder backup` |
 | Read photos and scans with AI | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
+| Sign in with a password too, recover access and invite people by mail | Set `SMTP_URL` and `MAIL_FROM` in `.env` ([how](docs/deploy.md#mail-instellen), Dutch) |
 | Connect Claude Code | `claude mcp add --transport http daelder http://localhost:3100/mcp` |
 
 A backup is written to `backups/` at every start and once a day. Copy that folder **and `.env`** to another disk. Never run
@@ -233,7 +234,7 @@ from, and the database itself refuses changes to final documents, closed periods
 - On your own computer (`http://localhost`) an owner can also connect OpenAI by signing in with ChatGPT Plus or Pro instead of a key.
   Documents then go to OpenAI through that ChatGPT account, under its terms and data settings.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
-- Backups are not encrypted.
+- Backups are not encrypted, unless you [set a key for them](docs/deploy.md#backups-versleutelen) (Dutch).
 
 ## License
 

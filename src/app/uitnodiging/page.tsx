@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import { AuthShell } from '@/components/auth-shell';
 import { resolveInvitation } from '@/lib/invitations';
+import { mailEnabled } from '@/lib/mail';
 import { consumeForAddress } from '@/lib/rate-limit';
-import { getSession } from '@/lib/session';
+import { getSession, requireAccessSession } from '@/lib/session';
+import { getMyWaysIn } from '@/services/access';
 import { AUTH_TITLE, AuthColumn } from '../login/auth-column';
 import { InvitationFlow } from './invitation-flow';
 
@@ -31,6 +33,7 @@ export default async function InvitationPage({ searchParams }: { searchParams: P
   if (!invitation) return <Message title="Uitnodiging ongeldig" text="Deze link is ongeldig, verlopen, ingetrokken of al gebruikt. Vraag een nieuwe link aan degene die je deze gaf." />;
   const session = await getSession();
   const mode = session ? (session.user.email.toLowerCase() === invitation.email ? 'accept' : 'other') : invitation.hasAccount ? 'sign-in' : 'register';
+  const ways = mode === 'accept' ? await getMyWaysIn(await requireAccessSession()) : { passkey: true, password: false };
   return (
     <AuthShell>
       <InvitationFlow
@@ -41,6 +44,8 @@ export default async function InvitationPage({ searchParams }: { searchParams: P
         email={invitation.email}
         role={invitation.role}
         signedInAs={session?.user.name ?? null}
+        mail={mailEnabled()}
+        ways={ways}
       />
     </AuthShell>
   );

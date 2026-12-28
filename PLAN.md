@@ -1968,6 +1968,115 @@ uitvallen. `EXTRACTION_PROVIDER=local pnpm eval:extractie` meet het op stukken m
 
 Nog niet gebouwd: tekst uit foto's en scans halen zonder AI.
 
+### Fase 18: wachtwoord, toegang herstellen en mail
+
+Gebouwd op 27-12-2026, na akkoord op het ontwerp hieronder. Aanleiding: inloggen kan nu alleen met een passkey, en wie die kwijt is heeft iemand op
+de server nodig. Dat past niet bij een online dienst.
+
+**Alles hieronder hangt aan mail.** Staan `SMTP_URL` en `MAIL_FROM` niet in `.env`, dan verandert er niets: alleen passkeys, en herstellen met
+`daelder create-user`. Wie zelf host krijgt dus niet ongevraagd een zwakkere inlog.
+
+**Inloggen**
+- **Passkey** blijft de eerste en aanbevolen keuze. Eén stap, geen code.
+- **E-mailadres en wachtwoord** kan ook. Op een nieuw apparaat vraagt de app daarna een code van 6 cijfers uit de mail. Dat apparaat wordt 30 dagen
+  onthouden, tenzij je het vinkje weghaalt. Met alleen een gestolen wachtwoord komt niemand binnen.
+- Wie begint, met een startlink, registratielink of uitnodiging, kiest een van de twee. Later kun je bij Mijn toegang de andere erbij zetten.
+- Een account houdt altijd minstens een manier om in te loggen.
+- **Geen openbare aanmelding.** Een account ontstaat nog steeds alleen met een link.
+
+**Wachtwoord**
+- Minstens 12 tekens, hooguit 128. Geen verplichte cijfers of leestekens, en niet elke zoveel tijd een nieuw.
+- Veelgebruikte wachtwoorden en je eigen naam of e-mailadres worden geweigerd, met een lijst in de app zelf. Er gaat niets naar een andere dienst.
+- Bewaard als scrypt-hash door Better Auth, in `auth.accounts`.
+
+**Toegang herstellen: "Lukt inloggen niet?"**
+1. Je vult je e-mailadres in. Het antwoord is altijd hetzelfde, ook als er geen account is.
+2. Je krijgt een link die 30 minuten en een keer werkt. Een nieuwe link maakt de oude ongeldig.
+3. Je maakt een nieuw wachtwoord of een nieuwe passkey.
+4. Daarna zijn alle andere sessies en onthouden apparaten uitgelogd. De app vraagt of je een apparaat kwijt bent. Zo ja, dan vervallen ook de oude passkeys en
+   gekoppelde apps. Kwam het account uit een uitnodiging en is het adres nooit gecontroleerd, dan vervallen die altijd (zie B126).
+
+**Iemand van buiten, zoals je boekhouder**
+- Je maakt nooit een account of wachtwoord voor een ander. Je nodigt iemand uit met een rol, zoals nu (fase 12), en die kiest zelf een passkey of wachtwoord.
+- **De app mailt de uitnodiging.** Nu kopieer je een link en stuur je die zelf. Met mail toont de app de link niet meer aan de eigenaar: alleen wie bij het adres kan,
+  krijgt hem. Daarmee is het adres meteen gecontroleerd (`email_verified`), en dat lost het open punt van B126 op. Zonder mail blijft het kopiëren.
+- Het scherm laat het adres nog een keer zien voor het versturen. Verkeerd getypt: intrekken en opnieuw. Opnieuw versturen kan ook; de oude link vervalt.
+- **Een account voor alle klanten.** Heeft iemand op deze installatie al een account, dan logt die in op de eigen manier en accepteert. Er komt nooit een passkey
+  of wachtwoord bij via een uitnodiging.
+- **Herstellen doet die persoon zelf**, via de eigen mailbox. De eigenaar kan geen wachtwoord van een ander zien of wijzigen. De rol verandert er niet door,
+  en wie is ingetrokken komt met een herstel niet terug in de administratie.
+- De eigenaar krijgt een mail als iemand een uitnodiging accepteert.
+- Bij het uitnodigen staat: gebruik een persoonlijk adres. Bij een gedeelde mailbox, zoals info@, kan iedereen die daar meeleest naar binnen.
+- **Tegen spam:** hooguit 3 uitnodigingsmails per administratie per dag, opnieuw versturen telt mee, en geen links of opmaak in de namen die in de mail komen.
+
+**Je krijgt een mail** bij een herstel, een nieuw of gewijzigd wachtwoord, een nieuwe of verwijderde passkey, en een inlog met wachtwoord op een nieuw apparaat.
+Daarin staat wat je doet als jij het niet was. De link gaat naar Daelder, nooit naar een knop die iets meteen uitvoert.
+
+**Tegen misbruik**
+- Hooguit 5 pogingen per code. Limieten per account en per adres op wachtwoorden, codes en herstelmails. Een passkey blijft altijd werken, zodat
+  een ander je niet kan buitensluiten door te gokken.
+- Aan een antwoord, ook aan hoe lang het duurt, is niet te zien of een adres een account heeft.
+- Wie een passkey, wachtwoord, koppeling of persoon wijzigt, moet net hebben ingelogd. Dat mag straks ook met het wachtwoord. De termijnen uit B94 en B101 blijven.
+- Codes en herstellinks staan alleen als hash in de database, en nooit in een log.
+
+**Wat dit betekent:** wie bij je mailbox kan, kan bij je boekhouding. Zo werkt het bij vrijwel elke online dienst, maar het is minder streng dan alleen
+passkeys. De AP noemt een eigen e-mailadres als tweede factor; NIST staat mail daarvoor niet toe. Een code-app (TOTP) bouwen we nu niet: wie strenger wil,
+gebruikt een passkey. Komt er vraag naar, dan kan de app erbij, en ook een schakelaar die herstel via mail uitzet.
+
+**Techniek**
+- Better Auth: `emailAndPassword` met `disableSignUp`, en de plugin `two-factor` met alleen de code via mail. Nieuw in `auth`: de tabel en kolommen die die
+  plugin genereert. Alleen de adressen die we gebruiken komen in de lijst van `auth-http.ts`.
+- `src/lib/mail.ts` verstuurt via SMTP met TLS. In ontwikkeling en tests gaat mail naar een map.
+- Aan te passen, omdat ze nu uitgaan van een passkey: het aanmaken van een sessie in `auth.ts`, `known-user.ts`, `create-user`, de uitnodigingsfuncties
+  uit 0018 en 0023, het scherm Personen, Mijn toegang, bevestigen dat jij het bent, en de schermen voor registreren en uitnodigen.
+- Persoonlijk, dus niet via MCP, net als passkeys. SPEC.md punt 12 krijgt dat erbij.
+
+**Klaar als** ook dit getest is: een oude link of code werkt niet; twee keer tegelijk herstellen geeft een keer toegang; een gestolen sessie kan geen wachtwoord zetten;
+de link van een gemailde uitnodiging staat in geen enkel antwoord aan de eigenaar;
+een vreemde uit een uitnodiging verliest zijn passkey als de echte eigenaar van het adres herstelt; zonder mail zijn alle nieuwe adressen dicht; een update
+vanaf 0.5.0 houdt elke passkey werkend. Daarna een beveiligingsreview door een aparte agent.
+
+**Afgevinkt op 27-12-2026.** De keuzes staan in B184 tot en met B189. Wat afwijkt van het ontwerp:
+- Better Auth houdt alleen bij of de code aanstaat; de tabel `auth.two_factors` van de plugin blijft leeg.
+- Limieten op wachtwoorden, codes en herstelmails tellen per account en per bezoeker, met daarboven een ruime limiet per account. Een onthouden
+  apparaat telt apart, en een herstel zet de tellers terug. Zo kan een vreemde iemand zonder passkey niet eenvoudig buiten houden.
+- Bevestigen met je wachtwoord op een apparaat dat niet onthouden is, logt je uit tot de code is ingevuld. Wie dan stopt, moet opnieuw inloggen.
+- E-mailadressen staan sinds de migratie in kleine letters (B189).
+- `MAIL_DIR` werkt niet in productie: anders staan codes leesbaar op de schijf.
+
+De beveiligingsreview (aparte agent, 27-12-2026) vond geen manier om alleen met een wachtwoord binnen te komen of een app te koppelen. Opgelost zijn: een
+gekoppelde app van een dief die een herstel kon overleven, buitensluiten door te gokken, de krappe limiet van Better Auth zelf, een ontbrekende mail
+bij een nieuw wachtwoord via een registratielink, en `MAIL_DIR` in productie. De beschermingen die nog geen werkende test hadden, hebben er nu een, op een na: dat een
+sessie met wachtwoord ook binnen Better Auth mail vraagt. Dat is een tweede laag achter de adressen die zonder mail dicht zijn.
+
+Bronnen: [AP over meerfactorauthenticatie](https://www.autoriteitpersoonsgegevens.nl/vraag-van-de-maand/wat-is-meerfactorauthenticatie-en-waarom-is-het-nodig),
+[NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) (minstens 8 tekens met een tweede stap, geen verplichte tekens),
+[NIST over mail](https://pages.nist.gov/800-63-FAQ/).
+
+### Fase 19: versleutelde backups
+
+Gebouwd op 28-12-2026. Aanleiding: een backup was leesbaar voor wie erbij kon, elke backup bevatte alle documenten opnieuw, en sommige bleven
+staan hoe oud ze ook werden.
+
+- **Versleuteld (B190)**, als `BACKUP_ENCRYPT_TO` is ingesteld. De database gaat versleuteld naar de schijf, zonder leesbare tussenstap. Bestandsnamen
+  verraden geen administratie en geen document. Een foute sleutel stopt de backup.
+- **Een document staat een keer op de schijf (B191)**, ook zonder versleuteling.
+- **Beschadigd document:** de volgende backup herstelt en meldt het. `restore --skip-damaged` zet een oudere backup terug zonder dat document.
+- **Weg na een aantal dagen (B192)** met `BACKUP_MAX_DAYS`. Resten van een afgebroken backup gaan na een dag weg.
+- **Commando's:** `backup-key` maakt een sleutel, `restore --key` zet terug, `decrypt-backup` maakt een leesbare kopie voor een oudere versie.
+- **In de app** staat bij de laatste backup of die versleuteld is.
+- **Bestaande installaties** houden dezelfde backups, in hetzelfde formaat, zonder nieuwe instelling.
+- Niet via MCP en niet in de app, net als de rest van de backups: het zijn opdrachten op de server.
+- **Opgelost:** twee backups in dezelfde seconde (met de hand en door de service) kregen dezelfde naam, en dan mislukte er een.
+
+Tests: `tests/integration/backup-encryption.test.ts`, en `tests/docker/backup.spec.ts` (update vanaf 0.5.0 met versleuteling, terugzetten met de
+sleutel, en terug naar 0.5.0).
+
+Een subagent die de code niet had geschreven, heeft haar nagekeken: niets ernstigs, drie middel en vijf laag, allemaal opgelost. De belangrijkste: twee
+sleutels die niet samen kunnen, lieten de backup eeuwig wachten.
+
+Nog niet gebouwd: een kopie naar een andere plek, en een melding als backups een tijd niet lukken.
+
 ## 10. Risico's
 
 | Risico | Gevolg | Waar opgelost |
