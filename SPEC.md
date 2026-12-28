@@ -184,6 +184,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   sleutel voor een AI-aanbieder, met vooraf een schatting van de kosten. Er verandert geen boeking.
 - Fiscaal advies voor een vennootschap: de app geeft zelf alleen cijfers en signalen, en bewaart het advies dat de gebruiker of een
   verbonden assistent schrijft, per versie en met een wettelijke basis, een bedrag en een datum per aanbeveling (BE44).
+- Oude verkoopfacturen en creditnota's uit een vorig programma inlezen, uit e-facturen of een tabel, met hun pdf (BE55, BE56). Wat al
+  in de vorige boekhouding staat, wordt bewaard zonder boeking. Via de UI; via MCP het voorbeeld en de facturen die geen boeking geven.
 
 Voor beide landen:
 - Jaarcontrole: een pagina per jaar met per stap wat klaar, te doen of na te kijken is, elk punt met een link naar het scherm dat

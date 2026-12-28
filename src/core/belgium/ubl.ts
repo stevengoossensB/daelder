@@ -52,6 +52,12 @@ export interface ParsedUbl {
   invoice: Omit<StoredUbl, 'otherBuyer'>;
   /** The readable version in the file, when the sender added one. */
   pdf: { filename: string; bytes: Uint8Array } | null;
+  /** What only the import of past sales invoices needs (BE55); not kept with a purchase document. */
+  sale: {
+    creditedNumber: string | null;
+    reference: string | null;
+    buyer: { countryCode: string | null; addressLine1: string | null; addressLine2: string | null; postalCode: string | null; city: string | null };
+  };
 }
 
 /** Whether these bytes look like XML, so that they are read as an e-invoice or refused as one. */
@@ -102,6 +108,23 @@ function party(el: XmlElement | undefined) {
     enterpriseNumber,
     countryCode: country && /^[A-Z]{2}$/.test(country) ? country : null,
     hasAddress: !!textAt(p, 'PostalAddress', 'StreetName') || !!textAt(p, 'PostalAddress', 'CityName'),
+  };
+}
+
+function saleDetails(root: XmlElement): ParsedUbl['sale'] {
+  const address = child(root, 'AccountingCustomerParty', 'Party', 'PostalAddress');
+  const cut = (value: string | null, max: number) => value?.slice(0, max) ?? null;
+  const country = textAt(address, 'Country', 'IdentificationCode')?.toUpperCase() ?? null;
+  return {
+    creditedNumber: cut(textAt(root, 'BillingReference', 'InvoiceDocumentReference', 'ID'), 100),
+    reference: cut(textAt(root, 'BuyerReference') ?? textAt(root, 'OrderReference', 'ID'), 200),
+    buyer: {
+      countryCode: country && /^[A-Z]{2}$/.test(country) ? country : null,
+      addressLine1: cut(textAt(address, 'StreetName'), 200),
+      addressLine2: cut(textAt(address, 'AdditionalStreetName'), 200),
+      postalCode: cut(textAt(address, 'PostalZone'), 20),
+      city: cut(textAt(address, 'CityName'), 100),
+    },
   };
 }
 
@@ -190,6 +213,7 @@ export function parseUbl(bytes: Uint8Array): ParsedUbl {
       description,
     },
     pdf: embeddedPdf(root),
+    sale: saleDetails(root),
   };
 }
 

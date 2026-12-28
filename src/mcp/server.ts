@@ -6,6 +6,7 @@ import { type Ctx, ServiceError } from '@/services/context';
 import { ledgerAccountSchema, listLedgerAccounts } from '@/services/ledger-accounts';
 import { listVatCodes, vatCodeSchema } from '@/services/vat-codes';
 import { registerBelgiumTools } from './belgium-tools';
+import { registerSalesImportTools } from './sales-import-tools';
 import { registerYearEndTools } from './year-end-tools';
 import { registerBankTools } from './bank-tools';
 import { registerPartnerTools } from './partner-tools';
@@ -95,6 +96,7 @@ export function createMcpServer(ctx: Ctx, profile: LegalFormProfile): McpServer 
   registerResultAppropriationTools(server, ctx);
   registerBelgiumTools(server, ctx);
   registerYearEndTools(server, ctx);
+  registerSalesImportTools(server, ctx);
   registerPartnerTools(server, ctx);
 
   return server;

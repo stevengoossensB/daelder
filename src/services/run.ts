@@ -33,6 +33,7 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/closes at year end cannot change/, 'Of deze rekening bij de jaarafsluiting naar 0 gaat kan niet meer veranderen.'],
   // Phase 6 XAF import (0007_ledger_import.sql) and review fixes (0008); before the generic patterns.
   [/holds imported ledger history|Imported entries cannot be reversed/, 'Geïmporteerde historie is alleen-lezen; corrigeer met een memoriaalboeking in een open periode.'],
+  [/Sales invoice import .* is incomplete|created_xact of a sales invoice import|only created by their sales invoice import/, 'De import van de verkoopfacturen is onvolledig. Er is niets ingelezen.'],
   [/only created by (that|their ledger) import|Ledger import .* has .* entries|imported (sales invoice|purchase document) of ledger import/, 'Geïmporteerde boekingen en stukken worden alleen door de import zelf gemaakt.'],
   [/Ledger import of .* refused/, 'Importeren kan alleen in een administratie zonder boekingen tot en met het einde van het geïmporteerde jaar.'],
   [/A ledger import needs a document|created_xact of a ledger import/, 'De import van de auditfile is onvolledig.'],

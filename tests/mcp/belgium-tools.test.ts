@@ -33,6 +33,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_client_listing: { year: 2026 },
   list_fixed_assets: { year: 2026 },
   list_accruals: { year: 2026 },
+  preview_past_sales_invoices: { files: [{ filename: 'facturen.csv', content_base64: Buffer.from('geen tabel').toString('base64') }] },
   list_filed_accounts: {},
   get_annual_accounts: { year: 2025 },
   list_cars: { year: 2025 },

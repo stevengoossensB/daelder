@@ -593,6 +593,10 @@ export const salesInvoices = pgTable(
     isImported: boolean('is_imported').notNull().default(false),
     /** The XAF import that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
     ledgerImportId: uuid('ledger_import_id'),
+    /** The import of past sales invoices this one came with, how it was treated, and the file it was read from (Belgium, BE55). */
+    salesImportId: uuid('sales_import_id'),
+    importTreatment: text('import_treatment').$type<'reference' | 'open' | 'booked'>(),
+    sourceDocumentId: uuid('source_document_id'),
     finalizedAt: timestamp('finalized_at', { withTimezone: true }),
     finalizedByUserId: text('finalized_by_user_id'),
     createdAt: createdAt(),
@@ -612,7 +616,7 @@ export const salesInvoices = pgTable(
             and ${t.vatSnapshot} is not null and ${t.subtotalCents} is not null and ${t.vatCents} is not null and ${t.totalCents} is not null
             and ${t.dueDate} is not null and ${t.finalizedAt} is not null and ${t.totalCents} = ${t.subtotalCents} + ${t.vatCents})`,
     ),
-    check('sales_invoices_credit_check', sql`(${t.kind} = 'credit_note') = (${t.creditedInvoiceId} is not null)`),
+    check('sales_invoices_credit_check', sql`case when ${t.kind} = 'credit_note' then ${t.creditedInvoiceId} is not null or ${t.salesImportId} is not null else ${t.creditedInvoiceId} is null end`),
     check('sales_invoices_not_self_check', sql`${t.creditedInvoiceId} is null or ${t.creditedInvoiceId} <> ${t.id}`),
   ],
 );
@@ -1335,6 +1339,23 @@ export const aiSettings = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique('ai_settings_administration_id_id_key').on(t.administrationId, t.id), unique('ai_settings_administration_id_key').on(t.administrationId)],
+);
+
+/** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */
+export const salesInvoiceImports = pgTable(
+  'sales_invoice_imports',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    invoiceCount: integer('invoice_count').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdVia: text('created_via').notNull(),
+    createdAt: createdAt(),
+    createdXact: bigint('created_xact', { mode: 'number' })
+      .notNull()
+      .default(sql`(pg_current_xact_id()::text)::bigint`),
+  },
+  (t) => [unique('sales_invoice_imports_administration_id_id_key').on(t.administrationId, t.id)],
 );
 
 export const ledgerImports = pgTable(
