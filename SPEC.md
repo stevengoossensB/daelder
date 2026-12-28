@@ -195,6 +195,9 @@ Voor beide landen:
 - AI-instellingen: de eigenaar kiest per administratie de AI-aanbieder (Claude, OpenAI of alleen lezen op deze computer), het model en
   de API-sleutel, en test de verbinding (BE52). Zonder keuze gelden de instellingen van de server. Alleen in de app en niet via MCP,
   ook niet om te lezen: een sleutel hoort niet in een gesprek met een assistent.
+- OpenAI kan de eigenaar ook koppelen door aan te melden met ChatGPT, als Daelder op zijn eigen computer draait (BE54). Ook dat kan
+  alleen in de app en niet via MCP: tokens horen evenmin in een gesprek met een assistent.
+- Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
 Peppol/UBL, CODA, de jaarrekening voor de NBB, een gebroken boekjaar en de import van een oude boekhouding.

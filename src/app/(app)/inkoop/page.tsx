@@ -22,7 +22,7 @@ export default async function InkoopPage({ searchParams }: { searchParams: Promi
   const canUpload = await sessionCan('purchase_document.upload');
   return (
     <div className="flex max-w-5xl flex-col gap-6">
-      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een stuk, controleer het voorstel en boek.' : 'Bonnen en inkoopfacturen.'} />
+      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een of meer stukken, controleer elk voorstel en boek.' : 'Bonnen en inkoopfacturen.'} />
       {canUpload && <UploadArea />}
       <Table data-testid="purchase-list">
         <TableHeader>
