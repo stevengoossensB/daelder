@@ -3,10 +3,11 @@ import { mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { updateAdministration } from '../../../src/services/administration';
 import { listBankAccounts } from '../../../src/services/bank';
-import { type ExpertmPreview, compareExpertmBalance, confirmExpertmImport, expertmProgress, getExpertmHistory, previewExpertmImport, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
+import { type ExpertmPreview, compareExpertmBalance, confirmExpertmImport, expertmProgress, getExpertmHistory, listPaidExpertmInvoices, previewExpertmImport, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
 import { getPayroll } from '../../../src/services/belgium/payroll';
 import { importSalesInvoices, previewSalesImport } from '../../../src/services/belgium/sales-import';
 import { getAnnualAccounts } from '../../../src/services/belgium/annual-accounts';
@@ -17,10 +18,11 @@ import { createLedgerAccount } from '../../../src/services/ledger-accounts';
 import { createManualEntryDraft, postManualEntry } from '../../../src/services/manual-entries';
 import { uploadLedgerFile } from '../../../src/services/ledger-import';
 import { getBalanceSheet, getProfitAndLoss, getTrialBalance, listOpenItems } from '../../../src/services/reports';
-import { setInvoiceNumbering } from '../../../src/services/sales-invoices';
+import { listPurchaseDocuments, reversePurchaseDocument } from '../../../src/services/purchases';
+import { getSalesInvoicePdf, listSalesInvoices, setInvoiceNumbering } from '../../../src/services/sales-invoices';
 import { TOOL_MANIFEST } from '../../../src/mcp/tool-manifest';
 import { completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
-import { accountId, asOwner, createTenant, inAppTransaction } from '../../helpers/db';
+import { accountId, asOwner, createTenant, inAppTransaction, ownerUrl } from '../../helpers/db';
 import { bookingLine, exampleDossier } from '../../helpers/expertm';
 
 // BE57 to BE59: financial years from Expert/M, with an invented dossier (tests/helpers/expertm.ts).
@@ -80,7 +82,7 @@ describe('all closed years of a company', () => {
   });
 
   it('books every year once', async () => {
-    expect(done.result).toMatchObject({ entryCount: 10, contactsCreated: 2, contactsMatched: 1, salesInvoicesImported: 2, purchaseDocumentsImported: 1, bankAccountsCreated: 1, bookkeepingStartDate: '2025-01-01' });
+    expect(done.result).toMatchObject({ entryCount: 10, contactsCreated: 2, contactsMatched: 1, salesInvoicesImported: 2, purchaseDocumentsImported: 1, salesInvoicesListed: 2, purchaseDocumentsListed: 1, bankAccountsCreated: 1, bookkeepingStartDate: '2025-01-01' });
     // The balances with which the dossier opens 2025.
     expect(await balances(T.administrationId, '2024-12-31')).toMatchObject({ '100000': -1000000, '140000': -270000, '400000': 250900, '411000': 14700, '440000': -48400, '451000': -71400, '550000': 1124200 });
     expect(await balances(T.administrationId, '2023-12-31')).toMatchObject({ '400000': 21000, '140000': -120000 });
@@ -99,7 +101,7 @@ describe('all closed years of a company', () => {
   it('keeps open invoices with their own number and date, for later payments', async () => {
     const debtors = await listOpenItems(T.ctx, {});
     expect(JSON.stringify(debtors)).toContain('2023-01');
-    const r = await asOwner<Record<string, string>>(`select number, invoice_date::text, due_date::text, total_cents::text, vat_cents::text from sales_invoices where administration_id = $1 order by number`, [T.administrationId]);
+    const r = await asOwner<Record<string, string>>(`select number, invoice_date::text, due_date::text, total_cents::text, vat_cents::text from sales_invoices where administration_id = $1 and import_treatment is null order by number`, [T.administrationId]);
     expect(r.rows).toEqual([
       { number: '2023-01', invoice_date: '2023-03-10', due_date: '2023-04-09', total_cents: '121000', vat_cents: '21000' },
       { number: '2024001', invoice_date: '2024-05-02', due_date: '2024-06-01', total_cents: '242000', vat_cents: '42000' },
@@ -122,6 +124,7 @@ describe('all closed years of a company', () => {
 
   it('keeps the VAT returns to look at, and leaves none to file', async () => {
     expect(await getExpertmHistory(T.ctx)).toEqual({
+      notListed: { sales: 0, purchases: 0 },
       years: [{ label: '2022-2023', from: '2022-11-01', to: '2023-12-31' }, { label: '2024', from: '2024-01-01', to: '2024-12-31' }],
       vatReturns: [{ label: 'Kwartaal 1 2024', date: '2024-04-20', final: true, dueCents: 10000, refundCents: 0 }],
     });
@@ -160,6 +163,128 @@ describe('all closed years of a company', () => {
     // Nothing moves at the end: Expert/M had already brought every result to equity.
     expect(await balances(T.administrationId, '2024-12-31')).toEqual({ '100000': -1000000, '140000': -270000, '400000': 250900, '411000': 14700, '440000': -48400, '451000': -71400, '550000': 1124200 });
     expect((await getProfitAndLoss(T.ctx, { year: 2024 })).resultCents).toBe(150000);
+  });
+});
+
+/** As an import was before BE62: without the invoices that were paid. */
+async function forgetListed(administrationId: string): Promise<void> {
+  const c = new pg.Client({ connectionString: ownerUrl() });
+  await c.connect();
+  try {
+    await c.query('begin');
+    for (const t of ['sales_invoices', 'purchase_documents']) {
+      await c.query(`alter table ${t} disable trigger user`);
+      await c.query(`delete from ${t} where administration_id = $1 and ledger_import_id is not null and import_treatment is not null`, [administrationId]);
+      await c.query(`alter table ${t} enable trigger user`);
+    }
+    await c.query('commit');
+  } finally {
+    await c.end();
+  }
+}
+
+describe('invoices that were already paid (BE62)', () => {
+  const lists = async (ctx: Ctx) => ({
+    sales: (await listSalesInvoices(ctx, {})).items.map((i) => ({ number: i.number, kind: i.kind, paid: i.paid, open: i.openCents, total: i.totalCents, contact: i.contactName })),
+    purchases: (await listPurchaseDocuments(ctx, {})).items.map((d) => ({ number: d.invoiceNumber, status: d.status, paid: d.paid, open: d.openCents, total: d.totalCents, contact: d.contactName })),
+  });
+  const ALL = {
+    sales: [
+      { number: '2024002', kind: 'credit_note', paid: false, open: 0, total: 12100, contact: 'Bakkerij Janssens' },
+      { number: '2023002', kind: 'invoice', paid: true, open: 0, total: 60500, contact: 'Atelier Zuid' },
+    ],
+    purchases: [{ number: 'KH-77', status: 'booked', paid: true, open: 0, total: 36300, contact: 'Kantoorhuis' }],
+  };
+  const lines = async (id: string) => (await asOwner<{ n: number }>('select count(*)::int as n from journal_lines where administration_id = $1', [id])).rows[0]!.n;
+
+  it('stand in the lists of sales and purchases, after the newer ones', async () => {
+    const T = await createBelgianTenant('Expert/M lijsten', 'owner', { legalForm: 'company' });
+    const { preview } = await importAll(T.ctx, await upload(T.ctx));
+    expect(preview.counts).toMatchObject({ openItems: 3, listedItems: 3 });
+    const now = await lists(T.ctx);
+    expect(now.sales).toEqual(expect.arrayContaining(ALL.sales));
+    expect(now.sales.slice(-2)).toEqual(ALL.sales);
+    expect(now.sales).toHaveLength(4);
+    expect(now.purchases.map((d) => d.number)).toEqual(['KH-91', 'KH-77']);
+    expect(now.purchases[1]).toEqual(ALL.purchases[0]);
+    const r = await asOwner<{ text: string }>(
+      `select notes as text from sales_invoices where administration_id = $1 and import_treatment is not null union all select description from purchase_documents where administration_id = $1 and import_treatment is not null order by 1`,
+      [T.administrationId],
+    );
+    expect(r.rows.map((x) => x.text).join('\n')).toMatch(/2022-2023 t\/m 2024.*boeking.*121,00 nog niet verrekend/s);
+  });
+
+  it('come with years that were imported before, once and without a booking', async () => {
+    const T = await createBelgianTenant('Expert/M achteraf', 'owner', { legalForm: 'company' });
+    await importAll(T.ctx, await upload(T.ctx));
+    await forgetListed(T.administrationId);
+    const before = { lines: await lines(T.administrationId), balances: await balances(T.administrationId, '2025-12-31'), open: await listOpenItems(T.ctx, {}), contacts: (await listContacts(T.ctx, {})).items.length };
+    expect((await getExpertmHistory(T.ctx))?.notListed).toEqual({ sales: 2, purchases: 1 });
+    // Two clicks at once.
+    const both = await Promise.all([listPaidExpertmInvoices(T.ctx), listPaidExpertmInvoices(T.ctx)]);
+    expect(both).toEqual(expect.arrayContaining([{ sales: 2, purchases: 1 }, { sales: 0, purchases: 0 }]));
+    expect((await getExpertmHistory(T.ctx))?.notListed).toEqual({ sales: 0, purchases: 0 });
+    const now = await lists(T.ctx);
+    expect([now.sales.length, now.purchases.length]).toEqual([4, 2]);
+    expect(now.sales).toEqual(expect.arrayContaining(ALL.sales));
+    expect(now.purchases).toEqual(expect.arrayContaining(ALL.purchases));
+    expect({ lines: await lines(T.administrationId), balances: await balances(T.administrationId, '2025-12-31'), open: await listOpenItems(T.ctx, {}), contacts: (await listContacts(T.ctx, {})).items.length }).toEqual(before);
+  });
+
+  it('are only added to an own import, never to one of somebody else', async () => {
+    const A = await createBelgianTenant('Expert/M eigen', 'owner', { legalForm: 'company' });
+    const B = await createBelgianTenant('Expert/M ander', 'owner', { legalForm: 'company' });
+    await importAll(A.ctx, await upload(A.ctx));
+    await expect(listPaidExpertmInvoices(B.ctx).catch(code)).resolves.toBe('not_found');
+    const id = (await asOwner<{ id: string }>('select id from ledger_imports where administration_id = $1', [A.administrationId])).rows[0]!.id;
+    const contact = (await createContact(B.ctx, { companyName: 'Leverancier', countryCode: 'BE' })).id;
+    const error = await inAppTransaction({ userId: B.userId, administrationId: B.administrationId }, async (c) => {
+      await c.query(
+        `insert into purchase_documents (administration_id, contact_id, status, invoice_date, invoice_number, total_cents, is_imported, ledger_import_id, import_treatment) values ($1, $2, 'booked', '2024-01-01', 'X', 100, true, $3, 'reference')`,
+        [B.administrationId, contact, id],
+      );
+    });
+    expect(error?.message).toContain('ledger import');
+  });
+
+  it('get a number that the app does not give itself', async () => {
+    const T = await createBelgianTenant('Expert/M nummers', 'owner', { legalForm: 'company' });
+    await importAll(T.ctx, await upload(T.ctx));
+    await forgetListed(T.administrationId);
+    await setInvoiceNumbering(T.ctx, { format: '{nnnn}', nextValue: 18 });
+    await listPaidExpertmInvoices(T.ctx);
+    expect((await lists(T.ctx)).sales.map((s) => s.number)).toEqual(expect.arrayContaining(['2023002 (Expert/M)', '2024002 (Expert/M)']));
+    // The file of that invoice has its real number.
+    await completeBelgianSeller(T.ctx, 'Voorbeeld BV');
+    const csv = ['Factuurnummer;Datum;Vervaldatum;Klant;Btw-nummer;Excl. btw;Btw;Totaal;Openstaand', '2023002;01/06/2023;01/07/2023;Atelier Zuid;;500,00;105,00;605,00;0'].join('\r\n');
+    const p = await previewSalesImport(T.ctx, { files: [{ filename: 'facturen.csv', bytes: new TextEncoder().encode(csv) }] });
+    expect(p.rows.map((r) => [r.treatment, r.reason])).toEqual([['existing', null]]);
+  });
+
+  it('have no PDF made here, and cannot be reversed', async () => {
+    const T = await createBelgianTenant('Expert/M pdf', 'owner', { legalForm: 'company' });
+    await importAll(T.ctx, await upload(T.ctx));
+    const sale = (await listSalesInvoices(T.ctx, {})).items.find((i) => i.number === '2023002')!;
+    await expect(getSalesInvoicePdf(T.ctx, sale.id)).rejects.toThrow('niet mee ingelezen');
+    const purchase = (await listPurchaseDocuments(T.ctx, {})).items.find((d) => d.invoiceNumber === 'KH-77')!;
+    expect(purchase.importTreatment).toBe('reference');
+    await expect(reversePurchaseDocument(T.ctx, { id: purchase.id, date: '2025-02-01' })).rejects.toThrow(ServiceError);
+  });
+
+  it('are not taken for a file that already stands for an open invoice', async () => {
+    const T = await createBelgianTenant('Expert/M tweeling', 'owner', { legalForm: 'company' });
+    await completeBelgianSeller(T.ctx, 'Voorbeeld BV');
+    await updateAdministration(T.ctx, { enterpriseNumber: '0123456749', vatId: 'BE0123456749', bookkeepingStartDate: '2025-01-01' });
+    const files = [{ filename: 'facturen.csv', bytes: new TextEncoder().encode(['Factuurnummer;Datum;Vervaldatum;Klant;Btw-nummer;Excl. btw;Btw;Totaal;Openstaand', 'AZ-7;02/05/2024;01/06/2024;Atelier Zuid;;2000,00;420,00;2420,00;0'].join('\r\n')) }];
+    const p = await previewSalesImport(T.ctx, { files });
+    await importSalesInvoices(T.ctx, { files, token: p.token, numbers: ['AZ-7'] });
+    // S3 is open. S8 has the same customer, date and amount, and is paid.
+    const d = exampleDossier();
+    d.add({ t: 'doc', id: 'S8', rel: 'C2', nr: '2024008', date: '2024-05-02', total: 242000, vat: 42000, open: 0 });
+    d.entry('S8', 2, 5, '2024-05-02', 'V', [bookingLine('400000', 242000, { d: 'S8', r: 'C2' }), bookingLine('499000', -242000)]);
+    d.entry('M8', 2, 5, '2024-05-02', 'D', [bookingLine('400000', -242000, { d: 'S8', r: 'C2' }), bookingLine('499000', 242000)]);
+    await importAll(T.ctx, await upload(T.ctx, d.text()));
+    expect((await listSalesInvoices(T.ctx, {})).items.map((i) => [i.number, i.openCents])).toEqual(expect.arrayContaining([['AZ-7', 242000], ['2024008', 0]]));
   });
 });
 
@@ -278,7 +403,7 @@ describe('together with sales invoices from files (BE55)', () => {
     await importSalesInvoices(T.ctx, { files: f, token: p.token, numbers: ['2023-01', 'AZ-7'] });
     const { result } = await importAll(T.ctx, await upload(T.ctx));
     expect(result).toMatchObject({ salesInvoicesImported: 0, purchaseDocumentsImported: 1 });
-    expect(await invoices(T.administrationId)).toEqual([['2023-01', 21000], ['AZ-7', 242000]]);
+    expect(await invoices(T.administrationId)).toEqual([['2023002', 0], ['2023-01', 21000], ['2024002', 0], ['AZ-7', 242000]]);
     expect(await balances(T.administrationId, '2024-12-31')).toMatchObject({ '400000': 250900 });
   });
 

@@ -141,6 +141,13 @@
       "when": 1799000000000,
       "tag": "0019_expertm_import",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1799100000000,
+      "tag": "0020_expertm_paid_documents",
+      "breakpoints": true
     }
   ]
 }

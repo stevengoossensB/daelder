@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isPdf, isZip } from '@/core/bank-file';
+import { EXPERTM_SUFFIX } from '@/core/belgium/expertm';
 import { readCsv } from '@/core/belgium/bank-shared';
 import {
   IMPORT_TREATMENTS,
@@ -345,6 +346,8 @@ async function prepare(tx: Tx, ctx: Ctx, sources: Sources, options: Options): Pr
 
     // The same invoice under its own number, or an open item of an imported year that only knew the number of the old program.
     let same = byNumber.get(i.number);
+    const renamed = same ? undefined : byNumber.get(`${i.number}${EXPERTM_SUFFIX}`);
+    if (renamed?.ledgerImportId && renamed.kind === i.kind && renamed.invoiceDate === i.invoiceDate && renamed.totalCents === i.totalCents) same = renamed;
     if (same && (same.kind !== i.kind || same.invoiceDate !== i.invoiceDate || same.totalCents !== i.totalCents)) return refuse('Dit factuurnummer bestaat al in Daelder, met een andere datum of een ander bedrag.');
     if (!same && item.contact) {
       const alike = present.filter((p) => p.ledgerImportId && p.kind === i.kind && p.contactId === item.contact!.id && p.invoiceDate === i.invoiceDate && p.totalCents === i.totalCents);

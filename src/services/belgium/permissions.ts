@@ -25,6 +25,7 @@ export const BELGIAN_PERMISSIONS = {
   // Past financial years from Expert/M
   'expertm.upload': 'bookkeeper',
   'expertm.import': 'bookkeeper',
+  'expertm.list_paid': 'bookkeeper',
   // The registers and what is filled in for the filings of a year
   'annual_accounts.save': 'bookkeeper',
   'car.assign_costs': 'bookkeeper',

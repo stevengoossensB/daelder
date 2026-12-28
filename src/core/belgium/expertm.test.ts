@@ -81,6 +81,30 @@ describe('planExpertm', () => {
     expect(p.relations.map((r) => r.id).sort()).toEqual(['C1', 'C2', 'S1']);
   });
 
+  it('lists the invoices that are not open, only from the chosen years', () => {
+    const listed = (first: number, last: number) => planExpertm(example(), first, last).listedItems.map((i) => [i.number, i.side, i.subtotalCents, i.vatCents, i.totalCents, i.restCents]);
+    expect(listed(1, 2)).toEqual([['KH-77', 'creditors', 30000, 6300, 36300, 0], ['2023002', 'debtors', 50000, 10500, 60500, 0], ['2024002', 'debtors', -10000, -2100, -12100, -12100]]);
+    // S1 and the rest of the first year were booked before 2024.
+    expect(listed(2, 2)).toEqual([['2024002', 'debtors', -10000, -2100, -12100, -12100]]);
+  });
+
+  it('lists no payment on account or general entry as an invoice', () => {
+    const d = exampleDossier();
+    d.add({ t: 'doc', id: 'S8', rel: 'C2', nr: '55', date: '2024-03-01', total: -50000, vat: 0, open: 0 }, { t: 'doc', id: 'P8', rel: 'S1', nr: '56', date: '2024-03-01', total: -70000, vat: 0, open: 0 });
+    d.entry('B8', 2, 3, '2024-03-01', 'K', [l('550000', -20000), l('400000', -50000, { d: 'S8', r: 'C2' }), l('440000', 70000, { d: 'P8', r: 'S1' })]);
+    d.entry('M8', 2, 3, '2024-03-02', 'D', [l('400000', 50000, { d: 'S8', r: 'C2' }), l('440000', -70000, { d: 'P8', r: 'S1' }), l('499000', 20000)]);
+    expect(planExpertm(parseExpertm(d.text()), 1, 2).listedItems.map((i) => i.document)).toEqual(['P1', 'S2', 'S4']);
+  });
+
+  it('lists an invoice in the year that books it, also when it was paid before', () => {
+    const d = exampleDossier();
+    d.add({ t: 'doc', id: 'S8', rel: 'C2', nr: '2024009', date: '2024-01-02', total: 50000, vat: 0, open: 0 });
+    d.entry('B8', 1, 14, '2023-12-30', 'K', [l('550000', 50000), l('400000', -50000, { d: 'S8', r: 'C2' })]);
+    d.entry('S8', 2, 1, '2024-01-02', 'V', [l('400000', 50000, { d: 'S8', r: 'C2' }), l('700000', -50000)]);
+    const listed = (first: number, last: number) => planExpertm(parseExpertm(d.text()), first, last).listedItems.map((i) => i.document);
+    expect([listed(1, 1), listed(2, 2), listed(1, 2)]).toEqual([['P1', 'S2'], ['S8', 'S4'], ['P1', 'S2', 'S8', 'S4']]);
+  });
+
   it('starts later with the opening balance, split per open document', () => {
     const p = planExpertm(example(), 2, 2);
     expect(p.problems).toEqual([]);

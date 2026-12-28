@@ -703,6 +703,8 @@ export const purchaseDocuments = pgTable(
     isImported: boolean('is_imported').notNull().default(false),
     /** The XAF import that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
     ledgerImportId: uuid('ledger_import_id'),
+    /** An invoice of an imported year that is not open, without journal lines of its own (Belgium, BE62). */
+    importTreatment: text('import_treatment').$type<'reference' | 'unsettled'>(),
     bookedAt: timestamp('booked_at', { withTimezone: true }),
     bookedByUserId: text('booked_by_user_id'),
     createdAt: createdAt(),

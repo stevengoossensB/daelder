@@ -389,6 +389,27 @@ export interface PlannedOpenItem {
   openCents: Cents;
 }
 
+/** An invoice or credit note booked in the chosen years that is no open item: paid, or not something to be paid. */
+/** After an old sales number that the app itself could still give (BE62). */
+export const EXPERTM_SUFFIX = ' (Expert/M)';
+
+export interface PlannedListedItem {
+  document: string;
+  side: 'debtors' | 'creditors';
+  relation: string | null;
+  number: string;
+  date: string;
+  due: string | null;
+  /** The whole document; a credit note is negative. */
+  subtotalCents: Cents;
+  vatCents: Cents;
+  totalCents: Cents;
+  /** What was not settled at the end, such as a credit note that was not used; same sign as the total. */
+  restCents: Cents;
+  /** The entry it was booked with, as in the description of that entry. */
+  entry: string;
+}
+
 export interface PlannedAccount {
   code: string;
   name: string;
@@ -413,6 +434,8 @@ export interface ExpertmPlan {
   opening: PlannedEntry | null;
   entries: PlannedEntry[];
   openItems: PlannedOpenItem[];
+  /** The other invoices and credit notes of these years, only to be listed (BE62). */
+  listedItems: PlannedListedItem[];
   accounts: PlannedAccount[];
   /** Relations that appear in the chosen years. */
   relations: ExpertmRelation[];
@@ -511,6 +534,26 @@ export function planExpertm(d: ExpertmDossier, first: number, last: number): Exp
   }
   openItems.sort((a, b) => (a.side === b.side ? (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) : a.side === 'debtors' ? -1 : 1));
   const items = new Set(openItems.map((i) => i.document));
+
+  // Every other invoice of these years: a document that a sales or purchase journal books here first. Expert/M also has
+  // documents for payments on account and for general entries; those are no invoices.
+  const listed = new Map<string, PlannedListedItem>();
+  const invoiced = new Set<string>();
+  for (const [at, e] of d.years.slice(0, until + 1).flatMap((y, at) => (booked.get(y.id) ?? []).map((e) => [at, e] as const))) {
+    const { kind } = d.journals.get(e.journal)!;
+    for (const { document } of e.lines) {
+      if (!document) continue;
+      const side = document.startsWith('S') ? ('debtors' as const) : ('creditors' as const);
+      if (kind !== (side === 'debtors' ? 'sales' : 'purchase') || invoiced.has(document)) continue;
+      invoiced.add(document);
+      const doc = d.documents.get(document)!;
+      if (at < from || items.has(document) || doc.totalCents === 0) continue;
+      const sign = side === 'debtors' ? 1 : -1;
+      const whole = doc.totalCents * sign;
+      const vat = Math.min(Math.abs(doc.vatCents), Math.abs(whole)) * Math.sign(whole);
+      listed.set(document, { document, side, relation: doc.relation, number: doc.reference ?? doc.number, date: doc.date, due: doc.due, subtotalCents: whole - vat, vatCents: vat === 0 ? 0 : vat, totalCents: whole, restCents: total([(openEnd.get(document) ?? 0) * sign]), entry: nameOf(d, e) });
+    }
+  }
   for (const [side, list] of Object.entries(loose)) {
     if (list.length > 0) notes.push(`${list.length} ${list.length === 1 ? 'creditnota of betaling zonder factuur blijft' : 'creditnota\'s of betalingen zonder factuur blijven'} zonder stuk op de rekening van ${side === 'debtors' ? 'de klanten' : 'de leveranciers'} staan: ${few(list)}.`);
   }
@@ -607,6 +650,7 @@ export function planExpertm(d: ExpertmDossier, first: number, last: number): Exp
     opening,
     entries,
     openItems,
+    listedItems: [...listed.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
     accounts: [...used.values()].sort((a, b) => (a.code < b.code ? -1 : 1)),
     relations: [...relations].map((id) => d.relations.get(id)!),
     balances,

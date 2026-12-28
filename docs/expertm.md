@@ -2,7 +2,7 @@
 
 Een Belgische administratie kan haar vorige boekjaren overnemen uit Expert/M Plus: alle boekingen, de klanten en leveranciers, de
 bankrekeningen en de facturen die nog openstaan. Je doet dit één keer, liefst voor je zelf iets boekt. De keuzes staan in
-[beslissingen-belgie.md](beslissingen-belgie.md) (BE57 tot BE59).
+[beslissingen-belgie.md](beslissingen-belgie.md) (BE57 tot BE59 en BE62).
 
 ## Welk bestand
 
@@ -55,6 +55,8 @@ de import eerst in een nieuwe administratie.
 - Elke boeking met haar datum. Lag die buiten haar periode in Expert/M, dan staat ze in die periode en staat de eigen datum in de omschrijving.
 - Een eerste boekjaar van meer dan twaalf maanden staat verdeeld over de kalenderjaren.
 - Facturen die op het einde van het laatste jaar openstaan, met hun nummer, vervaldag en openstaand bedrag.
+- De andere facturen en creditnota's van die jaren, meestal al betaald. Ze staan in de lijsten van **Inkoop** en **Verkoop** met hun nummer,
+  datum, bedrag en de boeking uit Expert/M waar ze bij horen. Daelder boekt er niets extra voor.
 - De btw-aangiften van die jaren, alleen om na te kijken.
 
 Niet mee komen: vaste activa uit het afschrijvingsregister (hun boekingen wel), analytische boekingen, offertes en bestellingen, en de
@@ -62,6 +64,12 @@ scans bij de boekingen.
 
 Heb je ook de oude verkoopfacturen als pdf of e-factuur, lees dan eerst Expert/M in en daarna de facturen bij **Verkoop**. Daelder
 herkent dan de facturen die nog openstaan.
+
+## Betaalde facturen toevoegen aan een oudere import
+
+Eerst nam Daelder alleen de facturen over die nog openstonden. Heb je toen al geïmporteerd, ga dan naar **Instellingen**, **Importeren** en
+kies **Facturen toevoegen**. Daelder haalt de andere facturen uit het bestand dat het bij de import bewaarde. Je hebt de back-up en de
+omzetter dus niet meer nodig. Er wordt niets geboekt, en de knop verdwijnt daarna.
 
 ## Zonder container
 

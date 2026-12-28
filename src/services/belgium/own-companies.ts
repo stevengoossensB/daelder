@@ -98,7 +98,7 @@ async function sideOf(ctx: Ctx, other: Identity, p: { from: string; to: string; 
     const known = sql`c.administration_id = ${adm} and (c.enterprise_number = ${number} or c.vat_id = ${number === null ? null : `BE${number}`})`;
     const contact = await tx.execute<{ n: number }>(sql`select count(*)::int as n from contacts c where ${known}`);
     const sales = await tx.execute<Row>(sql`
-      select i.id, i.invoice_date::text as date, (case when i.kind = 'credit_note' then -i.total_cents else i.total_cents end)::text as amount, i.number as reference, null as description
+      select i.id, i.invoice_date::text as date, (case when i.kind = 'credit_note' then -i.total_cents else i.total_cents end)::text as amount, regexp_replace(i.number, ' \\(Expert/M\\)$', '') as reference, null as description
         from sales_invoices i join contacts c on c.id = i.contact_id and ${known}
        where i.administration_id = ${adm} and i.status = 'final' and i.invoice_date between ${p.from}::date and ${p.to}::date`);
     const purchases = await tx.execute<Row>(sql`

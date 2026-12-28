@@ -10,6 +10,7 @@ import {
   compareExpertmBalance,
   confirmExpertmImport,
   expertmProgress,
+  listPaidExpertmInvoices,
   previewExpertmImport,
 } from '@/services/belgium/expertm-import';
 import { ServiceError } from '@/services/context';
@@ -38,6 +39,13 @@ export async function compareBalance(formData: FormData): Promise<ActionResult<A
 export async function confirmYears(input: Parameters<typeof confirmExpertmImport>[1]): Promise<ActionResult<ExpertmResult>> {
   const ctx = await requireActionCtx();
   const r = await runAction(() => confirmExpertmImport(ctx, input));
+  if (r.ok) revalidatePath('/', 'layout');
+  return r;
+}
+
+export async function addPaidInvoices(): Promise<ActionResult<{ sales: number; purchases: number }>> {
+  const ctx = await requireActionCtx();
+  const r = await runAction(() => listPaidExpertmInvoices(ctx));
   if (r.ok) revalidatePath('/', 'layout');
   return r;
 }

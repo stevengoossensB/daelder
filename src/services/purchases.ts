@@ -117,6 +117,8 @@ export const purchaseDocumentSummarySchema = z.object({
   createdAt: z.string(),
   /** Created by an XAF import (open item at the import's year end): no lines and no file. */
   isImported: z.boolean(),
+  /** Listed from Expert/M without a booking of its own (Belgium, BE62); `unsettled` was not settled at the end of those years. */
+  importTreatment: z.enum(['reference', 'unsettled']).nullable(),
 });
 export type PurchaseDocumentSummary = z.infer<typeof purchaseDocumentSummarySchema>;
 
@@ -308,11 +310,12 @@ function summaryOf(d: DocRow, contactName: string | null, open: Map<string, numb
     currency: d.currency,
     totalCents: d.totalCents,
     openCents,
-    paid: d.status === 'booked' && openCents === 0 && (d.totalCents ?? 0) !== 0,
+    paid: d.status === 'booked' && openCents === 0 && (d.totalCents ?? 0) !== 0 && d.importTreatment !== 'unsettled',
     documentId: d.documentId,
     extractionStatus: extractionStatus as PurchaseDocumentSummary['extractionStatus'],
     createdAt: d.createdAt.toISOString(),
     isImported: d.isImported,
+    importTreatment: d.importTreatment as PurchaseDocumentSummary['importTreatment'],
   };
 }
 

@@ -867,10 +867,10 @@ export async function getSalesInvoicePdf(ctx: Ctx, id: string): Promise<{ filena
       .from(documents)
       .where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.salesInvoiceId, iid), eq(documents.kind, 'sales_pdf')));
     const view = doc ? null : await invoiceView(tx, ctx, iid);
-    const [inv] = await tx.select({ kind: salesInvoices.kind, number: salesInvoices.number, salesImportId: salesInvoices.salesImportId }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
+    const [inv] = await tx.select({ kind: salesInvoices.kind, number: salesInvoices.number, salesImportId: salesInvoices.salesImportId, ledgerImportId: salesInvoices.ledgerImportId }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
     if (!inv) throw notFound('Factuur');
     // The customer got the PDF of the old program; one made here would look like it but is another document.
-    if (!doc && inv.salesImportId) throw new ServiceError('validation', 'Deze factuur komt uit een vorig programma en haar pdf is niet mee ingelezen.');
+    if (!doc && (inv.salesImportId || inv.ledgerImportId)) throw new ServiceError('validation', 'Deze factuur komt uit een vorig programma en haar pdf is niet mee ingelezen.');
     return { doc, view, inv, country: await countryOf(tx, ctx.administrationId) };
   });
   const filename = invoicePdfFilename(found.inv, found.country);
