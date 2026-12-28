@@ -1,12 +1,16 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { ibansIn } from '@/core/purchase-text';
+import { validateFinalization } from '@/core/sales-invoice';
+import type { VatPeriod } from '@/core/vat-period';
 import { allLedgerAccounts, allProducts, allVatCodes } from '@/lib/lookups';
-import { requireSessionCtx } from '@/lib/session';
+import { requireSessionCtx, sessionCan } from '@/lib/session';
+import { type Administration, getAdministration } from '@/services/administration';
 import { ServiceError } from '@/services/context';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { getSalesInvoice } from '@/services/sales-invoices';
 import { getVatPeriod } from '@/services/vat-period';
-import { DraftEditor } from './draft-editor';
+import { DraftEditor, type MissingIban } from './draft-editor';
 import { FinalView } from './final-view';
 
 export const metadata: Metadata = { title: 'Factuur' };
@@ -19,6 +23,34 @@ export default async function FactuurPage({ params }: { params: Promise<{ id: st
     throw e;
   });
   if (invoice.status === 'final') return <FinalView ctx={ctx} invoice={invoice} />;
-  const [vatCodes, accounts, products, vatPeriod, { words }] = await Promise.all([allVatCodes(ctx), allLedgerAccounts(ctx), allProducts(ctx), getVatPeriod(ctx), getLegalFormProfile(ctx)]);
-  return <DraftEditor revenueWord={words.result.revenue} key={invoice.id} invoice={invoice} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts.filter((a) => a.type === 'revenue')} products={products} />;
+  const [vatCodes, accounts, products, vatPeriod, { words }, administration] = await Promise.all([allVatCodes(ctx), allLedgerAccounts(ctx), allProducts(ctx), getVatPeriod(ctx), getLegalFormProfile(ctx), getAdministration(ctx)]);
+  const sellerDetails = await missingSellerDetails(administration, invoice.invoiceDate, vatPeriod);
+  // Not required, but without it the customer cannot see where to pay. A credit note asks for no payment, and
+  // somebody can have put the IBAN in the footer.
+  const withoutIban = invoice.kind === 'invoice' && !administration.iban && ibansIn(administration.invoiceFooter ?? '').length === 0;
+  const missingIban: MissingIban | undefined = !withoutIban ? undefined : sellerDetails ? 'here' : (await sessionCan('administration.update')) ? 'settings' : 'owner';
+  return <DraftEditor sellerDetails={sellerDetails} missingIban={missingIban} revenueWord={words.result.revenue} key={invoice.id} invoice={invoice} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts.filter((a) => a.type === 'revenue')} products={products} />;
+}
+
+/**
+ * The company details to ask on the draft: given when the invoice misses one and this user may fill them in.
+ * What is missing follows from the same check as making the invoice final.
+ */
+async function missingSellerDetails(a: Administration, invoiceDate: string, vatPeriod: VatPeriod) {
+  if (!(await sessionCan('administration.update'))) return undefined;
+  const nobody = { name: '', addressLine1: null, postalCode: null, city: null, countryCode: null, vatId: null };
+  const errors = validateFinalization({ kind: 'invoice', invoiceDate, deliveryDate: null, seller: a, buyer: nobody, lines: [], codes: new Map(), vatPeriod, country: a.bookkeepingCountry });
+  // The name is asked at the first setup.
+  if (!errors.some((e) => e.code.startsWith('seller_') && e.code !== 'seller_name')) return undefined;
+  const initial = {
+    kvkNumber: a.kvkNumber ?? '',
+    enterpriseNumber: a.enterpriseNumber ?? '',
+    vatId: a.vatId ?? '',
+    addressLine1: a.addressLine1 ?? '',
+    postalCode: a.postalCode ?? '',
+    city: a.city ?? '',
+    iban: a.iban ?? '',
+    email: a.email ?? '',
+  };
+  return { initial, withVat: vatPeriod !== 'none', belgian: a.bookkeepingCountry === 'BE' };
 }

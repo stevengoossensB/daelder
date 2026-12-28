@@ -27,19 +27,9 @@ test('a bv, from the first setup to appropriating the result', async ({ page }) 
   await page.getByRole('button', { name: /passkey|inloggen/i }).click();
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
 
-  // Choosing a bv says beforehand what is not possible.
-  const limits = page.getByTestId('private-limited-limits');
-  await expect(limits).toHaveCount(0);
   await page.getByRole('radio', { name: 'Bv' }).check();
-  await expect(limits).toContainText('fiscale eenheid');
-  await expect(limits).toContainText('gebroken of verlengd boekjaar');
-  await expect(limits).toContainText('maand');
-  await expect(limits).toContainText('salarisadministratie');
-  await expect(limits).toContainText('minstens 20% van de stemmen');
-  await expect(limits).toContainText('Elke bv is een eigen administratie');
   await page.getByRole('radio', { name: 'Nee', exact: true }).check();
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill(`${YEAR}-01-01`);
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });

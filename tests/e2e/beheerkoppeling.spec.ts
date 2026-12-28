@@ -32,9 +32,8 @@ test('start link, first setup, booking, read-only, exporting, released and booki
   await expect(page.getByText('nodigt je uit')).toHaveCount(0);
   await page.getByRole('button', { name: 'Passkey aanmaken' }).click();
   await expect(page).toHaveURL(/\/start$/, { timeout: 30_000 });
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByLabel('Naam', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByLabel('Naam van je bedrijf of organisatie').fill(name);
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill('');
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(name, { timeout: 20_000 });

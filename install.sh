@@ -11,7 +11,7 @@
 #   DAELDER_DOMAIN=books.example.com      on the internet with HTTPS: also starts Caddy, on ports 80 and 443
 #   DAELDER_URL=http://localhost:3200     another port, or https://... behind your own reverse proxy
 #   DAELDER_PORT=3200                     with https: another port on this computer than 3100
-#   DAELDER_VERSION=0.6.0                 stay on one version
+#   DAELDER_VERSION=0.6.1                 stay on one version
 #   DAELDER_EMAIL=... DAELDER_NAME=...    do not ask for them
 set -eu
 

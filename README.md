@@ -86,7 +86,8 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 The names and amounts in the pictures are invented.
 
 Not supported: filing the VAT return, bank connections (PSD2), the small businesses scheme (KOR), quotes, recurring
-invoices and payroll. [SPEC.md](SPEC.md) has the full scope (Dutch).
+invoices and payroll. [SPEC.md](SPEC.md) has the full scope and
+[docs/rechtsvormen.md](docs/rechtsvormen.md) what you do yourself for each legal form (both Dutch).
 
 ## Belgium
 
@@ -163,7 +164,7 @@ Run these in the folder `daelder`:
 | To | Run |
 |---|---|
 | Update | `docker compose pull && docker compose up -d` |
-| Stay on one version | Set `DAELDER_VERSION=0.6.0` in `.env` |
+| Stay on one version | Set `DAELDER_VERSION=0.6.1` in `.env` |
 | Make a backup now | `docker compose exec backup daelder backup` |
 | Read photos and scans with AI | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
 | Sign in with a password too, recover access and invite people by mail | Set `SMTP_URL` and `MAIL_FROM` in `.env` ([how](docs/deploy.md#mail-instellen), Dutch) |

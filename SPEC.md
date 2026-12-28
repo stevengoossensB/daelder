@@ -34,7 +34,9 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
 
 ## Functionaliteit v1
 0. Eerste keer inloggen: rechtsvorm (eenmanszaak, vof of maatschap, bv, ook als holding, of
-   stichting of vereniging), bij een vof of maatschap de vennoten met hun winstpercentage, bedrijfsgegevens en de start van de boekhouding. Eenmalig, niet via MCP.
+   stichting of vereniging), bij een vof of maatschap de vennoten met hun winstpercentage, de naam, of er btw-aangifte is en de start
+   van de boekhouding. Eén scherm. De andere bedrijfsgegevens vraagt de app op het eerste concept van een
+   verkoopfactuur waarvoor ze nodig zijn. Eenmalig, niet via MCP.
 1. Instellingen: bedrijfsgegevens (naam, adres, KVK, btw-id, IBAN), logo,
    factuurnummerformaat, btw-tijdvak (kwartaal of geen btw-aangifte), KOR aan/uit.
    Bij een vof of maatschap ook de vennoten (twee tot negen) en hun percentages; alleen de eigenaar.

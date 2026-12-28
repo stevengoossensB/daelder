@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { cp, chmod, readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -15,6 +16,14 @@ const RELEASES = path.join(ROOT, 'tests/fixtures/releases');
 const backupsOf = async (i: Installation) => (await readdir(i.file('backups'))).filter((n) => !n.startsWith('.')).sort();
 const manifest = async (i: Installation, name: string) => JSON.parse(await i.read(`backups/${name}/manifest.json`)) as BackupManifest;
 
+/** A version without a new migration makes no backup of its own: the database stays as it was. */
+async function backupsBeforeUpdating(fixture: ReleaseFixture): Promise<0 | 1> {
+  // The releases have no Belgian migrations yet, so those are new for all of them (docs/beslissingen-belgie.md BE23).
+  if (existsSync(path.join(ROOT, 'src/db/migrations-belgium/meta/_journal.json'))) return 1;
+  const journal = JSON.parse(await readFile(path.join(ROOT, 'src/db/migrations/meta/_journal.json'), 'utf8')) as { entries: { tag: string }[] };
+  return journal.entries.at(-1)!.tag === fixture.migration ? 0 : 1;
+}
+
 /** Runs the update and checks that the user's own files did not change. */
 async function update(i: Installation): Promise<void> {
   const files = async () => [await i.read('.env'), await i.read('docker-compose.yml')];
@@ -23,7 +32,7 @@ async function update(i: Installation): Promise<void> {
   expect(await files()).toEqual(before);
 }
 
-for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.5.0']) {
+for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.5.0', '0.6.0']) {
   test(`${version}: the books, the passkey and the MCP connection survive the update, and there is a way back`, async () => {
     const fixture = JSON.parse(await readFile(path.join(RELEASES, version, 'fixture.json'), 'utf8')) as ReleaseFixture;
     const i = await installRelease(version, fixture);
@@ -44,8 +53,8 @@ for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.5.0']) {
       expect((await i.sql(`select count(*) from pg_roles where rolname like '%management%'`)).trim()).toBe('0');
       const made = [];
       for (const name of await backupsOf(i)) if ((await manifest(i, name)).beforeMigration) made.push(name);
-      expect(made).toHaveLength(1);
-      expect((await manifest(i, made[0]!)).beforeMigration?.from).toBe(fixture.migration);
+      expect(made).toHaveLength(await backupsBeforeUpdating(fixture));
+      if (made[0]) expect((await manifest(i, made[0])).beforeMigration?.from).toBe(fixture.migration);
 
       // Signing in again, once at most.
       expect((await browser.signIn(fixture.passkey)).status).toBe(200);
@@ -71,12 +80,14 @@ for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.5.0']) {
       };
       await check(fixture.mcp.refreshToken);
 
-      // Going back, as in docs/deploy.md: the previous version, and the backup from just before the update.
+      // Going back, as in docs/deploy.md: the previous version, and the backup from just before the update if there is one.
       await i.compose(['stop', 'app', 'backup']);
-      await i.compose(['rm', '--stop', '--force', 'db']);
-      await exec('docker', ['volume', 'rm', `${i.project}_pgdata`]);
-      await i.compose(['up', '-d', '--wait', 'db'], version);
-      await i.compose(['run', '--rm', 'app', 'restore', '--from', `/backups/${made[0]}`], version);
+      if (made[0]) {
+        await i.compose(['rm', '--stop', '--force', 'db']);
+        await exec('docker', ['volume', 'rm', `${i.project}_pgdata`]);
+        await i.compose(['up', '-d', '--wait', 'db'], version);
+        await i.compose(['run', '--rm', 'app', 'restore', '--from', `/backups/${made[0]}`], version);
+      }
       await i.compose(['up', '-d', '--wait'], version);
       expect((await browser.signIn(fixture.passkey)).status).toBe(200);
       await check(fixture.mcp.refreshToken);
@@ -86,6 +97,7 @@ for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.5.0']) {
   });
 
   test(`${version}: works after the update behind a proxy that was there already, without TRUSTED_PROXIES`, async () => {
+    const fixture = JSON.parse(await readFile(path.join(RELEASES, version, 'fixture.json'), 'utf8')) as ReleaseFixture;
     const port = await freePort();
     const origin = `https://localhost:${port}`;
     const i = await installRelease(version, { appUrl: origin });
@@ -107,7 +119,7 @@ for (const version of ['0.1.0', '0.2.0', '0.3.0', '0.4.0', '0.5.0']) {
 
       await update(i);
       const made = await Promise.all((await backupsOf(i)).map((n) => manifest(i, n)));
-      expect(made.filter((m) => m.beforeMigration)).toHaveLength(1);
+      expect(made.filter((m) => m.beforeMigration)).toHaveLength(await backupsBeforeUpdating(fixture));
 
       expect((await browser.signIn(passkey)).status).toBe(200);
       const page = await i.page(browser, '/');
