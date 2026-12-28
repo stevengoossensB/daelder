@@ -18,9 +18,7 @@ async function belgianAdministration(page: Page, start = YEAR): Promise<string> 
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Land van je boekhouding').selectOption({ label: 'België' });
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByLabel('Ondernemingsnummer').fill('0999999922');
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill(`${start}-01-01`);
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });

@@ -46,19 +46,11 @@ test('an administration without VAT returns, from the first setup to closing the
   await page.getByRole('button', { name: /passkey|inloggen/i }).click();
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
 
-  // The first setup: no VAT returns, so no btw-id is asked.
+  // The first setup: no VAT returns.
   await expect(page.getByRole('radio', { name: 'Ja, per kwartaal' })).toBeChecked();
   await page.getByRole('radio', { name: 'Nee', exact: true }).check();
   await expect(page.getByText('Deze keuze ligt vast na de eerste boeking.', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await expect(page.getByText('Stap 2 van 3')).toBeVisible();
-  await expect(page.getByLabel('Btw-id')).toHaveCount(0);
-  const company = { 'KVK-nummer': '12345678', Adres: 'Teststraat 1', Postcode: '1234 AB', Plaats: 'Utrecht' };
-  for (const [label, value] of Object.entries(company)) await page.getByLabel(label, { exact: true }).fill(value);
-  await page.getByRole('button', { name: 'Terug' }).click();
-  await expect(page.getByRole('radio', { name: 'Nee', exact: true })).toBeChecked();
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill(`${YEAR}-01-01`);
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
@@ -106,6 +98,13 @@ test('an administration without VAT returns, from the first setup to closing the
   await expectNoVat(page);
   await page.getByRole('button', { name: 'Opslaan', exact: true }).click();
   await expect(page.getByTestId('form-success')).toHaveText('Concept opgeslagen.');
+  // The first invoice asks for the company details, without a btw-id.
+  const details = page.getByTestId('seller-details');
+  await expect(details.getByLabel('Btw-id')).toHaveCount(0);
+  const company = { 'KVK-nummer': '12345678', Adres: 'Teststraat 1', Postcode: '1234 AB', Plaats: 'Utrecht' };
+  for (const [label, value] of Object.entries(company)) await details.getByLabel(label, { exact: true }).fill(value);
+  await details.getByRole('button', { name: 'Gegevens opslaan' }).click();
+  await expect(details).toHaveCount(0);
   await page.getByRole('button', { name: 'Definitief maken' }).click();
   await page.getByRole('button', { name: 'Ja, definitief maken' }).click();
   await expect(page.getByTestId('invoice-number')).toBeVisible({ timeout: 20_000 });

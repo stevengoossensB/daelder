@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Reading, parseReading, proposePurchase } from './purchase';
-import { type TextItem, readPurchaseText, textLines } from './purchase-text';
+import { type TextItem, ibansIn, readPurchaseText, textLines } from './purchase-text';
 import { STANDARD_VAT_CODES } from './seed-data';
 import { vatCodeMap } from './vat';
 
@@ -45,6 +45,16 @@ Hosting maart                2         50,00       100,00
 
 Te betalen voor 16 maart 2026 op NL91 ABNA 0417 1643 00`;
 
+describe('IBANs in a text', () => {
+  it('finds them with and without spaces, also next to words and on another line', () => {
+    expect(ibansIn('Betaal op NL91 ABNA 0417 1643 00 t.n.v. Test\nof NL20INGB0001234567.')).toEqual(['NL91ABNA0417164300', 'NL20INGB0001234567']);
+  });
+
+  it('a number with a typing error, or none, is not one', () => {
+    for (const text of ['', 'Bedankt voor je opdracht', 'NL92 ABNA 0417 1643 00']) expect(ibansIn(text), text).toEqual([]);
+  });
+});
+
 describe('reading the text of a purchase invoice', () => {
   it('a Dutch invoice: every field that is on it', () => {
     expect(must(INVOICE)).toEqual({
@@ -79,6 +89,44 @@ describe('reading the text of a purchase invoice', () => {
   it('does not take the total of one line for the total of the document', () => {
     const text = 'Artikel   Excl     Btw     Incl\nA   10,00   2,10   12,10\nB   100,00   0,00   100,00\nTotaal   112,10';
     expect(must(text)).toMatchObject({ total_amount: '112.10', vat_lines: [] });
+  });
+
+  it('the header of a column with totals per line is not the label of the total of the document', () => {
+    const text = (header: string, end: string) =>
+      `KvK 12345678\nArtikel      Excl       Btw       ${header}\nHosting      100,00     21,00     121,00\nDomein       10,00      2,10      12,10\n\nSubtotaal    110,00\nBtw 21%      23,10\n${end}   133,10`;
+    for (const header of ['Totaal incl. btw', 'Totaalbedrag', 'Total amount', 'Totaal']) {
+      for (const end of ['Totaal', 'Totaal incl. btw', 'Te betalen', 'IBAN NL91 ABNA 0417 1643 00   Totaal']) {
+        expect(booked(text(header, end)), `${header} / ${end}`).toEqual({ rows: [['I21', 11000, 2310]], warnings: [] });
+      }
+    }
+  });
+
+  it('the same header without VAT on the document leaves the total open', () => {
+    expect(must('Factuur 5\nArtikel      Aantal     Totaalbedrag\nHosting      1          121,00\nDomein       1          12,10\nTotaal   133,10')).toMatchObject({ total_amount: null });
+  });
+
+  it('totals of parts of the document that all add up: the user chooses', () => {
+    const text = 'Factuur 5\nKvK 12345678\nHosting   100,00   21,00\nTotaal hosting   121,00\nDomein   10,00   2,10\nTotaal domein   12,10\nSubtotaal   110,00\nBtw 21%   23,10\nTotaal   133,10';
+    expect(must(text)).toMatchObject({ total_amount: null, vat_lines: [] });
+  });
+
+  it('a total that is only a part of a larger one on the document stays open', () => {
+    const items = 'Factuur 5\nKvK 12345678\nArtikel      Excl       Btw       Totaal incl. btw\nHosting      100,00     21,00     121,00\nDomein       10,00      2,10      12,10\n';
+    const end = (label: string) => `\nNetto   110,00\nBtw 21%     23,10\n${label}   133,10`;
+    // The total of the document has a label that the app does not know, or none, or stands under it without its VAT.
+    const texts = [...['Eindbedrag', 'Bedrag incl. btw', 'Saldo'].map((l) => items + end(l)), `${items}             110,00     23,10     133,10`, `${items}\nTotaal\n133,10`];
+    // The total of one group stands next to its label, the total of the document under it.
+    const group = 'Factuur 5\nKvK 12345678\nHosting   100,00   21,00\nTotaal hosting   121,00\n';
+    texts.push(`${group}Domein   10,00   2,10   12,10\n\nExcl. btw   Btw 21%   Totaal incl. btw\n110,00      23,10     133,10`);
+    texts.push(`${group}Domein   10,00\nBtw 21%   23,10\nSubtotaal   110,00\nTotaal te betalen\n133,10`);
+    // The same with two rates.
+    texts.push(`${group}Boek   10,00   0,90   10,90\n\nExcl. btw   Btw 21%   Btw 9%   Totaal incl. btw\n110,00      21,00     0,90     131,90`);
+    for (const text of texts) expect(must(text), text).toMatchObject({ total_amount: null, vat_lines: [] });
+  });
+
+  it('one item under the header, with or without a total below it', () => {
+    const text = 'KvK 12345678\nArtikel      Excl       Btw 21%   Totaal incl. btw\nHosting      100,00     21,00     121,00';
+    for (const end of ['', '\n\nSubtotaal   100,00\nBtw 21%     21,00\nTotaal      121,00']) expect(booked(text + end), end).toEqual({ rows: [['I21', 10000, 2100]], warnings: [] });
   });
 
   it('the VAT behind the total is not the total', () => {

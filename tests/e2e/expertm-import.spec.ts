@@ -17,9 +17,6 @@ async function newBelgianCompany(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Land van je boekhouding').selectOption({ label: 'België' });
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByLabel('Ondernemingsnummer').fill('0123456749');
-  await page.getByRole('button', { name: 'Verder' }).click();
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
 }

@@ -41,32 +41,22 @@ test('a Belgian company from the first setup to a closed month and its file for 
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
   await page.waitForLoadState('networkidle');
 
-  // Step 1: the Netherlands is preselected; Belgium has its own legal forms.
+  // The Netherlands is preselected; Belgium has its own legal forms and VAT choices, and no import of a Dutch audit file.
   const country = page.getByLabel('Land van je boekhouding');
   await expect(country).toHaveValue('NL');
   await country.selectOption({ label: 'België' });
   await expect(page.getByRole('radio', { name: 'Vennootschap' })).toBeChecked();
   for (const name of ['Maatschap', 'Vzw of stichting']) await expect(page.getByRole('radio', { name })).toBeDisabled();
-  await page.getByRole('button', { name: 'Verder' }).click();
-
-  // Step 2: an invalid enterprise number is refused.
-  await expect(page.getByLabel('KVK-nummer')).toHaveCount(0);
-  await page.getByLabel('Ondernemingsnummer').fill('1234');
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await expect(page.getByTestId('form-error')).toContainText('ondernemingsnummer');
-  const values = { Ondernemingsnummer: '0999999922', 'Btw-nummer': 'BE0999999922', Adres: 'Teststraat 1', Postcode: '2000', Plaats: 'Antwerpen', IBAN: 'BE68539007547034', 'E-mailadres': 'info@example.test' };
-  for (const [label, value] of Object.entries(values)) await page.getByLabel(label, { exact: true }).fill(value);
-  await page.getByRole('button', { name: 'Verder' }).click();
-
-  // Step 3: monthly returns.
+  await expect(page.getByRole('radio', { name: 'Ik gebruik de KOR' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Opslaan en oude boekhouding importeren' })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'vrijstellingsregeling' }).check();
+  await expect(page.getByTestId('vat-refused')).toContainText('in België nog niet zonder btw-aangifte');
+  await expect(page.getByRole('button', { name: 'Naar mijn boekhouding' })).toBeDisabled();
+  await page.getByRole('radio', { name: 'Ja, per maand' }).check();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill(`${YEAR}-01-01`);
-  await page.getByLabel('Btw-aangifte').selectOption({ label: 'Per maand' });
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
-
-  await page.goto('/instellingen');
-  for (const [label, value] of Object.entries(values)) await expect(page.getByLabel(label, { exact: true })).toHaveValue(value);
-  await expect(page.getByLabel('Btw-aangifte').locator('option:checked')).toHaveText('Per maand');
 
   // A Belgian customer with a VAT number, and an invoice above the threshold of the client listing.
   await page.goto('/contacten/nieuw');
@@ -78,6 +68,26 @@ test('a Belgian company from the first setup to a closed month and its file for 
   await page.getByLabel('Btw-nummer').fill('BE0876543270');
   await page.getByRole('button', { name: 'Contact aanmaken' }).click();
   await expect(page).toHaveURL(/\/contacten$/, { timeout: 20_000 });
+
+  // The first draft asks the Belgian company details, and refuses an invalid enterprise number.
+  await page.goto('/verkoop/nieuw');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Klant').selectOption({ label: 'Klant BV' });
+  await page.getByRole('button', { name: 'Concept maken' }).click();
+  await expect(page).toHaveURL(/\/verkoop\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  const details = page.getByTestId('seller-details');
+  await expect(details.getByLabel('Ondernemingsnummer')).toBeVisible();
+  await expect(details.getByLabel('KVK-nummer')).toHaveCount(0);
+  await details.getByLabel('Ondernemingsnummer').fill('1234');
+  await details.getByRole('button', { name: 'Gegevens opslaan' }).click();
+  await expect(details.getByTestId('form-error')).toContainText('ondernemingsnummer');
+  const values = { Ondernemingsnummer: '0999999922', 'Btw-nummer': 'BE0999999922', Adres: 'Teststraat 1', Postcode: '2000', Plaats: 'Antwerpen', IBAN: 'BE68539007547034', 'E-mailadres': 'info@example.test' };
+  for (const [label, value] of Object.entries(values)) await details.getByLabel(label, { exact: true }).fill(value);
+  await details.getByRole('button', { name: 'Gegevens opslaan' }).click();
+  await expect(details).toHaveCount(0);
+  await page.goto('/instellingen');
+  for (const [label, value] of Object.entries(values)) await expect(page.getByLabel(label, { exact: true })).toHaveValue(value);
+  await expect(page.getByLabel('Btw-aangifte').locator('option:checked')).toHaveText('Per maand');
   await bookInvoice(page, `${YEAR}-01-15`);
 
   // The VAT overview has grids instead of rubrics, with the lines behind them.
@@ -135,11 +145,9 @@ test('a VAT correction with its document, and the VAT code for cars', async ({ p
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Land van je boekhouding').selectOption({ label: 'België' });
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByLabel('Ondernemingsnummer').fill('0999999922');
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('radio', { name: 'Ja, per maand' }).check();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill(`${YEAR}-01-01`);
-  await page.getByLabel('Btw-aangifte').selectOption({ label: 'Per maand' });
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
 

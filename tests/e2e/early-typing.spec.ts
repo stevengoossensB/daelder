@@ -58,10 +58,7 @@ test('the legal form and the VAT choice made before the first setup is active ar
   await page.getByRole('radio', { name: 'Bv' }).check();
   await page.getByRole('radio', { name: 'Nee', exact: true }).check();
   await activate();
-  await expect(page.getByTestId('private-limited-limits')).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Bv' })).toBeChecked();
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByRole('button', { name: 'Verder' }).click();
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
   await page.goto('/instellingen');

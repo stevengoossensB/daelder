@@ -17,20 +17,12 @@ async function noPrivate(page: Page): Promise<void> {
   await expect(page.getByRole('main')).not.toContainText(/priv[eé]/i, { useInnerText: true });
 }
 
-/** The first setup of a stichting or vereniging, with what step 1 says beforehand. */
+/** The first setup of a stichting or vereniging. */
 async function setUp(page: Page, { withVat }: { withVat: boolean }): Promise<void> {
   const { administration } = await startSetup(page);
-  const limits = page.getByTestId('foundation-limits');
-  await expect(limits).toHaveCount(0);
   await page.getByRole('radio', { name: 'Stichting of vereniging', exact: true }).check();
-  for (const text of ['ledenadministratie en contributie innen', 'begroting', 'aangifte vennootschapsbelasting', 'ANBI', 'gedeeltelijke btw-aftrek']) await expect(limits).toContainText(text);
-  await expect(limits).toContainText('Daelder verdeelt de btw-aftrek niet. Dat bereken je zelf.');
-  await expect(limits).toContainText('met de cijfers van het hele jaar');
-  await expect(limits).toContainText('binnen zes maanden na het boekjaar op internet');
-  await expect(limits).toContainText('Daelder rekent dat niet uit.');
   if (!withVat) await page.getByRole('radio', { name: 'Nee', exact: true }).check();
   await noPrivate(page);
-  await page.getByRole('button', { name: 'Verder' }).click();
   await expect(page.getByTestId('partner-row')).toHaveCount(0);
   await finishSetup(page, `${YEAR}-01-01`, administration);
 }

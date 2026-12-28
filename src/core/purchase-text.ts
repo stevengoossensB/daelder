@@ -112,9 +112,12 @@ const NOT_TOTAL = /sub\s*-?\s*tota|excl|ex\.?\s*(btw|vat)|zonder btw|before tax|
 /** What must be paid in the end. A different amount here than the total: a credit or prepayment was settled. */
 const END_LABEL = /factuurbedrag|invoice (amount|total)|amount (due|payable)|te betalen|te voldoen|balance due|openstaand/i;
 
+/** `under`: on the line below the label. That can be the header of a column, and then it is the amount of one item. */
+interface Labelled extends Found { under: boolean }
+
 /** The amounts that belong to a label: the last one on the line, else the one under it in the same column. */
-function amountsAtLabels(lines: readonly TextLine[], label: RegExp, not: RegExp | null = NOT_TOTAL): Found[] {
-  const out: Found[] = [];
+function amountsAtLabels(lines: readonly TextLine[], label: RegExp, not: RegExp | null = NOT_TOTAL): Labelled[] {
+  const out: Labelled[] = [];
   lines.forEach((line, i) => {
     if (!label.test(line.text)) return;
     const otherOnLine = not?.test(line.text);
@@ -127,8 +130,9 @@ function amountsAtLabels(lines: readonly TextLine[], label: RegExp, not: RegExp 
       const found = otherOnLine
         ? inCell ?? amountBehind(line.cells[c + 1]?.text ?? '')
         : PART_OF_TOTAL.test(cell.text) && inCell ? inCell : amountBehind(`${cell.text.slice(m.index)}   ${behind}`);
-      const value = found ?? amountBehind(below(lines, i, cell)?.text ?? '');
-      if (value) out.push(value);
+      const under = found ? undefined : amountBehind(below(lines, i, cell)?.text ?? '');
+      if (found) out.push({ ...found, under: false });
+      else if (under) out.push({ ...under, under: true });
     });
   });
   return out;
@@ -141,20 +145,26 @@ function below(lines: readonly TextLine[], line: number, cell: TextCell): TextCe
 
 // ===== Total and VAT =====
 
-/** VAT for this total that the document proves: per rate a base and a VAT amount that add up to it. */
-function provenVat(total: Cents, all: ReadonlySet<Cents>, withRate: ReadonlyMap<number, ReadonlySet<Cents>>): VatLine[] | null {
-  const single = new Map<string, VatLine[]>();
+/** The rates at which the document proves a base and VAT that add up to this total. */
+function singleRates(total: Cents, all: ReadonlySet<Cents>, withRate: ReadonlyMap<number, ReadonlySet<Cents>>): VatLine[] {
+  const out: VatLine[] = [];
   for (const rate of DUTCH_RATES) {
     for (const d of ROUNDING) {
       const vat = vatIn(total, rate) + d;
       // Without the base on it, the VAT must be right to the cent on a line that names the rate.
       if (vat > 0 && total - vat > 0 && ((all.has(vat) && all.has(total - vat)) || (d === 0 && withRate.get(rate)!.has(vat)))) {
-        single.set(String(rate), [{ rate, base: total - vat, vat }]);
+        out.push({ rate, base: total - vat, vat });
         break;
       }
     }
   }
-  if (single.size > 0) return single.size === 1 ? [...single.values()][0]! : null;
+  return out;
+}
+
+/** VAT for this total that the document proves: per rate a base and a VAT amount that add up to it. */
+function provenVat(total: Cents, all: ReadonlySet<Cents>, withRate: ReadonlyMap<number, ReadonlySet<Cents>>): VatLine[] | null {
+  const single = singleRates(total, all, withRate);
+  if (single.length > 0) return single.length === 1 ? single : null;
 
   const pairs = (rate: number) => {
     const out = new Map<Cents, VatLine>();
@@ -192,16 +202,28 @@ function totalAndVat(lines: readonly TextLine[], credit: boolean): Totals {
   const open: Totals = { total: null, due: null, vat: [] };
 
   // Zero to pay: already paid, which says nothing about the total.
-  const signed = (found: Found[]) => found.map((f) => ({ ...f, cents: sign(f.cents) })).filter((f) => f.cents !== 0);
+  const signed = (found: Labelled[]) => found.map((f) => ({ ...f, cents: sign(f.cents) })).filter((f) => f.cents !== 0);
   const tiers = TOTAL_LABELS.map((label) => signed(amountsAtLabels(lines, label)));
-  const candidates = [...new Set([...signed(amountsAtLabels(lines, TOTAL_BEFORE_SETTLEMENT, null)), ...tiers.flat()].map((f) => f.cents))];
-  if (candidates.length > MAX_LABELLED) return open;
+  const beforeSettlement = signed(amountsAtLabels(lines, TOTAL_BEFORE_SETTLEMENT, null));
+  const labelled = tiers.flat();
+  if (new Set([...beforeSettlement, ...labelled].map((f) => f.cents)).size > MAX_LABELLED) return open;
   let total: Cents | null = null;
   let vat: VatLine[] = [];
-  for (const c of candidates) {
-    const proof = c > 0 ? provenVat(c, all, withRate) : null;
-    if (proof) {
-      total = c;
+  // An amount next to its label goes before one under it.
+  for (const group of [beforeSettlement, labelled.filter((f) => !f.under), labelled.filter((f) => f.under)]) {
+    const proven = [...new Set(group.map((f) => f.cents))].flatMap((cents) => {
+      const proof = cents > 0 ? provenVat(cents, all, withRate) : null;
+      return proof ? [{ cents, proof }] : [];
+    });
+    // The totals of parts of the document: which one is the whole is not certain.
+    if (proven.length > 1) return open;
+    if (proven[0]) {
+      const { cents, proof } = proven[0];
+      // A larger total on the document: then this is a part of it, such as one item or one group. Under a label that
+      // total does not need proof. Without a known label only one rate is tried, because there can be many amounts.
+      const larger = labelled.some((f) => f.cents > cents && (group.every((g) => g.under) || provenVat(f.cents, all, withRate)));
+      if (larger || [...all].some((c) => c > cents && singleRates(c, all, withRate).length > 0)) return open;
+      total = cents;
       vat = proof;
       break;
     }
@@ -211,6 +233,8 @@ function totalAndVat(lines: readonly TextLine[], credit: boolean): Totals {
     const best = tiers.find((t) => t.length > 0) ?? [];
     if (new Set(best.map((f) => f.cents)).size !== 1 || !best.every((f) => f.sure)) return open;
     total = best[0]!.cents;
+    // Only under a label, while another total has its amount next to it: probably the first item.
+    if (best.every((f) => f.under) && labelled.some((f) => !f.under && f.cents !== total)) return open;
   }
   if (total <= 0) return open;
 
@@ -357,13 +381,17 @@ function isIban(s: string): boolean {
   return rest === 1;
 }
 
-function ibans(lines: readonly TextLine[], own: string | null): string[] {
-  const found = lines.flatMap((l) => [...l.text.matchAll(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g)].flatMap((m) => {
+/** The valid IBANs in a text, without spaces. */
+export function ibansIn(text: string): string[] {
+  return [...text.matchAll(/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g)].flatMap((m) => {
     // A word behind the number can look like its last group.
     for (let s = m[0]; s.length >= 15; s = s.slice(0, Math.max(s.lastIndexOf(' '), 0))) if (compact(s).length >= 15 && isIban(compact(s))) return [compact(s)];
     return [];
-  }));
-  return [...new Set(found)].filter((i) => i !== (own ? compact(own) : ''));
+  });
+}
+
+function ibans(lines: readonly TextLine[], own: string | null): string[] {
+  return [...new Set(lines.flatMap((l) => ibansIn(l.text)))].filter((i) => i !== (own ? compact(own) : ''));
 }
 
 const words = (s: string) => ` ${s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\./g, '').split(/[^a-z0-9]+/).filter(Boolean).join(' ')} `;

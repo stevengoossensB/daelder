@@ -19,9 +19,9 @@ export async function fillPartner(page: Page, n: number, name: string, share?: s
   if (share !== undefined) await page.getByLabel(`Aandeel vennoot ${n} (%)`).fill(share);
 }
 
-/** From step 2 or 3 of the setup to the dashboard. */
+/** From the filled-in setup screen to the dashboard. */
 export async function finishSetup(page: Page, startDate: string, administration: string): Promise<void> {
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill(startDate);
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });

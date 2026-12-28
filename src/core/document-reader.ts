@@ -13,7 +13,7 @@ import { isIsoDate } from './sales-invoice';
  */
 
 export const LOCAL_MODEL = 'lokaal';
-export const LOCAL_VERSION = 'lokaal-2026-12-26';
+export const LOCAL_VERSION = 'lokaal-2026-12-28';
 
 const text = z.string().nullable();
 const cents = z.number().int();
@@ -189,6 +189,8 @@ const PREPAID = /voorschot|vooruitbeta|aanbetaling|acompte|deposit|prepa(?:yment
 interface TotalCandidate {
   amount: Amount;
   strong: boolean;
+  /** Below its label instead of next to it. The label can then be the header of a column, and this the amount of one line. */
+  under: boolean;
 }
 
 function totalCandidates(lines: readonly TextLine[]): TotalCandidate[] {
@@ -202,7 +204,7 @@ function totalCandidates(lines: readonly TextLine[]): TotalCandidate[] {
         const right = lastAmount([seg.text.slice(m.index + m[0].length), ...line.slice(k + 1).map((s) => s.text)].join('   '));
         const below = right ? null : lines.slice(i + 1, i + 3).map((l) => l.find((s) => overlaps(s, seg) && amountsIn(s.text).length > 0)).find((s) => s);
         const amount = right ?? (below ? lastAmount(below.text) : null);
-        if (amount && amount.cents > 0) out.push({ amount, strong });
+        if (amount && amount.cents > 0) out.push({ amount, strong, under: !right });
       }
     }
   };
@@ -218,22 +220,60 @@ type VatLine = StoredLocal['vatLines'][number];
 /** Rates that a country uses, for a document whose percentage cannot be read. */
 const HOME_RATES: Record<BookkeepingCountry, number[]> = { NL: [2100, 900], BE: [2100, 1200, 600] };
 
-/**
- * The VAT lines that explain this total: bases and VAT that are on the document, fit their rate and add up. More
- * than one explanation is no explanation.
- */
-export function vatForTotal(lines: readonly TextLine[], total: Cents, country: BookkeepingCountry): VatLine[] | null {
-  const rows = lines.map((l) => l.map((s) => s.text).join('   '));
-  const amounts = new Set(rows.flatMap((r) => amountsIn(r).map((a) => a.cents)));
-  const written = new Set(rows.flatMap(ratesIn));
-  const rates = [...(written.size > 0 ? written : HOME_RATES[country])].filter((r) => r > 0 && r <= 3000);
-
+/** One base and its VAT on the document that fit a rate and add up to this total. */
+function singleRates(total: Cents, amounts: ReadonlySet<Cents>, rates: readonly number[]): VatLine[] {
   const single = new Map<string, VatLine>();
   for (const base of amounts) {
     const vat = total - base;
     if (vat <= 0 || !amounts.has(vat)) continue;
     for (const rateBps of rates) if (fits(base, vat, rateBps)) single.set(`${rateBps} ${base}`, { rateBps, baseCents: base, vatCents: vat });
   }
+  return [...single.values()];
+}
+
+/** The amounts on the document, and the rates to try. */
+function amountsAndRates(lines: readonly TextLine[], country: BookkeepingCountry) {
+  const rows = lines.map((l) => l.map((s) => s.text).join('   '));
+  const written = new Set(rows.flatMap(ratesIn));
+  return {
+    rows,
+    amounts: new Set(rows.flatMap((r) => amountsIn(r).map((a) => a.cents))),
+    rates: [...(written.size > 0 ? written : HOME_RATES[country])].filter((r) => r > 0 && r <= 3000),
+  };
+}
+
+/**
+ * The total that the VAT on the document explains. An amount next to its label goes before one below it. When several
+ * totals are explained, or a larger one is on the document, this can be the total of one line or group: then it is
+ * 'open', for the user to fill in (B180).
+ */
+function provenTotal(lines: readonly TextLine[], candidates: readonly TotalCandidate[], country: BookkeepingCountry): { total: TotalCandidate; vatLines: VatLine[] } | 'open' | null {
+  for (const under of [false, true]) {
+    const proven = new Map<Cents, { total: TotalCandidate; vatLines: VatLine[] }>();
+    for (const c of candidates) {
+      if (c.under !== under || proven.has(c.amount.cents)) continue;
+      const vatLines = vatForTotal(lines, c.amount.cents, country);
+      if (vatLines) proven.set(c.amount.cents, { total: c, vatLines });
+    }
+    const [first, second] = proven.values();
+    if (second) return 'open';
+    if (!first) continue;
+    const { cents } = first.total.amount;
+    const { amounts, rates } = amountsAndRates(lines, country);
+    // Under a label a larger amount needs no proof: this one is then probably the first line.
+    const larger = candidates.some((c) => c.amount.cents > cents && (under || vatForTotal(lines, c.amount.cents, country) !== null));
+    return larger || [...amounts].some((a) => a > cents && singleRates(a, amounts, rates).length > 0) ? 'open' : first;
+  }
+  return null;
+}
+
+/**
+ * The VAT lines that explain this total: bases and VAT that are on the document, fit their rate and add up. More
+ * than one explanation is no explanation.
+ */
+export function vatForTotal(lines: readonly TextLine[], total: Cents, country: BookkeepingCountry): VatLine[] | null {
+  const { rows, amounts, rates } = amountsAndRates(lines, country);
+  const single = singleRates(total, amounts, rates);
 
   // Several rates: each base and its VAT stand on one line with the rate.
   const perRate = new Map<number, Map<string, VatLine>>();
@@ -261,7 +301,7 @@ export function vatForTotal(lines: readonly TextLine[], total: Cents, country: B
   };
   combine([...perRate].sort((a, b) => b[0] - a[0]).slice(0, 4), [], total);
 
-  const all = [...[...single.values()].map((l) => [l]), ...several.values()];
+  const all = [...single.map((l) => [l]), ...several.values()];
   return all.length === 1 ? all[0]! : null;
 }
 
@@ -382,17 +422,10 @@ export function readDocument(all: readonly TextLine[], method: StoredLocal['meth
   const allowed = totalCandidates(lines).filter((c) => credit || !c.amount.negative);
   const reverse = REVERSE.test(joined);
   const intra = INTRA.test(joined);
-  let vatLines: VatLine[] = [];
-  let total: TotalCandidate | null = null;
-  for (const c of allowed) {
-    const found = vatForTotal(lines, c.amount.cents, ctx.country);
-    if (!found) continue;
-    total = c;
-    vatLines = found;
-    break;
-  }
-  const verified = total !== null;
-  total ??= allowed[0] ?? null;
+  const found = provenTotal(lines, allowed, ctx.country);
+  const verified = found !== null && found !== 'open';
+  const vatLines = verified ? found.vatLines : [];
+  const total = verified ? found.total : found === 'open' ? null : (allowed.find((c) => !c.under) ?? allowed[0] ?? null);
   const totalCents = total?.amount.cents ?? null;
   const prepaid = verified && lines.some((l) => l.some((s) => PREPAID.test(s.text)) && l.some((s) => amountsIn(s.text).length > 0));
   const due = prepaid ? allowed.map((c) => c.amount.cents).filter((c) => c < totalCents! && amountsIn(joined).some((a) => a.cents === totalCents! - c)) : [];

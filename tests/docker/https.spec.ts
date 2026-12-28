@@ -80,9 +80,7 @@ test('install.sh on a domain: register, sign in, upload and an MCP connection ov
     await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
     await page.getByRole('button', { name: /passkey|inloggen/i }).click();
     // The administration has no name yet, unlike in the other end-to-end tests.
-    await page.getByRole('button', { name: 'Verder' }).click();
-    await page.getByLabel('Naam', { exact: true }).fill('Verzonnen Fietsen');
-    await page.getByRole('button', { name: 'Verder' }).click();
+    await page.getByLabel('Naam van je bedrijf of organisatie').fill('Verzonnen Fietsen');
     await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
     await expect(page.getByTestId('dashboard')).toBeVisible({ timeout: 20_000 });
     // Caddy is trusted by default, so there is nothing to set.

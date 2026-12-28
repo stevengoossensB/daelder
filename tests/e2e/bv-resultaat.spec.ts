@@ -45,8 +45,7 @@ test('a bv: the yearly pdf, a stale draft and appropriating through a later year
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
   await page.getByRole('radio', { name: 'Bv' }).check();
   await page.getByRole('radio', { name: 'Nee', exact: true }).check();
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill(`${YEAR}-01-01`);
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });

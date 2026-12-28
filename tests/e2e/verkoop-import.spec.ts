@@ -16,8 +16,7 @@ test('a Belgian company imports its old sales invoices', async ({ page }) => {
   await expect(page).toHaveURL(/\/start$/, { timeout: 20_000 });
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Land van je boekhouding').selectOption({ label: 'België' });
-  await page.getByRole('button', { name: 'Verder' }).click();
-  await page.getByRole('button', { name: 'Verder' }).click();
+  await page.getByRole('button', { name: 'Wijzig' }).click();
   await page.getByLabel('Startdatum').fill(`${YEAR}-01-01`);
   await page.getByRole('button', { name: 'Naar mijn boekhouding' }).click();
   await expect(page.getByTestId('administration-name')).toHaveText(administration, { timeout: 20_000 });
