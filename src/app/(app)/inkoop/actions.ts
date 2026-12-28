@@ -6,7 +6,7 @@ import { formatEuro, parseEuro } from '@/core/money';
 import { type ActionResult, type ErrorDetail, runAction } from '@/lib/action';
 import { parseFxRateE6 } from '@/lib/fx-rate';
 import { requireActionCtx } from '@/lib/session';
-import { ServiceError } from '@/services/context';
+import { type Ctx, ServiceError } from '@/services/context';
 import {
   DuplicatePurchaseError,
   MAX_UPLOAD_BYTES,
@@ -54,19 +54,33 @@ export interface SavedInfo {
 
 export type SaveResult = { ok: true; data: SavedInfo } | { ok: false; error: string; details?: ErrorDetail[]; saved?: SavedInfo; duplicates?: PurchaseDocument['warnings'] };
 
-export async function uploadDocument(formData: FormData): Promise<ActionResult> {
-  const ctx = await requireActionCtx();
+/** What became of one file: a new draft, or the document it already was. */
+export interface UploadedDocument {
+  id: string;
+  duplicate: boolean;
+}
+
+async function store(ctx: Ctx, formData: FormData): Promise<ActionResult<UploadedDocument>> {
   const result = await runAction(async () => {
     const file = formData.get('file');
     if (!(file instanceof File) || file.size === 0) throw new ServiceError('validation', 'Kies een bestand om te uploaden.');
     if (file.size > MAX_UPLOAD_BYTES) throw new ServiceError('validation', 'Het bestand is groter dan 20 MB.');
     const doc = await uploadPurchaseDocument(ctx, { filename: file.name || 'bon', bytes: new Uint8Array(await file.arrayBuffer()) });
-    return { id: doc.id };
+    return { id: doc.id, duplicate: doc.duplicate };
   });
-  if (result.ok) {
-    revalidatePath('/inkoop');
-    redirect(`/inkoop/${result.data.id}`);
-  }
+  if (result.ok) revalidatePath('/inkoop');
+  return result;
+}
+
+/** One file of several: stays on the page, which shows the result of every file (BE53). */
+export async function uploadDocumentOfMany(formData: FormData): Promise<ActionResult<UploadedDocument>> {
+  return store(await requireActionCtx(), formData);
+}
+
+/** One file: opens its draft. */
+export async function uploadDocument(formData: FormData): Promise<ActionResult<UploadedDocument>> {
+  const result = await store(await requireActionCtx(), formData);
+  if (result.ok) redirect(`/inkoop/${result.data.id}`);
   return result;
 }
 
