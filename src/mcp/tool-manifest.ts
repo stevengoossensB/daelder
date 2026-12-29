@@ -74,6 +74,10 @@ export const TOOL_MANIFEST = {
   collect_purchase_mails: { phase: 0, access: 'write' },
   list_payments_without_document: { phase: 0, access: 'read' },
   attach_payment_document: { phase: 0, access: 'write' },
+  list_recurring_invoices: { phase: 0, access: 'read' },
+  create_recurring_invoice: { phase: 0, access: 'write' },
+  update_recurring_invoice: { phase: 0, access: 'write' },
+  prepare_recurring_invoices: { phase: 0, access: 'write' },
   // Belgium as a second country: outside the numbered phases, 0 in the table of PLAN.md 8
   get_belgian_vat_report: { phase: 0, access: 'read' },
   get_belgian_vat_period: { phase: 0, access: 'read' },

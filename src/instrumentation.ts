@@ -15,4 +15,6 @@ export async function register(): Promise<void> {
   startPeppolRounds();
   const { startMailRounds } = await import('@/services/mail-round');
   startMailRounds();
+  const { startRecurringRounds } = await import('@/services/recurring-round');
+  startRecurringRounds();
 }

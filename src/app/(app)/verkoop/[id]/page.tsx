@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { INVOICE_LANGUAGES, languageChoices } from '@/core/invoice-language';
@@ -37,6 +38,7 @@ export default async function FactuurPage({ params }: { params: Promise<{ id: st
   return (
     <div className="flex flex-col gap-6">
       {eInvoice?.problem && <Alert className="max-w-5xl"><AlertDescription data-testid="e-invoice-problem">Van deze factuur kan Daelder straks geen e-factuur (UBL) maken. {eInvoice.problem}</AlertDescription></Alert>}
+      {invoice.kind === 'invoice' && invoice.lines.length > 0 && (await sessionCan('recurring_invoice.save')) && <p className="order-last text-sm"><Link className="underline underline-offset-4" href={`/verkoop/terugkerend/nieuw?factuur=${invoice.id}`}>Deze factuur laten terugkeren</Link>, bijvoorbeeld elke maand. Bewaar eerst je wijzigingen.</p>}
       <DraftEditor textSource={textSource} languages={languageChoices(administration.invoiceLanguages, invoice.language)} sellerDetails={sellerDetails} missingIban={missingIban} revenueWord={words.result.revenue} key={invoice.id} invoice={invoice} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts.filter((a) => a.type === 'revenue')} products={products} />
     </div>
   );

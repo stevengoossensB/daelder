@@ -227,6 +227,9 @@ Voor beide landen:
 - Betalingen zonder bon (BE73), voor beide landen: per jaar of kwartaal de betalingen die rechtstreeks als kost zijn geboekt zonder bon, met
   een teken waar btw is afgetrokken. Daar kan een bon bij de betaling worden bewaard zonder iets te boeken, en staat een mail klaar om de
   factuur op te vragen; de app verstuurt die niet. Lezen en toevoegen kan ook via MCP, loskoppelen alleen in de app.
+- Terugkerende facturen (BE74), voor beide landen; de periodieke facturen uit punt "Buiten scope v1" kunnen hiermee wel. Een factuur keert om de
+  zoveel maanden terug als concept, met de datum van die periode. Definitief maken en versturen blijft aan de gebruiker. Pauzeren en stoppen
+  kan altijd. Het dashboard toont wat klaarstaat, wat later is klaargezet en wat niet lukte. Alles kan ook via MCP.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,

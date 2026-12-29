@@ -86,6 +86,8 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'purchase_mail.collect': 'Mail met inkoopfactuur bekeken',
   'payment_document.attach': 'Bon toegevoegd bij een betaling',
   'payment_document.detach': 'Bon losgekoppeld van een betaling',
+  'recurring_invoice.save': 'Terugkerende factuur gewijzigd',
+  'recurring_invoice.prepare': 'Terugkerende factuur als concept klaargezet',
   'member.invite': 'Iemand uitgenodigd',
   'member.revoke_invitation': 'Uitnodiging ingetrokken',
   'member.change_role': 'Rol gewijzigd',
