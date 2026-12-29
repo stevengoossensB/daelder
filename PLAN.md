@@ -59,6 +59,8 @@ de actuele documentatie. Fiscale keuzes met bron staan in docs/beslissingen.md
   Geen migratie. Zie "Fase 20" in paragraaf 9.
 - [ ] Fase 22: facturen mailen. Deel 1, een factuur of creditfactuur mailen, is klaar (29-12-2026, migratie 0032). Deel 2, herinneringen, is nog
   niet gebouwd. Zie "Fase 22" in paragraaf 9.
+- [x] Overstappen zonder auditfile (issue 36, 29-12-2026): beginbalans en openstaande facturen invullen. Migratie 0031, B198-B207, O31 en O32.
+  Zie "Overstappen zonder auditfile" in paragraaf 9. Openstaande facturen inlezen uit UBL volgt apart.
 
 Fase 8 t/m 15 zijn uitgewerkt op 24-12-2026, met een goal-prompt per fase, onder "Fase 8 t/m 15" in paragraaf 9.
 
@@ -464,9 +466,10 @@ vermogen; daarna volgt het volledige slot.
 `profit_share_ppm` (het percentage van dat moment). Ontstaat in de transactie van de afsluiting en verandert nooit. Bij het
 vastleggen is de som precies het resultaat en krijgt elke vennoot in de afsluitpost precies dat deel (B141).
 
-**ledger_imports**: `document_id`, `format` (`xaf_3_2`, `xaf_4_0`), `fiscal_year`,
+**ledger_imports**: `document_id`, `format` (`xaf_3_2`, `xaf_4_0`, `opening_balance`), `fiscal_year`,
 `period_start`, `period_end`, `account_mapping`, `vat_code_mapping` (jsonb),
-`entry_count`. Uniek per administratie en boekjaar.
+`entry_count`. Een per administratie. Bij `opening_balance` (B198) is er geen document en is de periode het
+kalenderjaar voor de start; de boeking zelf staat op de dag erna.
 
 ## 6. Standaard grootboekschema
 
@@ -660,12 +663,12 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
 | 12 | `list_audit_log` | |
 | 14 | `list_partners`, `get_partner_capital` | |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_peppol_documents`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen), `get_vat_check` (beide landen), `list_purchase_mails` (beide landen), `list_payments_without_document` (beide landen), `list_recurring_invoices` (beide landen), `list_payment_reminders` (beide landen), `get_vat_number_status` (beide landen), `list_booking_rule_suggestions` (beide landen), `get_listed_state_payments` | `collect_purchase_mails` (beide landen), `attach_payment_document` (beide landen), `create_recurring_invoice` (beide landen), `update_recurring_invoice` (beide landen), `prepare_recurring_invoices` (beide landen), `check_vat_number` (beide landen), `dismiss_booking_rule_suggestion` (beide landen), `fetch_peppol_documents`, `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice`, `confirm_payee_country`, `add_listed_state` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
 Niet via MCP: factuur definitief maken, memoriaal definitief maken, periode of jaar
-afsluiten, XAF-import, alles wat verwijdert, instellingen, grootboekschema en
+afsluiten, XAF-import, beginnen met een beginbalans, alles wat verwijdert, instellingen, grootboekschema en
 btw-codes wijzigen, mensen en rollen beheren.
 
 ## 9. Fases
@@ -1405,6 +1408,79 @@ op Peppol zit.
 `0021_mailed_e_invoice` voegt `invoice_emails.with_e_invoice` toe. Via MCP zegt `get_sales_invoice` bij `mails` of de e-factuur meeging; mailen
 zelf kan alleen in de app.
 
+**Versturen en ontvangen via Peppol (29-12-2026, BE67, OE30).** Een eigenaar koppelt bij Instellingen, **Peppol** een account van
+Peppyrus. Daarna heeft een definitieve factuur de knop **Via Peppol versturen**, met de status eronder, en haalt Daelder elk uur
+facturen van leveranciers op naar Inkoop. Belgische migratie `0022_peppol`: `peppol_settings`, `peppol_deliveries` en
+`peppol_receipts`. De regels van Peppol staan in `src/core/belgium/peppol.ts`, de aanbieder in `src/lib/peppol`, de use-cases in
+`src/services/belgium/peppol-*.ts`; `src/instrumentation.ts` start de klok. MCP: `list_peppol_documents` en
+`fetch_peppol_documents`. Getest met een nagemaakte Peppyrus (`tests/helpers/fake-peppyrus.ts`), nog niet met de echte. Niet
+gebouwd: automatisch versturen, een tweede aanbieder, en antwoorden aan leveranciers over een ontvangen factuur.
+
+**E-mailinstellingen (29-12-2026, BE68 tot BE70 en OE31).** Instellingen heeft een pagina **E-mail**, voor beide landen. De eigenaar koppelt
+Office 365 (aanmelden bij Microsoft) of Gmail (app-wachtwoord), kiest de afzender van gemailde facturen en kiest de mailbox en mappen voor
+inkoopfacturen. De tabellen `mail_accounts` en `mail_settings` staan in de Belgische migratie `0023_mail_settings`. `src/lib/microsoft-mail.ts`
+praat met Microsoft Graph, `src/lib/gmail.ts` met Gmail, en `src/services/mail-accounts.ts` bewaart de versleutelde aanmelding. Zonder keuze werkt
+alles zoals voorheen met de omgevingsvariabelen. De rij in de tabel van fase 12 hoort hierbij. Er is bewust geen MCP-tool. Nieuw pakket:
+`imapflow`, om de mappen van Gmail te lezen. Getest met een nagebootste Microsoft en Google, niet met een echt account. Niet gebouwd: facturen
+ophalen uit de mailbox (issue 50), aanmelden met Google, en andere mailproviders.
+
+**Samengevoegd met de beginbalans (29-12-2026, BE71).** De ingevulde beginbalans blijft voor een Nederlandse administratie. Belgische migratie
+`0024_ledger_import_formats` zet de controle op het formaat van een import opnieuw voor beide landen, en `park.sql` en `restore.sql` zetten
+een import uit Expert/M opzij tijdens de update.
+
+**Inkoopfacturen uit de mailbox (29-12-2026, BE72, OE33).** Bij Instellingen, **E-mail** kan de eigenaar het ophalen aanzetten. Daelder kijkt dan
+elk uur in de gekozen map en zet elke factuur als concept bij Inkoop, waar de pagina **Uit de mailbox** laat zien wat er binnenkwam. Belgische
+migratie `0025_mail_receipts`: `mail_receipts`, `mail_receipt_documents` en drie kolommen in `mail_settings`. Welke bijlage een concept wordt, staat
+in `src/core/collected-mail.ts`; de mailbox zelf in `src/lib/microsoft-mail.ts` en `src/lib/gmail.ts`; de use-case in
+`src/services/mail-collect.ts`, met de klok in `src/services/mail-round.ts`. MCP: `list_purchase_mails` en `collect_purchase_mails`, voor beide
+landen. Nieuw pakket: `postal-mime`, om een mail te ontleden. Getest met een nagebootste Microsoft en Google, niet met een echt account. Niet
+gebouwd: zipbestanden, een factuur achter een link in de mail, en andere mailproviders.
+
+**Betalingen zonder bon (29-12-2026, BE73).** De jaarcontrole linkt naar een nieuwe pagina bij Rapporten met de betalingen zelf, voor beide
+landen. Daar kun je een bon toevoegen, of de factuur opvragen met een klaargezette mail. De jaarcontrole en de lijst gebruiken dezelfde query in
+`src/services/payment-documents.ts`; de mailtekst staat in `src/core/document-request.ts`. Belgische migratie `0026_payment_documents` met de
+tabel `payment_documents`. MCP: `list_payments_without_document` en `attach_payment_document`, voor beide landen. Niet gebouwd: de mail door
+Daelder laten versturen, en een bon lezen om na te gaan of hij bij de betaling past.
+
+**Terugkerende facturen (29-12-2026, BE74).** Een factuur of concept heeft de knop **Laten terugkeren**; Verkoop heeft een pagina **Terugkerende
+facturen**, en het dashboard toont de concepten die klaarstaan. Belgische migratie `0027_recurring_invoices`: `recurring_invoices`,
+`recurring_invoice_lines` en `recurring_invoice_periods`. De data staan in `src/core/recurring.ts`, de use-cases in
+`src/services/recurring-invoices.ts` en de klok in `src/services/recurring-round.ts`. MCP: `list_recurring_invoices`,
+`create_recurring_invoice`, `update_recurring_invoice` en `prepare_recurring_invoices`, voor beide landen. Niet gebouwd: automatisch definitief
+maken of versturen, wekelijkse facturen, en in het scherm een regel toevoegen (maak dan een nieuwe van een aangepaste factuur; via MCP kan het wel).
+
+**Btw-nummers nakijken in VIES (29-12-2026, BE75).** Op een contact staat de uitslag van de laatste controle met de knop **Nakijken in VIES**, en de
+gevonden naam en het adres kun je in het formulier laten invullen. Voor een factuur zonder btw naar een ander EU-land definitief wordt, kijkt de app het
+nummer zelf na en stelt een vraag als het niet geldig is of VIES niet antwoordt. Belgische migratie `0028_vat_id_checks` met de tabel `vat_id_checks`.
+Het lezen van het antwoord staat in `src/core/vies.ts`, de aanvraag in `src/lib/vies.ts` en de use-cases in `src/services/vat-id-checks.ts`. MCP:
+`get_vat_number_status` en `check_vat_number`, voor beide landen. Niet gebouwd: het raadplegingsnummer van VIES (OE34).
+
+**Boekingsregels voorstellen (29-12-2026, BE76).** Bij **Bank**, **Boekingsregels** staan voorgestelde regels voor tegenpartijen die telkens op dezelfde
+manier zijn geboekt, met het aantal boekingen. Je maakt er een regel van, past hem eerst aan of wijst hem af. Belgische migratie `0029_rule_suggestions`
+met de tabel `dismissed_rule_suggestions`. Het tellen staat in `src/core/rule-suggestions.ts`, de use-cases in `src/services/rule-suggestions.ts`. MCP:
+`list_booking_rule_suggestions` en `dismiss_booking_rule_suggestion`, voor beide landen. Niet gebouwd: voorstellen op de omschrijving.
+
+**Controle voor de btw-aangifte (29-12-2026, BE77).** Bij **Btw-overzicht** en **Periodes** staat per periode hoeveel boekingen na te kijken zijn, met
+een pagina **Controle voor de btw-aangifte** (`/rapporten/btw/controle`): mogelijk dubbel betaald, binnenlandse btw van een buitenlandse leverancier,
+verlegde btw die niet bij het land past, btw op kosten waar dat ongewoon is, en btw zonder bon. Elk punt leidt naar de boeking en kan worden uitgelegd,
+zoals bij de jaarcontrole. De regels staan in `src/core/vat-check.ts`, de use-cases in `src/services/vat-check.ts`. Geen migratie: een uitleg staat in
+`year_check_explanations` met een sleutel die met `vat_check:` begint. MCP leest alleen (`get_vat_check`, voor beide landen). Niet gebouwd: de latere
+stap met AI uit issue 56.
+
+**Herinneringen (29-12-2026, BE78).** Bij **Verkoop**, **Herinneringen** staan de facturen die te laat zijn, met wat er nog openstaat en welke
+herinneringen al weg zijn. **Herinnering mailen** opent hetzelfde mailscherm als bij een factuur, met een eigen tekst voor de eerste en voor latere
+herinneringen; de gebruiker kijkt na en verstuurt. De dagen en teksten staan bij **Instellingen**, **Herinneringen**. Belgische migratie
+`0030_payment_reminders`: tabellen `reminder_settings` en `reminder_texts`, en `reminder_no` bij `invoice_emails`. De regels staan in
+`src/core/payment-reminder.ts`, de use-cases in `src/services/payment-reminders.ts`, en versturen blijft in `src/services/invoice-mails.ts`. MCP leest
+alleen (`list_payment_reminders`, voor beide landen). Niet gebouwd: automatisch versturen, kosten en interest. Deel 2 van fase 22 komt nog van Daelder
+zelf; bij die sync moeten beide naast elkaar worden gelegd.
+
+**Betalingen naar belastingparadijzen (29-12-2026, BE81, OE41 en OE42).** Jaareinde heeft voor een Belgische vennootschap een pagina die uit de
+journaalposten optelt wat naar landen op de Belgische en de EU-lijst ging, met de landenlijsten als data in
+`src/core/belgium/listed-states.ts`. Bevestigde landen en zelf toegevoegde landen staan in `year_inputs`, dus er is geen migratie. MCP:
+`get_listed_state_payments`, `confirm_payee_country` en `add_listed_state`. De lijst van het Mondiaal Forum ontbreekt (OE41). Niet gebouwd: het
+formulier zelf als bestand, en een melding in de jaarcontrole.
+
 **Boekhouding als Excel (29-12-2026, BE82, OE43).** Export heeft in een Belgische administratie een werkboek per jaar.
 `src/core/belgium/year-workbook.ts` maakt de bladen en `xlsx-writer.ts` schrijft het bestand, zonder nieuwe afhankelijkheid. MCP: `request_export` met
 `year_workbook_xlsx`. Geen migratie en geen overlap met de auditfile van fase 13. Niet gebouwd: SAF-T.
@@ -1679,12 +1755,14 @@ ondernemers alles door hun boekhouder laten doen (B80).
 | Contacten, producten, concepten, bonnen en bankbestanden uploaden | ja | ja | ja | nee |
 | Bonnen en banktransacties boeken en tegenboeken, boekingsregels | ja | ja | nee | nee |
 | Facturen en memoriaal definitief maken, facturen mailen | ja | ja | nee | nee |
-| Kwartaal en jaar afsluiten, auditfile importeren | ja | ja | nee | nee |
+| Kwartaal en jaar afsluiten, auditfile importeren, beginbalans boeken | ja | ja | nee | nee |
 | Grootboekschema en btw-codes | ja | ja | nee | nee |
 | België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45) | ja | ja | ja | nee |
 | België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45) | ja | ja | nee | nee |
 | Bedrijfsgegevens, IBAN, logo, factuurnummering, mailteksten, onboarding | ja | nee | nee | nee |
 | AI-instellingen en de sleutel van de AI-aanbieder (BE52) | ja | nee | nee | nee |
+| België: Peppol-koppeling en haar sleutel (BE67) | ja | nee | nee | nee |
+| E-mailinstellingen en de gekoppelde mailaccounts (BE68) | ja | nee | nee | nee |
 | Mensen uitnodigen, rol wijzigen, toegang intrekken | ja | nee | nee | nee |
 
 Een ondernemer die ook dat laatste uit handen geeft, maakt de boekhouder mede-eigenaar. Heropenen blijft een script (B68).
@@ -2184,11 +2262,44 @@ Wat er in deel 1 afwijkt van het ontwerp of daar niet in stond:
 - Een invulveld zonder waarde, zoals `{iban}` zonder IBAN, blijft staan. Versturen kan pas als het weg is.
 - Twee keer tegelijk hetzelfde document bewaren kon mislukken op de naam van het tijdelijke bestand (`src/lib/storage.ts`). De test voor dubbel
   klikken vond dat; elk tijdelijk bestand heeft nu een eigen naam.
-- Migratie 0031 en B198 t/m B209 zijn vrijgehouden voor issue 36. Wordt die later gemerged, dan moet de `when` van 0031 in `_journal.json` hoger zijn dan
-  die van 0032, anders slaat Drizzle hem over.
+- Migratie 0031 en B198 t/m B209 waren vrijgehouden voor issue 36. Migratie 0031 staat daarom na 0033 in `_journal.json`, met een hogere `when`:
+  Drizzle slaat een migratie over die ouder is dan de laatst uitgevoerde.
 
 Tests: `src/core/invoice-mail.test.ts`, `tests/integration/invoice-mails.test.ts`, `tests/integration/mail.test.ts`, `tests/mcp/sales-tools.test.ts` en
 `tests/e2e/mail/facturen.spec.ts`.
+
+### Overstappen zonder auditfile (issue 36)
+
+SPEC.md, punt 17. Buiten scope: betaalde facturen, eerdere jaren, halverwege een jaar overstappen, creditfacturen en contactlijsten.
+Openstaande facturen inlezen uit UBL-bestanden is een eigen pull request.
+
+Gebouwd op 29-12-2026, met deze keuzes (B198-B207, open vragen O31 en O32, migratie 0031):
+
+- **Vier stappen** onder Instellingen, Boekhouding importeren: beginbalans, verkoopfacturen, inkoopfacturen, controleren en boeken. Er
+  wordt pas geboekt na de bevestiging, in een transactie. Wat is ingevuld blijft staan bij een fout en na opnieuw laden, in het
+  tabblad van de browser.
+- **Dezelfde rij als de XAF-import** (`ledger_imports`), zodat een administratie een keer begint en alle bestaande controles gelden.
+  Migratie 0031 voegt er regels voor deze bron aan toe; voor een auditfile verandert er niets.
+  De database controleert elke regel en elk stuk van een beginbalans aan het einde van de transactie, ook als iemand de controle eerder
+  laat lopen en daarna nog iets toevoegt.
+- **Het saldo van een bankrekening is na de start niet te verbeteren** (B198): een memoriaalboeking op haar grootboekrekening blijft
+  geweigerd. De app waarschuwt daarom ervoor en vergelijkt met een ingelezen bankbestand als dat het saldo van 31 december bevat.
+- **Een startdatum die eerder wordt** (B207) wordt geweigerd als er al een periode is afgesloten, en geeft anders een waarschuwing.
+  De importstartdatum van een bankrekening schuift mee, zodat overgeslagen transacties alsnog binnenkomen.
+- **Zonder btw-aangifte** kan een oude verkoopfactuur met btw worden overgenomen (B199). Een creditfactuur erop heeft geen btw.
+- **Een ingevulde factuur werkt als een openstaande post uit een auditfile** (B200): geen btw per code, geen pdf en geen knop voor een
+  creditfactuur, wel betalingen en herkenning bij de bank.
+- **Een contact dat alleen leverancier was, wordt ook klant** als er een verkoopfactuur op zijn naam komt, en andersom (B203). De
+  import van een auditfile doet dat nog niet.
+- **Een ingevoerde inkoopfactuur is niet tegen te boeken**, ook niet uit een auditfile: de knop is weg en de service zegt wat wel kan.
+  De database weigerde dat al, maar de knop stond er wel.
+- **De melding bij een factuurnummer dat al bestaat** verwijst nu naar de instellingen. Die tekst stond er al, maar werd nooit getoond.
+- **Aangepaste bestaande tests:** de rollentest kreeg er een actie bij en de naam van een rij in de rollentabel (fase 12) veranderde;
+  `tests/mcp/ledger-import-not-in-mcp.test.ts` controleert nu ook dat beginnen met een beginbalans geen MCP-tool heeft;
+  `backup-restore` en `delete-administration` kregen een administratie die zo is begonnen.
+- **Tests:** core `opening-balance`; integratie `opening-balance` (met de hand uitgerekend in `tests/fixtures/verwacht/beginbalans.json`),
+  `opening-balance-rules` (weigeringen en elke rechtsvorm), `opening-balance-bank` (banksaldo en startdatum) en `opening-balance-database`
+  (de database als app-rol); MCP `opening-balance-tools` (lezen en betalen met een MCP-client); e2e `opening-balance`.
 
 ## 10. Risico's
 

@@ -75,9 +75,9 @@ const CSV_NOTE =
 
 /**
  * Left out: the hash of an invitation link, and stored answers, which hold links that work for a few minutes for
- * whoever has them. Neither is bookkeeping, and neither is the key of an AI provider.
+ * whoever has them. Neither is bookkeeping, and neither is the key of an AI or Peppol provider, nor the sign-in of a mail account.
  */
-const NOT_EXPORTED: Record<string, readonly string[]> = { invitations: ['token_hash'], idempotency_keys: ['response'], ai_settings: ['api_key_encrypted', 'api_key_last4', 'chatgpt_session_encrypted'] };
+const NOT_EXPORTED: Record<string, readonly string[]> = { invitations: ['token_hash'], idempotency_keys: ['response'], ai_settings: ['api_key_encrypted', 'api_key_last4', 'chatgpt_session_encrypted'], peppol_settings: ['api_key_encrypted', 'api_key_last4'], mail_accounts: ['secret_encrypted'] };
 
 /** One CSV per table, rows of the active administration only (RLS plus an explicit filter). */
 async function tablesCsv(tx: Tx): Promise<ZipEntry[]> {

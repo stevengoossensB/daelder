@@ -8,6 +8,8 @@ import { allLedgerAccounts } from '@/lib/lookups';
 import { sessionCan } from '@/lib/session';
 import type { Ctx } from '@/services/context';
 import { getEInvoiceStatus } from '@/services/belgium/e-invoice';
+import { listPeppolDeliveries } from '@/services/belgium/peppol-send';
+import { peppolStatus } from '@/services/belgium/peppol-settings';
 import { invoiceMailAvailable, listInvoiceMails } from '@/services/invoice-mails';
 import { getJournalEntry } from '@/services/journal';
 import type { SalesInvoice } from '@/services/sales-invoices';
@@ -21,14 +23,17 @@ import { TitleRow } from '../title-row';
 import { TotalRow, Totals } from '../totals';
 import { CreditButton } from './credit-button';
 import { MailHistory } from './mail-history';
+import { PeppolHistory } from './peppol-history';
 
 export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvoice }) {
-  const [entry, accounts, vatPeriod, mails, eInvoice] = await Promise.all([
+  const [entry, accounts, vatPeriod, mails, eInvoice, peppol, deliveries] = await Promise.all([
     invoice.journalEntryId ? getJournalEntry(ctx, invoice.journalEntryId) : Promise.resolve(null),
     allLedgerAccounts(ctx, true),
     getVatPeriod(ctx),
     listInvoiceMails(ctx, invoice.id),
     getEInvoiceStatus(ctx, invoice.id),
+    peppolStatus(ctx),
+    listPeppolDeliveries(ctx, invoice.id),
   ]);
   const withVat = vatPeriod !== 'none';
   const accountById = new Map(accounts.map((a) => [a.id, a]));
@@ -38,12 +43,18 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   // An imported invoice only has a PDF when the original came along (BE55).
   const hasPdf = !fromImport || invoice.pdfDocumentId !== null;
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
-  const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
-  const canMail = !fromImport && invoiceMailAvailable() && (await sessionCan('sales_invoice.mail'));
   const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
+  const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
+  const canMail = !fromImport && (await invoiceMailAvailable(ctx)) && (await sessionCan('sales_invoice.mail'));
+  const canRemind = overdue && (invoice.openCents ?? 0) > 0 && hasPdf && (await invoiceMailAvailable(ctx)) && (await sessionCan('sales_invoice.mail'));
+  const mayPeppol = peppol !== null && (await sessionCan('sales_invoice.send_peppol'));
+  // One that did not certainly fail stands in the way of another, per environment.
+  const canPeppol = mayPeppol && eInvoice?.problem === null && !deliveries.some((d) => d.environment === peppol.environment && d.status !== 'failed');
 
+  const canRepeat = kind === 'invoice' && !fromImport && (await sessionCan('recurring_invoice.save'));
   const download = hasPdf && (
     <>
+      {canRepeat && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/terugkerend/nieuw?factuur=${invoice.id}`} />}>Laten terugkeren</Button>}
       <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>
       {eInvoice?.problem === null && <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/e-factuur`} />}>E-factuur downloaden</Button>}
     </>
@@ -105,12 +116,15 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
 
       <div className="flex flex-wrap items-center gap-2.5 border-t border-rule pt-5">
         {hasPdf && <Button nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf`} target="_blank" rel="noreferrer" />}>Pdf bekijken</Button>}
+        {canPeppol && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/${invoice.id}/peppol`} />}>Via Peppol versturen</Button>}
         {canMail && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/${invoice.id}/mailen`} />}>Mailen</Button>}
+        {canRemind && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/${invoice.id}/herinnering`} />}>Herinnering mailen</Button>}
         {!imported && kind === 'invoice' && canCredit ? <CreditButton invoiceId={invoice.id}>{download}</CreditButton> : download}
         <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/verkoop" />}>Terug naar verkoop</Button>
       </div>
       {eInvoice?.problem && <p className="text-sm text-muted-foreground" data-testid="e-invoice-problem">Geen e-factuur (UBL). {eInvoice.problem}</p>}
 
+      <PeppolHistory invoiceId={invoice.id} deliveries={deliveries} canRefresh={mayPeppol} />
       <MailHistory mails={mails} />
 
       {entry && (

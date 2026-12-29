@@ -5,10 +5,16 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closePools } from '../../src/db/pools';
 import { removeAiSettings, saveAiSettings } from '../../src/services/ai-settings';
+import { connectGmail, disconnectMailAccount, saveSender } from '../../src/services/mail-accounts';
+import { attachPaymentDocument, detachPaymentDocument } from '../../src/services/payment-documents';
+import { createRecurringInvoice, prepareRecurringInvoices } from '../../src/services/recurring-invoices';
+import { collectPurchaseMail } from '../../src/services/mail-collect';
 import * as admin from '../../src/services/administration';
 import * as bank from '../../src/services/bank';
 import * as closing from '../../src/services/closing';
 import * as contacts from '../../src/services/contacts';
+import { dismissRuleSuggestion } from '../../src/services/rule-suggestions';
+import { checkContactVatId } from '../../src/services/vat-id-checks';
 import { ServiceError } from '../../src/services/context';
 import { requestExport } from '../../src/services/export';
 import { BELGIAN_PERMISSIONS, type BelgianAction } from '../../src/services/belgium/permissions';
@@ -16,6 +22,7 @@ import * as mails from '../../src/services/invoice-mails';
 import * as journal from '../../src/services/journal';
 import * as accounts from '../../src/services/ledger-accounts';
 import * as ledgerImport from '../../src/services/ledger-import';
+import * as openingBalance from '../../src/services/opening-balance';
 import * as manual from '../../src/services/manual-entries';
 import * as members from '../../src/services/members';
 import { type Action, type MembershipRole, PERMISSIONS, ROLES, can, refusal } from '../../src/services/permissions';
@@ -29,6 +36,7 @@ import * as numbers from '../../src/services/record-numbers';
 import * as sales from '../../src/services/sales-invoices';
 import { removeLogo, uploadLogo } from '../../src/services/settings';
 import * as vat from '../../src/services/vat-codes';
+import { explainVatFinding, withdrawVatExplanation } from '../../src/services/vat-check';
 import { explainFinding, withdrawExplanation } from '../../src/services/year-check';
 import { FIXTURE_IBAN, ingCsv } from '../helpers/bank';
 import { accountId, forgetInvoicePdfs, vatCodeId } from '../helpers/db';
@@ -81,6 +89,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   },
   'contact.create': ({ ctx }) => contacts.createContact(ctx, { companyName: 'Nieuw' }),
   'contact.update': ({ ctx }) => contacts.updateContact(ctx, { id: id(), companyName: 'x' }),
+  'contact.check_vat_id': ({ ctx }) => checkContactVatId(ctx, { contactId: id() }),
   'product.create': async ({ ctx }) => products.createProduct(ctx, { name: 'Uur', unitPriceCents: 100, vatCodeId: await vatCodeId(T.administrationId, 'V21'), revenueAccountId: await accountId(T.administrationId, '8000') }),
   'product.update': ({ ctx }) => products.updateProduct(ctx, { id: id(), name: 'x' }),
   'sales_invoice.create_draft': ({ ctx }) => sales.createSalesInvoiceDraft(ctx, { contactId: id(), lines: [] }),
@@ -97,6 +106,11 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'purchase_document.update': ({ ctx }) => purchases.updatePurchaseDocumentDraft(ctx, { id: id(), description: 'x' }),
   'purchase_document.delete': ({ ctx }) => purchases.deletePurchaseDocumentDraft(ctx, { id: id() }),
   'bank_file.import': ({ ctx }) => bank.importBankFile(ctx, { filename: 'x.csv', bytes: new TextEncoder().encode('geen bankbestand') }),
+  'purchase_mail.collect': ({ ctx }) => collectPurchaseMail(ctx),
+  'recurring_invoice.save': ({ ctx }) => createRecurringInvoice(ctx, { invoiceId: id(), intervalMonths: 1, nextDate: '2099-01-01' }),
+  'recurring_invoice.prepare': ({ ctx }) => prepareRecurringInvoices(ctx),
+  'payment_document.attach': ({ ctx }) => attachPaymentDocument(ctx, { id: id(), filename: 'bon.pdf', bytes: new TextEncoder().encode('%PDF-1.4 een bon') }),
+  'payment_document.detach': ({ ctx }) => detachPaymentDocument(ctx, { id: id() }),
   'purchase_document.book': ({ ctx }) => purchases.bookPurchaseDocument(ctx, { id: id() }),
   'purchase_document.private_payment': ({ ctx }) => purchases.registerPrivatePayment(ctx, { id: id() }),
   'purchase_document.reverse_private_payment': ({ ctx }) => purchases.reversePrivatePayment(ctx, { id: id(), date: '2026-06-01' }),
@@ -107,6 +121,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'booking_rule.create': ({ ctx }) => bank.createBookingRule(ctx, { name: 'Regel', matchField: 'description', matchOperator: 'contains', matchValue: unique(), action: 'private' }),
   'booking_rule.update': ({ ctx }) => bank.updateBookingRule(ctx, { id: id(), name: 'x' }),
   'booking_rule.delete': ({ ctx }) => bank.deleteBookingRule(ctx, { id: id() }),
+  'booking_rule.dismiss_suggestion': ({ ctx }) => dismissRuleSuggestion(ctx, { matchField: 'counterparty_name', matchValue: unique(), direction: 'out' }),
   'sales_invoice.finalize': ({ ctx }) => sales.finalizeSalesInvoice(ctx, { id: id() }),
   'sales_invoice.mail': ({ ctx }) => mails.mailInvoice(ctx, { invoiceId: id(), to: 'klant@example.test', subject: 'x', body: 'x', sequenceNo: 1 }),
   'manual_entry.post': ({ ctx }) => manual.postManualEntry(ctx, { id: id() }),
@@ -118,6 +133,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'fiscal_year.close': ({ ctx }) => closing.closeFiscalYear(ctx, { year: 2023 }),
   'ledger_file.upload': ({ ctx }) => ledgerImport.uploadLedgerFile(ctx, { filename: 'x.xaf', bytes: new TextEncoder().encode('geen auditfile') }),
   'ledger_import.confirm': ({ ctx }) => ledgerImport.confirmLedgerImport(ctx, { documentId: id(), accountMapping: {}, vatCodeMapping: {} }),
+  'opening_balance.confirm': ({ ctx }) => openingBalance.confirmOpeningBalance(ctx, { startYear: 2026, balances: [] }),
   'ledger_account.create': ({ ctx }) => accounts.createLedgerAccount(ctx, { code: String(4300 + ROLES.length + Math.floor(Math.random() * 90)), name: 'Extra', type: 'expense' }),
   'ledger_account.update': ({ ctx }) => accounts.updateLedgerAccount(ctx, { id: id(), name: 'x' }),
   'ledger_account.delete': ({ ctx }) => accounts.deleteLedgerAccount(ctx, { id: id() }),
@@ -127,6 +143,8 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'bank_account.update': ({ ctx }) => bank.updateBankAccount(ctx, { id: id(), name: 'x' }),
   'year_check.explain': ({ ctx }) => explainFinding(ctx, { year: 2026, key: 'niets', fingerprint: '', reason: 'Klopt zo' }),
   'year_check.withdraw': ({ ctx }) => withdrawExplanation(ctx, { year: 2026, key: 'niets' }),
+  'vat_check.explain': ({ ctx }) => explainVatFinding(ctx, { year: 2026, key: 'vat_check:niets', fingerprint: '', reason: 'Klopt zo' }),
+  'vat_check.withdraw': ({ ctx }) => withdrawVatExplanation(ctx, { year: 2026, key: 'vat_check:niets' }),
   'administration.update': ({ ctx }) => admin.updateAdministration(ctx, { city: 'Gouda' }),
   'administration.upload_logo': ({ ctx }) => uploadLogo(ctx, { filename: 'logo.png', mimeType: 'image/png', bytes: PNG }),
   'administration.remove_logo': ({ ctx }) => removeLogo(ctx),
@@ -138,6 +156,9 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'administration.onboard': ({ ctx }) => admin.completeOnboarding(ctx, { legalForm: 'sole_proprietorship' }),
   'ai_settings.save': ({ ctx }) => saveAiSettings(ctx, { provider: 'local' }),
   'ai_settings.remove': ({ ctx }) => removeAiSettings(ctx),
+  'mail_account.connect': ({ ctx }) => connectGmail(ctx, { email: 'x@example.test', password: 'abcdefghijklmnop' }),
+  'mail_account.disconnect': ({ ctx }) => disconnectMailAccount(ctx, { id: id() }),
+  'mail_settings.save': ({ ctx }) => saveSender(ctx, { accountId: null }),
   'member.invite': ({ ctx, session }) => members.inviteMember(ctx, session, { name: 'Nieuw', email: `${unique()}@example.test`, role: 'viewer' }),
   'member.revoke_invitation': ({ ctx, session }) => members.revokeInvitation(ctx, session, { id: id() }),
   'member.change_role': ({ ctx, session }) => members.changeMemberRole(ctx, session, { userId: 'niemand', role: 'viewer' }),

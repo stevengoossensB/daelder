@@ -11,11 +11,14 @@ import { Choice } from '@/components/ui/choice';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { formatDateNl } from '@/core/sales-invoice';
 import type { BookingRule } from '@/services/bank';
-import { type RuleValues, removeRule, saveRule, setRuleActive } from '../actions';
+import type { RuleSuggestion } from '@/services/rule-suggestions';
+import { type RuleValues, dismissSuggestion, removeRule, saveRule, setRuleActive } from '../actions';
 
 interface Props {
   rules: BookingRule[];
+  suggestions: RuleSuggestion[];
   ledgerAccounts: { id: string; code: string; name: string }[];
   vatCodes: { id: string; code: string; name: string }[];
   privateLabel: string;
@@ -33,6 +36,9 @@ const FIELD_LABELS: Record<BookingRule['matchField'], string> = {
 const OPERATOR_LABELS: Record<BookingRule['matchOperator'], string> = { contains: 'bevat', equals: 'is gelijk aan' };
 const DIRECTION_LABELS: Record<BookingRule['direction'], string> = { in: 'Ontvangst', out: 'Betaling', any: 'Beide' };
 
+/** A suggestion as the fields of a rule. */
+const asRule = (s: RuleSuggestion): RuleValues => ({ name: s.name, priority: 100, matchField: s.matchField, matchOperator: 'equals', matchValue: s.matchValue, direction: s.direction, action: s.action, ledgerAccountId: s.ledgerAccountId, vatCodeId: s.vatCodeId, partnerId: s.partnerId, isActive: true });
+
 const EMPTY: RuleValues = {
   name: '',
   priority: 100,
@@ -47,7 +53,7 @@ const EMPTY: RuleValues = {
   isActive: true,
 };
 
-export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, canBookPrivate, partners, withVat }: Props) {
+export function RulesManager({ rules, suggestions, ledgerAccounts, vatCodes, privateLabel, canBookPrivate, partners, withVat }: Props) {
   const actionLabels: Record<BookingRule['action'], string> = { book: 'Boeken op rekening', private: privateLabel };
   const router = useRouter();
   const may = useCan();
@@ -66,10 +72,11 @@ export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, ca
     return a ? `${a.code} ${a.name}` : '';
   };
 
-  const condition = (r: BookingRule) => `${DIRECTION_LABELS[r.direction]}: ${FIELD_LABELS[r.matchField].toLowerCase()} ${OPERATOR_LABELS[r.matchOperator]} "${r.matchValue}"`;
-  const partnerName = (id: string | undefined) => partners.find((p) => p.id === id)?.name;
-  const privateOutcome = (r: BookingRule) => (r.partnerId ? `${privateLabel} van ${partnerName(r.partnerId) ?? 'een vennoot'}` : privateLabel);
-  const outcome = (r: BookingRule) =>
+  type Shown = Pick<BookingRule, 'direction' | 'matchField' | 'matchOperator' | 'matchValue' | 'action' | 'ledgerAccountId' | 'vatCodeId'> & { partnerId?: string | null };
+  const condition = (r: Shown) => `${DIRECTION_LABELS[r.direction]}: ${FIELD_LABELS[r.matchField].toLowerCase()} ${OPERATOR_LABELS[r.matchOperator]} "${r.matchValue}"`;
+  const partnerName = (id: string) => partners.find((p) => p.id === id)?.name;
+  const privateOutcome = (r: Shown) => (r.partnerId ? `${privateLabel} van ${partnerName(r.partnerId) ?? 'een vennoot'}` : privateLabel);
+  const outcome = (r: Shown) =>
     `${r.action === 'private' ? privateOutcome(r) : accountName(r.ledgerAccountId) || 'Boeken'}${r.vatCodeId ? ` (${vatCodes.find((v) => v.id === r.vatCodeId)?.code ?? 'btw'})` : ''}`;
 
   function startEdit(r: BookingRule) {
@@ -98,6 +105,34 @@ export function RulesManager({ rules, ledgerAccounts, vatCodes, privateLabel, ca
 
   return (
     <div className="flex flex-col gap-8">
+      {suggestions.length > 0 && (
+        <section className="flex flex-col gap-1" aria-labelledby="suggestions-heading" data-testid="rule-suggestions">
+          <h2 id="suggestions-heading" className="text-lg">Voorgestelde regels</h2>
+          <p className="text-sm text-muted-foreground">Deze tegenpartijen heb je telkens op dezelfde manier geboekt, en er is nog geen regel voor.</p>
+          <ul className="flex flex-col divide-y">
+            {suggestions.map((s) => (
+              <li key={`${s.direction}:${s.matchField}:${s.matchValue}`} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 text-sm" data-testid="rule-suggestion">
+                <div className="min-w-0 flex-[1_1_20rem]">
+                  <p className="font-semibold">{s.name}</p>
+                  <p>{condition(asRule(s))}. {outcome(asRule(s))}.</p>
+                  <p className="text-muted-foreground">Op basis van {s.count} boekingen, de laatste op {formatDateNl(s.lastDate)}.</p>
+                </div>
+                {canCreate && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" variant="outline" size="sm" className="max-md:h-10" disabled={pending} onClick={() => act(() => saveRule(null, asRule(s)))}>Regel maken</Button>
+                    <Button type="button" variant="ghost" size="sm" className="max-md:h-10" disabled={pending} onClick={() => {
+                      reset();
+                      setValues(asRule(s));
+                      document.getElementById('rule-name')?.focus();
+                    }}>Aanpassen</Button>
+                    <Button type="button" variant="ghost" size="sm" className="max-md:h-10" disabled={pending} onClick={() => act(() => dismissSuggestion(s))}>Niet meer voorstellen</Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <Table data-testid="rule-list">
         <TableHeader>
           <TableRow>

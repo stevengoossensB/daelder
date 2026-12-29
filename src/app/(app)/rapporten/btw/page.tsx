@@ -9,8 +9,10 @@ import { requireSessionCtx } from '@/lib/session';
 import { getAdministration } from '@/services/administration';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { getVatReport, todayInNetherlands } from '@/services/reports';
+import { getVatCheck } from '@/services/vat-check';
 import { FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, param, parseYear, qs } from '../shared';
 import { BelgianVatReport } from './belgian-report';
+import { VatCheckLink } from './controle/check-link';
 
 export const metadata: Metadata = { title: 'Btw-overzicht' };
 
@@ -50,6 +52,7 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
     ...(quarter ? { quarter } : {}),
     ...(rubric ? { drillDown: { rubric, ...(component ? { component } : {}), ...(cursor ? { cursor } : {}) } } : {}),
   })]);
+  const check = await getVatCheck(ctx, { year, ...(quarter ? { quarter } : {}) });
   const base = { jaar: year, kwartaal: quarter ?? 'jaar' };
   const unsupported = new Set<string>(report.unsupportedRubrics);
   const dd = report.drillDown;
@@ -116,6 +119,9 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
         </FilterForm>
       </ReportHeader>
 
+      <div className="mb-2">
+        <VatCheckLink check={check} year={year} period={quarter ? `k${quarter}` : 'jaar'} />
+      </div>
       {report.notices.length > 0 && (
         <div className="mb-4 flex flex-col gap-2" data-testid="vat-notices">
           {report.notices.map((n) => (

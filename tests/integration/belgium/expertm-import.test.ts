@@ -17,6 +17,7 @@ import { type Ctx, ServiceError } from '../../../src/services/context';
 import { createLedgerAccount } from '../../../src/services/ledger-accounts';
 import { createManualEntryDraft, postManualEntry } from '../../../src/services/manual-entries';
 import { uploadLedgerFile } from '../../../src/services/ledger-import';
+import { confirmOpeningBalance, getOpeningBalanceSetup, previewOpeningBalance } from '../../../src/services/opening-balance';
 import { getBalanceSheet, getProfitAndLoss, getTrialBalance, listOpenItems } from '../../../src/services/reports';
 import { listPurchaseDocuments, reversePurchaseDocument } from '../../../src/services/purchases';
 import { getSalesInvoicePdf, listSalesInvoices, setInvoiceNumbering } from '../../../src/services/sales-invoices';
@@ -492,5 +493,15 @@ describe('the converter', () => {
   it('takes a packed file that was converted elsewhere', async () => {
     const r = await uploadExpertmFile(T.ctx, { filename: 'dossier.ndjson.gz', chunks: chunks(new Uint8Array(gzipSync(exampleDossier().text()))) });
     expect(r.kind).toBe('document');
+  });
+});
+
+describe('the typed opening balance (BE71)', () => {
+  it('is for a Dutch administration only', async () => {
+    const T = await createBelgianTenant('Beginbalans');
+    const input = { startYear: 2026, balances: [{ ledgerAccountId: await accountId(T.ctx.administrationId, '400000'), amountCents: 100 }] };
+    for (const run of [() => getOpeningBalanceSetup(T.ctx), () => previewOpeningBalance(T.ctx, input), () => confirmOpeningBalance(T.ctx, input)]) {
+      await expect(run()).rejects.toThrow('alleen voor een Nederlandse administratie');
+    }
   });
 });

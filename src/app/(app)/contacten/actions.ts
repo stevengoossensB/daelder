@@ -6,6 +6,7 @@ import type { InvoiceLanguage } from '@/core/invoice-language';
 import { type ActionResult, runAction } from '@/lib/action';
 import { requireActionCtx } from '@/lib/session';
 import { createContact, updateContact } from '@/services/contacts';
+import { type VatIdStatus, checkContactVatId } from '@/services/vat-id-checks';
 import { getVatPeriod } from '@/services/vat-period';
 
 export interface ContactValues {
@@ -56,12 +57,12 @@ function toInput(v: ContactValues, withVat: boolean) {
   };
 }
 
-export async function saveContact(id: string | null, values: ContactValues, archived?: boolean): Promise<ActionResult<{ id: string; customerNumber: string | null }>> {
+export async function saveContact(id: string | null, values: ContactValues, archived?: boolean): Promise<ActionResult<{ id: string; customerNumber: string | null; vatId: string | null }>> {
   const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const input = toInput(values, (await getVatPeriod(ctx)) !== 'none');
     const c = id ? await updateContact(ctx, { id, ...input, ...(archived === undefined ? {} : { archived }) }) : await createContact(ctx, input);
-    return { id: c.id, customerNumber: c.customerNumber };
+    return { id: c.id, customerNumber: c.customerNumber, vatId: c.vatId };
   });
   if (result.ok) {
     revalidatePath('/contacten');
@@ -78,4 +79,9 @@ export async function setContactArchived(id: string, archived: boolean): Promise
   });
   if (result.ok) revalidatePath('/contacten');
   return result;
+}
+
+export async function checkVatId(contactId: string): Promise<ActionResult<VatIdStatus>> {
+  const ctx = await requireActionCtx();
+  return runAction(() => checkContactVatId(ctx, { contactId }));
 }

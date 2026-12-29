@@ -124,6 +124,15 @@ test('the tax of a company, the pages around it, a second reading and an advice'
   await page.getByRole('button', { name: 'Toevoegen', exact: true }).click();
   await expect(page.getByTestId('currency-balance')).toContainText('108,50 USD, in de boeken voor EUR 100,00', { timeout: 20_000 });
 
+  // A country that is on no list in the app, for form 275F.
+  await open('/rapporten/jaareinde/belastingparadijzen', 'Betalingen naar belastingparadijzen');
+  await expect(page.getByTestId('form-state')).toContainText('Onder de grens');
+  await page.getByText('Land toevoegen').click();
+  await page.getByLabel('Land (twee letters)').fill('mt');
+  await page.getByLabel('Bron').fill('Lijst van Staten, voorbeeld');
+  await page.getByRole('button', { name: 'Toevoegen', exact: true }).click();
+  await expect(page.getByText('Zelf toegevoegd: Malta (MT)')).toBeVisible({ timeout: 20_000 });
+
   // A receipt, read by the mocked extraction, booked and then read again.
   await page.goto('/inkoop');
   await page.waitForLoadState('networkidle');

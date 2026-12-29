@@ -43,6 +43,7 @@ export const REPORT_LINKS = [
   { href: '/rapporten/kolommenbalans', title: 'Kolommenbalans', text: 'Beginsaldo, debet, credit en eindsaldo per rekening.' },
   { href: '/rapporten/periodes', title: 'Periodes', text: 'Status per kwartaal: open, btw afgesloten of jaar afgesloten.' },
   { href: '/rapporten/jaarcontrole', title: 'Jaarcontrole', text: 'Wat er voor een volledig boekjaar nog ontbreekt of niet klopt, per stap.' },
+  { href: '/rapporten/zonder-bon', title: 'Betalingen zonder bon', text: 'Betalingen die als kost zijn geboekt zonder bon of factuur, om die op te vragen of toe te voegen.' },
   { href: '/rapporten/export', title: 'Export', text: 'Alle tabellen als CSV, alle documenten als zip en het jaaroverzicht als pdf.' },
 ];
 
@@ -64,6 +65,7 @@ export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/vennootschapsbelasting', title: 'Vennootschapsbelasting', text: 'Van het resultaat naar de belasting, met de codes voor BizTax en de investeringsaftrek.' },
   { href: '/rapporten/jaareinde/advies', title: 'Fiscaal advies', text: 'Wat je voor het einde van het jaar nog kan beslissen, naast de cijfers waar het over gaat.' },
   { href: '/rapporten/jaareinde/fiches', title: 'Fiches 281.50', text: 'Erelonen en commissies per begunstigde, en wie een fiche nodig heeft.' },
+  { href: '/rapporten/jaareinde/belastingparadijzen', title: 'Betalingen naar belastingparadijzen', text: 'Of het formulier 275F nodig is, met de betalingen per begunstigde.' },
   { href: '/rapporten/jaareinde/lonen', title: 'Lonen', text: 'De totalen van het sociaal secretariaat naast de boeken en de betalingen.' },
   { href: '/rapporten/jaareinde/valuta', title: 'Vreemde valuta', text: 'Bankrekeningen en leningen in een andere munt, met koersverschillen en de waardering aan het einde van het jaar.' },
   { href: '/rapporten/jaareinde/eigen-ondernemingen', title: 'Tussen eigen ondernemingen', text: 'Facturen, betalingen en saldi van twee eigen administraties naast elkaar.' },

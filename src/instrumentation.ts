@@ -11,4 +11,10 @@ export async function register(): Promise<void> {
   await assertSafeAppRole();
   const { systemNotices } = await import('@/lib/system-notices');
   for (const n of await systemNotices()) console.warn(`${n.title}. ${n.message}`);
+  const { startPeppolRounds } = await import('@/services/belgium/peppol-round');
+  startPeppolRounds();
+  const { startMailRounds } = await import('@/services/mail-round');
+  startMailRounds();
+  const { startRecurringRounds } = await import('@/services/recurring-round');
+  startRecurringRounds();
 }

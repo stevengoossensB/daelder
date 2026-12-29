@@ -47,7 +47,7 @@ import { checkCodeFits, loadVatPeriod, noVatCode } from './vat-period';
 import { mutate, parseInput, read, requirePermission } from './run';
 import { inUploadTurn, limitUploads } from './upload-limit';
 import { LOCAL_READERS, READER_VERSION, isLocalType, readLocally } from './purchase-reader';
-import { closedPeriods, directlyBooked, ibansOf } from './direct-payments';
+import { closedPeriods, directlyBooked, ibansOf, paymentWithFile } from './direct-payments';
 import { consume } from '@/lib/rate-limit';
 
 // ===== Schemas =====
@@ -347,7 +347,7 @@ async function duplicatesOf(tx: Tx, ctx: Ctx, d: DocRow) {
 }
 
 /** A payment of this document that is already booked as costs, by a booking rule or directly (B71). */
-async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | 'invoiceNumber' | 'invoiceDate' | 'dueDate' | 'totalCents' | 'status' | 'extractionId'>, supplierName: string | null, { vatPeriod, country }: { vatPeriod: VatPeriod; country: BookkeepingCountry }, hasVat: boolean): Promise<{ payment: DirectPayment; warning: PurchaseWarning } | null> {
+async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | 'invoiceNumber' | 'invoiceDate' | 'dueDate' | 'totalCents' | 'status' | 'extractionId' | 'documentId'>, supplierName: string | null, { vatPeriod, country }: { vatPeriod: VatPeriod; country: BookkeepingCountry }, hasVat: boolean): Promise<{ payment: DirectPayment; warning: PurchaseWarning } | null> {
   if (!d.invoiceDate) return null;
   const { locks, isClosed } = await closedPeriods(tx, ctx);
   // A document from a closed quarter gets a later date to be booked. Its own date must still find the payment.
@@ -358,9 +358,12 @@ async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | '
   const closedDate = readDate && readDate < d.invoiceDate && isClosed(readDate) ? readDate : null;
   const { from } = directPaymentWindow(closedDate ?? d.invoiceDate);
   const { to } = directPaymentWindow(d.invoiceDate);
-  const payments = await directlyBooked(tx, ctx, 'costs', from, to);
+  // This very file was added to a payment (BE73): then there is nothing to guess.
+  const known = d.documentId ? await paymentWithFile(tx, ctx, d.documentId) : null;
+  const linked = known && (await directlyBooked(tx, ctx, 'costs', known.date, known.date)).find((p) => p.id === known.id);
+  const payments = linked ? [linked] : await directlyBooked(tx, ctx, 'costs', from, to);
   if (payments.length === 0) return null;
-  const payment = findDirectPayment({ ...d, closedDate, supplierName, supplierIbans: await ibansOf(tx, ctx, d.contactId) }, payments);
+  const payment = linked || findDirectPayment({ ...d, closedDate, supplierName, supplierIbans: await ibansOf(tx, ctx, d.contactId) }, payments);
   if (!payment) return null;
   // Without VAT a booking in a closed VAT quarter can still be reversed, as long as the year is open.
   const periodClosed = isClosed(payment.bookingDate, payment.hasVat);
@@ -380,7 +383,7 @@ export class DuplicatePurchaseError extends ServiceError {
 async function vatClosedOn(tx: Tx, ctx: Ctx, date: string): Promise<string | null> {
   const r = await tx.execute<{ closed: boolean; imported: boolean; early: boolean }>(sql`
     select exists (select 1 from period_locks where administration_id = ${ctx.administrationId} and released_at is null and ${date}::date between start_date and end_date) as closed,
-           exists (select 1 from ledger_imports where administration_id = ${ctx.administrationId} and ${date}::date between period_start and period_end) as imported,
+           exists (select 1 from ledger_imports where administration_id = ${ctx.administrationId} and format <> 'opening_balance' and ${date}::date between period_start and period_end) as imported,
            exists (select 1 from administrations where id = ${ctx.administrationId} and ${date}::date < bookkeeping_start_date) as early`);
   const { closed, imported, early } = r.rows[0]!;
   return closed ? 'de btw van die periode is al afgesloten' : imported ? 'die periode is geïmporteerd uit een auditfile' : early ? 'die datum ligt voor de start van je boekhouding in Daelder' : null;
@@ -1260,6 +1263,7 @@ export async function reversePurchaseDocument(ctx: Ctx, input: { id: string; dat
     const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, data.id))).for('update');
     if (!d) throw notFound('Inkoopstuk');
     if (d.status !== 'booked') throw new ServiceError('validation', 'Alleen een geboekt inkoopstuk kan worden tegengeboekt.');
+    if (d.isImported) throw new ServiceError('validation', 'Dit stuk komt uit je vorige pakket en kan niet worden tegengeboekt. Corrigeer het met een memoriaalboeking.');
     const open = (await openAmounts(tx, ctx.administrationId, [d.id])).get(d.id) ?? 0;
     if (open !== d.totalCents) {
       const { words } = await loadProfile(tx, ctx.administrationId);

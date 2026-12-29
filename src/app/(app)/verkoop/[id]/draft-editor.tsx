@@ -96,7 +96,8 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
   const [saved, setSaved] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<'finalize' | 'delete' | null>(null);
   // The question before a receipt counts twice, with the values it was asked about: a change makes it void.
-  const [directReceipt, setDirectReceipt] = useState<{ message: string; about: string } | null>(null);
+  const [directReceipt, setDirectReceipt] = useState<{ message: string; about: string; vatIdConfirmed?: boolean } | null>(null);
+  const [vatIdQuestion, setVatIdQuestion] = useState<{ message: string; about: string } | null>(null);
   const [pending, start] = useTransition();
   // False in the server HTML: what is typed before React runs would show on screen but never be saved.
   const ready = useSyncExternalStore(noSubscription, () => true, () => false);
@@ -165,6 +166,7 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
     setOutdated(false);
     setSaved(null);
     setDirectReceipt(null);
+    setVatIdQuestion(null);
   }
 
   function save() {
@@ -178,16 +180,17 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
     });
   }
 
-  function finalize(confirmDirectReceipt?: boolean) {
+  function finalize(confirmDirectReceipt?: boolean, confirmVatId?: boolean) {
     reset();
     setConfirming(null);
     start(async () => {
       const v = values();
-      const r = await saveAndFinalize(invoice.id, v, version, confirmDirectReceipt);
+      const r = await saveAndFinalize(invoice.id, v, version, confirmDirectReceipt, confirmVatId);
       // A refusal to finalize still leaves the draft saved.
       if (r.savedVersion) setVersion(r.savedVersion);
       if (r.ok) router.refresh();
-      else if (r.directReceipt) setDirectReceipt({ message: r.error, about: JSON.stringify(v) });
+      else if (r.vatIdQuestion) setVatIdQuestion({ message: r.vatIdQuestion, about: JSON.stringify(v) });
+      else if (r.directReceipt) setDirectReceipt({ message: r.error, about: JSON.stringify(v), vatIdConfirmed: confirmVatId });
       else fail(r);
     });
   }
@@ -347,6 +350,19 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
           </AlertDescription>
         </Alert>
       )}
+      {vatIdQuestion && vatIdQuestion.about === JSON.stringify(values()) && (
+        <Alert data-testid="confirm-vat-id" role="alert">
+          <AlertDescription className="flex flex-col gap-3">
+            <p className="font-semibold">Het btw-nummer van je klant is niet bevestigd. Er is niets definitief gemaakt.</p>
+            <p>{vatIdQuestion.message}</p>
+            <p><Link className="underline" href={`/contacten/${invoice.contactId}`}>Naar {invoice.contactName}</Link></p>
+            <div className="flex flex-wrap gap-2.5">
+              <Button type="button" onClick={() => finalize(undefined, true)} disabled={pending}>Toch definitief maken</Button>
+              <Button type="button" variant="outline" onClick={() => setVatIdQuestion(null)}>Annuleren</Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
       {directReceipt && directReceipt.about === JSON.stringify(values()) && (
         <Alert data-testid="confirm-direct-receipt" role="alert">
           <AlertDescription className="flex flex-col gap-3">
@@ -354,7 +370,7 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
             <p>{directReceipt.message}</p>
             <p><Link className="underline" href="/bank/verwerken">Naar de banktransacties</Link> (tabblad Verwerkt).</p>
             <div className="flex flex-wrap gap-2.5">
-              <Button type="button" onClick={() => finalize(true)} disabled={pending}>Toch definitief maken</Button>
+              <Button type="button" onClick={() => finalize(true, directReceipt.vatIdConfirmed)} disabled={pending}>Toch definitief maken</Button>
               <Button type="button" variant="outline" onClick={() => setDirectReceipt(null)}>Annuleren</Button>
             </div>
           </AlertDescription>

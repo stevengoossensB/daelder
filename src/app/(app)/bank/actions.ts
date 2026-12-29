@@ -21,6 +21,7 @@ import {
   updateBankAccount,
   updateBookingRule,
 } from '@/services/bank';
+import { type RuleSuggestion, dismissRuleSuggestion } from '@/services/rule-suggestions';
 import { ServiceError } from '@/services/context';
 
 export interface ImportOutcome {
@@ -148,6 +149,15 @@ export async function removeRule(id: string): Promise<ActionResult<void>> {
   const ctx = await requireActionCtx();
   const r = await runAction(async () => {
     await deleteBookingRule(ctx, { id });
+  });
+  if (r.ok) revalidatePath('/bank/regels');
+  return r;
+}
+
+export async function dismissSuggestion(key: Pick<RuleSuggestion, 'matchField' | 'matchValue' | 'direction'>): Promise<ActionResult<void>> {
+  const ctx = await requireActionCtx();
+  const r = await runAction(async () => {
+    await dismissRuleSuggestion(ctx, { matchField: key.matchField, matchValue: key.matchValue, direction: key.direction });
   });
   if (r.ok) revalidatePath('/bank/regels');
   return r;
