@@ -72,7 +72,7 @@ async function store(ctx: Ctx, formData: FormData): Promise<ActionResult<Uploade
   return result;
 }
 
-/** One file of several: stays on the page, which shows the result of every file (BE53). */
+/** One file of several: stays on the page, which shows the result of every file. */
 export async function uploadDocumentOfMany(formData: FormData): Promise<ActionResult<UploadedDocument>> {
   return store(await requireActionCtx(), formData);
 }

@@ -234,7 +234,7 @@ export function Setup({ initial }: { initial: SetupValues }) {
               <Button type="submit" value="import" variant="outline" className="h-auto min-h-10.5 py-2 text-left whitespace-normal" disabled={disabled}>
                 Opslaan en oude boekhouding importeren
               </Button>
-              <p className="text-sm text-muted-foreground">Voor wie overstapt van een ander pakket en een auditfile (XAF) heeft.</p>
+              <p className="text-sm text-muted-foreground">Voor wie overstapt van een ander pakket, met of zonder auditfile (XAF).</p>
             </div>
           )}
         </div>
