@@ -23,7 +23,7 @@ import { signAccessToken } from '../helpers/tokens';
 // tests/fixtures/belgie; a token of A never reads B.
 
 /** Also for a Dutch administration: tests/mcp/year-check.test.ts. */
-const BOTH_COUNTRIES = ['get_year_check'];
+const BOTH_COUNTRIES = ['get_year_check', 'list_purchase_mails'];
 const READ_TOOLS = Object.entries(TOOL_MANIFEST)
   .filter(([n, t]) => !BOTH_COUNTRIES.includes(n) && t.phase === 0 && t.access === 'read')
   .map(([n]) => n);

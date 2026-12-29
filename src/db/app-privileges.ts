@@ -81,6 +81,9 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   // The mail accounts with their encrypted tokens, and what they are used for (BE68)
   mail_accounts: FULL,
   mail_settings: FULL,
+  // The mails that were collected; what came out of a mail stays as it was (BE72)
+  mail_receipts: NO_DELETE,
+  mail_receipt_documents: ['INSERT', 'SELECT'],
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

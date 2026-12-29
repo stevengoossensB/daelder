@@ -13,7 +13,7 @@ const LINES: Record<string, Action[]> = {
     'sales_invoice.create_draft', 'sales_invoice.update_draft', 'sales_invoice.delete_draft', 'sales_invoice.create_credit_note_draft',
     'manual_entry.create_draft', 'manual_entry.update_draft', 'manual_entry.delete_draft', 'result_appropriation.create_draft',
     'purchase_document.request_upload', 'purchase_document.upload', 'purchase_document.extract', 'purchase_document.update', 'purchase_document.delete',
-    'bank_file.import',
+    'bank_file.import', 'purchase_mail.collect',
   ],
   'Bonnen en banktransacties boeken en tegenboeken, boekingsregels': [
     'purchase_document.book', 'purchase_document.private_payment', 'purchase_document.reverse_private_payment', 'purchase_document.reverse',

@@ -3,6 +3,7 @@ import { type MailFailure, isMailAddress } from '@/core/invoice-mail';
 import type { MailFolder, MicrosoftProblem } from '@/core/mail-settings';
 import { env } from '@/env';
 import type { Limits, SendResult } from './mail';
+import { MAILBOX_TIMEOUT_MS, MAX_MAIL_BYTES, type Mailbox, MailboxError } from './mailbox';
 
 /**
  * Office 365 for an administration (docs/beslissingen-belgie.md BE68): an owner signs in at Microsoft, and the app sends and
@@ -171,6 +172,82 @@ export async function microsoftFolders(token: GraphToken, mailbox: string | null
     if (typeof next === 'string' && next.startsWith(`${graphUrl()}/`)) waiting.unshift({ path: next.slice(graphUrl().length), parent });
   }
   return { ok: true, folders };
+}
+
+/** A folder with more mails than this that stay in it is not looked through to the end. */
+const MAX_LIST_REQUESTS = 40;
+
+/** One folder of the account itself, or of another mailbox it may open. */
+export function microsoftMailbox(token: GraphToken, mailbox: string | null, folderId: string, processedId: string): Mailbox {
+  const root = mailbox === null ? '/v1.0/me' : `/v1.0/users/${encodeURIComponent(mailbox)}`;
+
+  /** The id of a mail changes when it moves, unless we ask for the other kind. */
+  async function ask(path: string, init: { method?: string; body?: string } = {}): Promise<Response> {
+    const once = async (accessToken: string) => {
+      try {
+        return await fetch(`${graphUrl()}${path}`, {
+          ...init,
+          headers: { authorization: `Bearer ${accessToken}`, prefer: 'IdType="ImmutableId"', ...(init.body ? { 'content-type': 'application/json' } : {}) },
+          redirect: 'error',
+          signal: AbortSignal.timeout(MAILBOX_TIMEOUT_MS),
+        });
+      } catch {
+        throw new MailboxError('Microsoft is niet bereikbaar. Controleer de internetverbinding van de server.');
+      }
+    };
+    const accessToken = await token();
+    const res = await once(accessToken);
+    if (res.status !== 401) return res;
+    await res.body?.cancel();
+    return once(await token(accessToken));
+  }
+  const refused = (status: number) =>
+    status === 429 || status >= 500
+      ? new MailboxError('Microsoft is druk of heeft een storing. Daelder probeert het later opnieuw.')
+      : status === 401 || status === 403 || status === 404
+        ? new MailboxError('Daelder kan de gekozen map niet meer lezen. Een eigenaar kiest de mappen opnieuw bij Instellingen, E-mail.')
+        : new MailboxError(`Microsoft gaf de mails niet (foutcode ${status}).`);
+  const message = (id: string) => `${root}/messages/${encodeURIComponent(id)}`;
+
+  return {
+    async list(known, max) {
+      const found: string[] = [];
+      let path: string | null = `${root}/mailFolders/${encodeURIComponent(folderId)}/messages?$select=id&$orderby=receivedDateTime%20asc&$top=250`;
+      for (let n = 0; path !== null && n < MAX_LIST_REQUESTS && found.length < max; n++) {
+        const res: Response = await ask(path);
+        if (!res.ok) throw refused(res.status);
+        const body = (await res.json().catch(() => null)) as { value?: unknown; '@odata.nextLink'?: unknown } | null;
+        for (const m of (Array.isArray(body?.value) ? body.value : []) as { id?: unknown }[]) if (typeof m.id === 'string' && !known.has(m.id)) found.push(m.id);
+        const next = body?.['@odata.nextLink'];
+        // Only further on at Microsoft: the token goes along.
+        path = typeof next === 'string' && next.startsWith(`${graphUrl()}/`) ? next.slice(graphUrl().length) : null;
+      }
+      return found.slice(0, max);
+    },
+    async raw(id) {
+      const res = await ask(`${message(id)}/$value`);
+      if (res.status === 404) throw new MailboxError('Een mail was weg voordat Daelder hem kon lezen.', true);
+      if (!res.ok) throw refused(res.status);
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+          size += chunk.length;
+          if (size > MAX_MAIL_BYTES) return null;
+          chunks.push(chunk);
+        }
+      } catch {
+        throw new MailboxError('Een mail kwam niet helemaal binnen. Daelder probeert het later opnieuw.');
+      }
+      return new Uint8Array(Buffer.concat(chunks));
+    },
+    async move(id) {
+      const res = await ask(`${message(id)}/move`, { method: 'POST', body: JSON.stringify({ destinationId: processedId }) });
+      await res.body?.cancel();
+      if (!res.ok && res.status !== 404) throw refused(res.status);
+    },
+    close: () => undefined,
+  };
 }
 
 export interface GraphMail {

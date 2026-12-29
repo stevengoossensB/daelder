@@ -8,10 +8,11 @@ import { administrations, mailAccounts, mailSettings } from '@/db/schema/public'
 import { inTurn } from '@/db/turns';
 import { type Tx } from '@/db/types';
 import { env } from '@/env';
-import { type GmailLogin, checkGmailLogin, gmailFolders, gmailSmtpUrl } from '@/lib/gmail';
+import { type GmailLogin, checkGmailLogin, gmailFolders, gmailMailbox, gmailSmtpUrl } from '@/lib/gmail';
 import { type InvoiceMailSetup, invoiceMailSetup, sendInvoiceMail } from '@/lib/mail';
+import type { Mailbox } from '@/lib/mailbox';
 import {
-  type GraphToken, type MicrosoftAttempt, MicrosoftError, MicrosoftSessionEndedError, type MicrosoftTokens, exchangeMicrosoftCode, microsoftAuthorizeUrl, microsoftFolders, microsoftStatus, newMicrosoftAttempt,
+  type GraphToken, type MicrosoftAttempt, MicrosoftError, MicrosoftSessionEndedError, type MicrosoftTokens, exchangeMicrosoftCode, microsoftAuthorizeUrl, microsoftFolders, microsoftMailbox, microsoftStatus, newMicrosoftAttempt,
   redirectUri, refreshMicrosoftTokens,
 } from '@/lib/microsoft-mail';
 import { consume } from '@/lib/rate-limit';
@@ -40,7 +41,7 @@ export interface MailSettings {
   /** Null: invoices go through the server of the installation. */
   sender: (Sender & { accountId: string }) | null;
   /** Null: no mailbox is read. */
-  mailbox: { accountId: string; mailbox: string | null; folder: MailFolder; processed: MailFolder } | null;
+  mailbox: { accountId: string; mailbox: string | null; folder: MailFolder; processed: MailFolder; /** Collected every hour (BE72). */ collect: boolean; checkedAt: string | null; problem: string | null } | null;
   /** The sender of the installation; null when it mails no invoices. */
   serverFrom: string | null;
   /** The installation has turned mailing invoices off for everybody. */
@@ -76,7 +77,7 @@ export async function getMailSettings(ctx: Ctx): Promise<MailSettings> {
     return {
       accounts: accounts.map((a) => ({ id: a.id, provider: a.provider, email: a.email, mayRead: a.mayRead, ready: !a.ended && secretOf(ctx, a) !== null })),
       sender: s?.sendAccountId ? { accountId: s.sendAccountId, fromAddress: s.fromAddress!, fromName: s.fromName, replyTo: s.replyTo } : null,
-      mailbox: s?.readAccountId ? { accountId: s.readAccountId, mailbox: s.readMailbox, folder: { id: s.readFolderId!, name: s.readFolderName! }, processed: { id: s.processedFolderId!, name: s.processedFolderName! } } : null,
+      mailbox: s?.readAccountId ? { accountId: s.readAccountId, mailbox: s.readMailbox, folder: { id: s.readFolderId!, name: s.readFolderName! }, processed: { id: s.processedFolderId!, name: s.processedFolderName! }, collect: s.collect, checkedAt: s.collectedAt?.toISOString() ?? null, problem: s.collectProblem } : null,
       serverFrom: invoiceMailSetup()?.from ?? null,
       mailingOff: env().INVOICE_MAILS_PER_DAY === 0,
       companyName: company!.name,
@@ -269,7 +270,7 @@ export async function invoiceSender(ctx: Ctx): Promise<InvoiceSender | null> {
 // ===== The sender of invoices =====
 
 const NO_SENDER = { sendAccountId: null, fromAddress: null, fromName: null, replyTo: null };
-const NO_MAILBOX = { readAccountId: null, readMailbox: null, readFolderId: null, readFolderName: null, processedFolderId: null, processedFolderName: null };
+const NO_MAILBOX = { readAccountId: null, readMailbox: null, readFolderId: null, readFolderName: null, processedFolderId: null, processedFolderName: null, collect: false, collectedAt: null, collectProblem: null };
 
 export const senderInput = z
   .object({
@@ -359,11 +360,13 @@ export const mailboxInput = z
     mailbox: z.string().max(1000).default(''),
     folderId: z.string().max(2000).default(''),
     processedFolderId: z.string().max(2000).default(''),
+    /** Take the purchase invoices out of the folder, every hour and on request. */
+    collect: z.boolean().default(false),
   })
   .strict();
 
 export async function saveMailbox(ctx: Ctx, input: z.input<typeof mailboxInput>): Promise<MailSettings> {
-  const { accountId, mailbox, folderId, processedFolderId } = parseInput(mailboxInput, input);
+  const { accountId, mailbox, folderId, processedFolderId, collect } = parseInput(mailboxInput, input);
   if (accountId === null) {
     await store(ctx, NO_MAILBOX, { mailbox: false });
     return getMailSettings(ctx);
@@ -373,6 +376,33 @@ export async function saveMailbox(ctx: Ctx, input: z.input<typeof mailboxInput>)
   const processed = folders.find((f) => f.id === processedFolderId);
   if (!folder || !processed) throw new ServiceError('validation', 'Kies de map met facturen en de map voor verwerkte mails.');
   if (folder.id === processed.id) throw new ServiceError('validation', 'Kies voor verwerkte mails een andere map dan die met facturen.');
-  await store(ctx, { readAccountId: accountId, readMailbox: mailbox.trim().toLowerCase() || null, readFolderId: folder.id, readFolderName: folder.name, processedFolderId: processed.id, processedFolderName: processed.name }, { mailbox: true });
+  await store(ctx, { readAccountId: accountId, readMailbox: mailbox.trim().toLowerCase() || null, readFolderId: folder.id, readFolderName: folder.name, processedFolderId: processed.id, processedFolderName: processed.name, collect, collectedAt: null, collectProblem: null }, { mailbox: true, collect });
   return getMailSettings(ctx);
+}
+
+/** What every role may know: whether the mailbox is read. */
+export function mailCollecting(ctx: Ctx): Promise<{ checkedAt: string | null; problem: string | null } | null> {
+  return read(ctx, async (tx) => {
+    const s = await settingsOf(tx, ctx);
+    return s?.collect ? { checkedAt: s.collectedAt?.toISOString() ?? null, problem: s.collectProblem } : null;
+  });
+}
+
+/** The folder with purchase invoices, for services/mail-collect.ts. Opens the mailbox, so never give this to a screen or a tool. */
+export async function openPurchaseMailbox(ctx: Ctx): Promise<{ box: Mailbox; key: string }> {
+  const found = await read(ctx, async (tx) => {
+    const settings = await settingsOf(tx, ctx);
+    return settings?.collect && settings.readAccountId ? { settings, account: (await accountOf(tx, ctx, settings.readAccountId))! } : null;
+  });
+  if (!found) throw new ServiceError('validation', 'Facturen ophalen uit de mailbox staat uit. Een eigenaar zet het aan bij Instellingen, E-mail.');
+  const { settings: s, account } = found;
+  if (account.ended) throw new ServiceError('validation', again(account.email));
+  const box = account.provider === 'microsoft' ? microsoftMailbox(graphToken(ctx, account.id), s.readMailbox, s.readFolderId!, s.processedFolderId!) : await gmailMailbox(gmailLogin(ctx, account), s.readFolderId!, s.processedFolderId!);
+  // The same mailbox after connecting it again; the numbers of Gmail only mean something within one folder.
+  return { box, key: JSON.stringify([account.provider, s.readMailbox ?? account.email, account.provider === 'gmail' ? s.readFolderId : null]) };
+}
+
+/** Remembers when the mailbox was looked at and what went wrong, for the screens. */
+export async function noteMailCheck(ctx: Ctx, problem: string | null): Promise<void> {
+  await read(ctx, (tx) => tx.update(mailSettings).set({ collectedAt: new Date(), collectProblem: problem }).where(eq(mailSettings.administrationId, ctx.administrationId)));
 }

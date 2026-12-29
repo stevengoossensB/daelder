@@ -245,7 +245,8 @@ account van Outlook.com werkt niet. Wil je versturen vanaf een ander adres dan h
 [app-wachtwoord](https://support.google.com/accounts/answer/185833) en vult dat in. Een ander afzenderadres moet eerst in Gmail staan bij
 **E-mail verzenden als**.
 
-Een mailbox voor inkoopfacturen kun je al kiezen, maar de app haalt er nog niets uit op.
+Uit een mailbox voor inkoopfacturen haalt de app elk uur de facturen op, als een eigenaar dat aanzet. Laat de server daarvoor aanstaan. De eerste
+keer kijkt de app vijf minuten na het starten. Neem een map waar alleen facturen in komen: de app leest elke mail die erin staat.
 
 #### Wat je zelf moet doen
 

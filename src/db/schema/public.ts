@@ -1547,6 +1547,11 @@ export const mailSettings = pgTable(
     readFolderName: text('read_folder_name'),
     processedFolderId: text('processed_folder_id'),
     processedFolderName: text('processed_folder_name'),
+    /** Take the purchase invoices out of the folder, every hour and on request (BE72). */
+    collect: boolean('collect').notNull().default(false),
+    /** The last time the folder was looked at, and what went wrong then. */
+    collectedAt: timestamp('collected_at', { withTimezone: true }),
+    collectProblem: text('collect_problem'),
     updatedByUserId: text('updated_by_user_id').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1556,6 +1561,45 @@ export const mailSettings = pgTable(
     foreignKey({ name: 'mail_settings_send_account_fk', columns: [t.administrationId, t.sendAccountId], foreignColumns: [mailAccounts.administrationId, mailAccounts.id] }),
     foreignKey({ name: 'mail_settings_read_account_fk', columns: [t.administrationId, t.readAccountId], foreignColumns: [mailAccounts.administrationId, mailAccounts.id] }),
   ],
+);
+
+/** A mail from the folder with purchase invoices that was looked at, so that it is never looked at twice (BE72). */
+export const mailReceipts = pgTable(
+  'mail_receipts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    /** Which mail in which mailbox, hashed. */
+    mailRef: text('mail_ref').notNull(),
+    /** What is in the mail, hashed: the same mail in another folder or under another number is the same. */
+    mailKey: text('mail_key').notNull(),
+    /** Without an invoice nothing about the mail is kept, and it stays where it is. */
+    outcome: text('outcome').$type<'collected' | 'unreadable' | 'no_invoice'>().notNull(),
+    sender: text('sender'),
+    subject: text('subject'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    /** What was not taken, and why. */
+    note: text('note'),
+    movedAt: timestamp('moved_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('mail_receipts_administration_id_id_key').on(t.administrationId, t.id), unique('mail_receipts_ref_key').on(t.administrationId, t.mailRef), unique('mail_receipts_key_key').on(t.administrationId, t.mailKey)],
+);
+
+/** A purchase draft that came out of a mail (BE72). */
+export const mailReceiptDocuments = pgTable(
+  'mail_receipt_documents',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    mailReceiptId: uuid('mail_receipt_id').notNull(),
+    filename: text('filename').notNull(),
+    /** Null when that draft was deleted. */
+    purchaseDocumentId: uuid('purchase_document_id'),
+    /** The same file was there already. */
+    known: boolean('known').notNull(),
+  },
+  (t) => [unique('mail_receipt_documents_administration_id_id_key').on(t.administrationId, t.id), index('mail_receipt_documents_receipt_idx').on(t.administrationId, t.mailReceiptId)],
 );
 
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */

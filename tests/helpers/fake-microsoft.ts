@@ -17,7 +17,11 @@ export async function startFakeMicrosoft(port = 0) {
     /** Instead of 202 for a mail; `drop` breaks the connection after the mail was received. */
     send: null as { status: number; code: string } | 'drop' | null,
     shared: ['facturen@example.test'],
+    /** Instead of doing what was asked for with a mail: this status, for a path that matches. */
+    fail: null as { path: RegExp; status: number } | null,
   };
+  /** The mails in the mailbox, whole. */
+  const box: { id: string; folder: string; raw: string }[] = [];
   let url = '';
   const tokens = (scope: string, refresh = `refresh-${randomUUID()}`) => {
     const access = `access-${randomUUID()}`;
@@ -64,13 +68,33 @@ export async function startFakeMicrosoft(port = 0) {
       res.writeHead(202);
       return res.end();
     }
-    const box = /^\/v1\.0\/(?:me|users\/([^/]+))\/mailFolders(?:\/([^/]+)\/childFolders)?$/.exec(at.pathname);
-    if (box) {
-      const [, mailbox, parent] = box;
+    const folders = /^\/v1\.0\/(?:me|users\/([^/]+))\/mailFolders(?:\/([^/]+)\/childFolders)?$/.exec(at.pathname);
+    if (folders) {
+      const [, mailbox, parent] = folders;
       if (mailbox && !options.shared.includes(decodeURIComponent(mailbox))) return json(403, { error: { code: 'ErrorAccessDenied' } });
       if (parent) return json(200, { value: [folder('inbox/facturen=', 'Facturen')] });
       if (at.searchParams.has('$skip')) return json(200, { value: [folder('verwerkt', 'Verwerkt')] });
       return json(200, { value: [folder('inbox', mailbox ? 'Gedeeld' : 'Postvak IN', 1)], '@odata.nextLink': `${url}${at.pathname}?$skip=1` });
+    }
+    const about = /^\/v1\.0\/(?:me|users\/([^/]+))\/(?:mailFolders\/([^/]+)\/messages|messages\/([^/]+)\/(\$value|move))$/.exec(at.pathname);
+    if (about) {
+      const [, mailbox, folderId, messageId, what] = about;
+      if (mailbox && !options.shared.includes(decodeURIComponent(mailbox))) return json(403, { error: { code: 'ErrorAccessDenied' } });
+      if (req.headers.prefer !== 'IdType="ImmutableId"') return json(400, { error: { code: 'TheIdWouldChange' } });
+      if (options.fail?.path.test(at.pathname)) return json(options.fail.status, { error: { code: 'Failure' } });
+      if (folderId) {
+        const skip = Number(at.searchParams.get('$skip') ?? 0);
+        const all = box.filter((m) => m.folder === decodeURIComponent(folderId));
+        return json(200, { value: all.slice(skip, skip + 2).map((m) => ({ id: m.id })), ...(all.length > skip + 2 ? { '@odata.nextLink': `${url}${at.pathname}?$skip=${skip + 2}` } : {}) });
+      }
+      const m = box.find((x) => x.id === decodeURIComponent(messageId!));
+      if (!m) return json(404, { error: { code: 'ErrorItemNotFound' } });
+      if (what === 'move') {
+        m.folder = (JSON.parse(text) as { destinationId: string }).destinationId;
+        return json(201, { id: m.id });
+      }
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      return res.end(m.raw);
     }
     return json(404, { error: { code: 'ResourceNotFound' } });
   });
@@ -86,7 +110,7 @@ export async function startFakeMicrosoft(port = 0) {
   }
 
   return {
-    url, requests, options, live, approve,
+    url, requests, options, live, approve, box,
     /** The messages of the mails that were offered. */
     mails: () => requests.filter((r) => r.path === '/v1.0/me/sendMail').map((r) => r.body!.message as Record<string, unknown>),
     close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }),

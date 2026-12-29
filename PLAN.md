@@ -660,7 +660,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
 | 12 | `list_audit_log` | |
 | 14 | `list_partners`, `get_partner_capital` | |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_peppol_documents`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `fetch_peppol_documents`, `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_peppol_documents`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen), `list_purchase_mails` (beide landen) | `collect_purchase_mails` (beide landen), `fetch_peppol_documents`, `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1420,6 +1420,14 @@ praat met Microsoft Graph, `src/lib/gmail.ts` met Gmail, en `src/services/mail-a
 alles zoals voorheen met de omgevingsvariabelen. De rij in de tabel van fase 12 hoort hierbij. Er is bewust geen MCP-tool. Nieuw pakket:
 `imapflow`, om de mappen van Gmail te lezen. Getest met een nagebootste Microsoft en Google, niet met een echt account. Niet gebouwd: facturen
 ophalen uit de mailbox (issue 50), aanmelden met Google, en andere mailproviders.
+
+**Inkoopfacturen uit de mailbox (29-12-2026, BE72, OE33).** Bij Instellingen, **E-mail** kan de eigenaar het ophalen aanzetten. Daelder kijkt dan
+elk uur in de gekozen map en zet elke factuur als concept bij Inkoop, waar de pagina **Uit de mailbox** laat zien wat er binnenkwam. Belgische
+migratie `0025_mail_receipts`: `mail_receipts`, `mail_receipt_documents` en drie kolommen in `mail_settings`. Welke bijlage een concept wordt, staat
+in `src/core/collected-mail.ts`; de mailbox zelf in `src/lib/microsoft-mail.ts` en `src/lib/gmail.ts`; de use-case in
+`src/services/mail-collect.ts`, met de klok in `src/services/mail-round.ts`. MCP: `list_purchase_mails` en `collect_purchase_mails`, voor beide
+landen. Nieuw pakket: `postal-mime`, om een mail te ontleden. Getest met een nagebootste Microsoft en Google, niet met een echt account. Niet
+gebouwd: zipbestanden, een factuur achter een link in de mail, en andere mailproviders.
 
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 

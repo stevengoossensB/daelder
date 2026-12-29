@@ -169,6 +169,13 @@
       "when": 1799400000000,
       "tag": "0023_mail_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1799500000000,
+      "tag": "0025_mail_receipts",
+      "breakpoints": true
     }
   ]
 }
