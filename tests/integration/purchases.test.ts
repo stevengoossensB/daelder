@@ -1,9 +1,10 @@
 import '../helpers/storage';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { POST as uploadViaUrl } from '../../src/app/api/uploads/route';
-import { setExtractor } from '../../src/lib/extraction';
+import { type ExtractorInput, setExtractor } from '../../src/lib/extraction';
 import { closeVatQuarter } from '../../src/services/closing';
 import { ServiceError } from '../../src/services/context';
+import { readDocument } from '../../src/services/documents';
 import { reverseJournalEntry } from '../../src/services/journal';
 import { updateAdministration } from '../../src/services/administration';
 import {
@@ -137,6 +138,26 @@ describe('upload and extraction book nothing', () => {
   it('refuses files that are not a pdf or photo, whatever their name', async () => {
     const e = await uploadPurchaseDocument(T.ctx, { filename: 'bon.pdf', bytes: new TextEncoder().encode('<html><script>alert(1)</script></html>') }).catch((x: unknown) => x);
     expect(code(e)).toBe('validation');
+  });
+
+  it('takes a pdf with a byte order mark in front: the file is kept as it came, the AI gets it without', async () => {
+    const pdf = pdfBytes();
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...pdf]);
+    let sent: ExtractorInput | null = null;
+    setExtractor({
+      model: 'mock',
+      promptVersion: 'test',
+      async extract(input) {
+        sent = input;
+        return { raw: answer(), model: 'mock', inputTokens: 0, outputTokens: 0 };
+      },
+    });
+    const doc = await uploadPurchaseDocument(T.ctx, { filename: 'Factuur 1.pdf', bytes });
+    expect(doc.extractionStatus).toBe('succeeded');
+    const stored = await readDocument(T.ctx, doc.documentId!);
+    expect(stored.meta.mimeType).toBe('application/pdf');
+    expect(Buffer.from(stored.bytes).equals(Buffer.from(bytes))).toBe(true);
+    expect(Buffer.from(sent!.bytes).equals(Buffer.from(pdf))).toBe(true);
   });
 
   it('the same upload twice gives one document and the same draft', async () => {

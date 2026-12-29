@@ -5,9 +5,9 @@ import { createTenant } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { signAccessToken } from '../helpers/tokens';
 
-// PLAN.md 8: the XAF import is not available via MCP (UI only).
+// PLAN.md 8: the XAF import and the start with an opening balance (issue #36) are not available via MCP (UI only).
 
-const IMPORT_TOOL = /xaf|auditfile|ledger_import|ledger_file|import_ledger|import_xaf/i;
+const IMPORT_TOOL = /xaf|auditfile|ledger_import|ledger_file|import_ledger|import_xaf|opening_balance|opening_invoice|beginbalans/i;
 let server: Awaited<ReturnType<typeof startAppServer>>;
 
 beforeAll(async () => {
@@ -18,7 +18,7 @@ afterAll(async () => {
   await server?.close();
 });
 
-describe('XAF import via MCP', () => {
+describe('XAF import and opening balance via MCP', () => {
   it('has no tool in the manifest or in tools/list', async () => {
     expect(Object.keys(TOOL_MANIFEST).filter((n) => IMPORT_TOOL.test(n))).toEqual([]);
     const t = await createTenant('MCP XAF');

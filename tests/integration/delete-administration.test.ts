@@ -25,6 +25,7 @@ import { accountId, appClient, asOwner, createTenant, createUser, inAppTransacti
 import { startFakeS3 } from '../helpers/fake-s3';
 import { startAppServer } from '../helpers/http-server';
 import { importAuditfile } from '../helpers/ledger-import';
+import { startWith, typedInvoice } from '../helpers/opening-balance';
 import { addPerson, createSession, tokenOf } from '../helpers/members';
 import { miniXaf } from '../helpers/mini-xaf';
 import { TWO_PARTNERS, bookPartnershipYear, closeQuartersOf, createPartnership, partnerIds } from '../helpers/partnership';
@@ -244,6 +245,13 @@ it('takes an administration with imported history', async () => {
   const t = await createTenant('Met auditfile');
   await importAuditfile(t.ctx, miniXaf({ startDate: '2025-01-01', opening: [['1300', 2000], ['0500', -2000]], txs: [{ date: '2025-04-10', lines: [['1300', 10000, 'A'], ['8000', -10000]] }] }), 'weg.xaf');
   expect((await asOwner('select 1 from ledger_imports where administration_id = $1', [t.administrationId])).rowCount).toBe(1);
+  await remove(t.administrationId);
+  expect(await mentions(t.administrationId)).toEqual(['public.deleted_administrations']);
+});
+
+it('takes an administration that began with an opening balance', async () => {
+  const t = await createTenant('Met beginbalans');
+  await startWith(t.ctx, 2025, { '1000': 100, '1100': 12100, '1600': -200, '0500': -12000 }, { sales: [typedInvoice('V-1', 12100)], purchases: [typedInvoice('I-1', 200, { contactName: 'Leverancier' })] });
   await remove(t.administrationId);
   expect(await mentions(t.administrationId)).toEqual(['public.deleted_administrations']);
 });

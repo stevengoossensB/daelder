@@ -59,12 +59,13 @@ export const PERMISSIONS = {
   'manual_entry.reverse': 'bookkeeper',
   'journal_entry.post': 'bookkeeper',
   'journal_entry.reverse': 'bookkeeper',
-  // Closing and importing an auditfile
+  // Closing, and starting with an auditfile or an opening balance
   'vat_quarter.close': 'bookkeeper',
   'vat_return.set_filed_on': 'bookkeeper',
   'fiscal_year.close': 'bookkeeper',
   'ledger_file.upload': 'bookkeeper',
   'ledger_import.confirm': 'bookkeeper',
+  'opening_balance.confirm': 'bookkeeper',
   // The ledger, with the bank accounts that belong to it (B125), and VAT codes
   'ledger_account.create': 'bookkeeper',
   'ledger_account.update': 'bookkeeper',
