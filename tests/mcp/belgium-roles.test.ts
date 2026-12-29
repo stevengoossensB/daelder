@@ -39,6 +39,7 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   set_fee_beneficiary: ['fee_slips.identity', () => ({ contact_id: id(), kind: 'company', name: 'Voorbeeld' })],
   fetch_peppol_documents: ['peppol.receive', () => ({})],
   collect_purchase_mails: ['purchase_mail.collect', () => ({})],
+  attach_payment_document: ['payment_document.attach', () => ({ bank_transaction_id: id(), filename: 'bon.pdf', content_base64: b64('%PDF-1.4 een bon') })],
   set_fee_accounts: ['fee_slips.accounts', () => ({ year: 2025, accounts: ['699999'] })],
   create_payroll_draft: ['payroll.save', () => ({ period: '2024-01', staff_gross_cents: 10000, net_cents: 10000 })],
   set_no_wages: ['payroll.no_wages', () => ({ year: 2020, no_wages: true })],

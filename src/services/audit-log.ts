@@ -85,6 +85,8 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'mail_account.disconnect': 'Mailaccount ontkoppeld',
   'mail_settings.save': 'E-mailinstellingen gewijzigd',
   'purchase_mail.collect': 'Mail met inkoopfactuur bekeken',
+  'payment_document.attach': 'Bon toegevoegd bij een betaling',
+  'payment_document.detach': 'Bon losgekoppeld van een betaling',
   'member.invite': 'Iemand uitgenodigd',
   'member.revoke_invitation': 'Uitnodiging ingetrokken',
   'member.change_role': 'Rol gewijzigd',

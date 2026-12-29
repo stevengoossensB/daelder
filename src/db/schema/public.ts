@@ -1602,6 +1602,20 @@ export const mailReceiptDocuments = pgTable(
   (t) => [unique('mail_receipt_documents_administration_id_id_key').on(t.administrationId, t.id), index('mail_receipt_documents_receipt_idx').on(t.administrationId, t.mailReceiptId)],
 );
 
+/** A receipt with a payment that was booked straight on costs: only proof, never booked (BE73). */
+export const paymentDocuments = pgTable(
+  'payment_documents',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    bankTransactionId: uuid('bank_transaction_id').notNull(),
+    documentId: uuid('document_id').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('payment_documents_administration_id_id_key').on(t.administrationId, t.id), unique('payment_documents_file_key').on(t.administrationId, t.bankTransactionId, t.documentId), index('payment_documents_document_idx').on(t.administrationId, t.documentId)],
+);
+
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */
 export const salesInvoiceImports = pgTable(
   'sales_invoice_imports',

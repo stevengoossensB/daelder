@@ -41,6 +41,9 @@ export const PERMISSIONS = {
   'bank_file.import': 'preparer',
   // Taking purchase invoices out of the mailbox (BE72)
   'purchase_mail.collect': 'preparer',
+  // A receipt with a payment that is already booked; books nothing (BE73)
+  'payment_document.attach': 'preparer',
+  'payment_document.detach': 'preparer',
 
   // Booking and reversing receipts and bank transactions, booking rules
   'purchase_document.book': 'bookkeeper',

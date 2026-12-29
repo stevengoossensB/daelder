@@ -84,6 +84,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   // The mails that were collected; what came out of a mail stays as it was (BE72)
   mail_receipts: NO_DELETE,
   mail_receipt_documents: ['INSERT', 'SELECT'],
+  // A receipt with a payment that is already booked: added or taken away, never changed (BE73)
+  payment_documents: ['DELETE', 'INSERT', 'SELECT'],
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

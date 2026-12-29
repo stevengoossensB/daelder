@@ -183,6 +183,13 @@
       "when": 1799500000000,
       "tag": "0025_mail_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1799600000000,
+      "tag": "0026_payment_documents",
+      "breakpoints": true
     }
   ]
 }

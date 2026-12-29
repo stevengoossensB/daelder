@@ -72,6 +72,8 @@ export const TOOL_MANIFEST = {
   get_year_check: { phase: 0, access: 'read' },
   list_purchase_mails: { phase: 0, access: 'read' },
   collect_purchase_mails: { phase: 0, access: 'write' },
+  list_payments_without_document: { phase: 0, access: 'read' },
+  attach_payment_document: { phase: 0, access: 'write' },
   // Belgium as a second country: outside the numbered phases, 0 in the table of PLAN.md 8
   get_belgian_vat_report: { phase: 0, access: 'read' },
   get_belgian_vat_period: { phase: 0, access: 'read' },
