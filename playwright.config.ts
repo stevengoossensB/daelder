@@ -10,6 +10,8 @@ const port = Number(process.env.E2E_PORT ?? 3200);
 export const FAKE_OPENAI_PORT = port + 2;
 /** The stand-in for Peppyrus, while a test sends or receives through Peppol. */
 export const FAKE_PEPPYRUS_PORT = port + 3;
+/** The stand-in for Microsoft while a test connects Office 365. */
+export const FAKE_MICROSOFT_PORT = port + 4;
 const baseURL = `http://localhost:${port}`;
 const mailPort = Number(process.env.E2E_MAIL_PORT ?? 3201);
 const mailURL = `http://localhost:${mailPort}`;
@@ -22,7 +24,7 @@ export const E2E_BACKUP_DIR = 'test-results/backups';
 export const E2E_EXPERTM_DIR = 'test-results/expertm';
 
 function serverEnv(appUrl: string) {
-  return { EXTRACTION_MOCK: '1', PEPPYRUS_URL: `http://127.0.0.1:${FAKE_PEPPYRUS_PORT}/v1`, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`, OPENAI_AUTH_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}`, APP_URL: appUrl, BACKUP_DIR: E2E_BACKUP_DIR, EXPERTM_DIR: E2E_EXPERTM_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' };
+  return { EXTRACTION_MOCK: '1', PEPPYRUS_URL: `http://127.0.0.1:${FAKE_PEPPYRUS_PORT}/v1`, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`, OPENAI_AUTH_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}`, MICROSOFT_LOGIN_URL: `http://127.0.0.1:${FAKE_MICROSOFT_PORT}`, MICROSOFT_GRAPH_URL: `http://127.0.0.1:${FAKE_MICROSOFT_PORT}`, GMAIL_SMTP_URL: 'smtp://127.0.0.1:9', GMAIL_IMAP_URL: 'imaps://127.0.0.1:9', APP_URL: appUrl, BACKUP_DIR: E2E_BACKUP_DIR, EXPERTM_DIR: E2E_EXPERTM_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' };
 }
 
 export default defineConfig({
@@ -42,14 +44,14 @@ export default defineConfig({
       command: `pnpm exec next dev -p ${port}`,
       url: `${baseURL}/login`,
       // Empty, so that nothing from .env turns mail on here.
-      env: { NEXT_DIST_DIR: '.next-e2e', SMTP_URL: '', MAIL_FROM: '', MAIL_DIR: '', ...serverEnv(baseURL) },
+      env: { NEXT_DIST_DIR: '.next-e2e', SMTP_URL: '', MAIL_FROM: '', MAIL_DIR: '', MICROSOFT_CLIENT_ID: '', MICROSOFT_CLIENT_SECRET: '', ...serverEnv(baseURL) },
       reuseExistingServer: false,
       timeout: 120_000,
     },
     {
       command: `pnpm exec next dev -p ${mailPort}`,
       url: `${mailURL}/login`,
-      env: { NEXT_DIST_DIR: '.next-e2e-mail', SMTP_URL: '', MAIL_FROM: '', MAIL_DIR: E2E_MAIL_DIR, ...serverEnv(mailURL) },
+      env: { NEXT_DIST_DIR: '.next-e2e-mail', SMTP_URL: '', MAIL_FROM: '', MAIL_DIR: E2E_MAIL_DIR, MICROSOFT_CLIENT_ID: 'app-id', MICROSOFT_CLIENT_SECRET: 'invented-client-secret', MICROSOFT_TENANT_ID: '', ...serverEnv(mailURL) },
       reuseExistingServer: false,
       timeout: 120_000,
     },

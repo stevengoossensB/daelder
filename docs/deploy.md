@@ -211,6 +211,42 @@ Vul ook deze twee samen in. Vul je alleen deze in en niet `SMTP_URL`, dan kun je
 Per administratie gaan er hooguit 50 facturen per 24 uur uit. Een ander aantal zet je met `INVOICE_MAILS_PER_DAY`. Facturen gaan alleen weg over TLS en met een
 geldig certificaat van de mailserver, ook als het adres `?tls.rejectUnauthorized=false` bevat. De opties `service`, `proxy` en `authMethod` in dat adres werken niet voor facturen.
 
+#### Een eigen mailaccount per administratie
+
+Een eigenaar kan in de app zelf een account koppelen: **Instellingen**, **E-mail**. Facturen van die administratie gaan dan via dat account
+in plaats van via de server hierboven. Mails over inloggen en uitnodigingen blijven via `SMTP_URL` gaan. De aanmelding staat versleuteld in de
+database met `BETTER_AUTH_SECRET`; verandert dat geheim, dan koppelt de eigenaar het account opnieuw (BE68).
+
+**Office 365.** Registreer de app één keer bij Microsoft. Je hebt daarvoor een account nodig dat apps mag registreren.
+
+1. Open [Microsoft Entra](https://entra.microsoft.com/) en ga naar **App-registraties**, **Nieuwe registratie**. Kies accounts in alleen deze
+   organisatie.
+2. Kies bij **Omleidings-URI** voor **Web** en vul je adres in met `/instellingen/e-mail/microsoft` erachter, bijvoorbeeld
+   `https://boeken.example.be/instellingen/e-mail/microsoft`. Het moet precies gelijk zijn aan `APP_URL` met dat stuk erachter. Een adres dat alleen in
+   je eigen netwerk werkt mag ook, want alleen je browser gaat erheen. Microsoft eist `https`, behalve op `http://localhost`.
+3. Voeg bij **API-machtigingen**, **Microsoft Graph**, **Gedelegeerde machtigingen** toe: `User.Read`, `Mail.Send` en `Mail.Send.Shared`. Wil je ook
+   een mailbox kiezen voor inkoopfacturen, voeg dan `Mail.ReadWrite` en `Mail.ReadWrite.Shared` toe. Klik op **Beheerderstoestemming verlenen**: veel
+   organisaties laten gebruikers dit niet zelf goedkeuren.
+4. Maak bij **Certificaten en geheimen** een nieuw clientgeheim en kopieer de **waarde**. Noteer wanneer het verloopt: maak voor die dag een nieuw
+   geheim, anders stopt het mailen.
+5. Zet dit in `.env` en voer `docker compose up -d` uit. De eerste en de laatste waarde staan op de overzichtspagina van de registratie:
+
+```
+MICROSOFT_CLIENT_ID=toepassings-id
+MICROSOFT_CLIENT_SECRET=waarde-van-het-clientgeheim
+MICROSOFT_TENANT_ID=map-id
+```
+
+Zonder `MICROSOFT_TENANT_ID` kan elke organisatie met Office 365 zich aanmelden; dan moet de registratie dat ook toestaan. Een persoonlijk
+account van Outlook.com werkt niet. Wil je versturen vanaf een ander adres dan het account, dan heeft dat account in Office 365 het recht
+**Verzenden als** nodig op die mailbox. Verstuur daarna een testmail vanaf de pagina **E-mail** en kijk of de afzender klopt.
+
+**Gmail.** Er is niets nodig op de server. De eigenaar maakt in het Google-account een
+[app-wachtwoord](https://support.google.com/accounts/answer/185833) en vult dat in. Een ander afzenderadres moet eerst in Gmail staan bij
+**E-mail verzenden als**.
+
+Een mailbox voor inkoopfacturen kun je al kiezen, maar de app haalt er nog niets uit op.
+
 #### Wat je zelf moet doen
 
 - **Bijwerken.** Er is geen automatische update. Volg de releases op GitHub (Watch, Custom, Releases) en werk ook het
@@ -368,6 +404,7 @@ is van een tabel.
 | `SMTP_URL`, `MAIL_FROM` | mail versturen, voor wachtwoorden, herstellen en uitnodigingen; zie [Mail instellen](#mail-instellen) (optioneel, samen) |
 | `INVOICE_SMTP_URL`, `INVOICE_MAIL_FROM` | een eigen mailserver en afzender voor facturen; zie [Facturen mailen](#facturen-mailen) (optioneel, samen) |
 | `INVOICE_MAILS_PER_DAY` | hoeveel facturen een administratie per 24 uur kan mailen (standaard 50); `0` zet het uit |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | app-registratie bij Microsoft, om Office 365 te koppelen; zie [Een eigen mailaccount](#een-eigen-mailaccount-per-administratie) (optioneel) |
 | `READ_ONLY_HELP_URL` | adres waar iemand verder kan als de administratie [op alleen-lezen staat](#een-administratie-op-alleen-lezen-zetten) (optioneel) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | pdf's en foto's uitlezen met AI (optioneel). Zonder sleutel leest de app zelf e-facturen (UBL) en pdf's met tekst, en scans en foto's met OCR op deze computer. Een Belgische administratie leest altijd eerst zelf (BE47, BE49) |
 | `EXTRACTION_PROVIDER` | `anthropic`, `openai`, of `local`: niets naar een AI sturen, ook niet als er een sleutel staat (optioneel) |

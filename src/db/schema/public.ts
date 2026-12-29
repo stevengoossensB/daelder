@@ -1514,6 +1514,50 @@ export const peppolReceipts = pgTable(
   (t) => [unique('peppol_receipts_administration_id_id_key').on(t.administrationId, t.id), unique('peppol_receipts_message_key').on(t.administrationId, t.provider, t.environment, t.providerMessageId)],
 );
 
+/** A mail account that an owner connected (BE68). The tokens or the password are encrypted (src/lib/secret-box.ts). */
+export const mailAccounts = pgTable(
+  'mail_accounts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    provider: text('provider').$type<'microsoft' | 'gmail'>().notNull(),
+    email: text('email').notNull(),
+    mayRead: boolean('may_read').notNull(),
+    secretEncrypted: text('secret_encrypted').notNull(),
+    ended: boolean('ended').notNull().default(false),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('mail_accounts_administration_id_id_key').on(t.administrationId, t.id), unique('mail_accounts_administration_id_provider_email_key').on(t.administrationId, t.provider, t.email)],
+);
+
+/** Which account mails the invoices and which mailbox has the purchase invoices; nothing chosen: the settings of the server, and no mailbox (BE68). */
+export const mailSettings = pgTable(
+  'mail_settings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    sendAccountId: uuid('send_account_id'),
+    fromAddress: text('from_address'),
+    fromName: text('from_name'),
+    replyTo: text('reply_to'),
+    readAccountId: uuid('read_account_id'),
+    readMailbox: text('read_mailbox'),
+    readFolderId: text('read_folder_id'),
+    readFolderName: text('read_folder_name'),
+    processedFolderId: text('processed_folder_id'),
+    processedFolderName: text('processed_folder_name'),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('mail_settings_administration_id_id_key').on(t.administrationId, t.id),
+    unique('mail_settings_administration_id_key').on(t.administrationId),
+    foreignKey({ name: 'mail_settings_send_account_fk', columns: [t.administrationId, t.sendAccountId], foreignColumns: [mailAccounts.administrationId, mailAccounts.id] }),
+    foreignKey({ name: 'mail_settings_read_account_fk', columns: [t.administrationId, t.readAccountId], foreignColumns: [mailAccounts.administrationId, mailAccounts.id] }),
+  ],
+);
+
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */
 export const salesInvoiceImports = pgTable(
   'sales_invoice_imports',

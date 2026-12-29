@@ -50,6 +50,8 @@ export const LIMITS = {
   aiConnection: { max: 20, windowMs: 10 * 60_000 },
   /** Asking the Peppol provider something for a screen, per administration. */
   peppol: { max: 120, windowMs: 10 * 60_000 },
+  /** Signing in to a mail account, listing its folders and test mails, per administration. */
+  mailConnection: { max: 30, windowMs: 10 * 60_000 },
 } as const;
 export type LimitName = keyof typeof LIMITS;
 

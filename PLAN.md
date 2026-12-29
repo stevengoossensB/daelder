@@ -1416,6 +1416,14 @@ facturen van leveranciers op naar Inkoop. Belgische migratie `0022_peppol`: `pep
 `fetch_peppol_documents`. Getest met een nagemaakte Peppyrus (`tests/helpers/fake-peppyrus.ts`), nog niet met de echte. Niet
 gebouwd: automatisch versturen, een tweede aanbieder, en antwoorden aan leveranciers over een ontvangen factuur.
 
+**E-mailinstellingen (29-12-2026, BE68 tot BE70 en OE31).** Instellingen heeft een pagina **E-mail**, voor beide landen. De eigenaar koppelt
+Office 365 (aanmelden bij Microsoft) of Gmail (app-wachtwoord), kiest de afzender van gemailde facturen en kiest de mailbox en mappen voor
+inkoopfacturen. De tabellen `mail_accounts` en `mail_settings` staan in de Belgische migratie `0023_mail_settings`. `src/lib/microsoft-mail.ts`
+praat met Microsoft Graph, `src/lib/gmail.ts` met Gmail, en `src/services/mail-accounts.ts` bewaart de versleutelde aanmelding. Zonder keuze werkt
+alles zoals voorheen met de omgevingsvariabelen. De rij in de tabel van fase 12 hoort hierbij. Er is bewust geen MCP-tool. Nieuw pakket:
+`imapflow`, om de mappen van Gmail te lezen. Getest met een nagebootste Microsoft en Google, niet met een echt account. Niet gebouwd: facturen
+ophalen uit de mailbox (issue 50), aanmelden met Google, en andere mailproviders.
+
 **Samengevoegd met de beginbalans (29-12-2026, BE71).** De ingevulde beginbalans blijft voor een Nederlandse administratie. Belgische migratie
 `0024_ledger_import_formats` zet de controle op het formaat van een import opnieuw voor beide landen, en `park.sql` en `restore.sql` zetten
 een import uit Expert/M opzij tijdens de update.
@@ -1697,6 +1705,7 @@ ondernemers alles door hun boekhouder laten doen (B80).
 | Bedrijfsgegevens, IBAN, logo, factuurnummering, mailteksten, onboarding | ja | nee | nee | nee |
 | AI-instellingen en de sleutel van de AI-aanbieder (BE52) | ja | nee | nee | nee |
 | België: Peppol-koppeling en haar sleutel (BE67) | ja | nee | nee | nee |
+| E-mailinstellingen en de gekoppelde mailaccounts (BE68) | ja | nee | nee | nee |
 | Mensen uitnodigen, rol wijzigen, toegang intrekken | ja | nee | nee | nee |
 
 Een ondernemer die ook dat laatste uit handen geeft, maakt de boekhouder mede-eigenaar. Heropenen blijft een script (B68).

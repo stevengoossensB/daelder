@@ -78,6 +78,9 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   peppol_settings: FULL,
   peppol_deliveries: NO_DELETE,
   peppol_receipts: NO_DELETE,
+  // The mail accounts with their encrypted tokens, and what they are used for (BE68)
+  mail_accounts: FULL,
+  mail_settings: FULL,
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing
