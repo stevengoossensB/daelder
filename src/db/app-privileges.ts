@@ -74,6 +74,13 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
   // The AI that reads purchase documents, with its encrypted key (BE52)
   ai_settings: FULL,
+  // The Peppol provider with its encrypted key, and what went out and came in; a trigger keeps what was sent as it was (Belgium, BE67)
+  peppol_settings: FULL,
+  peppol_deliveries: NO_DELETE,
+  peppol_receipts: NO_DELETE,
+  // The mail accounts with their encrypted tokens, and what they are used for (BE68)
+  mail_accounts: FULL,
+  mail_settings: FULL,
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

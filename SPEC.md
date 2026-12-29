@@ -102,8 +102,8 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     btw-overzicht, rapporten, open posten, grootboekrekeningen. Schrijven:
     factuurconcept, contact, bon uploaden, bankbestand importeren, transactie boeken,
     boekingsregel. Niet via MCP: factuur definitief maken, factuur mailen
-    (wat er is gemaild is wel te lezen), periode afsluiten of heropenen, verwijderen, instellingen,
-    mensen en rollen beheren, je eigen passkeys, wachtwoord en herstel, een
+    (wat er is gemaild is wel te lezen), periode afsluiten of heropenen, beginnen met een auditfile of
+    beginbalans, verwijderen, instellingen, mensen en rollen beheren, je eigen passkeys, wachtwoord en herstel, een
     administratie op alleen-lezen zetten, en de beheerkoppeling. Elke mutatie komt in een audit log met bron (ui/mcp);
     write-tools accepteren een idempotency key.
 13. Toegang voor anderen: de eigenaar nodigt per administratie iemand uit met een link (7 dagen
@@ -133,6 +133,12 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     beheerkoppeling kan dat pas als de administratie minstens 30 dagen onafgebroken op alleen-lezen staat, zodat
     er tijd is om alles te downloaden. Wie de server beheert kan het ook met een script, na bevestiging. Niet in
     de app en niet via MCP. In oude backups blijven de gegevens staan tot die zijn opgeruimd.
+17. Overstappen van een ander pakket, een keer per administratie: met een auditfile (XAF), of zonder
+    auditfile aan het begin van een boekjaar. Dan vult de gebruiker de balans van 31 december in, en de
+    verkoop- en inkoopfacturen die nog openstaan. Die tellen niet mee in het resultaat en niet in een
+    btw-aangifte. Het is een boeking die daarna vastligt, en voor de start kan niets meer worden geboekt.
+    Een fout in een saldo is met een memoriaalboeking te verbeteren, behalve bij een bankrekening.
+    Niet via MCP; de facturen zelf zijn er daarna wel te lezen en te betalen.
 
 ## Buiten scope v1
 PSD2-bankkoppeling, btw-aangifte indienen via Digipoort, e-facturen versturen of via Peppol
@@ -161,10 +167,14 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - XML-bestanden voor Intervat (aangifte, opgave en klantenlisting). De gebruiker laadt ze zelf op.
 - Verkoopfacturen met de Belgische vermeldingen en een gestructureerde mededeling, die de bankimport herkent.
 - Lezen via MCP: Belgisch btw-overzicht, btw-periode, intracommunautaire opgave en klantenlisting.
-- Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29). Ophalen bij een
-  Peppol-aanbieder en zelf versturen horen er niet bij.
+- Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29).
+- Een definitieve verkoopfactuur of creditfactuur versturen via Peppol, met een eigen account bij een aanbieder (Peppyrus), en
+  zien of ze is afgeleverd. Elke factuur gaat hoogstens één keer weg. Versturen en de koppeling instellen kan alleen in de
+  app; de status is te lezen via MCP (BE67).
+- E-facturen van leveranciers ontvangen via dezelfde aanbieder, elk uur of met een knop. Ze worden inkoopconcepten en het
+  origineel blijft bewaard. Ophalen en bekijken kan ook via MCP. Dit staat standaard uit (BE67).
 - Van een definitieve verkoopfactuur of creditfactuur een e-factuur (UBL, Peppol BIS Billing 3.0) downloaden, met de pdf erin, of
-  lezen via MCP (BE65). De gebruiker verstuurt het bestand zelf. Mail je de factuur, dan gaat het mee als bijlage (BE66).
+  lezen via MCP (BE65). De gebruiker verstuurt het bestand zelf of via Peppol (BE67). Mail je de factuur, dan gaat het mee als bijlage (BE66).
 - Een pdf of foto bij Inkoop wordt eerst op de eigen computer gelezen, met de tekst van de pdf of met OCR, ook zonder sleutel
   voor een AI-aanbieder. AI is een aanvulling als er een sleutel is (BE47). In een
   Nederlandse administratie geldt punt 6; daar leest OCR een scan of foto als er geen AI is ingesteld (BE49).
@@ -213,6 +223,10 @@ Voor beide landen:
   ook niet om te lezen: een sleutel hoort niet in een gesprek met een assistent.
 - OpenAI kan de eigenaar ook koppelen door aan te melden met ChatGPT, als Daelder op zijn eigen computer draait (BE54). Ook dat kan
   alleen in de app en niet via MCP: tokens horen evenmin in een gesprek met een assistent.
+- E-mailinstellingen: de eigenaar koppelt per administratie een mailaccount (Office 365 of Gmail), kiest het afzenderadres, de naam en het
+  antwoordadres van gemailde facturen, en kiest de mailbox en mappen waar inkoopfacturen binnenkomen (BE68 tot BE70). Zonder keuze gaan
+  facturen via de mailserver van de installatie. Mails over inloggen en uitnodigingen gaan altijd via die server. Alleen in de app en
+  niet via MCP. Facturen ophalen uit de mailbox kan nog niet.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,

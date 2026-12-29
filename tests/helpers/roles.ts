@@ -21,21 +21,23 @@ const LINES: Record<string, Action[]> = {
     'booking_rule.create', 'booking_rule.update', 'booking_rule.delete',
   ],
   'Facturen en memoriaal definitief maken, facturen mailen': ['sales_invoice.finalize', 'sales_invoice.mail', 'manual_entry.post', 'manual_entry.reverse', 'journal_entry.post', 'journal_entry.reverse'],
-  'Kwartaal en jaar afsluiten, auditfile importeren': ['vat_quarter.close', 'vat_return.set_filed_on', 'fiscal_year.close', 'ledger_file.upload', 'ledger_import.confirm'],
+  'Kwartaal en jaar afsluiten, auditfile importeren, beginbalans boeken': ['vat_quarter.close', 'vat_return.set_filed_on', 'fiscal_year.close', 'ledger_file.upload', 'ledger_import.confirm', 'opening_balance.confirm'],
   'Grootboekschema en btw-codes': ['ledger_account.create', 'ledger_account.update', 'ledger_account.delete', 'vat_code.create', 'vat_code.update', 'bank_account.create', 'bank_account.update'],
   'België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45)': [
     'accrual.create_draft', 'accrual.delete_draft', 'currency.movement', 'currency.valuation', 'document_review.start', 'document_review.result',
-    'fixed_asset.create_depreciation_draft', 'fixed_asset.create_disposal_draft', 'payroll.save', 'pleo_receipt.attach', 'stripe_payout.create_drafts',
+    'fixed_asset.create_depreciation_draft', 'fixed_asset.create_disposal_draft', 'payroll.save', 'peppol.receive', 'pleo_receipt.attach', 'stripe_payout.create_drafts',
     'tax_advice.save', 'vat_correction.create_draft',
   ],
   'België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45)': [
     'accrual.post', 'accrual.reverse', 'vat_period.close', 'annual_accounts.save', 'car.assign_costs', 'car.save', 'car.set_benefit', 'corporate_tax.save',
     'currency.create_account', 'currency.statement', 'expertm.import', 'expertm.list_paid', 'expertm.upload', 'fee_slips.accounts', 'fee_slips.decide', 'fee_slips.identity', 'fee_slips.identity_delete',
-    'filed_accounts.delete', 'filed_accounts.import', 'fixed_asset.create', 'fixed_asset.delete', 'payroll.explain', 'payroll.no_wages', 'sales_invoice.import',
+    'filed_accounts.delete', 'filed_accounts.import', 'fixed_asset.create', 'fixed_asset.delete', 'payroll.explain', 'payroll.no_wages', 'sales_invoice.import', 'sales_invoice.send_peppol',
     'year_check.explain', 'year_check.withdraw',
   ],
   'Bedrijfsgegevens, IBAN, logo, factuurnummering, mailteksten, onboarding': ['administration.mail_texts', 'administration.update', 'administration.upload_logo', 'administration.remove_logo', 'administration.invoice_numbering', 'administration.record_numbering', 'administration.number_existing', 'administration.onboard', 'partner.update', 'administration.set_car_vat'],
   'AI-instellingen en de sleutel van de AI-aanbieder (BE52)': ['ai_settings.save', 'ai_settings.remove'],
+  'België: Peppol-koppeling en haar sleutel (BE67)': ['peppol_settings.save', 'peppol_settings.remove'],
+  'E-mailinstellingen en de gekoppelde mailaccounts (BE68)': ['mail_account.connect', 'mail_account.disconnect', 'mail_settings.save'],
   'Mensen uitnodigen, rol wijzigen, toegang intrekken': ['member.invite', 'member.revoke_invitation', 'member.change_role', 'member.remove'],
 };
 

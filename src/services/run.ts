@@ -9,6 +9,11 @@ import { type Ctx, NOT_SET_UP, RECENT_SIGN_IN_NEEDED, type ResolvedCtx, ServiceE
 import { type Action, READ_ONLY_ACTIONS, READ_ONLY_REFUSAL, can, refusal } from './permissions';
 
 const TRIGGER_MESSAGES: [RegExp, string][] = [
+  // Start with an opening balance (0031_opening_balance.sql); before the generic patterns below.
+  [/VAT date .* lies before the opening balance/, 'Bij deze btw-code telt de leverdatum, en die ligt voor de beginbalans. De factuur hoort dus in een btw-aangifte van voor de start: verwerk hem in je vorige pakket. Klopt de leverdatum niet, pas hem dan aan.'],
+  [/Opening balance refused: .* is not over/, 'Beginnen kan vanaf 1 januari na het jaar van de balans.'],
+  [/lies before the opening balance/, 'Deze datum ligt voor de beginbalans. Wat daarvoor is gebeurd, zit al in de beginsaldi.'],
+  [/Opening balance .* has .* (entries|line|document)/, 'De beginbalans is niet volledig of past niet bij de openstaande facturen.'],
   // Phase 15 (0021_foundation_or_association.sql); before the generic patterns below.
   [/foundation or association has no private booking/, 'Een stichting of vereniging heeft geen privé.'],
   [/account for advances needs a person/, 'Geef op wie dit heeft voorgeschoten.'],
@@ -62,7 +67,6 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/system role and cannot be deleted/, 'Een rekening met een systeemrol kan niet worden verwijderd.'],
   [/period_locks_no_overlap/, 'Deze periode overlapt met een al afgesloten periode.'],
   [/Final sales invoice .* cannot be (changed|deleted)|Lines of a final sales invoice/, 'Een definitieve factuur kan niet meer worden gewijzigd of verwijderd.'],
-  [/sales_invoices_administration_id_number_key/, 'Dit factuurnummer bestaat al.'],
   [/only booked through its bank transactions|can only use the ledger account of its own bank account/, 'De grootboekrekening van een bankrekening wordt alleen via de banktransacties geboekt.'],
   [/booked more than once|does not point to its current booking|does not match its amount on the bank account/, 'De boeking past niet bij de banktransactie.'],
   [/An imported bank transaction cannot be changed/, 'Een geïmporteerde banktransactie kan niet worden gewijzigd.'],
@@ -72,6 +76,8 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
 const UNIQUE_MESSAGES: [RegExp, string][] = [
   [/contacts_customer_number_key/, 'Dit klantnummer is al in gebruik.'],
   [/products_product_number_key/, 'Dit productnummer is al in gebruik.'],
+  // Our own numbering came to a number that was imported (B204).
+  [/sales_invoices_administration_id_number_key/, 'Dit factuurnummer bestaat al. Kies bij Instellingen een hoger volgend nummer of een ander nummerformaat.'],
 ];
 
 /** Refusals of the functions of 0018_access.sql and of 0023_read_only.sql. Other missing privileges are a fault of the app, not of the user. */

@@ -885,7 +885,7 @@ export async function listPaidExpertmInvoices(ctx: Ctx, input: { idempotencyKey?
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`expertm-list:${ctx.administrationId}`}, 0))`);
     const imp = await importOf(tx, ctx);
     if (!imp) throw notFound('Import uit Expert/M');
-    const { dossier } = await loadDossier(tx, ctx, imp.documentId);
+    const { dossier } = await loadDossier(tx, ctx, imp.documentId!);
     const p = planOfImport(dossier, imp);
     const items = await notListedYet(tx, ctx, imp.id, p);
     const used = new Set(items.map((i) => i.relation));
@@ -900,7 +900,7 @@ export async function getExpertmHistory(ctx: Ctx): Promise<ExpertmHistory | null
   return read(ctx, async (tx) => {
     const imp = await importOf(tx, ctx);
     if (!imp) return null;
-    const { dossier } = await loadDossier(tx, ctx, imp.documentId);
+    const { dossier } = await loadDossier(tx, ctx, imp.documentId!);
     const missing = await notListedYet(tx, ctx, imp.id, planOfImport(dossier, imp));
     const sales = missing.filter((i) => i.side === 'debtors').length;
     return {

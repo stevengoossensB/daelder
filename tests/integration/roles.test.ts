@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closePools } from '../../src/db/pools';
 import { removeAiSettings, saveAiSettings } from '../../src/services/ai-settings';
+import { connectGmail, disconnectMailAccount, saveSender } from '../../src/services/mail-accounts';
 import * as admin from '../../src/services/administration';
 import * as bank from '../../src/services/bank';
 import * as closing from '../../src/services/closing';
@@ -16,6 +17,7 @@ import * as mails from '../../src/services/invoice-mails';
 import * as journal from '../../src/services/journal';
 import * as accounts from '../../src/services/ledger-accounts';
 import * as ledgerImport from '../../src/services/ledger-import';
+import * as openingBalance from '../../src/services/opening-balance';
 import * as manual from '../../src/services/manual-entries';
 import * as members from '../../src/services/members';
 import { type Action, type MembershipRole, PERMISSIONS, ROLES, can, refusal } from '../../src/services/permissions';
@@ -118,6 +120,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'fiscal_year.close': ({ ctx }) => closing.closeFiscalYear(ctx, { year: 2023 }),
   'ledger_file.upload': ({ ctx }) => ledgerImport.uploadLedgerFile(ctx, { filename: 'x.xaf', bytes: new TextEncoder().encode('geen auditfile') }),
   'ledger_import.confirm': ({ ctx }) => ledgerImport.confirmLedgerImport(ctx, { documentId: id(), accountMapping: {}, vatCodeMapping: {} }),
+  'opening_balance.confirm': ({ ctx }) => openingBalance.confirmOpeningBalance(ctx, { startYear: 2026, balances: [] }),
   'ledger_account.create': ({ ctx }) => accounts.createLedgerAccount(ctx, { code: String(4300 + ROLES.length + Math.floor(Math.random() * 90)), name: 'Extra', type: 'expense' }),
   'ledger_account.update': ({ ctx }) => accounts.updateLedgerAccount(ctx, { id: id(), name: 'x' }),
   'ledger_account.delete': ({ ctx }) => accounts.deleteLedgerAccount(ctx, { id: id() }),
@@ -138,6 +141,9 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'administration.onboard': ({ ctx }) => admin.completeOnboarding(ctx, { legalForm: 'sole_proprietorship' }),
   'ai_settings.save': ({ ctx }) => saveAiSettings(ctx, { provider: 'local' }),
   'ai_settings.remove': ({ ctx }) => removeAiSettings(ctx),
+  'mail_account.connect': ({ ctx }) => connectGmail(ctx, { email: 'x@example.test', password: 'abcdefghijklmnop' }),
+  'mail_account.disconnect': ({ ctx }) => disconnectMailAccount(ctx, { id: id() }),
+  'mail_settings.save': ({ ctx }) => saveSender(ctx, { accountId: null }),
   'member.invite': ({ ctx, session }) => members.inviteMember(ctx, session, { name: 'Nieuw', email: `${unique()}@example.test`, role: 'viewer' }),
   'member.revoke_invitation': ({ ctx, session }) => members.revokeInvitation(ctx, session, { id: id() }),
   'member.change_role': ({ ctx, session }) => members.changeMemberRole(ctx, session, { userId: 'niemand', role: 'viewer' }),
