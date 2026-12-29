@@ -383,7 +383,7 @@ export class DuplicatePurchaseError extends ServiceError {
 async function vatClosedOn(tx: Tx, ctx: Ctx, date: string): Promise<string | null> {
   const r = await tx.execute<{ closed: boolean; imported: boolean; early: boolean }>(sql`
     select exists (select 1 from period_locks where administration_id = ${ctx.administrationId} and released_at is null and ${date}::date between start_date and end_date) as closed,
-           exists (select 1 from ledger_imports where administration_id = ${ctx.administrationId} and ${date}::date between period_start and period_end) as imported,
+           exists (select 1 from ledger_imports where administration_id = ${ctx.administrationId} and format <> 'opening_balance' and ${date}::date between period_start and period_end) as imported,
            exists (select 1 from administrations where id = ${ctx.administrationId} and ${date}::date < bookkeeping_start_date) as early`);
   const { closed, imported, early } = r.rows[0]!;
   return closed ? 'de btw van die periode is al afgesloten' : imported ? 'die periode is geïmporteerd uit een auditfile' : early ? 'die datum ligt voor de start van je boekhouding in Daelder' : null;
@@ -1263,6 +1263,7 @@ export async function reversePurchaseDocument(ctx: Ctx, input: { id: string; dat
     const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, data.id))).for('update');
     if (!d) throw notFound('Inkoopstuk');
     if (d.status !== 'booked') throw new ServiceError('validation', 'Alleen een geboekt inkoopstuk kan worden tegengeboekt.');
+    if (d.isImported) throw new ServiceError('validation', 'Dit stuk komt uit je vorige pakket en kan niet worden tegengeboekt. Corrigeer het met een memoriaalboeking.');
     const open = (await openAmounts(tx, ctx.administrationId, [d.id])).get(d.id) ?? 0;
     if (open !== d.totalCents) {
       const { words } = await loadProfile(tx, ctx.administrationId);

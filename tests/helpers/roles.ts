@@ -21,7 +21,7 @@ const LINES: Record<string, Action[]> = {
     'booking_rule.create', 'booking_rule.update', 'booking_rule.delete', 'booking_rule.dismiss_suggestion',
   ],
   'Facturen en memoriaal definitief maken, facturen mailen': ['sales_invoice.finalize', 'sales_invoice.mail', 'manual_entry.post', 'manual_entry.reverse', 'journal_entry.post', 'journal_entry.reverse'],
-  'Kwartaal en jaar afsluiten, auditfile importeren': ['vat_quarter.close', 'vat_return.set_filed_on', 'fiscal_year.close', 'ledger_file.upload', 'ledger_import.confirm'],
+  'Kwartaal en jaar afsluiten, auditfile importeren, beginbalans boeken': ['vat_quarter.close', 'vat_return.set_filed_on', 'fiscal_year.close', 'ledger_file.upload', 'ledger_import.confirm', 'opening_balance.confirm'],
   'Grootboekschema en btw-codes': ['ledger_account.create', 'ledger_account.update', 'ledger_account.delete', 'vat_code.create', 'vat_code.update', 'bank_account.create', 'bank_account.update'],
   'België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45)': [
     'accrual.create_draft', 'accrual.delete_draft', 'currency.movement', 'currency.valuation', 'document_review.start', 'document_review.result',
