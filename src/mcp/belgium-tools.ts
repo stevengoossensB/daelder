@@ -4,6 +4,7 @@ import { GRIDS } from '@/core/belgium/grids';
 import { CORRECTION_GRIDS } from '@/core/belgium/vat-correction';
 import { getVatPeriod, vatPeriodSchema } from '@/services/belgium/closing';
 import { eInvoiceSchema, getEInvoice } from '@/services/belgium/e-invoice';
+import { fetchPeppolInbox, fetchPeppolResultSchema, listPeppolDocuments, peppolDocumentsSchema } from '@/services/belgium/peppol-receive';
 import { belgianVatReportSchema, clientListingSchema, getBelgianVatReport, getClientListing, getIntraListing, intraListingSchema } from '@/services/belgium/reports';
 import { createVatCorrectionDraft } from '@/services/belgium/vat-corrections';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -110,12 +111,43 @@ export function registerBelgiumTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'E-factuur van een verkoopfactuur (België)',
       description:
-        'Alleen voor een Belgische administratie. De e-factuur (UBL 2.1, Peppol BIS Billing 3.0) van een definitieve verkoopfactuur of creditfactuur, als xml en zonder de pdf. In de app download je hem met de pdf erin. Daelder verstuurt niets: ook deze tool niet. Een klant zonder ondernemingsnummer of btw-nummer, een concept en een factuur uit een vorig programma worden geweigerd.',
+        'Alleen voor een Belgische administratie. De e-factuur (UBL 2.1, Peppol BIS Billing 3.0) van een definitieve verkoopfactuur of creditfactuur, als xml en zonder de pdf. In de app download je hem met de pdf erin. Deze tool verstuurt niets; via Peppol versturen kan alleen in de app. Een klant zonder ondernemingsnummer of btw-nummer, een concept en een factuur uit een vorig programma worden geweigerd.',
       inputSchema: z.object({ id: z.uuid().describe('Id van de verkoopfactuur (list_sales_invoices).') }).strict(),
       outputSchema: eInvoiceSchema,
       annotations: readOnly,
     },
     ({ id }) => run(() => getEInvoice(ctx, { id, withPdf: false })),
+  );
+
+  server.registerTool(
+    'list_peppol_documents',
+    {
+      title: 'Verstuurd en ontvangen via Peppol (België)',
+      description:
+        'Alleen voor een Belgische administratie. Wat via Peppol is ontvangen (received, elk met het originele bestand en het inkoopstuk) en verstuurd (sent, met de status), nieuwste eerst. Met sales_invoice_id alleen wat over die verkoopfactuur is verstuurd. Een ontvangen bericht met een problem is bewaard, maar niet ingelezen: de gebruiker kijkt het na. Versturen en de koppeling instellen kan alleen in de app.',
+      inputSchema: z
+        .object({
+          sales_invoice_id: z.uuid().optional().describe('Id van de verkoopfactuur (list_sales_invoices).'),
+          limit: z.number().int().min(1).max(100).default(50).describe('Maximaal aantal per lijst (1-100).'),
+        })
+        .strict(),
+      outputSchema: peppolDocumentsSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listPeppolDocuments(ctx, { salesInvoiceId: a.sales_invoice_id, limit: a.limit })),
+  );
+
+  server.registerTool(
+    'fetch_peppol_documents',
+    {
+      title: 'Nieuwe facturen ophalen via Peppol (België)',
+      description:
+        'Alleen voor een Belgische administratie waar ontvangen via Peppol aanstaat. Haalt nieuwe facturen op bij de Peppol-aanbieder en zet ze als concept bij de inkoopstukken; er wordt niets geboekt. De app doet dit zelf ook elk uur. Bekijk het resultaat met list_peppol_documents. Nog een keer oproepen geeft nooit dubbele stukken.',
+      inputSchema: z.object({ idempotency_key: z.string().min(1).max(200).describe('Eigen sleutel voor deze oproep. Los daarvan wordt elk bericht maar één keer bewaard.') }).strict(),
+      outputSchema: fetchPeppolResultSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    () => run(() => fetchPeppolInbox(ctx)),
   );
 
   server.registerTool(

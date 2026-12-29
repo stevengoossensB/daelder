@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: '21mb' }, agentUpgrade: false },
   // src/lib/pdf-text.ts loads it in a thread of its own, which the tracing of the standalone server does not see.
   outputFileTracingIncludes: { '/**': ['./node_modules/unpdf/**/*'] },
-  serverExternalPackages: ['pg', 'playwright', 'playwright-core', 'sharp', 'heic-convert'],
+  serverExternalPackages: ['pg', 'playwright', 'playwright-core', 'sharp', 'heic-convert', 'imapflow'],
 };
 
 export default nextConfig;

@@ -172,7 +172,7 @@ describe('what is refused', () => {
     const typed = { invoiceId: id, to: 'klant@example.test', subject: 'x', body: 'x', sequenceNo: 1 };
     const off = { code: 'validation', message: 'Facturen mailen staat op deze installatie niet aan.' };
     set({ INVOICE_MAILS_PER_DAY: '0' });
-    expect(invoiceMailAvailable()).toBe(false);
+    expect(await invoiceMailAvailable(T.ctx)).toBe(false);
     expect(await refusal(mailInvoice(T.ctx, typed))).toEqual(off);
     set({ INVOICE_MAILS_PER_DAY: '', MAIL_DIR: '' });
     expect(await refusal(mailInvoice(T.ctx, typed))).toEqual(off);

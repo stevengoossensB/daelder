@@ -74,6 +74,29 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   year_check_explanations: ['DELETE', 'INSERT', 'SELECT'],
   // The AI that reads purchase documents, with its encrypted key (BE52)
   ai_settings: FULL,
+  // The Peppol provider with its encrypted key, and what went out and came in; a trigger keeps what was sent as it was (Belgium, BE67)
+  peppol_settings: FULL,
+  peppol_deliveries: NO_DELETE,
+  peppol_receipts: NO_DELETE,
+  // The mail accounts with their encrypted tokens, and what they are used for (BE68)
+  mail_accounts: FULL,
+  mail_settings: FULL,
+  // The mails that were collected; what came out of a mail stays as it was (BE72)
+  mail_receipts: NO_DELETE,
+  mail_receipt_documents: ['INSERT', 'SELECT'],
+  // A receipt with a payment that is already booked: added or taken away, never changed (BE73)
+  payment_documents: ['DELETE', 'INSERT', 'SELECT'],
+  // Recurring invoices: stopped but never deleted, and a period that had its draft stays known (BE74)
+  recurring_invoices: NO_DELETE,
+  recurring_invoice_lines: ['DELETE', 'INSERT', 'SELECT'],
+  recurring_invoice_periods: ['INSERT', 'SELECT'],
+  // What VIES said, kept as proof (BE75)
+  vat_id_checks: ['INSERT', 'SELECT'],
+  // A suggested booking rule that was not wanted stays away (BE76)
+  dismissed_rule_suggestions: ['INSERT', 'SELECT'],
+  // Belgium: reminders for invoices, for both countries (BE78)
+  reminder_settings: NO_DELETE,
+  reminder_texts: FULL,
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

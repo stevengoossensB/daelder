@@ -123,6 +123,13 @@ test('a Belgian company from the first setup to a closed month and its file for 
   await expect(page.getByTestId('listing-row')).toContainText('EUR 400,00');
   await expect(page.getByTestId('client-listing')).toBeVisible();
 
+  // The books of the year for the accountant.
+  await page.goto('/rapporten/export');
+  await page.waitForLoadState('networkidle');
+  await page.locator('#export-workbook-year').selectOption(String(YEAR));
+  const [workbook] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Excel downloaden' }).click()]);
+  expect(workbook.suggestedFilename()).toBe(`daelder-boekhouding-${YEAR}.xlsx`);
+
   // Bank files of Belgian banks go straight in: a CODA file with two accounts, then the csv of the same period.
   await page.goto('/bank');
   await page.waitForLoadState('networkidle');

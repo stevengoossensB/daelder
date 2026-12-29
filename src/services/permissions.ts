@@ -23,6 +23,7 @@ export const PERMISSIONS = {
   // Contacts, products, drafts, uploading receipts and bank files
   'contact.create': 'preparer',
   'contact.update': 'preparer',
+  'contact.check_vat_id': 'preparer',
   'product.create': 'preparer',
   'product.update': 'preparer',
   'sales_invoice.create_draft': 'preparer',
@@ -39,6 +40,14 @@ export const PERMISSIONS = {
   'purchase_document.update': 'preparer',
   'purchase_document.delete': 'preparer',
   'bank_file.import': 'preparer',
+  // Taking purchase invoices out of the mailbox (BE72)
+  'purchase_mail.collect': 'preparer',
+  // A receipt with a payment that is already booked; books nothing (BE73)
+  'payment_document.attach': 'preparer',
+  'payment_document.detach': 'preparer',
+  // Recurring invoices only make drafts (BE74)
+  'recurring_invoice.save': 'preparer',
+  'recurring_invoice.prepare': 'preparer',
 
   // Booking and reversing receipts and bank transactions, booking rules
   'purchase_document.book': 'bookkeeper',
@@ -51,6 +60,7 @@ export const PERMISSIONS = {
   'booking_rule.create': 'bookkeeper',
   'booking_rule.update': 'bookkeeper',
   'booking_rule.delete': 'bookkeeper',
+  'booking_rule.dismiss_suggestion': 'bookkeeper',
   // Final invoices and manual entries
   'sales_invoice.finalize': 'bookkeeper',
   // Only from the app: SPEC.md point 12
@@ -59,12 +69,13 @@ export const PERMISSIONS = {
   'manual_entry.reverse': 'bookkeeper',
   'journal_entry.post': 'bookkeeper',
   'journal_entry.reverse': 'bookkeeper',
-  // Closing and importing an auditfile
+  // Closing, and starting with an auditfile or an opening balance
   'vat_quarter.close': 'bookkeeper',
   'vat_return.set_filed_on': 'bookkeeper',
   'fiscal_year.close': 'bookkeeper',
   'ledger_file.upload': 'bookkeeper',
   'ledger_import.confirm': 'bookkeeper',
+  'opening_balance.confirm': 'bookkeeper',
   // The ledger, with the bank accounts that belong to it (B125), and VAT codes
   'ledger_account.create': 'bookkeeper',
   'ledger_account.update': 'bookkeeper',
@@ -77,6 +88,9 @@ export const PERMISSIONS = {
   // Explaining a point of the yearly check
   'year_check.explain': 'bookkeeper',
   'year_check.withdraw': 'bookkeeper',
+  // The same for the check before a VAT return (BE77)
+  'vat_check.explain': 'bookkeeper',
+  'vat_check.withdraw': 'bookkeeper',
 
   // Company details, IBAN, logo, numbers, onboarding
   'administration.update': 'owner',
@@ -92,6 +106,10 @@ export const PERMISSIONS = {
   // The AI that reads purchase documents, and its key (BE52)
   'ai_settings.save': 'owner',
   'ai_settings.remove': 'owner',
+  // The mail accounts for sending invoices and collecting purchase invoices (BE68)
+  'mail_account.connect': 'owner',
+  'mail_account.disconnect': 'owner',
+  'mail_settings.save': 'owner',
   // Who has access
   'member.invite': 'owner',
   'member.revoke_invitation': 'owner',

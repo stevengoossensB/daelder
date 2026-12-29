@@ -73,7 +73,7 @@ async function store(ctx: Ctx, formData: FormData, extract: true | 'free' = true
   return result;
 }
 
-/** One file of several: stays on the page, which shows the result of every file (BE53). */
+/** One file of several: stays on the page, which shows the result of every file. */
 export async function uploadDocumentOfMany(formData: FormData, readLater = false): Promise<ActionResult<UploadedDocument>> {
   return store(await requireActionCtx(), formData, readLater ? 'free' : true);
 }

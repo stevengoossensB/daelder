@@ -11,7 +11,9 @@ import { getBelgianVatReport } from '@/services/belgium/reports';
 import { type Ctx } from '@/services/context';
 import { todayInNetherlands as today } from '@/services/reports';
 import { getLegalFormProfile } from '@/services/legal-form';
+import { getVatCheck } from '@/services/vat-check';
 import { FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, param, parseYear, qs } from '../shared';
+import { VatCheckLink } from './controle/check-link';
 
 const GRID_SET = new Set<string>(GRIDS);
 
@@ -24,7 +26,7 @@ const SECTIONS: { title: string; grids: readonly Grid[] }[] = [
 ];
 
 /** "k2" or "m5" in the address bar; the current period by default. */
-function selectedPeriod(value: string | undefined, kind: VatPeriodKind): { kind: VatPeriodKind; number: number } | null {
+export function selectedPeriod(value: string | undefined, kind: VatPeriodKind): { kind: VatPeriodKind; number: number } | null {
   if (value === 'jaar') return null;
   const m = /^([km])(\d{1,2})$/.exec(value ?? '');
   const chosen: VatPeriodKind = m?.[1] === 'm' ? 'month' : 'quarter';
@@ -47,6 +49,7 @@ export async function BelgianVatReport({ ctx, sp, usual }: { ctx: Ctx; sp: Recor
     ...(selected ? (selected.kind === 'month' ? { month: selected.number } : { quarter: selected.number }) : {}),
     ...(grid ? { drillDown: { grid, ...(cursor && /^\d+$/.test(cursor) ? { cursor } : {}) } } : {}),
   });
+  const check = await getVatCheck(ctx, { year, ...(selected ? (selected.kind === 'month' ? { month: selected.number } : { quarter: selected.number }) : {}) });
   const code = selected ? `${selected.kind === 'month' ? 'm' : 'k'}${selected.number}` : 'jaar';
   const base = { jaar: year, periode: code };
   const unsupported = new Set<string>(report.unsupportedGrids);
@@ -134,6 +137,9 @@ export async function BelgianVatReport({ ctx, sp, usual }: { ctx: Ctx; sp: Recor
         )}
       </ReportHeader>
 
+      <div className="mb-2">
+        <VatCheckLink check={check} year={year} period={code} />
+      </div>
       {report.notices.length > 0 && (
         <div className="mb-4 flex flex-col gap-2" data-testid="vat-notices">
           {report.notices.map((n) => (

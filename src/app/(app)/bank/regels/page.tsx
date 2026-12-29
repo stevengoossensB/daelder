@@ -8,6 +8,7 @@ import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { listBookingRules } from '@/services/bank';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { listPartners } from '@/services/partners';
+import { listRuleSuggestions } from '@/services/rule-suggestions';
 import { getVatPeriod } from '@/services/vat-period';
 import { RulesManager } from './rules-manager';
 
@@ -15,7 +16,7 @@ export const metadata: Metadata = { title: 'Boekingsregels' };
 
 export default async function RegelsPage() {
   const ctx = await requireSessionCtx();
-  const [rules, ledger, vatCodes, profile, vatPeriod, partners] = await Promise.all([listBookingRules(ctx), allLedgerAccounts(ctx), allVatCodes(ctx), getLegalFormProfile(ctx), getVatPeriod(ctx), listPartners(ctx)]);
+  const [rules, ledger, vatCodes, profile, vatPeriod, partners, suggestions] = await Promise.all([listBookingRules(ctx), allLedgerAccounts(ctx), allVatCodes(ctx), getLegalFormProfile(ctx), getVatPeriod(ctx), listPartners(ctx), listRuleSuggestions(ctx)]);
   const canConfirm = await sessionCan('bank_transaction.confirm_proposals');
   return (
     <div className="flex max-w-5xl flex-col">
@@ -26,6 +27,7 @@ export default async function RegelsPage() {
       />
       <RulesManager
         rules={rules.items}
+        suggestions={suggestions.items}
         privateLabel={profile.words.private}
         withVat={vatPeriod !== 'none'}
         canBookPrivate={hasPrivateBooking(profile)}

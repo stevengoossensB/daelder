@@ -13,6 +13,7 @@ import { loadVatPeriods } from './belgium/periods';
 import { bookkeepingStart, isLocked, periodCounts } from './closing';
 import { type Ctx, ServiceError } from './context';
 import { countryOf } from './country';
+import { countWithoutDocument } from './payment-documents';
 import { mutate, parseInput, read } from './run';
 import { loadVatPeriod } from './vat-period';
 
@@ -88,22 +89,6 @@ async function bankFacts(tx: Tx, ctx: Ctx, y: number): Promise<BankFacts[]> {
   }));
 }
 
-/**
- * Payments booked straight on a cost account. Costs without a document of their own are left out: pay, depreciation,
- * taxes and bank costs in Belgium (classes 62 to 67), accounts without a VAT code in the Netherlands.
- */
-async function withoutDocument(tx: Tx, ctx: Ctx, y: number, belgian: boolean): Promise<{ count: number; amountCents: number }> {
-  const needsDocument = belgian ? sql`a.code !~ '^6[2-7]'` : sql`a.default_vat_code_id is not null`;
-  const r = await tx.execute<{ n: number; amount: string }>(sql`
-    select count(*)::int as n, coalesce(-sum(t.amount_cents), 0)::text as amount
-      from bank_transactions t
-     where t.administration_id = ${ctx.administrationId} and t.booking_date between ${`${y}-01-01`}::date and ${`${y}-12-31`}::date and t.amount_cents < 0
-       and exists (select 1 from journal_lines l join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
-                    where l.administration_id = t.administration_id and l.entry_id = t.journal_entry_id and a.type = 'expense' and ${needsDocument} and a.system_role is null)
-       and not exists (select 1 from journal_lines l where l.administration_id = t.administration_id and l.entry_id = t.journal_entry_id and (l.purchase_document_id is not null or l.sales_invoice_id is not null))`);
-  return { count: r.rows[0]?.n ?? 0, amountCents: Number(r.rows[0]?.amount ?? 0) };
-}
-
 async function roleBalance(tx: Tx, ctx: Ctx, role: string, until: string): Promise<{ id: string | null; cents: number }> {
   const r = await tx.execute<{ id: string; n: string }>(sql`
     select a.id, coalesce((select sum(l.amount_cents) from journal_lines l join journal_entries e on e.administration_id = l.administration_id and e.id = l.entry_id
@@ -141,7 +126,7 @@ export async function loadYearFacts(tx: Tx, ctx: Ctx, y: number): Promise<YearFa
     today: today(),
     bookkeepingStart: start,
     bank: await bankFacts(tx, ctx, y),
-    withoutDocument: await withoutDocument(tx, ctx, y, belgian),
+    withoutDocument: await countWithoutDocument(tx, ctx, belgian, first, last),
     draftPurchases: counts.drafts,
     draftManualEntries: counts.draftManual - drafts - earlier,
     draftSales: counts.draftSales,

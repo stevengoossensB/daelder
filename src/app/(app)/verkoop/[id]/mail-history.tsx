@@ -15,6 +15,7 @@ export function MailHistory({ mails }: { mails: InvoiceMailWithText[] }) {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-semibold">{m.to}</span>
               <MailStatusBadge status={m.status} />
+              {m.reminder && <span className="text-sm">{m.reminder === 1 ? 'Eerste herinnering' : `Herinnering ${m.reminder}`}</span>}
             </div>
             <p className="text-sm text-muted-foreground">{formatMoment(m.createdAt)}{m.sentBy ? ` door ${m.sentBy}` : ''}{m.eInvoice && ', met de e-factuur'}</p>
             {m.problem && <p className="text-sm text-destructive">{m.problem}</p>}

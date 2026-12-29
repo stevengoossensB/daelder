@@ -12,7 +12,7 @@ const YEAR = new Date().getFullYear();
 /** Everything that may still be pressed: the menu, looking around, exporting, taking access away and the own account. */
 const HARMLESS = [
   /^Menu/, /thema en uitloggen/, /^Terug/, /^Tonen$/, /[Dd]ownload/, /^Exporteer|^Export|^Maak/, /^Bekijk/, /^Vorige|^Volgende|^Oudere|^Nieuwere/, /^Filter/, /^Zoeken/,
-  /[Pp]df$|^Pdf bekijken$|als zip$|\(zip\)$/, /^Boekingsregels$/, /^Transacties bekijken/, /^(Onverwerkt|Verwerkt)$/,
+  /[Pp]df$|^Pdf bekijken$|als zip$|\(zip\)$/, /^Boekingsregels$/, /^Herinneringen$/, /^Transacties bekijken/, /^(Onverwerkt|Verwerkt)$/,
   /^Mensen met toegang$/, /^Wie deed wat$/, /^Grootboekschema$/, /intrekken$/i, /^Intrekken$/, /[Pp]asskey/, /[Uu]itloggen/, /^Ontkoppelen/, /Next\.js/,
 ];
 
