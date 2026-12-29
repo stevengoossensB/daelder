@@ -7,6 +7,7 @@ import { formatDateNl, formatQuantity, signedAmount } from '@/core/sales-invoice
 import { allLedgerAccounts } from '@/lib/lookups';
 import { sessionCan } from '@/lib/session';
 import type { Ctx } from '@/services/context';
+import { getEInvoiceStatus } from '@/services/belgium/e-invoice';
 import { invoiceMailAvailable, listInvoiceMails } from '@/services/invoice-mails';
 import { getJournalEntry } from '@/services/journal';
 import type { SalesInvoice } from '@/services/sales-invoices';
@@ -22,11 +23,12 @@ import { CreditButton } from './credit-button';
 import { MailHistory } from './mail-history';
 
 export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvoice }) {
-  const [entry, accounts, vatPeriod, mails] = await Promise.all([
+  const [entry, accounts, vatPeriod, mails, eInvoice] = await Promise.all([
     invoice.journalEntryId ? getJournalEntry(ctx, invoice.journalEntryId) : Promise.resolve(null),
     allLedgerAccounts(ctx, true),
     getVatPeriod(ctx),
     listInvoiceMails(ctx, invoice.id),
+    getEInvoiceStatus(ctx, invoice.id),
   ]);
   const withVat = vatPeriod !== 'none';
   const accountById = new Map(accounts.map((a) => [a.id, a]));
@@ -40,7 +42,12 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const canMail = !fromImport && invoiceMailAvailable() && (await sessionCan('sales_invoice.mail'));
   const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
 
-  const download = hasPdf && <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>;
+  const download = hasPdf && (
+    <>
+      <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>
+      {eInvoice?.problem === null && <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/e-factuur`} />}>E-factuur downloaden</Button>}
+    </>
+  );
 
   return (
     <div className="flex max-w-5xl flex-col gap-6">
@@ -102,6 +109,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
         {!imported && kind === 'invoice' && canCredit ? <CreditButton invoiceId={invoice.id}>{download}</CreditButton> : download}
         <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/verkoop" />}>Terug naar verkoop</Button>
       </div>
+      {eInvoice?.problem && <p className="text-sm text-muted-foreground" data-testid="e-invoice-problem">Geen e-factuur (UBL). {eInvoice.problem}</p>}
 
       <MailHistory mails={mails} />
 

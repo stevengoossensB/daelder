@@ -5,11 +5,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePools } from '../../src/db/pools';
 import { TOOL_MANIFEST, type ToolName } from '../../src/mcp/tool-manifest';
 import { type Action, type MembershipRole, READ_ONLY_REFUSAL, ROLES, refusal } from '../../src/services/permissions';
+import { belgianCustomer, completeBelgianSeller } from '../helpers/belgium';
 import { accountId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { tenantWithRoles } from '../helpers/members';
 import { switchReadOnly } from '../helpers/read-only';
 import { PLANNED } from '../helpers/roles';
+import { finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
 // BE45: every tool of row 0 of PLAN.md 8 with every role, with the real client.
@@ -66,6 +68,9 @@ beforeAll(async () => {
   server = await startAppServer();
   T = await tenantWithRoles('MCP Rollen België', { country: 'BE', legalForm: 'company', vatPeriod: 'quarter' });
   costs = await accountId(T.administrationId, '610000');
+  const { ctx } = T.people.owner;
+  await completeBelgianSeller(ctx);
+  READ_ARGS.get_sales_e_invoice = { id: (await finalInvoice(ctx, (await belgianCustomer(ctx, { vatId: 'BE0876543270' })).id)).id };
 });
 afterAll(async () => {
   await server?.close();

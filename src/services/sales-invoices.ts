@@ -851,7 +851,7 @@ async function logoDataUri(ctx: Ctx, tx: Tx, logoDocumentId: string | null): Pro
 }
 
 /** The view of an invoice: from the snapshot when final, from the current data when draft. */
-async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
+export async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
   const [inv] = await tx.select().from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, id)));
   if (!inv) throw notFound('Factuur');
   const lineRows = await tx
