@@ -9,6 +9,10 @@ export interface SentMail {
   subject: string;
   text: string;
   html: string;
+  /** Only of a mail about an invoice. */
+  from?: { name: string; address: string };
+  replyTo?: string;
+  attachment?: { filename: string; size: number };
 }
 
 /** Turns mail on for this test file, into a folder of its own. Call it before the first use of the auth server. */

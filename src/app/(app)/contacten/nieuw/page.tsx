@@ -4,6 +4,8 @@ import { allVatCodes } from '@/lib/lookups';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getBookkeepingCountry } from '@/services/country';
 import { RoleNotice } from '@/components/role-notice';
+import { getAdministration } from '@/services/administration';
+import { getRecordNumbering } from '@/services/record-numbers';
 import { getVatPeriod } from '@/services/vat-period';
 import { ContactForm } from '../contact-form';
 
@@ -19,11 +21,11 @@ export default async function NieuwContactPage() {
       </div>
     );
   }
-  const [items, country, vatPeriod] = await Promise.all([allVatCodes(ctx), getBookkeepingCountry(ctx), getVatPeriod(ctx)]);
+  const [items, country, vatPeriod, numbering, administration] = await Promise.all([allVatCodes(ctx), getBookkeepingCountry(ctx), getVatPeriod(ctx), getRecordNumbering(ctx), getAdministration(ctx)]);
   return (
     <div>
       <PageHeader title="Nieuw contact" />
-      <ContactForm vatCodes={items} country={country} withVat={vatPeriod !== 'none'} />
+      <ContactForm vatCodes={items} country={country} withVat={vatPeriod !== 'none'} numbered={numbering.customer.enabled} languagesOn={administration.invoiceLanguages} />
     </div>
   );
 }

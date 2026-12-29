@@ -20,6 +20,14 @@ const compact = (s: string): string | null => {
   return t === '' ? null : t;
 };
 
+/** ISO 9362: four characters for the bank, the country, two for the place, and three more for a branch. */
+export const BIC_PATTERN = /^[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
+
+export function parseBic(value: string): { ok: true; bic: string | null } | { ok: false; error: string } {
+  const bic = compact(value);
+  return bic === null || BIC_PATTERN.test(bic) ? { ok: true, bic } : { ok: false, error: 'Een BIC heeft 8 of 11 tekens, bijvoorbeeld ABNANL2A.' };
+}
+
 /** A Dutch btw-id has one form. Of other countries only the prefix (Greece uses EL) and the presence of digits are checked. */
 function isVatId(id: string): boolean {
   if (id.startsWith('NL')) return /^NL\d{9}B\d{2}$/.test(id);

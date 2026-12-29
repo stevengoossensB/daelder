@@ -123,10 +123,13 @@ function categoryOf(code: string, mechanism: string, grids: EInvoice['grids']): 
   }
 }
 
-/** Common Dutch unit names as codes of UN/ECE Recommendation 20; anything else is counted as pieces. */
+/** Common unit names in the languages of an invoice as codes of UN/ECE Recommendation 20; anything else is counted as pieces. */
 const UNITS: Record<string, string> = {
   uur: 'HUR', uren: 'HUR', u: 'HUR', minuut: 'MIN', minuten: 'MIN', min: 'MIN', dag: 'DAY', dagen: 'DAY', week: 'WEE', weken: 'WEE', maand: 'MON', maanden: 'MON', kwartaal: 'QAN', jaar: 'ANN',
   km: 'KMT', kilometer: 'KMT', m: 'MTR', meter: 'MTR', cm: 'CMT', m2: 'MTK', 'm²': 'MTK', m3: 'MTQ', 'm³': 'MTQ', kg: 'KGM', kilo: 'KGM', kilogram: 'KGM', g: 'GRM', gram: 'GRM', ton: 'TNE', l: 'LTR', liter: 'LTR', kwh: 'KWH',
+  hour: 'HUR', hours: 'HUR', day: 'DAY', days: 'DAY', weeks: 'WEE', month: 'MON', months: 'MON', year: 'ANN', years: 'ANN',
+  heure: 'HUR', heures: 'HUR', h: 'HUR', jour: 'DAY', jours: 'DAY', semaine: 'WEE', semaines: 'WEE', mois: 'MON', an: 'ANN', ans: 'ANN',
+  stunde: 'HUR', stunden: 'HUR', tag: 'DAY', tage: 'DAY', woche: 'WEE', wochen: 'WEE', monat: 'MON', monate: 'MON', jahr: 'ANN', jahre: 'ANN',
 };
 const unitCode = (unit: string | null) => UNITS[unit?.trim().toLowerCase().replace(/\.$/, '') ?? ''] ?? 'C62';
 

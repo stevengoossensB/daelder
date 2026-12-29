@@ -177,9 +177,32 @@ als `%40`, `%2F` en `%3A`. Vul beide in: met maar een van de twee start de app n
 heeft, anders belandt een code in de spam.
 
 **Bedenk vooraf:** wie bij een mailbox kan, kan daarna bij de boekhouding. Dat geldt ook voor wie nu alleen een passkey heeft, want
-herstellen kan dan voor iedereen. In de mail staat nooit iets uit de boekhouding zelf, behalve de naam van een administratie.
+herstellen kan dan voor iedereen. In deze mails staat nooit iets uit de boekhouding zelf, behalve de naam van een administratie.
 
 Haal je de instellingen weer weg, dan werken wachtwoorden niet meer. Maak eerst zelf een passkey.
+
+#### Facturen mailen
+
+Is mail ingesteld, dan staat bij een definitieve factuur de knop **Mailen**. De app mailt nooit een factuur vanzelf. Wil je dit niet, zet dan
+`INVOICE_MAILS_PER_DAY=0` in `.env`.
+
+Facturen gaan langs `SMTP_URL`, met het adres uit `MAIL_FROM` en de naam van het bedrijf als afzender. Antwoorden gaan naar het e-mailadres van het bedrijf.
+Een mail die niet kan worden bezorgd, komt terug op het adres uit `MAIL_FROM`. Lees die mailbox dus, want de app ziet dat niet.
+
+**Houden mensen die je niet kent hun boekhouding op jouw server bij?** Stel dan een eigen afzender in. Iedere eigenaar kiest zelf de bedrijfsnaam en de tekst
+van zijn mails. Zonder eigen afzender komen die van hetzelfde adres als de mails met inlogcodes, en dat is te misbruiken voor phishing.
+
+Met een eigen mailserver of afzender raken teruggekomen facturen ook de mails met inlogcodes niet:
+
+```
+INVOICE_SMTP_URL=smtp://gebruiker:wachtwoord@smtp.example.nl:587
+INVOICE_MAIL_FROM=facturen@example.nl
+```
+
+Vul ook deze twee samen in. Vul je alleen deze in en niet `SMTP_URL`, dan kun je facturen mailen terwijl inloggen alleen met een passkey blijft gaan.
+
+Per administratie gaan er hooguit 50 facturen per 24 uur uit. Een ander aantal zet je met `INVOICE_MAILS_PER_DAY`. Facturen gaan alleen weg over TLS en met een
+geldig certificaat van de mailserver, ook als het adres `?tls.rejectUnauthorized=false` bevat. De opties `service`, `proxy` en `authMethod` in dat adres werken niet voor facturen.
 
 #### Wat je zelf moet doen
 
@@ -336,6 +359,8 @@ is van een tabel.
 | `BACKUP_ENCRYPT_TO` | publieke sleutel waarmee backups worden [versleuteld](#backups-versleutelen); meer dan een kan, met een komma ertussen (optioneel) |
 | `DATABASE_MANAGEMENT_URL`, `MANAGEMENT_KEY` | alleen voor de [beheerkoppeling](beheerkoppeling.md); de app zelf krijgt ze niet te zien |
 | `SMTP_URL`, `MAIL_FROM` | mail versturen, voor wachtwoorden, herstellen en uitnodigingen; zie [Mail instellen](#mail-instellen) (optioneel, samen) |
+| `INVOICE_SMTP_URL`, `INVOICE_MAIL_FROM` | een eigen mailserver en afzender voor facturen; zie [Facturen mailen](#facturen-mailen) (optioneel, samen) |
+| `INVOICE_MAILS_PER_DAY` | hoeveel facturen een administratie per 24 uur kan mailen (standaard 50); `0` zet het uit |
 | `READ_ONLY_HELP_URL` | adres waar iemand verder kan als de administratie [op alleen-lezen staat](#een-administratie-op-alleen-lezen-zetten) (optioneel) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | pdf's en foto's uitlezen met AI (optioneel). Zonder sleutel leest de app zelf e-facturen (UBL) en pdf's met tekst, en scans en foto's met OCR op deze computer. Een Belgische administratie leest altijd eerst zelf (BE47, BE49) |
 | `EXTRACTION_PROVIDER` | `anthropic`, `openai`, of `local`: niets naar een AI sturen, ook niet als er een sleutel staat (optioneel) |

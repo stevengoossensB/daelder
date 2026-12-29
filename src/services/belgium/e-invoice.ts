@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Grid } from '@/core/belgium/grids';
+import { belgianVatNote } from '@/core/belgium/invoice-language';
 import { EInvoiceError, buildUblInvoice, eInvoiceProblem } from '@/core/belgium/ubl-invoice';
 import { contacts, salesInvoices, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
@@ -52,7 +53,9 @@ export async function getEInvoice(ctx: Ctx, input: { id: string; withPdf: boolea
     const codes = await tx.select({ code: vatCodes.code, grid: vatCodes.baseRubric }).from(vatCodes).where(eq(vatCodes.administrationId, ctx.administrationId));
     return { view: await invoiceView(tx, ctx, id), grids: new Map(codes.map((c) => [c.code, c.grid as Grid | null])) };
   });
-  const invoice = { ...view, number: view.number!, grids, pdf: null };
+  // The reason for no VAT as the PDF gives it, in the language of the invoice (BE63).
+  const vat = { ...view.vat, perCode: view.vat.perCode.map((c) => ({ ...c, note: belgianVatNote(view.language, c.note) })) };
+  const invoice = { ...view, vat, number: view.number!, grids, pdf: null };
   try {
     // Before the PDF: a refusal should not cost a rendering.
     const xml = buildUblInvoice(invoice);

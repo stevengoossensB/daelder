@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageHeader } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
+import { formatMoment } from '@/lib/moment';
 import { type SearchParams, dateParam, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx } from '@/lib/session';
 import { type AuditLogItem, listAuditLog } from '@/services/audit-log';
@@ -9,7 +10,6 @@ import { DateInput, FilterForm, NextPageLink, qs } from '../../rapporten/shared'
 
 export const metadata: Metadata = { title: 'Wie deed wat' };
 
-const MOMENT = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
 const CHANNELS: Record<AuditLogItem['source'], string> = { ui: 'in de app', mcp: 'via een gekoppelde app', system: 'script op de server' };
 
 export default async function ActiviteitPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -40,7 +40,7 @@ export default async function ActiviteitPage({ searchParams }: { searchParams: P
               <p className="font-semibold">{i.description}</p>
               {i.details && <p className="text-sm">{i.details}</p>}
               <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
-                <span className="tabular-nums">{MOMENT.format(new Date(i.occurredAt))}</span>
+                <span className="tabular-nums">{formatMoment(i.occurredAt)}</span>
                 <span>{i.actorName ?? 'Onbekend'}</span>
                 <span>{CHANNELS[i.source]}</span>
               </p>

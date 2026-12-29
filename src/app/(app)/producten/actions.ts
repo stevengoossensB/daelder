@@ -11,6 +11,7 @@ import { getVatPeriod } from '@/services/vat-period';
 
 export interface ProductValues {
   name: string;
+  productNumber: string;
   description: string;
   unit: string;
   price: string;
@@ -30,7 +31,7 @@ export async function saveProduct(id: string | null, v: ProductValues): Promise<
     const withVat = (await getVatPeriod(ctx)) !== 'none';
     if (withVat && !v.vatCodeId) throw new ServiceError('validation', 'Kies een btw-code.');
     if (!v.revenueAccountId) throw new ServiceError('validation', 'Kies een omzetrekening.');
-    const data = { name: v.name, description: v.description, unit: v.unit, unitPriceCents, ...(withVat ? { vatCodeId: v.vatCodeId } : {}), revenueAccountId: v.revenueAccountId };
+    const data = { name: v.name, productNumber: v.productNumber, description: v.description, unit: v.unit, unitPriceCents, ...(withVat ? { vatCodeId: v.vatCodeId } : {}), revenueAccountId: v.revenueAccountId };
     const p = id ? await updateProduct(ctx, { id, ...data }) : await createProduct(ctx, data);
     return { id: p.id };
   });

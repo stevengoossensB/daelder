@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseUbl } from '../../../src/core/belgium/ubl';
 import { closePdfBrowser } from '../../../src/lib/pdf/render';
 import { getEInvoice, getEInvoiceStatus } from '../../../src/services/belgium/e-invoice';
+import { updateAdministration } from '../../../src/services/administration';
 import { updateContact } from '../../../src/services/contacts';
 import { createCreditNoteDraft, finalizeSalesInvoice } from '../../../src/services/sales-invoices';
 import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
@@ -51,6 +52,13 @@ describe('the e-invoice of a sales invoice', () => {
   it('gives each VAT code its category', async () => {
     const eu = await finalInvoice(A.ctx, (await germanCustomer(A.ctx)).id, { code: 'VEUD' });
     expect(await xmlOf(eu.id)).toContain('<cac:TaxCategory><cbc:ID>K</cbc:ID>');
+  });
+
+  it('gives the reason for no VAT in the language of the invoice, as the PDF does', async () => {
+    await updateAdministration(A.ctx, { invoiceLanguages: ['fr'] });
+    const c = await belgianCustomer(A.ctx, { companyName: 'Client SA', vatId: 'BE0876543270', language: 'fr' });
+    const inv = await finalInvoice(A.ctx, c.id, { code: 'VVERL' });
+    expect(await xmlOf(inv.id)).toMatch(/<cbc:TaxExemptionReason>Autoliquidation\. /);
   });
 
   it('makes a credit note that names its invoice', async () => {

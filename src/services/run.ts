@@ -69,6 +69,11 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/ledger account of a bank account must be|IBAN and ledger account of a bank account/, 'De grootboekrekening of het IBAN van deze bankrekening kan zo niet worden ingesteld.'],
 ];
 
+const UNIQUE_MESSAGES: [RegExp, string][] = [
+  [/contacts_customer_number_key/, 'Dit klantnummer is al in gebruik.'],
+  [/products_product_number_key/, 'Dit productnummer is al in gebruik.'],
+];
+
 /** Refusals of the functions of 0018_access.sql and of 0023_read_only.sql. Other missing privileges are a fault of the app, not of the user. */
 const REFUSED: [RegExp, string][] = [
   [/Only an owner who is signed in can change access/, 'Alleen een eigenaar mag dit wijzigen.'],
@@ -95,7 +100,7 @@ export function mapDbError(e: unknown): unknown {
     if (known) return new ServiceError('forbidden', known[1], known[1] === RECENT_SIGN_IN_NEEDED ? [{ code: 'recent_sign_in', message: known[1] }] : undefined);
   }
   if (code === '40P01' || code === '40001') return new ServiceError('conflict', 'Er liep tegelijk een andere wijziging. Probeer het opnieuw.', detail);
-  if (code === '23505') return new ServiceError('conflict', 'Bestaat al.', detail);
+  if (code === '23505') return new ServiceError('conflict', UNIQUE_MESSAGES.find(([re]) => re.test(detail))?.[1] ?? 'Bestaat al.', detail);
   if (code === '23514' || code === '23P01' || code === '23001' || code === '23502') {
     const known = TRIGGER_MESSAGES.find(([re]) => re.test(detail));
     return new ServiceError('validation', known?.[1] ?? 'Ongeldige waarde.', detail);

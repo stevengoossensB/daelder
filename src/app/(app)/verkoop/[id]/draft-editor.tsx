@@ -17,8 +17,10 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { type InvoiceLanguage, LANGUAGE_NAMES } from '@/core/invoice-language';
+import { draftNumber, fillInvoiceText, PLACEHOLDER_NAMES, unknownPlaceholders } from '@/core/invoice-text';
 import { formatEuro, parseEuro, sumCents } from '@/core/money';
-import { formatQuantity, invoiceTotals, lineTotalCents, parseQuantityMilli, signedAmount } from '@/core/sales-invoice';
+import { addDays, formatQuantity, invoiceTotals, isIsoDate, lineTotalCents, parseQuantityMilli, signedAmount } from '@/core/sales-invoice';
 import { vatCodeMap } from '@/core/vat';
 import type { ErrorDetail } from '@/lib/action';
 import type { LedgerAccount } from '@/services/ledger-accounts';
@@ -49,7 +51,22 @@ const ADD_IBAN = {
   owner: 'Sla dan het concept op en vraag de eigenaar om het IBAN in te vullen bij Instellingen.',
 };
 
-export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, revenueWord, sellerDetails, missingIban }: { invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[]; revenueWord: string; sellerDetails?: SellerDetailsProps; missingIban?: MissingIban }) {
+/** What the texts of this invoice can refer to, besides its date. */
+export interface TextSource {
+  customer: string;
+  attention: string | null;
+  paymentTermDays: number;
+  /** Per language, because that can change here. */
+  footer: Record<InvoiceLanguage, string | null>;
+}
+
+/** A text as it will be printed, shown only when that differs from what is typed. */
+function Filled({ text, typed, id }: { text: string; typed: string; id: string }) {
+  if (text === typed) return null;
+  return <p id={id} className="px-3 pb-2 text-xs wrap-anywhere whitespace-pre-line text-muted-foreground"><span className="sr-only">Op de factuur: </span>{text}</p>;
+}
+
+export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat, accounts, products, revenueWord, sellerDetails, missingIban }: { textSource: TextSource; /** To choose from; with one there is nothing to choose. */ languages: InvoiceLanguage[]; invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[]; revenueWord: string; sellerDetails?: SellerDetailsProps; missingIban?: MissingIban }) {
   const router = useRouter();
   const may = useCan();
   const canEdit = may('sales_invoice.update_draft');
@@ -59,6 +76,7 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, re
   const [invoiceDate, setInvoiceDate] = useState(invoice.invoiceDate);
   const [deliveryDate, setDeliveryDate] = useState(invoice.deliveryDate ?? '');
   const [reference, setReference] = useState(invoice.reference ?? '');
+  const [language, setLanguage] = useState(invoice.language);
   const [notes, setNotes] = useState(invoice.notes ?? '');
   const [lines, setLines] = useState<LineValues[]>(
     invoice.lines.map((l) => ({
@@ -113,7 +131,15 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, re
     }
   }, [lines, defs, codeById, invoice.creditedBefore, withVat]);
 
-  const values = (): DraftValues => ({ invoiceDate, deliveryDate, reference, notes, lines });
+  const printed = (text: string) => {
+    if (!isIsoDate(invoiceDate)) return text;
+    const { customer, attention, paymentTermDays } = textSource;
+    const dueDate = invoice.kind === 'credit_note' ? invoiceDate : addDays(invoiceDate, paymentTermDays);
+    return fillInvoiceText(text, { language, invoiceDate, dueDate, number: draftNumber(language), customer, attention });
+  };
+  const unknown = unknownPlaceholders([reference, notes, textSource.footer[language], ...lines.map((l) => l.description)]);
+
+  const values = (): DraftValues => ({ invoiceDate, deliveryDate, reference, notes, language, lines });
   const setLine = (i: number, patch: Partial<LineValues>) => setLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   function pickProduct(i: number, productId: string) {
@@ -195,8 +221,15 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, re
       <FieldSheet>
         <Field label="Factuurdatum" htmlFor="invoiceDate" className="flex-[1_1_9rem]"><Input id="invoiceDate" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></Field>
         <Field label="Leverdatum" htmlFor="deliveryDate" className="flex-[1_1_9rem]"><Input id="deliveryDate" type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} /></Field>
-        <Field label="Referentie" htmlFor="reference" className="flex-[2_1_14rem]"><Input id="reference" value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
-        <Field label="Notities" htmlFor="notes" className="flex-[3_1_18rem]"><Textarea id="notes" className="min-h-8.5" rows={1} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <Field label="Referentie" htmlFor="reference" className="flex-[2_1_14rem]"><Input id="reference" value={reference} onChange={(e) => setReference(e.target.value)} /><Filled id="reference-filled" typed={reference} text={printed(reference)} /></Field>
+        {languages.length > 1 && (
+          <Field label="Taal van de factuur" htmlFor="language" className="flex-[1_1_9rem]">
+            <NativeSelect id="language" value={language} onChange={(e) => setLanguage(e.target.value as InvoiceLanguage)}>
+              {languages.map((l) => <option key={l} value={l}>{LANGUAGE_NAMES[l]}</option>)}
+            </NativeSelect>
+          </Field>
+        )}
+        <Field label="Notities" htmlFor="notes" className="flex-[3_1_18rem]"><Textarea id="notes" className="min-h-8.5" rows={1} value={notes} onChange={(e) => setNotes(e.target.value)} /><Filled id="notes-filled" typed={notes} text={printed(notes)} /></Field>
       </FieldSheet>
 
       <section className="flex flex-col gap-3">
@@ -226,12 +259,13 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, re
                     <Label htmlFor={`line-${i}-product`} className={lineLabel}>Product<span className="sr-only"> regel {n}</span></Label>
                     <NativeSelect id={`line-${i}-product`} className={control} value={l.productId} onChange={(e) => pickProduct(i, e.target.value)}>
                       <option value="">Geen product</option>
-                      {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      {products.map((p) => <option key={p.id} value={p.id}>{p.productNumber ? `${p.name} (${p.productNumber})` : p.name}</option>)}
                     </NativeSelect>
                   </TableCell>
                   <TableCell className={`${cell} col-span-6 @xl/main:col-span-4`}>
                     <Label htmlFor={`line-${i}-description`} className={lineLabel}>Omschrijving<span className="sr-only"> regel {n}</span></Label>
                     <Input id={`line-${i}-description`} className={control} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} />
+                    <Filled id={`line-${i}-description-filled`} typed={l.description} text={printed(l.description)} />
                   </TableCell>
                   <TableCell className={`${cell} col-span-3`}>
                     <Label htmlFor={`line-${i}-quantity`} className={lineLabel}>Aantal<span className="sr-only"> regel {n}</span></Label>
@@ -278,7 +312,22 @@ export function DraftEditor({ invoice, vatCodes, withVat, accounts, products, re
           </Totals>
         </LineSheetFooter>
         </LineSheet>
+        {canEdit && (
+          <details className="text-sm text-muted-foreground">
+            <summary className="w-fit cursor-pointer">Teksten die zichzelf invullen</summary>
+            <p className="mt-1 max-w-3xl">
+              Zet een van deze woorden in een omschrijving, de referentie of de notities, bijvoorbeeld &quot;Hosting {'{maand}'}&quot;. De factuurdatum bepaalt wat er komt te staan.
+            </p>
+            <p className="mt-1 max-w-3xl">{PLACEHOLDER_NAMES.join('  ')}</p>
+          </details>
+        )}
       </section>
+
+      {unknown.length > 0 && (
+        <Alert data-testid="unknown-placeholders">
+          <AlertDescription>Dit herkent Daelder niet, dus het komt letterlijk zo op de factuur: {unknown.join(', ')}</AlertDescription>
+        </Alert>
+      )}
 
       {sellerDetails && <SellerDetails {...sellerDetails} onSaved={reset} />}
 

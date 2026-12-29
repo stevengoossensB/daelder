@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import type { InvoiceLanguage } from '@/core/invoice-language';
 import { type ActionResult, runAction } from '@/lib/action';
 import { requireActionCtx } from '@/lib/session';
 import { createContact, updateContact } from '@/services/contacts';
@@ -25,6 +26,8 @@ export interface ContactValues {
   paymentTermDays: string;
   defaultSalesVatCodeId: string;
   externalRef: string;
+  customerNumber: string;
+  language: InvoiceLanguage;
 }
 
 function toInput(v: ContactValues, withVat: boolean) {
@@ -48,15 +51,17 @@ function toInput(v: ContactValues, withVat: boolean) {
     // Without VAT returns a stored code stays as it is.
     ...(withVat ? { defaultSalesVatCodeId: v.defaultSalesVatCodeId === '' ? null : v.defaultSalesVatCodeId } : {}),
     externalRef: v.externalRef,
+    customerNumber: v.customerNumber,
+    language: v.language,
   };
 }
 
-export async function saveContact(id: string | null, values: ContactValues, archived?: boolean): Promise<ActionResult<{ id: string }>> {
+export async function saveContact(id: string | null, values: ContactValues, archived?: boolean): Promise<ActionResult<{ id: string; customerNumber: string | null }>> {
   const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const input = toInput(values, (await getVatPeriod(ctx)) !== 'none');
     const c = id ? await updateContact(ctx, { id, ...input, ...(archived === undefined ? {} : { archived }) }) : await createContact(ctx, input);
-    return { id: c.id };
+    return { id: c.id, customerNumber: c.customerNumber };
   });
   if (result.ok) {
     revalidatePath('/contacten');

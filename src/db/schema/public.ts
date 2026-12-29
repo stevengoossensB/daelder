@@ -20,6 +20,8 @@ import type { CarFuel } from '../../core/belgium/cars';
 import type { CapitalModel } from '../../core/belgium/nbb-rubrics';
 import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
+import type { ExtraLanguage, InvoiceLanguage } from '../../core/invoice-language';
+import type { MailFailure, MailKind, MailStatus } from '../../core/invoice-mail';
 import type { LegalForm } from '../../core/legal-forms';
 import type { PartnerRole } from '../../core/partners';
 import type { VatPeriod } from '../../core/vat-period';
@@ -55,12 +57,27 @@ export const administrations = pgTable(
     enterpriseNumber: text('enterprise_number'),
     vatId: text('vat_id'),
     iban: text('iban'),
+    /** Printed with the IBAN on invoices to another country (B194). */
+    bic: text('bic'),
+    bankName: text('bank_name'),
     email: text('email'),
     phone: text('phone'),
     logoDocumentId: uuid('logo_document_id'),
     invoiceNumberFormat: text('invoice_number_format').notNull().default('{jjjj}-{nnnn}'),
     defaultPaymentTermDays: integer('default_payment_term_days').notNull().default(14),
     invoiceFooter: text('invoice_footer'),
+    /** Next to Dutch, which is always on (B215). */
+    invoiceLanguages: text('invoice_languages').array().$type<ExtraLanguage[]>().notNull().default(sql`'{}'`),
+    /** Per other language; without one it prints invoiceFooter. Kept when the language is turned off. */
+    invoiceFooters: jsonb('invoice_footers').$type<Partial<Record<ExtraLanguage, string>>>().notNull().default({}),
+    /** Numbers of customers and products (B197); without a first number they get none. */
+    customerNumberPrefix: text('customer_number_prefix').notNull().default('K'),
+    customerNumberStart: text('customer_number_start'),
+    productNumberPrefix: text('product_number_prefix').notNull().default('P'),
+    productNumberStart: text('product_number_start'),
+    customerNumberOnInvoice: boolean('customer_number_on_invoice').notNull().default(false),
+    /** Print a SEPA QR code on final invoices (B193). */
+    paymentQr: boolean('payment_qr').notNull().default(false),
     vatPeriod: text('vat_period').$type<VatPeriod>().notNull().default('quarter'),
     korEnabled: boolean('kor_enabled').notNull().default(false),
     bookkeepingStartDate: date('bookkeeping_start_date'),
@@ -70,6 +87,7 @@ export const administrations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    check('administrations_number_start_check', sql`(${t.customerNumberStart} is null or ${t.customerNumberStart} ~ '^[0-9]{1,9}$') and (${t.productNumberStart} is null or ${t.productNumberStart} ~ '^[0-9]{1,9}$')`),
     // Belgium: per quarter or per month (docs/beslissingen-belgie.md BE5).
     check('administrations_vat_period_check', sql`(${t.bookkeepingCountry} = 'NL' and ${t.vatPeriod} in ('quarter', 'none')) or (${t.bookkeepingCountry} = 'BE' and ${t.vatPeriod} in ('quarter', 'month'))`),
     // B22: KOR is not supported in v1.
@@ -80,6 +98,8 @@ export const administrations = pgTable(
     check('administrations_bookkeeping_country_check', sql`${t.bookkeepingCountry} in ('NL', 'BE')`),
     check('administrations_enterprise_number_check', sql`${t.enterpriseNumber} is null or ${t.enterpriseNumber} ~ '^[01][0-9]{9}$'`),
     check('administrations_payment_term_check', sql`${t.defaultPaymentTermDays} between 0 and 365`),
+    check('administrations_invoice_languages_check', sql`array_to_string(${t.invoiceLanguages}, ',', '?') ~ '^([a-z]{2}(,[a-z]{2})*)?$' and not ('nl' = any(${t.invoiceLanguages}))`),
+    check('administrations_invoice_footers_check', sql`jsonb_typeof(${t.invoiceFooters}) = 'object'`),
     check('administrations_country_check', sql`${t.countryCode} ~ '^[A-Z]{2}$'`),
   ],
 );
@@ -107,6 +127,68 @@ export const readOnlyAdministrations = pgTable('read_only_administrations', {
     .references(() => administrations.id),
   since: timestamp('since', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * What was mailed to a customer about a final invoice or credit note (0032_invoice_emails.sql). Stored as `sending`
+ * before it goes out, gets its result once and never changes after that.
+ */
+export const invoiceEmails = pgTable(
+  'invoice_emails',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    salesInvoiceId: uuid('sales_invoice_id').notNull(),
+    /** 1, 2, 3 for one invoice. A mail goes out for the number its screen showed, so two tabs never send two. */
+    sequenceNo: integer('sequence_no').notNull(),
+    kind: text('kind').$type<MailKind>().notNull(),
+    recipient: text('recipient').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    /** The stored PDF that went along. */
+    documentId: uuid('document_id').notNull(),
+    status: text('status').$type<MailStatus>().notNull().default('sending'),
+    failure: text('failure').$type<MailFailure>(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('invoice_emails_administration_id_id_key').on(t.administrationId, t.id),
+    unique('invoice_emails_sequence_key').on(t.administrationId, t.salesInvoiceId, t.sequenceNo),
+    uniqueIndex('invoice_emails_one_sending_key').on(t.administrationId, t.salesInvoiceId).where(sql`${t.status} = 'sending'`),
+    index('invoice_emails_created_at_idx').on(t.administrationId, t.createdAt),
+    foreignKey({ name: 'invoice_emails_sales_invoice_fk', columns: [t.administrationId, t.salesInvoiceId], foreignColumns: [salesInvoices.administrationId, salesInvoices.id] }),
+    foreignKey({ name: 'invoice_emails_document_fk', columns: [t.administrationId, t.documentId], foreignColumns: [documents.administrationId, documents.id] }),
+    check('invoice_emails_sequence_check', sql`${t.sequenceNo} >= 1`),
+    check('invoice_emails_kind_check', sql`${t.kind} in ('invoice', 'credit_note')`),
+    check('invoice_emails_recipient_check', sql`length(${t.recipient}) between 3 and 320 and ${t.recipient} !~ '[[:space:][:cntrl:],;<>"]'`),
+    check('invoice_emails_subject_check', sql`length(btrim(${t.subject})) between 1 and 200 and ${t.subject} !~ '[[:cntrl:]]'`),
+    check('invoice_emails_body_check', sql`length(btrim(${t.body})) between 1 and 5000`),
+    check('invoice_emails_status_check', sql`${t.status} in ('sending', 'sent', 'failed', 'unknown')`),
+    check('invoice_emails_failure_check', sql`${t.failure} in ('connection', 'tls', 'login', 'sender', 'recipient', 'refused', 'interrupted')`),
+    check('invoice_emails_result_check', sql`(${t.status} = 'sending') = (${t.finishedAt} is null) and (${t.status} in ('failed', 'unknown')) = (${t.failure} is not null)`),
+  ],
+);
+
+/** An own text for a mail; without a row the standard text of src/core/invoice-mail.ts applies. */
+export const invoiceEmailTexts = pgTable(
+  'invoice_email_texts',
+  {
+    administrationId: administrationId(),
+    kind: text('kind').$type<MailKind>().notNull(),
+    language: text('language').$type<InvoiceLanguage>().notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.administrationId, t.kind, t.language] }),
+    check('invoice_email_texts_kind_check', sql`${t.kind} in ('invoice', 'credit_note')`),
+    check('invoice_email_texts_language_check', sql`${t.language} ~ '^[a-z]{2}$'`),
+    check('invoice_email_texts_subject_check', sql`length(btrim(${t.subject})) between 1 and 200 and ${t.subject} !~ '[[:cntrl:]]'`),
+    check('invoice_email_texts_body_check', sql`length(btrim(${t.body})) between 1 and 5000`),
+  ],
+);
 
 /** What is left of a deleted administration (0024_delete_administration.sql). Only the owner role writes this: scripts/delete-administration.ts. */
 export const deletedAdministrations = pgTable('deleted_administrations', {
@@ -313,7 +395,7 @@ export const numberSequences = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.administrationId, t.kind, t.seriesKey] }),
-    check('number_sequences_kind_check', sql`${t.kind} in ('sales_invoice', 'journal_entry')`),
+    check('number_sequences_kind_check', sql`${t.kind} in ('sales_invoice', 'journal_entry', 'customer', 'product')`),
     check('number_sequences_next_value_check', sql`${t.nextValue} >= 1`),
   ],
 );
@@ -534,6 +616,10 @@ export const contacts = pgTable(
     defaultPurchaseVatCodeId: uuid('default_purchase_vat_code_id'),
     defaultSalesVatCodeId: uuid('default_sales_vat_code_id'),
     externalRef: text('external_ref'),
+    /** Own or automatic number (B197); external_ref is of the audit file import. */
+    customerNumber: text('customer_number'),
+    /** For the invoices to this customer (B196). */
+    language: text('language').$type<InvoiceLanguage>().notNull().default('nl'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
@@ -542,6 +628,9 @@ export const contacts = pgTable(
     foreignKey({ name: 'contacts_default_expense_account_fk', columns: [t.administrationId, t.defaultExpenseAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
     foreignKey({ name: 'contacts_default_purchase_vat_code_fk', columns: [t.administrationId, t.defaultPurchaseVatCodeId], foreignColumns: [vatCodes.administrationId, vatCodes.id] }),
     foreignKey({ name: 'contacts_default_sales_vat_code_fk', columns: [t.administrationId, t.defaultSalesVatCodeId], foreignColumns: [vatCodes.administrationId, vatCodes.id] }),
+    uniqueIndex('contacts_customer_number_key').on(t.administrationId, sql`lower(${t.customerNumber})`),
+    check('contacts_customer_number_check', sql`${t.customerNumber} is null or length(${t.customerNumber}) between 1 and 30`),
+    check('contacts_language_check', sql`${t.language} ~ '^[a-z]{2}$'`),
     check('contacts_country_check', sql`${t.countryCode} ~ '^[A-Z]{2}$'`),
     check('contacts_enterprise_number_check', sql`${t.enterpriseNumber} is null or ${t.enterpriseNumber} ~ '^[01][0-9]{9}$'`),
     check('contacts_payment_term_check', sql`${t.paymentTermDays} is null or ${t.paymentTermDays} between 0 and 365`),
@@ -560,6 +649,7 @@ export const products = pgTable(
     unitPriceCents: money('unit_price_cents').notNull(),
     vatCodeId: uuid('vat_code_id').notNull(),
     revenueAccountId: uuid('revenue_account_id').notNull(),
+    productNumber: text('product_number'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
@@ -567,6 +657,8 @@ export const products = pgTable(
     unique('products_administration_id_id_key').on(t.administrationId, t.id),
     foreignKey({ name: 'products_vat_code_fk', columns: [t.administrationId, t.vatCodeId], foreignColumns: [vatCodes.administrationId, vatCodes.id] }),
     foreignKey({ name: 'products_revenue_account_fk', columns: [t.administrationId, t.revenueAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    uniqueIndex('products_product_number_key').on(t.administrationId, sql`lower(${t.productNumber})`),
+    check('products_product_number_check', sql`${t.productNumber} is null or length(${t.productNumber}) between 1 and 30`),
     check('products_name_check', sql`length(${t.name}) between 1 and 200`),
   ],
 );
@@ -586,6 +678,7 @@ export const salesInvoices = pgTable(
     dueDate: date('due_date'),
     reference: text('reference'),
     notes: text('notes'),
+    language: text('language').$type<InvoiceLanguage>().notNull().default('nl'),
     subtotalCents: money('subtotal_cents'),
     vatCents: money('vat_cents'),
     totalCents: money('total_cents'),
@@ -609,6 +702,7 @@ export const salesInvoices = pgTable(
     unique('sales_invoices_administration_id_number_key').on(t.administrationId, t.number),
     foreignKey({ name: 'sales_invoices_contact_fk', columns: [t.administrationId, t.contactId], foreignColumns: [contacts.administrationId, contacts.id] }),
     foreignKey({ name: 'sales_invoices_credited_fk', columns: [t.administrationId, t.creditedInvoiceId], foreignColumns: [t.administrationId, t.id] }),
+    check('sales_invoices_language_check', sql`${t.language} ~ '^[a-z]{2}$'`),
     check('sales_invoices_kind_check', sql`${t.kind} in ('invoice', 'credit_note')`),
     check('sales_invoices_status_check', sql`${t.status} in ('draft', 'final')`),
     check(
