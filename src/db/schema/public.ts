@@ -146,6 +146,8 @@ export const invoiceEmails = pgTable(
     body: text('body').notNull(),
     /** The stored PDF that went along. */
     documentId: uuid('document_id').notNull(),
+    /** The e-invoice (UBL) went along too: only in a Belgian administration (BE66, migrations-belgium/0021). */
+    withEInvoice: boolean('with_e_invoice').notNull().default(false),
     status: text('status').$type<MailStatus>().notNull().default('sending'),
     failure: text('failure').$type<MailFailure>(),
     createdByUserId: text('created_by_user_id').notNull(),

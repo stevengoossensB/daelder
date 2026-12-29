@@ -1401,6 +1401,10 @@ de gegevens op en voegt de pdf toe. Kan er geen e-factuur van gemaakt worden, da
 UBL-schema: 15 voorbeelden, met elke Belgische verkoopcode, een creditfactuur en gemengde btw. Niet gebouwd: versturen via Peppol, en nakijken of een klant
 op Peppol zit.
 
+**E-factuur in de mail (29-12-2026, BE66).** Een gemailde Belgische factuur heeft de e-factuur als tweede bijlage. Belgische migratie
+`0021_mailed_e_invoice` voegt `invoice_emails.with_e_invoice` toe. Via MCP zegt `get_sales_invoice` bij `mails` of de e-factuur meeging; mailen
+zelf kan alleen in de app.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar

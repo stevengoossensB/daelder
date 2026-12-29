@@ -115,6 +115,8 @@ export interface InvoiceMail {
   subject: string;
   text: string;
   attachment: { filename: string; bytes: Uint8Array };
+  /** The same invoice as UBL, for a Belgian administration (BE66). */
+  eInvoice?: { filename: string; xml: string };
 }
 
 export type SendResult = { status: 'sent' } | { status: 'failed' | 'unknown'; failure: MailFailure };
@@ -135,7 +137,7 @@ export async function sendInvoiceMail(setup: InvoiceMailSetup, mail: InvoiceMail
     const dir = env().MAIL_DIR!;
     await mkdir(dir, { recursive: true });
     const { bytes, filename } = mail.attachment;
-    await writeFile(path.join(dir, `${Date.now()}-${randomUUID()}.json`), JSON.stringify({ to: mail.to, from, replyTo: mail.replyTo, subject: mail.subject, text: mail.text, attachment: { filename, size: bytes.length } }, null, 2));
+    await writeFile(path.join(dir, `${Date.now()}-${randomUUID()}.json`), JSON.stringify({ to: mail.to, from, replyTo: mail.replyTo, subject: mail.subject, text: mail.text, attachment: { filename, size: bytes.length }, eInvoice: mail.eInvoice }, null, 2));
     return { status: 'sent' };
   }
   // Addresses as objects: in a string one could be read as a list of them.
@@ -145,7 +147,10 @@ export async function sendInvoiceMail(setup: InvoiceMailSetup, mail: InvoiceMail
     replyTo: { name: '', address: mail.replyTo },
     subject: mail.subject,
     text: mail.text,
-    attachments: [{ filename: mail.attachment.filename, content: Buffer.from(mail.attachment.bytes), contentType: 'application/pdf' }],
+    attachments: [
+      { filename: mail.attachment.filename, content: Buffer.from(mail.attachment.bytes), contentType: 'application/pdf' },
+      ...(mail.eInvoice ? [{ filename: mail.eInvoice.filename, content: Buffer.from(mail.eInvoice.xml, 'utf8'), contentType: 'application/xml' }] : []),
+    ],
     disableFileAccess: true,
     disableUrlAccess: true,
   })

@@ -1,15 +1,16 @@
 import '../../helpers/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseUbl } from '../../../src/core/belgium/ubl';
 import { closePdfBrowser } from '../../../src/lib/pdf/render';
 import { updateAdministration } from '../../../src/services/administration';
-import { listMailTemplates, mailInvoice, previewInvoiceMail, restoreMailTemplate, saveMailTemplate } from '../../../src/services/invoice-mails';
+import { listInvoiceMails, listMailTemplates, mailInvoice, previewInvoiceMail, restoreMailTemplate, saveMailTemplate } from '../../../src/services/invoice-mails';
 import { createCreditNoteDraft, finalizeSalesInvoice } from '../../../src/services/sales-invoices';
 import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
 import { asOwner } from '../../helpers/db';
 import { mailToFolder } from '../../helpers/mail';
 import { finalInvoice } from '../../helpers/sales';
 
-// docs/beslissingen-belgie.md BE64: mailing an invoice of a Belgian administration.
+// docs/beslissingen-belgie.md BE64 and BE66: mailing an invoice of a Belgian administration.
 
 const folder = mailToFolder();
 let T: Awaited<ReturnType<typeof createBelgianTenant>>;
@@ -30,9 +31,19 @@ describe('mailing a Belgian invoice', () => {
     const { to, subject, body, sequenceNo } = preview;
     expect(await mailInvoice(T.ctx, { invoiceId: invoice.id, to, subject, body, sequenceNo })).toEqual({ status: 'sent', problem: null });
     expect((await folder.to('klant@example.test'))[0]).toMatchObject({ attachment: { filename: `factuur-${invoice.number}.pdf` } });
+    expect(preview.eInvoice).toBe(true);
+    const { eInvoice } = (await folder.to('klant@example.test'))[0]!;
+    expect(eInvoice!.filename).toBe(`factuur-${invoice.number}.xml`);
+    expect(parseUbl(new TextEncoder().encode(eInvoice!.xml))).toMatchObject({ invoice: { invoiceNumber: invoice.number, totalCents: invoice.totalCents }, pdf: { filename: `factuur-${invoice.number}.pdf` } });
+    expect(await listInvoiceMails(T.ctx, invoice.id)).toMatchObject([{ status: 'sent', eInvoice: true }]);
 
     const person = await belgianCustomer(T.ctx, { companyName: 'Zonder btw' });
-    expect((await previewInvoiceMail(T.ctx, (await finalInvoice(T.ctx, person.id)).id)).needsPeppol).toBe(false);
+    const toPerson = await finalInvoice(T.ctx, person.id);
+    const plain = await previewInvoiceMail(T.ctx, toPerson.id);
+    expect(plain).toMatchObject({ needsPeppol: false, eInvoice: false });
+    await mailInvoice(T.ctx, { invoiceId: toPerson.id, to: 'jan@example.test', subject: plain.subject, body: plain.body, sequenceNo: 1 });
+    expect((await folder.to('jan@example.test'))[0]).not.toHaveProperty('eInvoice');
+    expect((await listInvoiceMails(T.ctx, toPerson.id))[0]).not.toHaveProperty('eInvoice');
 
     const credit = await finalizeSalesInvoice(T.ctx, { id: (await createCreditNoteDraft(T.ctx, { invoiceId: invoice.id })).id });
     expect(await previewInvoiceMail(T.ctx, credit.id)).toMatchObject({ subject: `Creditnota ${credit.number} van Mail België Eenmanszaak`, attachment: `creditnota-${credit.number}.pdf` });

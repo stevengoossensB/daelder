@@ -16,7 +16,7 @@ export function MailHistory({ mails }: { mails: InvoiceMailWithText[] }) {
               <span className="font-semibold">{m.to}</span>
               <MailStatusBadge status={m.status} />
             </div>
-            <p className="text-sm text-muted-foreground">{formatMoment(m.createdAt)}{m.sentBy ? ` door ${m.sentBy}` : ''}</p>
+            <p className="text-sm text-muted-foreground">{formatMoment(m.createdAt)}{m.sentBy ? ` door ${m.sentBy}` : ''}{m.eInvoice && ', met de e-factuur'}</p>
             {m.problem && <p className="text-sm text-destructive">{m.problem}</p>}
             <details className="text-sm">
               <summary className="w-fit cursor-pointer underline-offset-4 hover:underline">{m.subject}</summary>

@@ -22,6 +22,7 @@ import { administrations, contacts, invoiceEmailTexts, invoiceEmails, salesInvoi
 import { type Tx } from '@/db/types';
 import { type SendResult, invoiceMailSetup, sendInvoiceMail, senderName } from '@/lib/mail';
 import type { BuyerSnapshot, SellerSnapshot } from '@/lib/pdf/invoice-html';
+import { getEInvoice, getEInvoiceStatus } from './belgium/e-invoice';
 import { updateContact } from './contacts';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
@@ -175,6 +176,8 @@ export interface InvoiceMailPreview extends MailText {
   /** Null: the company has no address yet, and nothing can be sent. */
   replyTo: string | null;
   attachment: string;
+  /** The e-invoice (UBL) goes along: a Belgian invoice of which one can be made (BE66). */
+  eInvoice: boolean;
   /** The address of the contact, or empty. */
   to: string;
   /** The contact has no address yet, so the one that is typed can be kept. */
@@ -194,6 +197,7 @@ export async function previewInvoiceMail(ctx: Ctx, invoiceId: string): Promise<I
   const id = parseInput(z.uuid(), invoiceId);
   await requirePermission(ctx, 'sales_invoice.mail');
   const setup = requireSetup();
+  const eInvoice = (await getEInvoiceStatus(ctx, id))?.problem === null;
   return read(ctx, async (tx) => {
     const m = await loadMailable(tx, ctx, id);
     const text = fillMailText(await loadTemplate(tx, ctx, m.kind, m.language), m.values);
@@ -206,6 +210,7 @@ export async function previewInvoiceMail(ctx: Ctx, invoiceId: string): Promise<I
       fromName: senderName(m.values.companyName),
       replyTo: m.replyTo,
       attachment: invoicePdfFilename(m, m.country),
+      eInvoice,
       to: m.contactEmail ?? '',
       canSaveAddress: m.contactEmail === null,
       settled: m.kind === 'invoice' && m.values.openCents === 0,
@@ -262,6 +267,7 @@ export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInp
   if (!replyTo) throw new ServiceError('validation', NO_REPLY_ADDRESS);
   // Before the mail is stored: making the PDF the first time takes a moment and can fail.
   const pdf = await getSalesInvoicePdf(ctx, invoiceId);
+  const eInvoice = (await getEInvoiceStatus(ctx, invoiceId))?.problem === null ? await getEInvoice(ctx, { id: invoiceId, withPdf: true }) : undefined;
 
   const mailId = await mutate(ctx, { action: 'sales_invoice.mail', entityType: 'sales_invoice', input: { invoiceId, to, sequenceNo, ...text } }, async (tx) => {
     // One at a time for this administration: the count and the number below stay right until the commit.
@@ -286,12 +292,12 @@ export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInp
     if (sent!.n >= setup.perDay) throw new ServiceError('rate_limited', `Je kunt per 24 uur ${setup.perDay} facturen mailen. Dat aantal is bereikt. Probeer het later opnieuw.`);
     const [row] = await tx
       .insert(invoiceEmails)
-      .values({ administrationId: ctx.administrationId, salesInvoiceId: invoiceId, sequenceNo, kind: mailable.kind, recipient: to, ...text, documentId: pdf.documentId!, createdByUserId: ctx.userId })
+      .values({ administrationId: ctx.administrationId, salesInvoiceId: invoiceId, sequenceNo, kind: mailable.kind, recipient: to, ...text, documentId: pdf.documentId!, withEInvoice: Boolean(eInvoice), createdByUserId: ctx.userId })
       .returning({ id: invoiceEmails.id });
-    return { result: row!.id, entityId: invoiceId, summary: { number: mailable.number } };
+    return { result: row!.id, entityId: invoiceId, summary: { number: mailable.number, ...(eInvoice && { eInvoice: true }) } };
   });
 
-  const result = await sendInvoiceMail(setup, { to, fromName: mailable.values.companyName, replyTo, subject: text.subject, text: text.body, attachment: pdf }).catch((): SendResult => ({ status: 'unknown', failure: 'interrupted' }));
+  const result = await sendInvoiceMail(setup, { to, fromName: mailable.values.companyName, replyTo, subject: text.subject, text: text.body, attachment: pdf, eInvoice }).catch((): SendResult => ({ status: 'unknown', failure: 'interrupted' }));
   try {
     await read(ctx, (tx) => finish(tx, ctx, mailId, result));
   } catch {

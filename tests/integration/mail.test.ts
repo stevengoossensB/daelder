@@ -119,6 +119,14 @@ describe('sending an invoice', () => {
     expect(secret.map((l) => l.split(' ')[0])).toEqual(['EHLO', 'STARTTLS']);
   });
 
+  it('takes the e-invoice along as a second attachment', async () => {
+    const xml = '<Invoice>één</Invoice>';
+    const { lines } = await send(await mailServer(own), { eInvoice: { filename: 'factuur-2026-0001.xml', xml } });
+    expect(lines.join('\n')).toContain('filename=factuur-2026-0001.pdf');
+    expect(lines.join('\n')).toMatch(/Content-Type: application\/xml; name=factuur-2026-0001\.xml/);
+    expect(lines).toContain(Buffer.from(xml).toString('base64'));
+  });
+
   it('gets no other recipient or header from a line break in a name or subject', async () => {
     const evil = 'X\r\nBcc: dief@example.test\r\n\r\nHallo';
     const { result, lines, head } = await send(await mailServer(own), { fromName: `${evil} <dief@example.test>`, subject: evil, attachment: { filename: `${evil}.pdf`, bytes: PDF } });
