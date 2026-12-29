@@ -39,6 +39,9 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   set_fee_beneficiary: ['fee_slips.identity', () => ({ contact_id: id(), kind: 'company', name: 'Voorbeeld' })],
   fetch_peppol_documents: ['peppol.receive', () => ({})],
   collect_purchase_mails: ['purchase_mail.collect', () => ({})],
+  create_recurring_invoice: ['recurring_invoice.save', () => ({ invoice_id: id(), interval_months: 1, next_date: '2099-01-01' })],
+  update_recurring_invoice: ['recurring_invoice.save', () => ({ id: id(), status: 'paused' })],
+  prepare_recurring_invoices: ['recurring_invoice.prepare', () => ({})],
   attach_payment_document: ['payment_document.attach', () => ({ bank_transaction_id: id(), filename: 'bon.pdf', content_base64: b64('%PDF-1.4 een bon') })],
   set_fee_accounts: ['fee_slips.accounts', () => ({ year: 2025, accounts: ['699999'] })],
   create_payroll_draft: ['payroll.save', () => ({ period: '2024-01', staff_gross_cents: 10000, net_cents: 10000 })],
@@ -66,6 +69,7 @@ const READ_ARGS: Partial<Record<Belgian, Record<string, unknown>>> = {
   list_filed_accounts: {},
   list_peppol_documents: {},
   list_purchase_mails: {},
+  list_recurring_invoices: {},
   preview_past_sales_invoices: { files: [{ filename: 'facturen.csv', content_base64: b64('geen tabel') }] },
 };
 

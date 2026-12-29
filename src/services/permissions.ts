@@ -44,6 +44,9 @@ export const PERMISSIONS = {
   // A receipt with a payment that is already booked; books nothing (BE73)
   'payment_document.attach': 'preparer',
   'payment_document.detach': 'preparer',
+  // Recurring invoices only make drafts (BE74)
+  'recurring_invoice.save': 'preparer',
+  'recurring_invoice.prepare': 'preparer',
 
   // Booking and reversing receipts and bank transactions, booking rules
   'purchase_document.book': 'bookkeeper',

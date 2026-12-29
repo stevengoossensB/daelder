@@ -7,6 +7,7 @@ import { closePools } from '../../src/db/pools';
 import { removeAiSettings, saveAiSettings } from '../../src/services/ai-settings';
 import { connectGmail, disconnectMailAccount, saveSender } from '../../src/services/mail-accounts';
 import { attachPaymentDocument, detachPaymentDocument } from '../../src/services/payment-documents';
+import { createRecurringInvoice, prepareRecurringInvoices } from '../../src/services/recurring-invoices';
 import { collectPurchaseMail } from '../../src/services/mail-collect';
 import * as admin from '../../src/services/administration';
 import * as bank from '../../src/services/bank';
@@ -102,6 +103,8 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'purchase_document.delete': ({ ctx }) => purchases.deletePurchaseDocumentDraft(ctx, { id: id() }),
   'bank_file.import': ({ ctx }) => bank.importBankFile(ctx, { filename: 'x.csv', bytes: new TextEncoder().encode('geen bankbestand') }),
   'purchase_mail.collect': ({ ctx }) => collectPurchaseMail(ctx),
+  'recurring_invoice.save': ({ ctx }) => createRecurringInvoice(ctx, { invoiceId: id(), intervalMonths: 1, nextDate: '2099-01-01' }),
+  'recurring_invoice.prepare': ({ ctx }) => prepareRecurringInvoices(ctx),
   'payment_document.attach': ({ ctx }) => attachPaymentDocument(ctx, { id: id(), filename: 'bon.pdf', bytes: new TextEncoder().encode('%PDF-1.4 een bon') }),
   'payment_document.detach': ({ ctx }) => detachPaymentDocument(ctx, { id: id() }),
   'purchase_document.book': ({ ctx }) => purchases.bookPurchaseDocument(ctx, { id: id() }),

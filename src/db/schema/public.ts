@@ -1616,6 +1616,66 @@ export const paymentDocuments = pgTable(
   (t) => [unique('payment_documents_administration_id_id_key').on(t.administrationId, t.id), unique('payment_documents_file_key').on(t.administrationId, t.bankTransactionId, t.documentId), index('payment_documents_document_idx').on(t.administrationId, t.documentId)],
 );
 
+/** A sales invoice that comes back every so many months; the app prepares a draft (BE74). */
+export const recurringInvoices = pgTable(
+  'recurring_invoices',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    contactId: uuid('contact_id').notNull(),
+    status: text('status').$type<'active' | 'paused' | 'stopped'>().notNull().default('active'),
+    intervalMonths: integer('interval_months').notNull(),
+    /** The chosen day of the month; a shorter month uses its last day. */
+    day: integer('day').notNull(),
+    /** The first period without a draft. */
+    nextDate: date('next_date').notNull(),
+    endDate: date('end_date'),
+    reference: text('reference'),
+    notes: text('notes'),
+    language: text('language').$type<InvoiceLanguage>().notNull(),
+    /** Why the last draft could not be made. */
+    problem: text('problem'),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('recurring_invoices_administration_id_id_key').on(t.administrationId, t.id)],
+);
+
+export const recurringInvoiceLines = pgTable(
+  'recurring_invoice_lines',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    recurringInvoiceId: uuid('recurring_invoice_id').notNull(),
+    position: integer('position').notNull(),
+    productId: uuid('product_id'),
+    description: text('description').notNull(),
+    quantityMilli: bigint('quantity_milli', { mode: 'number' }).notNull(),
+    unitPriceCents: money('unit_price_cents').notNull(),
+    vatCodeId: uuid('vat_code_id').notNull(),
+    revenueAccountId: uuid('revenue_account_id').notNull(),
+  },
+  (t) => [unique('recurring_invoice_lines_administration_id_id_key').on(t.administrationId, t.id), unique('recurring_invoice_lines_position_key').on(t.recurringInvoiceId, t.position)],
+);
+
+/** A period that got its draft. The row stays when that draft is deleted, so that the period never comes back (BE74). */
+export const recurringInvoicePeriods = pgTable(
+  'recurring_invoice_periods',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    recurringInvoiceId: uuid('recurring_invoice_id').notNull(),
+    periodDate: date('period_date').notNull(),
+    preparedOn: date('prepared_on').notNull(),
+    salesInvoiceId: uuid('sales_invoice_id'),
+  },
+  (t) => [
+    unique('recurring_invoice_periods_administration_id_id_key').on(t.administrationId, t.id),
+    unique('recurring_invoice_periods_period_key').on(t.administrationId, t.recurringInvoiceId, t.periodDate),
+    index('recurring_invoice_periods_invoice_idx').on(t.administrationId, t.salesInvoiceId),
+  ],
+);
+
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */
 export const salesInvoiceImports = pgTable(
   'sales_invoice_imports',

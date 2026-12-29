@@ -86,6 +86,10 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   mail_receipt_documents: ['INSERT', 'SELECT'],
   // A receipt with a payment that is already booked: added or taken away, never changed (BE73)
   payment_documents: ['DELETE', 'INSERT', 'SELECT'],
+  // Recurring invoices: stopped but never deleted, and a period that had its draft stays known (BE74)
+  recurring_invoices: NO_DELETE,
+  recurring_invoice_lines: ['DELETE', 'INSERT', 'SELECT'],
+  recurring_invoice_periods: ['INSERT', 'SELECT'],
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

@@ -50,8 +50,10 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const canPeppol = mayPeppol && eInvoice?.problem === null && !deliveries.some((d) => d.environment === peppol.environment && d.status !== 'failed');
   const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
 
+  const canRepeat = kind === 'invoice' && !fromImport && (await sessionCan('recurring_invoice.save'));
   const download = hasPdf && (
     <>
+      {canRepeat && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/terugkerend/nieuw?factuur=${invoice.id}`} />}>Laten terugkeren</Button>}
       <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>
       {eInvoice?.problem === null && <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/e-factuur`} />}>E-factuur downloaden</Button>}
     </>
