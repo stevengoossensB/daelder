@@ -9,6 +9,7 @@ import { parseConnectionUrl } from 'nodemailer/lib/shared';
 import SMTPConnection from 'nodemailer/lib/smtp-connection';
 import { type MailFailure, oneLine } from '@/core/invoice-mail';
 import { env } from '@/env';
+import { type GraphToken, sendWithGraph } from './microsoft-mail';
 
 // The only place that sends mail. Two kinds: about an account (`sendMail`) and about an invoice (`sendInvoiceMail`).
 
@@ -87,9 +88,9 @@ export function sendMailLater(mail: Mail): void {
 
 // ===== Mailing an invoice (PLAN.md fase 22) =====
 
-interface InvoiceMailSetup {
-  /** Null in development and tests: the mail goes to MAIL_DIR. */
-  url: string | null;
+export interface InvoiceMailSetup {
+  /** The mail server, or Office 365 (BE68). Null in development and tests: the mail goes to MAIL_DIR. */
+  url: string | GraphToken | null;
   /** The address customers see. */
   from: string;
   perDay: number;
@@ -114,14 +115,15 @@ export interface InvoiceMail {
   replyTo: string;
   subject: string;
   text: string;
-  attachment: { filename: string; bytes: Uint8Array };
+  /** Not there in a test mail. */
+  attachment?: { filename: string; bytes: Uint8Array };
   /** The same invoice as UBL, for a Belgian administration (BE66). */
   eInvoice?: { filename: string; xml: string };
 }
 
 export type SendResult = { status: 'sent' } | { status: 'failed' | 'unknown'; failure: MailFailure };
 
-interface Limits {
+export interface Limits {
   connectMs: number;
   silenceMs: number;
   totalMs: number;
@@ -136,10 +138,15 @@ export async function sendInvoiceMail(setup: InvoiceMailSetup, mail: InvoiceMail
   if (setup.url === null) {
     const dir = env().MAIL_DIR!;
     await mkdir(dir, { recursive: true });
-    const { bytes, filename } = mail.attachment;
-    await writeFile(path.join(dir, `${Date.now()}-${randomUUID()}.json`), JSON.stringify({ to: mail.to, from, replyTo: mail.replyTo, subject: mail.subject, text: mail.text, attachment: { filename, size: bytes.length }, eInvoice: mail.eInvoice }, null, 2));
+    const attachment = mail.attachment && { filename: mail.attachment.filename, size: mail.attachment.bytes.length };
+    await writeFile(path.join(dir, `${Date.now()}-${randomUUID()}.json`), JSON.stringify({ to: mail.to, from, replyTo: mail.replyTo, subject: mail.subject, text: mail.text, attachment, eInvoice: mail.eInvoice }, null, 2));
     return { status: 'sent' };
   }
+  const attachments = [
+    ...(mail.attachment ? [{ filename: mail.attachment.filename, content: Buffer.from(mail.attachment.bytes), contentType: 'application/pdf' }] : []),
+    ...(mail.eInvoice ? [{ filename: mail.eInvoice.filename, content: Buffer.from(mail.eInvoice.xml, 'utf8'), contentType: 'application/xml' }] : []),
+  ];
+  if (typeof setup.url === 'function') return sendWithGraph(setup.url, { from, to: mail.to, replyTo: mail.replyTo, subject: mail.subject, text: mail.text, attachments }, limits);
   // Addresses as objects: in a string one could be read as a list of them.
   const message = await new MailComposer({
     from,
@@ -147,10 +154,7 @@ export async function sendInvoiceMail(setup: InvoiceMailSetup, mail: InvoiceMail
     replyTo: { name: '', address: mail.replyTo },
     subject: mail.subject,
     text: mail.text,
-    attachments: [
-      { filename: mail.attachment.filename, content: Buffer.from(mail.attachment.bytes), contentType: 'application/pdf' },
-      ...(mail.eInvoice ? [{ filename: mail.eInvoice.filename, content: Buffer.from(mail.eInvoice.xml, 'utf8'), contentType: 'application/xml' }] : []),
-    ],
+    attachments,
     disableFileAccess: true,
     disableUrlAccess: true,
   })

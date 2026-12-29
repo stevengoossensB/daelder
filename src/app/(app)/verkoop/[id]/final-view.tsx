@@ -39,7 +39,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const hasPdf = !fromImport || invoice.pdfDocumentId !== null;
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
   const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
-  const canMail = !fromImport && invoiceMailAvailable() && (await sessionCan('sales_invoice.mail'));
+  const canMail = !fromImport && (await invoiceMailAvailable(ctx)) && (await sessionCan('sales_invoice.mail'));
   const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
 
   const download = hasPdf && (

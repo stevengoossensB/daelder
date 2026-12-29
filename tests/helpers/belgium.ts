@@ -57,5 +57,5 @@ export async function bookedPurchase(ctx: Ctx, o: { number: string; date: string
 /** The tables that only a Belgian administration uses (src/db/migrations-belgium). */
 export const BELGIAN_TABLES = [
   'accruals', 'ai_settings', 'car_costs', 'cars', 'currency_accounts', 'currency_movements', 'document_review_items', 'document_reviews', 'fee_beneficiaries', 'filed_accounts',
-  'fixed_asset_bookings', 'fixed_assets', 'pleo_receipts', 'sales_invoice_imports', 'stripe_payout_entries', 'tax_advices', 'year_check_explanations', 'year_inputs',
+  'fixed_asset_bookings', 'fixed_assets', 'mail_accounts', 'mail_settings', 'pleo_receipts', 'sales_invoice_imports', 'stripe_payout_entries', 'tax_advices', 'year_check_explanations', 'year_inputs',
 ];

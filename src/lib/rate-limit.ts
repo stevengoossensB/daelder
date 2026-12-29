@@ -48,6 +48,8 @@ export const LIMITS = {
   extractionDay: { max: 1000, windowMs: 24 * 60 * 60_000 },
   /** Testing the key of an AI provider, per administration. */
   aiConnection: { max: 20, windowMs: 10 * 60_000 },
+  /** Signing in to a mail account, listing its folders and test mails, per administration. */
+  mailConnection: { max: 30, windowMs: 10 * 60_000 },
 } as const;
 export type LimitName = keyof typeof LIMITS;
 

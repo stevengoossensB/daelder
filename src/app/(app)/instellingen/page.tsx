@@ -28,7 +28,7 @@ export default async function InstellingenPage() {
   const ctx = await requireSessionCtx();
   const [administration, numbering, recordNumbering, logoId, vatPeriodFixed] = await Promise.all([getAdministration(ctx), getInvoiceNumbering(ctx), getRecordNumbering(ctx), getLogoDocumentId(ctx), isVatPeriodFixed(ctx)]);
   const carVat = administration.bookkeepingCountry === 'BE' ? await getCarVat(ctx) : null;
-  const [mayChange, mayRevoke, mayImport, mayChangePartners, mayChangeAi, partners] = await Promise.all([sessionCan('administration.update'), sessionCan('member.remove'), sessionCan('ledger_file.upload'), sessionCan('partner.update'), sessionCan('ai_settings.save'), listPartners(ctx)]);
+  const [mayChange, mayRevoke, mayImport, mayChangePartners, mayChangeAi, mayChangeMail, mayMail, partners] = await Promise.all([sessionCan('administration.update'), sessionCan('member.remove'), sessionCan('ledger_file.upload'), sessionCan('partner.update'), sessionCan('ai_settings.save'), sessionCan('mail_settings.save'), invoiceMailAvailable(ctx), listPartners(ctx)]);
   const frozen = administration.readOnlySince !== undefined;
   return (
     <div className="flex max-w-4xl flex-col">
@@ -53,7 +53,12 @@ export default async function InstellingenPage() {
                 AI-instellingen
               </Button>
             )}
-            {mayChange && invoiceMailAvailable() && (
+            {mayChangeMail && (
+              <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/e-mail" />}>
+                E-mail
+              </Button>
+            )}
+            {mayChange && mayMail && (
               <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/mailteksten" />}>
                 Mailteksten
               </Button>

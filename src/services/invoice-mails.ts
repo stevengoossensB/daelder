@@ -20,13 +20,14 @@ import {
 } from '@/core/invoice-mail';
 import { administrations, contacts, invoiceEmailTexts, invoiceEmails, salesInvoices } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
-import { type SendResult, invoiceMailSetup, sendInvoiceMail, senderName } from '@/lib/mail';
+import { type SendResult, sendInvoiceMail, senderName } from '@/lib/mail';
 import type { BuyerSnapshot, SellerSnapshot } from '@/lib/pdf/invoice-html';
 import { getEInvoice, getEInvoiceStatus } from './belgium/e-invoice';
 import { updateContact } from './contacts';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { invoiceLanguagesOf, requireLanguageOn } from './invoice-languages';
+import { type InvoiceSender, invoiceSender } from './mail-accounts';
 import { type InvoiceMailWithText, loadInvoiceMails } from './invoice-mail-history';
 import { mutate, parseInput, read, requirePermission } from './run';
 import { getSalesInvoicePdf, invoicePdfFilename, openAmounts } from './sales-invoices';
@@ -40,11 +41,11 @@ import { getSalesInvoicePdf, invoicePdfFilename, openAmounts } from './sales-inv
 const OFF = 'Facturen mailen staat op deze installatie niet aan.';
 const NO_REPLY_ADDRESS = 'Vul eerst het e-mailadres van je bedrijf in bij Instellingen. Daar komen de antwoorden van je klant binnen.';
 
-/** Whether this installation mails invoices at all. */
-export const invoiceMailAvailable = (): boolean => invoiceMailSetup() !== null;
+/** Whether this administration can mail invoices: through its own mail account (BE68) or the server of the installation. */
+export const invoiceMailAvailable = async (ctx: Ctx): Promise<boolean> => (await invoiceSender(ctx)) !== null;
 
-function requireSetup() {
-  const setup = invoiceMailSetup();
+async function requireSetup(ctx: Ctx): Promise<InvoiceSender> {
+  const setup = await invoiceSender(ctx);
   if (!setup) throw new ServiceError('validation', OFF);
   return setup;
 }
@@ -196,7 +197,7 @@ export interface InvoiceMailPreview extends MailText {
 export async function previewInvoiceMail(ctx: Ctx, invoiceId: string): Promise<InvoiceMailPreview> {
   const id = parseInput(z.uuid(), invoiceId);
   await requirePermission(ctx, 'sales_invoice.mail');
-  const setup = requireSetup();
+  const setup = await requireSetup(ctx);
   const eInvoice = (await getEInvoiceStatus(ctx, id))?.problem === null;
   return read(ctx, async (tx) => {
     const m = await loadMailable(tx, ctx, id);
@@ -207,8 +208,8 @@ export async function previewInvoiceMail(ctx: Ctx, invoiceId: string): Promise<I
       kind: m.kind,
       number: m.number,
       from: setup.from,
-      fromName: senderName(m.values.companyName),
-      replyTo: m.replyTo,
+      fromName: senderName(setup.fromName ?? m.values.companyName),
+      replyTo: setup.replyTo ?? m.replyTo,
       attachment: invoicePdfFilename(m, m.country),
       eInvoice,
       to: m.contactEmail ?? '',
@@ -251,7 +252,7 @@ export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInp
   const { invoiceId, to, sequenceNo, saveAddress, ...typed } = parseInput(mailInvoiceInput, input);
   if (ctx.source === 'mcp') throw new ServiceError('forbidden', 'Een factuur mailen kan alleen in de app.');
   await requirePermission(ctx, 'sales_invoice.mail');
-  const setup = requireSetup();
+  const setup = await requireSetup(ctx);
   const text = normalizeMailText(typed);
   const left = placeholdersLeft(text);
   const errors = [
@@ -263,8 +264,10 @@ export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInp
   if (errors.length > 0) throw new ServiceError('validation', errors.join(' '));
 
   const mailable = await read(ctx, (tx) => loadMailable(tx, ctx, invoiceId));
-  const { replyTo } = mailable;
+  const replyTo = setup.replyTo ?? mailable.replyTo;
   if (!replyTo) throw new ServiceError('validation', NO_REPLY_ADDRESS);
+  // An account that needs a new sign-in is told now, and not as a mail that failed.
+  await setup.check();
   // Before the mail is stored: making the PDF the first time takes a moment and can fail.
   const pdf = await getSalesInvoicePdf(ctx, invoiceId);
   const eInvoice = (await getEInvoiceStatus(ctx, invoiceId))?.problem === null ? await getEInvoice(ctx, { id: invoiceId, withPdf: true }) : undefined;
@@ -297,7 +300,7 @@ export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInp
     return { result: row!.id, entityId: invoiceId, summary: { number: mailable.number, ...(eInvoice && { eInvoice: true }) } };
   });
 
-  const result = await sendInvoiceMail(setup, { to, fromName: mailable.values.companyName, replyTo, subject: text.subject, text: text.body, attachment: pdf, eInvoice }).catch((): SendResult => ({ status: 'unknown', failure: 'interrupted' }));
+  const result = await sendInvoiceMail(setup, { to, fromName: setup.fromName ?? mailable.values.companyName, replyTo, subject: text.subject, text: text.body, attachment: pdf, eInvoice }).catch((): SendResult => ({ status: 'unknown', failure: 'interrupted' }));
   try {
     await read(ctx, (tx) => finish(tx, ctx, mailId, result));
   } catch {
