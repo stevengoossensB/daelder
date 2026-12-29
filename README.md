@@ -49,6 +49,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Books as Excel in Belgium**: trial balance, ledger, journal, customers and suppliers of a year in one workbook for your accountant. There is no SAF-T file.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
+- **A limit on AI costs in Belgium**: upload many purchase documents at once, see what reading them costs, and set the most it may cost. What does not fit keeps waiting.
 - **Fee slips in Belgium**: fees paid per payee without VAT, who needs a slip 281.50 and what is missing. No upload file yet.
 - **Payments to tax havens in Belgium**: payments and higher debts to payees in a listed country, and whether form 275F is due. You confirm the countries and add those on the Global Forum list yourself; nothing is submitted.
 - **Payroll in Belgium**: the totals of the social secretariat become an entry; differences with the books and the bank need an explanation. No data per person.

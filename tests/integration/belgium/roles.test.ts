@@ -14,6 +14,7 @@ import { saveCorporateTax } from '../../../src/services/belgium/corporate-tax';
 import * as currency from '../../../src/services/belgium/currency';
 import { startDocumentReview } from '../../../src/services/belgium/document-review';
 import { confirmExpertmImport, listPaidExpertmInvoices, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
+import { readPurchaseBatch } from '../../../src/services/belgium/purchase-batch';
 import * as fees from '../../../src/services/belgium/fee-slips';
 import * as listed from '../../../src/services/belgium/listed-states';
 import * as filed from '../../../src/services/belgium/filed-accounts';
@@ -88,6 +89,7 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'listed_states.add_country': (ctx) => listed.addListedState(ctx, { year: 2025, country: 'MT', source: 'Lijst van Staten' }),
   'listed_states.confirm': (ctx) => listed.confirmPayeeCountry(ctx, { year: 2025, key: 'x', country: 'AE' }),
   'listed_states.remove_country': (ctx) => listed.removeListedState(ctx, { year: 2025, country: 'TR' }),
+  'purchase_batch.read': (ctx) => readPurchaseBatch(ctx, { maxUsdCents: 0, maxDocuments: 0 }),
   'fee_slips.identity_delete': (ctx) => fees.deleteFeeIdentity(ctx, { contactId: id() }),
   'filed_accounts.delete': (ctx) => filed.deleteFiledAccounts(ctx, { id: id() }),
   'filed_accounts.import': (ctx) => filed.importFiledAccounts(ctx, { filename: 'jaarrekening.xbrl', bytes: text('geen jaarrekening') }),

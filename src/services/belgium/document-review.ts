@@ -76,7 +76,7 @@ async function universe(tx: Tx, ctx: Ctx, year: number): Promise<{ id: string; f
   return r.rows;
 }
 
-async function averages(tx: Tx, ctx: Ctx, model: string): Promise<{ input: number; output: number } | null> {
+export async function averages(tx: Tx, ctx: Ctx, model: string): Promise<{ input: number; output: number } | null> {
   const r = await tx.execute<{ input: number | null; output: number | null }>(sql`
     select ceil(avg(input_tokens))::int as input, ceil(avg(output_tokens))::int as output from extractions
      where administration_id = ${ctx.administrationId} and model like ${`${model}%`} and input_tokens > 0 and output_tokens > 0`);

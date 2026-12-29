@@ -122,7 +122,7 @@ export function drawSample(ids: readonly string[], size: number, seed: number): 
 }
 
 /** Dollars per million tokens, from platform.claude.com on 26 December 2026. Another model has no estimate in money. */
-const PRICES: Record<string, { input: number; output: number }> = {
+export const AI_PRICES: Readonly<Record<string, { input: number; output: number }>> = {
   'claude-opus-5-6': { input: 4, output: 20 },
   'claude-opus-5-5': { input: 4, output: 20 },
   'claude-sonnet-5-6': { input: 2, output: 10 },
@@ -136,6 +136,6 @@ const TYPICAL = { input: 5_000, output: 2_000 };
 export function estimateReview(o: { documents: number; model: string; averages: { input: number; output: number } | null }): { inputTokens: number; outputTokens: number; usdCents: number | null } {
   const each = o.averages ?? TYPICAL;
   const [inputTokens, outputTokens] = [each.input * o.documents, each.output * o.documents];
-  const price = PRICES[o.model];
+  const price = AI_PRICES[o.model];
   return { inputTokens, outputTokens, usdCents: price ? Math.ceil((inputTokens * price.input + outputTokens * price.output) / 10_000) : null };
 }

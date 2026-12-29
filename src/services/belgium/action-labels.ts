@@ -41,6 +41,7 @@ export const BELGIAN_ACTION_LABELS: Record<BelgianAction | 'vat_month.reopen', s
   'peppol_settings.remove': 'Peppol-koppeling gewist',
   'peppol_settings.save': 'Peppol-koppeling gewijzigd',
   'pleo_receipt.attach': 'Bon van Pleo gekoppeld',
+  'purchase_batch.read': 'Wachtende inkoopstukken laten lezen',
   'sales_invoice.import': 'Verkoopfacturen uit een vorig programma ingelezen',
   'sales_invoice.send_peppol': 'Factuur via Peppol verstuurd',
   'stripe_payout.create_drafts': 'Concepten voor uitbetalingen van Stripe gemaakt',
