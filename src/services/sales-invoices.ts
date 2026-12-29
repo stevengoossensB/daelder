@@ -14,6 +14,9 @@ import {
   validateNumberFormat,
 } from '@/core/sales-invoice';
 import { type BookkeepingCountry } from '@/core/countries';
+import { type InvoiceTextValues, draftNumber, fillInvoiceText, unknownPlaceholders } from '@/core/invoice-text';
+import { INVOICE_LANGUAGES, type InvoiceLanguage } from '@/core/invoice-language';
+import { invoiceLabelsFor } from '@/core/belgium/invoice-language';
 import { directReceiptMessage, directReceiptWindow, findDirectReceipt } from '@/core/purchase-duplicates';
 import { type VatCodeDef, vatCodeMap } from '@/core/vat';
 import { today } from '@/core/today';
@@ -39,6 +42,8 @@ import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { closedPeriods, directlyBooked, ibansOf } from './direct-payments';
 import { storeDocument } from './documents';
+import { languageForCustomer, requireLanguageOn } from './invoice-languages';
+import { invoiceMailSchema, loadInvoiceMails } from './invoice-mail-history';
 import { mutate, parseInput, read } from './run';
 import { checkCodeFits, loadVatPeriod, noVatCode } from './vat-period';
 
@@ -63,6 +68,8 @@ export const salesInvoiceSummarySchema = z.object({
   kind: z.enum(['invoice', 'credit_note']),
   status: z.enum(['draft', 'final']),
   number: z.string().nullable(),
+  /** Of the PDF. */
+  language: z.enum(INVOICE_LANGUAGES),
   contactId: z.uuid(),
   contactName: z.string(),
   creditedInvoiceId: z.uuid().nullable(),
@@ -94,7 +101,11 @@ export const salesInvoiceSchema = salesInvoiceSummarySchema.extend({
   creditedBefore: z.array(z.object({ vatCode: z.string(), rateBps: z.number().int(), baseCents: z.number().int(), vatCents: z.number().int() })),
   journalEntryId: z.uuid().nullable(),
   pdfDocumentId: z.uuid().nullable(),
+  /** Drafts: what looks like a placeholder in the texts but is not one, so it would be printed as typed (B195). */
+  unknownPlaceholders: z.array(z.string()),
   lines: z.array(salesInvoiceLineSchema),
+  /** What was mailed to the customer about it, newest first. Without the text of the mail. */
+  mails: z.array(invoiceMailSchema),
 });
 export type SalesInvoice = z.infer<typeof salesInvoiceSchema>;
 
@@ -120,6 +131,8 @@ export const createSalesInvoiceDraftInput = z
     deliveryDate: z.iso.date().nullable().optional(),
     reference: optionalText(200),
     notes: optionalText(2000),
+    /** Standard: the language of the contact, if that one is on. */
+    language: z.enum(INVOICE_LANGUAGES).optional(),
     lines: z.array(invoiceLineInput).max(200).default([]),
     idempotencyKey,
   })
@@ -133,6 +146,8 @@ export const updateSalesInvoiceDraftInput = z
     deliveryDate: z.iso.date().nullable().optional(),
     reference: optionalText(200),
     notes: optionalText(2000),
+    /** Standard: the language of the contact, if that one is on. */
+    language: z.enum(INVOICE_LANGUAGES).optional(),
     /** Replaces all lines when given. */
     lines: z.array(invoiceLineInput).max(200).optional(),
     expectedVersion: z.string().max(50).optional(),
@@ -141,6 +156,65 @@ export const updateSalesInvoiceDraftInput = z
   .strict();
 
 // ===== Helpers =====
+
+/** The footer for this language, or the general one. */
+export const footerIn = (language: InvoiceLanguage, adm: Pick<typeof administrations.$inferSelect, 'invoiceFooter' | 'invoiceFooters'>): string | null => (language === 'nl' ? null : adm.invoiceFooters[language]) ?? adm.invoiceFooter;
+
+/** What an invoice shows of the seller. A final invoice keeps this, so a later change of the settings does not touch it. */
+function sellerOf(adm: typeof administrations.$inferSelect, language: InvoiceLanguage): SellerSnapshot {
+  return {
+    name: adm.legalName ?? adm.name,
+    addressLine1: adm.addressLine1,
+    addressLine2: adm.addressLine2,
+    postalCode: adm.postalCode,
+    city: adm.city,
+    countryCode: adm.countryCode,
+    kvkNumber: adm.kvkNumber,
+    ...belgianSeller(adm),
+    vatId: adm.vatId,
+    iban: adm.iban,
+    email: adm.email,
+    phone: adm.phone,
+    invoiceFooter: footerIn(language, adm),
+    logoDocumentId: adm.logoDocumentId,
+    ...(adm.bic ? { bic: adm.bic } : {}),
+    ...(adm.bankName ? { bankName: adm.bankName } : {}),
+    ...(adm.paymentQr ? { paymentQr: true as const } : {}),
+  };
+}
+
+/** What an invoice shows of the customer; kept by a final invoice as well. */
+function buyerOf(adm: typeof administrations.$inferSelect, contact: typeof contacts.$inferSelect): BuyerSnapshot {
+  return {
+    companyName: contact.companyName,
+    attention: contact.attention,
+    addressLine1: contact.addressLine1,
+    addressLine2: contact.addressLine2,
+    postalCode: contact.postalCode,
+    city: contact.city,
+    countryCode: contact.countryCode,
+    vatId: contact.vatId,
+    kvkNumber: contact.kvkNumber,
+    ...(adm.bookkeepingCountry === 'BE' ? { enterpriseNumber: contact.enterpriseNumber } : {}),
+    ...(adm.customerNumberOnInvoice && contact.customerNumber ? { customerNumber: contact.customerNumber } : {}),
+  };
+}
+
+/** What the placeholders in the texts of an invoice stand for (B195). */
+function textValues(
+  inv: { kind: string; invoiceDate: string; language: InvoiceLanguage },
+  number: string,
+  contact: { companyName: string; attention: string | null; paymentTermDays: number | null },
+  adm: { defaultPaymentTermDays: number },
+): InvoiceTextValues {
+  return { language: inv.language, invoiceDate: inv.invoiceDate, dueDate: dueDateOf(inv, contact, adm), number, customer: contact.companyName, attention: contact.attention };
+}
+
+function dueDateOf(inv: { kind: string; invoiceDate: string }, contact: { paymentTermDays: number | null }, adm: { defaultPaymentTermDays: number }): string {
+  return inv.kind === 'credit_note' ? inv.invoiceDate : addDays(inv.invoiceDate, contact.paymentTermDays ?? adm.defaultPaymentTermDays);
+}
+
+const fillOrNull = (text: string | null, values: InvoiceTextValues) => (text === null ? null : fillInvoiceText(text, values));
 
 type VatRow = typeof vatCodes.$inferSelect;
 
@@ -205,7 +279,8 @@ async function resolveLines(tx: Tx, administrationId: string, contact: typeof co
     return {
       position: i + 1,
       productId: product?.id ?? null,
-      description: l.description ?? product?.name ?? '',
+      // The same as choosing the product in the app.
+      description: l.description ?? (product?.description?.trim() || product?.name) ?? '',
       quantityMilli: l.quantityMilli,
       unitPriceCents,
       lineTotalCents: lineTotalCents(l.quantityMilli, unitPriceCents),
@@ -265,6 +340,7 @@ const summaryColumns = {
   kind: salesInvoices.kind,
   status: salesInvoices.status,
   number: salesInvoices.number,
+  language: salesInvoices.language,
   contactId: salesInvoices.contactId,
   contactName: contacts.companyName,
   creditedInvoiceId: salesInvoices.creditedInvoiceId,
@@ -350,7 +426,10 @@ async function loadInvoice(tx: Tx, ctx: Ctx, id: string): Promise<SalesInvoice> 
     creditedBefore: row.status === 'draft' ? await loadCreditedBefore(tx, ctx.administrationId, row.creditedInvoiceId) : [],
     journalEntryId: entry?.id ?? null,
     pdfDocumentId: pdf?.id ?? null,
+    unknownPlaceholders: row.status === 'draft' ? unknownPlaceholders([row.reference, notes, ...lines.map((l) => l.description)]) : [],
     lines,
+    // The schema leaves out the text.
+    mails: row.status === 'final' ? await loadInvoiceMails(tx, ctx, id) : [],
   });
 }
 
@@ -422,6 +501,7 @@ export async function createSalesInvoiceDraft(ctx: Ctx, input: z.input<typeof cr
   return mutate(ctx, { action: 'sales_invoice.create_draft', entityType: 'sales_invoice', input: data, idempotencyKey: key }, async (tx) => {
     const contact = await loadContact(tx, ctx.administrationId, data.contactId);
     if (contact.archivedAt) throw new ServiceError('validation', 'Dit contact is gearchiveerd.');
+    await requireLanguageOn(tx, ctx.administrationId, data.language);
     const lines = await resolveLines(tx, ctx.administrationId, contact, data.lines);
     const [row] = await tx
       .insert(salesInvoices)
@@ -433,6 +513,7 @@ export async function createSalesInvoiceDraft(ctx: Ctx, input: z.input<typeof cr
         deliveryDate: data.deliveryDate ?? null,
         reference: data.reference ?? null,
         notes: data.notes ?? null,
+        language: data.language ?? (await languageForCustomer(tx, ctx.administrationId, contact.language)),
       })
       .returning({ id: salesInvoices.id });
     if (!row) throw new Error('insert returned nothing');
@@ -456,6 +537,10 @@ export async function updateSalesInvoiceDraft(ctx: Ctx, input: z.input<typeof up
     if (data.deliveryDate !== undefined) set.deliveryDate = data.deliveryDate;
     if (data.reference !== undefined) set.reference = data.reference;
     if (data.notes !== undefined) set.notes = data.notes;
+    // Another customer brings their own language, unless one is chosen at the same time.
+    await requireLanguageOn(tx, ctx.administrationId, data.language, current.language);
+    const language = data.language ?? (contact.id === current.contactId ? undefined : await languageForCustomer(tx, ctx.administrationId, contact.language));
+    if (language !== undefined) set.language = language;
     if (lineInputs) Object.assign(set, await writeLines(tx, ctx.administrationId, id, current.creditedInvoiceId, await resolveLines(tx, ctx.administrationId, contact, lineInputs)));
     if (Object.keys(set).length) await tx.update(salesInvoices).set(set).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, id)));
     return { result: await loadInvoice(tx, ctx, id), entityId: id, summary: { fields: Object.keys(set) } };
@@ -505,6 +590,7 @@ export async function createCreditNoteDraft(ctx: Ctx, input: z.input<typeof crea
         invoiceDate: data.invoiceDate ?? today(),
         deliveryDate: orig.deliveryDate,
         reference: orig.reference,
+        language: orig.language,
       })
       .returning({ id: salesInvoices.id });
     if (!row) throw new Error('insert returned nothing');
@@ -589,34 +675,10 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       if (orig.number) creditedRef = { number: orig.number, invoiceDate: orig.invoiceDate };
     }
 
-    const seller: SellerSnapshot = {
-      name: adm.legalName ?? adm.name,
-      addressLine1: adm.addressLine1,
-      addressLine2: adm.addressLine2,
-      postalCode: adm.postalCode,
-      city: adm.city,
-      countryCode: adm.countryCode,
-      kvkNumber: adm.kvkNumber,
-      ...belgianSeller(adm),
-      vatId: adm.vatId,
-      iban: adm.iban,
-      email: adm.email,
-      phone: adm.phone,
-      invoiceFooter: adm.invoiceFooter,
-      logoDocumentId: adm.logoDocumentId,
-    };
-    const buyer: BuyerSnapshot = {
-      companyName: contact.companyName,
-      attention: contact.attention,
-      addressLine1: contact.addressLine1,
-      addressLine2: contact.addressLine2,
-      postalCode: contact.postalCode,
-      city: contact.city,
-      countryCode: contact.countryCode,
-      vatId: contact.vatId,
-      kvkNumber: contact.kvkNumber,
-      ...(adm.bookkeepingCountry === 'BE' ? { enterpriseNumber: contact.enterpriseNumber } : {}),
-    };
+    const seller = sellerOf(adm, inv.language);
+    const buyer = buyerOf(adm, contact);
+    // Checked as they will be printed. The number follows only when nothing is wrong.
+    const preliminary = textValues(inv, draftNumber(inv.language), contact, adm);
     const errors = validateFinalization({
       country: adm.bookkeepingCountry,
       kind: inv.kind as 'invoice' | 'credit_note',
@@ -624,7 +686,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       deliveryDate: inv.deliveryDate,
       seller,
       buyer: { ...buyer, name: buyer.companyName },
-      lines: coreLines,
+      lines: coreLines.map((l) => ({ ...l, description: fillInvoiceText(l.description, preliminary) })),
       codes: defs,
       vatPeriod: adm.vatPeriod,
       credited,
@@ -632,7 +694,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
     if (errors.length > 0) throw new FinalizationRefused('validation', errors.map((e) => e.message).join(' '), errors);
 
     const totals = invoiceTotals(coreLines, defs, creditedBefore);
-    const dueDate = inv.kind === 'credit_note' ? inv.invoiceDate : addDays(inv.invoiceDate, contact.paymentTermDays ?? adm.defaultPaymentTermDays);
+    const dueDate = dueDateOf(inv, contact, adm);
     let receiptId: string | null = null;
     if (inv.kind === 'invoice') {
       const { from, to } = directReceiptWindow({ invoiceDate: inv.invoiceDate, dueDate });
@@ -658,6 +720,13 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
     const value = await nextNumber(tx, ctx.administrationId, 'sales_invoice', invoiceSeriesKey(format, inv.invoiceDate));
     const number = formatInvoiceNumber(format, inv.invoiceDate, value);
 
+    // Filled in for good: the PDF, the screens, the export and MCP all read these texts.
+    const texts = textValues(inv, number, contact, adm);
+    for (const l of lineRows) {
+      const description = fillInvoiceText(l.description, texts);
+      if (description !== l.description) await tx.update(salesInvoiceLines).set({ description }).where(and(eq(salesInvoiceLines.administrationId, ctx.administrationId), eq(salesInvoiceLines.id, l.id)));
+    }
+
     await tx
       .update(salesInvoices)
       .set({
@@ -667,7 +736,9 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
         subtotalCents: totals.subtotalCents,
         vatCents: totals.vatCents,
         totalCents: totals.totalCents,
-        sellerSnapshot: seller,
+        reference: fillOrNull(inv.reference, texts),
+        notes: fillOrNull(inv.notes, texts),
+        sellerSnapshot: { ...seller, invoiceFooter: fillOrNull(seller.invoiceFooter, texts) },
         buyerSnapshot: buyer,
         vatSnapshot,
         finalizedAt: new Date(),
@@ -802,6 +873,7 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
   let seller: SellerSnapshot;
   let buyer: BuyerSnapshot;
   let vat: VatSnapshot;
+  let texts: InvoiceTextValues | null = null;
   let amounts: { subtotalCents: number | null; vatCents: number | null; totalCents: number | null } = inv;
   if (inv.status === 'final') {
     seller = inv.sellerSnapshot as SellerSnapshot;
@@ -811,8 +883,9 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
     const [adm] = await tx.select().from(administrations).where(eq(administrations.id, ctx.administrationId));
     const contact = await loadContact(tx, ctx.administrationId, inv.contactId);
     if (!adm) throw notFound('Administratie');
-    seller = { name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, addressLine2: adm.addressLine2, postalCode: adm.postalCode, city: adm.city, countryCode: adm.countryCode, kvkNumber: adm.kvkNumber, ...belgianSeller(adm), vatId: adm.vatId, iban: adm.iban, email: adm.email, phone: adm.phone, invoiceFooter: adm.invoiceFooter, logoDocumentId: adm.logoDocumentId };
-    buyer = { companyName: contact.companyName, attention: contact.attention, addressLine1: contact.addressLine1, addressLine2: contact.addressLine2, postalCode: contact.postalCode, city: contact.city, countryCode: contact.countryCode, vatId: contact.vatId, kvkNumber: contact.kvkNumber, ...(adm.bookkeepingCountry === 'BE' ? { enterpriseNumber: contact.enterpriseNumber } : {}) };
+    texts = textValues(inv, draftNumber(inv.language), contact, adm);
+    seller = { ...sellerOf(adm, inv.language), invoiceFooter: fillOrNull(footerIn(inv.language, adm), texts) };
+    buyer = buyerOf(adm, contact);
     const codes = vatCodeMap(lineRows.map((r) => toDef(r.code)));
     const totals = invoiceTotals(lines, codes, await loadCreditedBefore(tx, ctx.administrationId, inv.creditedInvoiceId));
     // The stored totals of a draft are from its last save; another credit note may be final since.
@@ -832,17 +905,18 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
     };
   }
   return {
+    language: inv.language,
     kind: inv.kind as InvoiceView['kind'],
     status: inv.status as InvoiceView['status'],
     number: inv.number,
     invoiceDate: inv.invoiceDate,
     deliveryDate: inv.deliveryDate,
     dueDate: inv.dueDate,
-    reference: inv.reference,
-    notes: inv.notes,
+    reference: texts ? fillOrNull(inv.reference, texts) : inv.reference,
+    notes: texts ? fillOrNull(inv.notes, texts) : inv.notes,
     seller,
     buyer,
-    lines,
+    lines: texts ? lines.map((l) => ({ ...l, description: fillInvoiceText(l.description, texts) })) : lines,
     vat,
     subtotalCents: amounts.subtotalCents ?? 0,
     vatCents: amounts.vatCents ?? 0,
@@ -851,8 +925,9 @@ async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<InvoiceView> {
   };
 }
 
-export function invoicePdfFilename(v: { kind: string; number: string | null }, country: BookkeepingCountry = 'NL'): string {
-  return `${v.kind === 'credit_note' ? (country === 'BE' ? 'creditnota' : 'creditfactuur') : 'factuur'}-${(v.number ?? 'concept').replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
+export function invoicePdfFilename(v: { kind: string; number: string | null; language: InvoiceLanguage }, country: BookkeepingCountry = 'NL'): string {
+  const t = invoiceLabelsFor(country, v.language);
+  return `${v.kind === 'credit_note' ? t.creditNoteFilename : t.filename}-${(v.number ?? t.draft).replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`;
 }
 
 /**
@@ -867,7 +942,7 @@ export async function getSalesInvoicePdf(ctx: Ctx, id: string): Promise<{ filena
       .from(documents)
       .where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.salesInvoiceId, iid), eq(documents.kind, 'sales_pdf')));
     const view = doc ? null : await invoiceView(tx, ctx, iid);
-    const [inv] = await tx.select({ kind: salesInvoices.kind, number: salesInvoices.number, salesImportId: salesInvoices.salesImportId, ledgerImportId: salesInvoices.ledgerImportId }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
+    const [inv] = await tx.select({ kind: salesInvoices.kind, number: salesInvoices.number, language: salesInvoices.language, salesImportId: salesInvoices.salesImportId, ledgerImportId: salesInvoices.ledgerImportId }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
     if (!inv) throw notFound('Factuur');
     // The customer got the PDF of the old program; one made here would look like it but is another document.
     if (!doc && (inv.salesImportId || inv.ledgerImportId)) throw new ServiceError('validation', 'Deze factuur komt uit een vorig programma en haar pdf is niet mee ingelezen.');

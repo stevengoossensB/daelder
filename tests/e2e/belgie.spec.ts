@@ -88,6 +88,7 @@ test('a Belgian company from the first setup to a closed month and its file for 
   await page.goto('/instellingen');
   for (const [label, value] of Object.entries(values)) await expect(page.getByLabel(label, { exact: true })).toHaveValue(value);
   await expect(page.getByLabel('Btw-aangifte').locator('option:checked')).toHaveText('Per maand');
+  await expect(page.getByTestId('belgian-language-rule')).toContainText('Vlaanderen');
   await bookInvoice(page, `${YEAR}-01-15`);
 
   // The VAT overview has grids instead of rubrics, with the lines behind them.

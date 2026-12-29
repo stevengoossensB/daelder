@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import type { InvoiceLanguage } from '@/core/invoice-language';
 import { parseEuro } from '@/core/money';
 import { parseQuantityMilli } from '@/core/sales-invoice';
 import { type ActionResult, runAction } from '@/lib/action';
@@ -24,6 +25,7 @@ export interface DraftValues {
   deliveryDate: string;
   reference: string;
   notes: string;
+  language: InvoiceLanguage;
   lines: LineValues[];
 }
 
@@ -82,6 +84,7 @@ export async function saveDraft(id: string, v: DraftValues, version: string): Pr
       deliveryDate: v.deliveryDate === '' ? null : v.deliveryDate,
       reference: v.reference,
       notes: v.notes,
+      language: v.language,
       lines: toLines(v.lines, (await getVatPeriod(ctx)) !== 'none'),
     });
     return { version: inv.version };

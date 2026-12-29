@@ -28,8 +28,9 @@ async function upload(page: Page): Promise<string> {
 /**
  * No VAT codes, report or quarters on the page that is shown. The default allows the word itself, because some
  * accounts of the chart have it in their name ("Te vorderen btw") and those are still listed.
+ * The placeholders {kwartaal} and {vorig_kwartaal} are about the period that is invoiced, not about VAT.
  */
-async function expectNoVat(page: Page, pattern = /btw-code|(?<!Afrondingsverschillen )btw-aangifte|btw-overzicht|btw-bedrag|excl\. btw|kwartaal/i): Promise<void> {
+async function expectNoVat(page: Page, pattern = /btw-code|(?<!Afrondingsverschillen )btw-aangifte|btw-overzicht|btw-bedrag|excl\. btw|(?<![{_])kwartaal/i): Promise<void> {
   await expect(page.getByRole('main')).not.toContainText(pattern);
   await expect(page.getByRole('link', { name: 'Btw-overzicht' })).toHaveCount(0);
   await expect(page.getByLabel(/btw-code/i)).toHaveCount(0);

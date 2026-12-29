@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import nodemailer from 'nodemailer';
+import addressparser from 'nodemailer/lib/addressparser';
+import MailComposer from 'nodemailer/lib/mail-composer';
+import { parseConnectionUrl } from 'nodemailer/lib/shared';
+import SMTPConnection from 'nodemailer/lib/smtp-connection';
+import { type MailFailure, oneLine } from '@/core/invoice-mail';
 import { env } from '@/env';
+
+// The only place that sends mail. Two kinds: about an account (`sendMail`) and about an invoice (`sendInvoiceMail`).
 
 /**
  * Mail for signing in, recovery and invitations (PLAN.md fase 18). It needs SMTP_URL and MAIL_FROM; without them the
- * app sends nothing and only knows passkeys. Never send mail with bookkeeping data from here.
+ * app only knows passkeys. Never put bookkeeping data in it.
  */
 export interface Mail {
   to: string;
@@ -75,4 +83,146 @@ export async function sendMail(mail: Mail): Promise<void> {
 /** For a mail nobody waits for: what it is about has been done already, so a failure only goes to the log. */
 export function sendMailLater(mail: Mail): void {
   sendMail(mail).catch((e: unknown) => console.error(`${mail.subject}: ${e instanceof Error ? e.message : 'mail was not sent'}`));
+}
+
+// ===== Mailing an invoice (PLAN.md fase 22) =====
+
+interface InvoiceMailSetup {
+  /** Null in development and tests: the mail goes to MAIL_DIR. */
+  url: string | null;
+  /** The address customers see. */
+  from: string;
+  perDay: number;
+}
+
+/** Null when this installation does not mail invoices: no mail server, or INVOICE_MAILS_PER_DAY=0. */
+export function invoiceMailSetup(): InvoiceMailSetup | null {
+  const { MAIL_DIR, SMTP_URL, MAIL_FROM, INVOICE_SMTP_URL, INVOICE_MAIL_FROM, INVOICE_MAILS_PER_DAY: perDay } = env();
+  if (perDay === 0) return null;
+  const [url, sender] = MAIL_DIR ? [null, INVOICE_MAIL_FROM ?? MAIL_FROM ?? 'daelder@example.test'] : INVOICE_SMTP_URL ? [INVOICE_SMTP_URL, INVOICE_MAIL_FROM] : [SMTP_URL, MAIL_FROM];
+  const from = sender && addressparser(sender, { flatten: true })[0]?.address;
+  return from && url !== undefined ? { url, from, perDay } : null;
+}
+
+/** The name of a company as the sender: on one line, and nothing that looks like an address of its own. */
+export const senderName = (name: string): string => oneLine(name.replace(/[<>"@]/g, ' '));
+
+export interface InvoiceMail {
+  /** One plain address, checked by `isMailAddress`. */
+  to: string;
+  fromName: string;
+  replyTo: string;
+  subject: string;
+  text: string;
+  attachment: { filename: string; bytes: Uint8Array };
+}
+
+export type SendResult = { status: 'sent' } | { status: 'failed' | 'unknown'; failure: MailFailure };
+
+interface Limits {
+  connectMs: number;
+  silenceMs: number;
+  totalMs: number;
+}
+
+/**
+ * Sends one mail to one address. Never throws: what went wrong is in the result, without words of the server, which
+ * can hold an address. `failed` means that the mail certainly did not go out.
+ */
+export async function sendInvoiceMail(setup: InvoiceMailSetup, mail: InvoiceMail, limits: Limits = { connectMs: 10_000, silenceMs: 30_000, totalMs: 60_000 }): Promise<SendResult> {
+  const from = { name: senderName(mail.fromName), address: setup.from };
+  if (setup.url === null) {
+    const dir = env().MAIL_DIR!;
+    await mkdir(dir, { recursive: true });
+    const { bytes, filename } = mail.attachment;
+    await writeFile(path.join(dir, `${Date.now()}-${randomUUID()}.json`), JSON.stringify({ to: mail.to, from, replyTo: mail.replyTo, subject: mail.subject, text: mail.text, attachment: { filename, size: bytes.length } }, null, 2));
+    return { status: 'sent' };
+  }
+  // Addresses as objects: in a string one could be read as a list of them.
+  const message = await new MailComposer({
+    from,
+    to: { name: '', address: mail.to },
+    replyTo: { name: '', address: mail.replyTo },
+    subject: mail.subject,
+    text: mail.text,
+    attachments: [{ filename: mail.attachment.filename, content: Buffer.from(mail.attachment.bytes), contentType: 'application/pdf' }],
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  })
+    .compile()
+    .build();
+  return deliver(setup.url, { from: setup.from, to: mail.to }, message, limits);
+}
+
+/**
+ * Over a connection of its own and not through a transport of Nodemailer, because only here is it known whether the
+ * message was on its way when something went wrong.
+ */
+function deliver(url: string, envelope: { from: string; to: string }, message: Buffer, limits: Limits): Promise<SendResult> {
+  const { auth, ...options } = parseConnectionUrl(url);
+  const login = auth as { user?: string; pass?: string } | undefined;
+  return new Promise((resolve) => {
+    const connection = new SMTPConnection({
+      ...options,
+      requireTLS: true,
+      ignoreTLS: false,
+      // Whatever the address of the mail server says: an invoice only goes to a server with a valid certificate.
+      tls: { ...options.tls, rejectUnauthorized: true },
+      connectionTimeout: limits.connectMs,
+      greetingTimeout: limits.connectMs,
+      socketTimeout: limits.silenceMs,
+      logger: false,
+      debug: false,
+    });
+    let step: 'connect' | 'login' | 'send' = 'connect';
+    let offered = false;
+    const finish = (result: SendResult) => {
+      clearTimeout(timer);
+      if (result.status === 'sent') connection.quit();
+      else connection.close();
+      resolve(result);
+    };
+    const fail = (e: SmtpError) => {
+      // An answer of the server is certain. Without one it may have accepted the message.
+      if (offered && !e.responseCode) finish({ status: 'unknown', failure: 'interrupted' });
+      else finish({ status: 'failed', failure: failureOf(e, step) });
+    };
+    const timer = setTimeout(() => fail({ code: 'ETIMEDOUT' }), limits.totalMs);
+    const send = () => {
+      step = 'send';
+      // Only read from after the server asked for the message.
+      const content = Readable.from(
+        (function* () {
+          offered = true;
+          yield message;
+        })(),
+        { objectMode: false },
+      );
+      connection.send({ from: envelope.from, to: [envelope.to], size: message.length }, content, (e) => (e ? fail(e as SmtpError) : finish({ status: 'sent' })));
+    };
+    connection.on('error', fail);
+    connection.connect((e) => {
+      if (e) return fail(e as SmtpError);
+      // Like Nodemailer itself: a server that does not ask for a login gets none.
+      if (!login?.user || !connection.allowsAuth) return send();
+      step = 'login';
+      connection.login({ user: login.user, pass: login.pass ?? '' }, (failed) => (failed ? fail(failed as SmtpError) : send()));
+    });
+  });
+}
+
+interface SmtpError {
+  code?: string;
+  originalCode?: string;
+  command?: string;
+  responseCode?: number;
+}
+
+function failureOf(e: SmtpError, step: 'connect' | 'login' | 'send'): MailFailure {
+  if (e.code === 'ETLS' || e.command === 'STARTTLS' || /CERT|SELF_SIGNED|UNABLE_TO|^ERR_(SSL|TLS)|EPROTO$/.test(e.originalCode ?? '')) return 'tls';
+  if (e.code === 'EAUTH') return 'login';
+  // Larger than the server takes: Nodemailer does not even offer it.
+  if (e.code === 'EMESSAGE') return 'refused';
+  if (step !== 'send' || !e.responseCode) return 'connection';
+  return e.command === 'MAIL FROM' ? 'sender' : e.command === 'RCPT TO' ? 'recipient' : 'refused';
 }

@@ -4,6 +4,7 @@ import { allLedgerAccounts, allVatCodes } from '@/lib/lookups';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { RoleNotice } from '@/components/role-notice';
 import { getLegalFormProfile } from '@/services/legal-form';
+import { getRecordNumbering } from '@/services/record-numbers';
 import { getVatPeriod } from '@/services/vat-period';
 import { ProductForm } from '../product-form';
 
@@ -19,11 +20,11 @@ export default async function NieuwProductPage() {
       </div>
     );
   }
-  const [vatCodes, accounts, vatPeriod, { words }] = await Promise.all([allVatCodes(ctx), allLedgerAccounts(ctx), getVatPeriod(ctx), getLegalFormProfile(ctx)]);
+  const [vatCodes, accounts, vatPeriod, { words }, numbering] = await Promise.all([allVatCodes(ctx), allLedgerAccounts(ctx), getVatPeriod(ctx), getLegalFormProfile(ctx), getRecordNumbering(ctx)]);
   return (
     <div>
       <PageHeader title="Nieuw product" />
-      <ProductForm revenueWord={words.result.revenue} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts} />
+      <ProductForm revenueWord={words.result.revenue} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts} numbered={numbering.product.enabled} />
     </div>
   );
 }

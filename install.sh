@@ -122,7 +122,7 @@ main() {
     say ''
     email="${DAELDER_EMAIL:-}"
     if [ -z "$email" ]; then
-      say 'Your e-mail address only identifies your account. Daelder never sends mail.'
+      say 'Your e-mail address only identifies your account. This installation sends no mail until you set it up.'
       ask 'E-mail address' 'your e-mail address' DAELDER_EMAIL
       email=$answer
     fi

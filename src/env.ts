@@ -30,9 +30,15 @@ const schema = z.object({
   /** Sending mail. Without these two there is none, and signing in works with a passkey only (src/lib/mail.ts). */
   SMTP_URL: optional(z.url({ protocol: /^smtps?$/ })),
   MAIL_FROM: optional(z.string().max(320).regex(/^[^\r\n]*@[^\r\n]+$/)),
+  /** A mail server and sender of their own for mailing invoices; without them invoices go through the two above. */
+  INVOICE_SMTP_URL: optional(z.url({ protocol: /^smtps?$/ })),
+  INVOICE_MAIL_FROM: optional(z.string().max(320).regex(/^[^\r\n]*@[^\r\n]+$/)),
+  /** Mails about invoices per administration in 24 hours; 0 turns mailing invoices off. */
+  INVOICE_MAILS_PER_DAY: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).max(100_000).default(50)),
   /** Development and tests: mails go to this folder and are not sent. */
   MAIL_DIR: optional(z.string()),
 }).refine((e) => !e.SMTP_URL === !e.MAIL_FROM, { message: 'Set both SMTP_URL and MAIL_FROM, or neither', path: ['MAIL_FROM'] })
+  .refine((e) => !e.INVOICE_SMTP_URL === !e.INVOICE_MAIL_FROM, { message: 'Set both INVOICE_SMTP_URL and INVOICE_MAIL_FROM, or neither', path: ['INVOICE_MAIL_FROM'] })
   // It would leave codes and links that open an account on the disk.
   .refine((e) => !e.MAIL_DIR || process.env.NODE_ENV !== 'production', { message: 'MAIL_DIR is for development and tests; use SMTP_URL', path: ['MAIL_DIR'] });
 

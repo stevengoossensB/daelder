@@ -3,9 +3,12 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePdfBrowser } from '../../src/lib/pdf/render';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
+import { updateAdministration } from '../../src/services/administration';
+import { mailInvoice } from '../../src/services/invoice-mails';
 import { getSalesInvoicePdf } from '../../src/services/sales-invoices';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
+import { mailToFolder } from '../helpers/mail';
 import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
@@ -145,6 +148,27 @@ describe('sales flow via MCP', () => {
     expect(updated.lines).toHaveLength(2);
     // Optional check against a version that was read before: the first version of this draft is outdated by now.
     expect(await callError(client, 'update_sales_invoice_draft', { id: draft.id, notes: 'x', expected_version: draft.version, idempotency_key: 'draft-1-stale' })).toMatch(/intussen/);
+    // Placeholders (B195): the product description comes along, and an unknown one is reported.
+    const hosting = await call<{ id: string }>(client, 'create_product', { name: 'Hosting', description: 'Hosting {maand}', unit_price_cents: 1000, vat_code_id: await vatCodeId(A.administrationId, 'V21'), revenue_account_id: await accountId(A.administrationId, '8000'), idempotency_key: 'product-hosting' });
+    const texts = await call<{ lines: { description: string }[]; unknownPlaceholders: string[] }>(client, 'create_sales_invoice_draft', { contact_id: contact.id, notes: '{mand}', lines: [{ product_id: hosting.id }], idempotency_key: 'draft-texts' });
+    expect(texts).toMatchObject({ lines: [{ description: 'Hosting {maand}' }], unknownPlaceholders: ['{mand}'] });
+    // Numbers (B197): set, searched and refused when they are in use.
+    await call(client, 'update_contact', { id: contact.id, customer_number: 'K7', idempotency_key: 'contact-1-number' });
+    expect((await call<{ items: { id: string; customerNumber: string }[] }>(client, 'list_contacts', { search: 'k7' })).items).toEqual([expect.objectContaining({ id: contact.id, customerNumber: 'K7' })]);
+    expect(await callError(client, 'create_contact', { company_name: 'Dubbel', customer_number: 'k7', idempotency_key: 'contact-double' })).toMatch(/klantnummer is al in gebruik/);
+    await call(client, 'update_product', { id: product.id, product_number: 'P7', idempotency_key: 'product-1-number' });
+    expect((await call<{ items: { id: string; productNumber: string }[] }>(client, 'list_products', { search: 'p7' })).items).toEqual([expect.objectContaining({ id: product.id, productNumber: 'P7' })]);
+    expect(await callError(client, 'create_product', { name: 'Dubbel', product_number: 'P7', unit_price_cents: 1, vat_code_id: await vatCodeId(A.administrationId, 'V21'), revenue_account_id: await accountId(A.administrationId, '8000'), idempotency_key: 'product-double' })).toMatch(/productnummer is al in gebruik/);
+    // Another language has to be on (B215); this connection cannot change that.
+    expect(await callError(client, 'update_contact', { id: contact.id, language: 'de', idempotency_key: 'contact-1-off' })).toMatch(/Duits staat niet aan/);
+    expect(await callError(client, 'create_sales_invoice_draft', { contact_id: contact.id, language: 'fr', idempotency_key: 'draft-off' })).toMatch(/Frans staat niet aan/);
+    await updateAdministration(A.ctx, { invoiceLanguages: ['en'] });
+    expect(await call(client, 'get_administration', {})).toMatchObject({ invoiceLanguages: ['en'] });
+    // The language of the customer, unless the draft says otherwise (B196).
+    await call(client, 'update_contact', { id: contact.id, language: 'en', idempotency_key: 'contact-1-language' });
+    expect(await call(client, 'create_sales_invoice_draft', { contact_id: contact.id, idempotency_key: 'draft-english' })).toMatchObject({ language: 'en' });
+    const other = await call<{ id: string }>(client, 'create_sales_invoice_draft', { contact_id: contact.id, language: 'nl', idempotency_key: 'draft-dutch' });
+    expect(await call(client, 'update_sales_invoice_draft', { id: other.id, language: 'en', idempotency_key: 'draft-dutch-english' })).toMatchObject({ language: 'en' });
     const list = await call<{ items: { id: string }[] }>(client, 'list_sales_invoices', { status: 'draft' });
     expect(list.items.map((i) => i.id)).toContain(draft.id);
     // Nothing is booked for a draft.
@@ -160,6 +184,16 @@ describe('sales flow via MCP', () => {
     const doc = await call<{ id: string; mimeType: string; downloadUrl: string }>(client, 'get_document', { id: pdf.documentId });
     expect(doc).toMatchObject({ id: pdf.documentId, mimeType: 'application/pdf' });
     expect(doc.downloadUrl).toMatch(/\/api\/documenten\/.+&s=/);
+
+    // What was mailed about it can be seen, without the text. Mailing itself is not possible here (SPEC.md point 12).
+    expect(await call(client, 'get_sales_invoice', { id: final.id })).toMatchObject({ mails: [] });
+    const mail = mailToFolder();
+    await mailInvoice(A.ctx, { invoiceId: final.id, to: 'klant@example.test', subject: 'Je factuur', body: 'Alleen voor de klant', sequenceNo: 1 });
+    mail.off();
+    const seen = await call<{ mails: Record<string, unknown>[] }>(client, 'get_sales_invoice', { id: final.id });
+    expect(seen.mails).toEqual([expect.objectContaining({ to: 'klant@example.test', subject: 'Je factuur', status: 'sent', problem: null })]);
+    expect(JSON.stringify(seen)).not.toContain('Alleen voor de klant');
+    expect((await client.listTools()).tools.map((t) => t.name).filter((n) => /mail/.test(n))).toEqual([]);
     await client.close();
   });
 
