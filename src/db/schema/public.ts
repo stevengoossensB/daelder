@@ -1693,6 +1693,21 @@ export const vatIdChecks = pgTable(
   (t) => [unique('vat_id_checks_administration_id_id_key').on(t.administrationId, t.id), index('vat_id_checks_contact_idx').on(t.administrationId, t.contactId, t.checkedAt)],
 );
 
+/** A suggested booking rule that the user did not want (BE76). */
+export const dismissedRuleSuggestions = pgTable(
+  'dismissed_rule_suggestions',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    matchField: text('match_field').notNull(),
+    matchValue: text('match_value').notNull(),
+    direction: text('direction').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('dismissed_rule_suggestions_administration_id_id_key').on(t.administrationId, t.id), unique('dismissed_rule_suggestions_value_key').on(t.administrationId, t.matchField, t.matchValue, t.direction)],
+);
+
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */
 export const salesInvoiceImports = pgTable(
   'sales_invoice_imports',

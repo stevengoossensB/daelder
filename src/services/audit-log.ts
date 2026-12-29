@@ -50,6 +50,7 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'booking_rule.create': 'Boekingsregel gemaakt',
   'booking_rule.update': 'Boekingsregel gewijzigd',
   'booking_rule.delete': 'Boekingsregel verwijderd',
+  'booking_rule.dismiss_suggestion': 'Voorstel voor een boekingsregel afgewezen',
   'journal_entry.post': 'Journaalpost geboekt',
   'journal_entry.reverse': 'Journaalpost tegengeboekt',
   'vat_quarter.close': 'Btw-kwartaal afgesloten',

@@ -60,6 +60,7 @@ export const PERMISSIONS = {
   'booking_rule.create': 'bookkeeper',
   'booking_rule.update': 'bookkeeper',
   'booking_rule.delete': 'bookkeeper',
+  'booking_rule.dismiss_suggestion': 'bookkeeper',
   // Final invoices and manual entries
   'sales_invoice.finalize': 'bookkeeper',
   // Only from the app: SPEC.md point 12

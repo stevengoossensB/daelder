@@ -233,6 +233,9 @@ Voor beide landen:
 - Btw-nummers nakijken in VIES (BE75), voor beide landen: op verzoek bij een contact, en vanzelf voor een factuur zonder btw naar een ander
   EU-land definitief wordt. De uitslag blijft bewaard met de datum. Een nummer dat niet geldig is of een VIES die niet antwoordt geeft een vraag en
   houdt niets tegen. Alleen het btw-nummer gaat naar buiten. Nakijken kan ook via MCP.
+- Voorgestelde boekingsregels (BE76), voor beide landen: is een tegenpartij in 24 maanden minstens drie keer en altijd gelijk geboekt, dan stelt de
+  app een regel voor met het aantal boekingen. Overnemen, aanpassen of afwijzen is aan de gebruiker, en een afgewezen voorstel komt niet terug. Dit
+  is tellen, zonder AI. Kan ook via MCP.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,

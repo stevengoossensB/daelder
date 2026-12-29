@@ -197,6 +197,13 @@
       "when": 1799800000000,
       "tag": "0028_vat_id_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1799900000000,
+      "tag": "0029_rule_suggestions",
+      "breakpoints": true
     }
   ]
 }
