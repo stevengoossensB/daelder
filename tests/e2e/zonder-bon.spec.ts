@@ -24,6 +24,7 @@ test('a payment without a receipt gets one', async ({ page }) => {
   await expect(account).toBeFocused();
   await page.keyboard.type('kantoor');
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Btw-code' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('tx-empty')).toHaveText('Alles is verwerkt.', { timeout: 20_000 });
 
