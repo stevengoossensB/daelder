@@ -41,6 +41,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Last year's annual accounts**: reads the XBRL file filed with the National Bank and prepares the opening balance.
 - **Annual accounts for Belgium**: the micro and abridged models with last year's figures, a list of what is still missing, the
   XBRL file for the National Bank and a readable PDF. You file them yourself.
+- **Peppol for Belgium**: send a final invoice as an e-invoice and see whether it was delivered, and receive the e-invoices of suppliers as drafts, with an account of your own at Peppyrus. Not yet tried with the real service.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
 - **Fee slips in Belgium**: fees paid per payee without VAT, who needs a slip 281.50 and what is missing. No upload file yet.
@@ -237,6 +238,8 @@ from, and the database itself refuses changes to final documents, closed periods
   stored encrypted with `BETTER_AUTH_SECRET`, so a backup of the database does not hold it in readable form. Keep `.env` private.
 - On your own computer (`http://localhost`) an owner can also connect OpenAI by signing in with ChatGPT Plus or Pro instead of a key.
   Documents then go to OpenAI through that ChatGPT account, under its terms and data settings.
+- When an owner of a Belgian administration connects a Peppol provider (**Instellingen**, **Peppol**), the invoices you send go through that
+  provider, and Daelder fetches the invoices of your suppliers there. The key is stored encrypted, like the key for AI.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
 - Backups are not encrypted, unless you [set a key for them](docs/deploy.md#backups-versleutelen) (Dutch).
 

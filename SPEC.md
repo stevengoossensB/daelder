@@ -167,10 +167,14 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - XML-bestanden voor Intervat (aangifte, opgave en klantenlisting). De gebruiker laadt ze zelf op.
 - Verkoopfacturen met de Belgische vermeldingen en een gestructureerde mededeling, die de bankimport herkent.
 - Lezen via MCP: Belgisch btw-overzicht, btw-periode, intracommunautaire opgave en klantenlisting.
-- Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29). Ophalen bij een
-  Peppol-aanbieder en zelf versturen horen er niet bij.
+- Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29).
+- Een definitieve verkoopfactuur of creditfactuur versturen via Peppol, met een eigen account bij een aanbieder (Peppyrus), en
+  zien of ze is afgeleverd. Elke factuur gaat hoogstens één keer weg. Versturen en de koppeling instellen kan alleen in de
+  app; de status is te lezen via MCP (BE67).
+- E-facturen van leveranciers ontvangen via dezelfde aanbieder, elk uur of met een knop. Ze worden inkoopconcepten en het
+  origineel blijft bewaard. Ophalen en bekijken kan ook via MCP. Dit staat standaard uit (BE67).
 - Van een definitieve verkoopfactuur of creditfactuur een e-factuur (UBL, Peppol BIS Billing 3.0) downloaden, met de pdf erin, of
-  lezen via MCP (BE65). De gebruiker verstuurt het bestand zelf. Mail je de factuur, dan gaat het mee als bijlage (BE66).
+  lezen via MCP (BE65). De gebruiker verstuurt het bestand zelf of via Peppol (BE67). Mail je de factuur, dan gaat het mee als bijlage (BE66).
 - Een pdf of foto bij Inkoop wordt eerst op de eigen computer gelezen, met de tekst van de pdf of met OCR, ook zonder sleutel
   voor een AI-aanbieder. AI is een aanvulling als er een sleutel is (BE47). In een
   Nederlandse administratie geldt punt 6; daar leest OCR een scan of foto als er geen AI is ingesteld (BE49).

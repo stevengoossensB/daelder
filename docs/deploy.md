@@ -181,6 +181,13 @@ herstellen kan dan voor iedereen. In deze mails staat nooit iets uit de boekhoud
 
 Haal je de instellingen weer weg, dan werken wachtwoorden niet meer. Maak eerst zelf een passkey.
 
+#### Facturen via Peppol (België)
+
+Alleen voor een Belgische administratie. Een eigenaar koppelt zijn account bij Peppyrus in de app: **Instellingen**, **Peppol**. Er is geen
+instelling op de server nodig, maar de app moet `api.peppyrus.be` kunnen bereiken (en `api.test.peppyrus.be` voor de testomgeving). Ze
+vraagt elk uur zelf naar nieuwe facturen, dus er hoeft niets van buitenaf bij de app te kunnen. Staat de computer uit, dan haalt ze de
+facturen op als ze weer draait. Verander je `BETTER_AUTH_SECRET`, vul de sleutel dan opnieuw in (BE67).
+
 #### Facturen mailen
 
 Is mail ingesteld, dan staat bij een definitieve factuur de knop **Mailen**. De app mailt nooit een factuur vanzelf. Wil je dit niet, zet dan

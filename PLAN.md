@@ -663,7 +663,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
 | 12 | `list_audit_log` | |
 | 14 | `list_partners`, `get_partner_capital` | |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_peppol_documents`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `fetch_peppol_documents`, `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1408,6 +1408,14 @@ op Peppol zit.
 `0021_mailed_e_invoice` voegt `invoice_emails.with_e_invoice` toe. Via MCP zegt `get_sales_invoice` bij `mails` of de e-factuur meeging; mailen
 zelf kan alleen in de app.
 
+**Versturen en ontvangen via Peppol (29-12-2026, BE67, OE30).** Een eigenaar koppelt bij Instellingen, **Peppol** een account van
+Peppyrus. Daarna heeft een definitieve factuur de knop **Via Peppol versturen**, met de status eronder, en haalt Daelder elk uur
+facturen van leveranciers op naar Inkoop. Belgische migratie `0022_peppol`: `peppol_settings`, `peppol_deliveries` en
+`peppol_receipts`. De regels van Peppol staan in `src/core/belgium/peppol.ts`, de aanbieder in `src/lib/peppol`, de use-cases in
+`src/services/belgium/peppol-*.ts`; `src/instrumentation.ts` start de klok. MCP: `list_peppol_documents` en
+`fetch_peppol_documents`. Getest met een nagemaakte Peppyrus (`tests/helpers/fake-peppyrus.ts`), nog niet met de echte. Niet
+gebouwd: automatisch versturen, een tweede aanbieder, en antwoorden aan leveranciers over een ontvangen factuur.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
@@ -1684,6 +1692,7 @@ ondernemers alles door hun boekhouder laten doen (B80).
 | België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45) | ja | ja | nee | nee |
 | Bedrijfsgegevens, IBAN, logo, factuurnummering, mailteksten, onboarding | ja | nee | nee | nee |
 | AI-instellingen en de sleutel van de AI-aanbieder (BE52) | ja | nee | nee | nee |
+| België: Peppol-koppeling en haar sleutel (BE67) | ja | nee | nee | nee |
 | Mensen uitnodigen, rol wijzigen, toegang intrekken | ja | nee | nee | nee |
 
 Een ondernemer die ook dat laatste uit handen geeft, maakt de boekhouder mede-eigenaar. Heropenen blijft een script (B68).
