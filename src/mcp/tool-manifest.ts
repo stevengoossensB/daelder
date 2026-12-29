@@ -80,6 +80,8 @@ export const TOOL_MANIFEST = {
   prepare_recurring_invoices: { phase: 0, access: 'write' },
   get_vat_number_status: { phase: 0, access: 'read' },
   check_vat_number: { phase: 0, access: 'write' },
+  list_booking_rule_suggestions: { phase: 0, access: 'read' },
+  dismiss_booking_rule_suggestion: { phase: 0, access: 'write' },
   // Belgium as a second country: outside the numbered phases, 0 in the table of PLAN.md 8
   get_belgian_vat_report: { phase: 0, access: 'read' },
   get_belgian_vat_period: { phase: 0, access: 'read' },

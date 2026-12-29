@@ -43,6 +43,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
   XBRL file for the National Bank and a readable PDF. You file them yourself.
 - **Peppol for Belgium**: send a final invoice as an e-invoice and see whether it was delivered, and receive the e-invoices of suppliers as drafts, with an account of your own at Peppyrus. Not yet tried with the real service.
 - **VAT numbers in VIES**: check the number of a contact, and before an invoice without VAT to another EU country; the answer is kept with its date. Not yet tried with the real service.
+- **Suggested booking rules**: a counterparty that was booked the same way three times or more gets a suggestion for a rule; nothing is booked by itself.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
 - **Fee slips in Belgium**: fees paid per payee without VAT, who needs a slip 281.50 and what is missing. No upload file yet.

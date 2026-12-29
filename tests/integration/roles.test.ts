@@ -13,6 +13,7 @@ import * as admin from '../../src/services/administration';
 import * as bank from '../../src/services/bank';
 import * as closing from '../../src/services/closing';
 import * as contacts from '../../src/services/contacts';
+import { dismissRuleSuggestion } from '../../src/services/rule-suggestions';
 import { checkContactVatId } from '../../src/services/vat-id-checks';
 import { ServiceError } from '../../src/services/context';
 import { requestExport } from '../../src/services/export';
@@ -119,6 +120,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'booking_rule.create': ({ ctx }) => bank.createBookingRule(ctx, { name: 'Regel', matchField: 'description', matchOperator: 'contains', matchValue: unique(), action: 'private' }),
   'booking_rule.update': ({ ctx }) => bank.updateBookingRule(ctx, { id: id(), name: 'x' }),
   'booking_rule.delete': ({ ctx }) => bank.deleteBookingRule(ctx, { id: id() }),
+  'booking_rule.dismiss_suggestion': ({ ctx }) => dismissRuleSuggestion(ctx, { matchField: 'counterparty_name', matchValue: unique(), direction: 'out' }),
   'sales_invoice.finalize': ({ ctx }) => sales.finalizeSalesInvoice(ctx, { id: id() }),
   'sales_invoice.mail': ({ ctx }) => mails.mailInvoice(ctx, { invoiceId: id(), to: 'klant@example.test', subject: 'x', body: 'x', sequenceNo: 1 }),
   'manual_entry.post': ({ ctx }) => manual.postManualEntry(ctx, { id: id() }),
