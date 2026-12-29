@@ -21,6 +21,7 @@ import * as mails from '../../src/services/invoice-mails';
 import * as journal from '../../src/services/journal';
 import * as accounts from '../../src/services/ledger-accounts';
 import * as ledgerImport from '../../src/services/ledger-import';
+import * as openingBalance from '../../src/services/opening-balance';
 import * as manual from '../../src/services/manual-entries';
 import * as members from '../../src/services/members';
 import { type Action, type MembershipRole, PERMISSIONS, ROLES, can, refusal } from '../../src/services/permissions';
@@ -129,6 +130,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'fiscal_year.close': ({ ctx }) => closing.closeFiscalYear(ctx, { year: 2023 }),
   'ledger_file.upload': ({ ctx }) => ledgerImport.uploadLedgerFile(ctx, { filename: 'x.xaf', bytes: new TextEncoder().encode('geen auditfile') }),
   'ledger_import.confirm': ({ ctx }) => ledgerImport.confirmLedgerImport(ctx, { documentId: id(), accountMapping: {}, vatCodeMapping: {} }),
+  'opening_balance.confirm': ({ ctx }) => openingBalance.confirmOpeningBalance(ctx, { startYear: 2026, balances: [] }),
   'ledger_account.create': ({ ctx }) => accounts.createLedgerAccount(ctx, { code: String(4300 + ROLES.length + Math.floor(Math.random() * 90)), name: 'Extra', type: 'expense' }),
   'ledger_account.update': ({ ctx }) => accounts.updateLedgerAccount(ctx, { id: id(), name: 'x' }),
   'ledger_account.delete': ({ ctx }) => accounts.deleteLedgerAccount(ctx, { id: id() }),

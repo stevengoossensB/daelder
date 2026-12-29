@@ -171,6 +171,13 @@
       "breakpoints": true
     },
     {
+      "idx": 24,
+      "version": "7",
+      "when": 1799450000000,
+      "tag": "0024_ledger_import_formats",
+      "breakpoints": true
+    },
+    {
       "idx": 25,
       "version": "7",
       "when": 1799500000000,
