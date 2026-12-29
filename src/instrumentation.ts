@@ -13,4 +13,6 @@ export async function register(): Promise<void> {
   for (const n of await systemNotices()) console.warn(`${n.title}. ${n.message}`);
   const { startPeppolRounds } = await import('@/services/belgium/peppol-round');
   startPeppolRounds();
+  const { startMailRounds } = await import('@/services/mail-round');
+  startMailRounds();
 }

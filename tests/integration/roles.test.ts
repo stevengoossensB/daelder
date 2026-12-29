@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { closePools } from '../../src/db/pools';
 import { removeAiSettings, saveAiSettings } from '../../src/services/ai-settings';
 import { connectGmail, disconnectMailAccount, saveSender } from '../../src/services/mail-accounts';
+import { collectPurchaseMail } from '../../src/services/mail-collect';
 import * as admin from '../../src/services/administration';
 import * as bank from '../../src/services/bank';
 import * as closing from '../../src/services/closing';
@@ -99,6 +100,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'purchase_document.update': ({ ctx }) => purchases.updatePurchaseDocumentDraft(ctx, { id: id(), description: 'x' }),
   'purchase_document.delete': ({ ctx }) => purchases.deletePurchaseDocumentDraft(ctx, { id: id() }),
   'bank_file.import': ({ ctx }) => bank.importBankFile(ctx, { filename: 'x.csv', bytes: new TextEncoder().encode('geen bankbestand') }),
+  'purchase_mail.collect': ({ ctx }) => collectPurchaseMail(ctx),
   'purchase_document.book': ({ ctx }) => purchases.bookPurchaseDocument(ctx, { id: id() }),
   'purchase_document.private_payment': ({ ctx }) => purchases.registerPrivatePayment(ctx, { id: id() }),
   'purchase_document.reverse_private_payment': ({ ctx }) => purchases.reversePrivatePayment(ctx, { id: id(), date: '2026-06-01' }),

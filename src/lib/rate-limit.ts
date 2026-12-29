@@ -52,6 +52,8 @@ export const LIMITS = {
   peppol: { max: 120, windowMs: 10 * 60_000 },
   /** Signing in to a mail account, listing its folders and test mails, per administration. */
   mailConnection: { max: 30, windowMs: 10 * 60_000 },
+  /** Looking in the mailbox with purchase invoices, per administration. */
+  mailCollect: { max: 20, windowMs: 10 * 60_000 },
 } as const;
 export type LimitName = keyof typeof LIMITS;
 

@@ -39,6 +39,8 @@ export const PERMISSIONS = {
   'purchase_document.update': 'preparer',
   'purchase_document.delete': 'preparer',
   'bank_file.import': 'preparer',
+  // Taking purchase invoices out of the mailbox (BE72)
+  'purchase_mail.collect': 'preparer',
 
   // Booking and reversing receipts and bank transactions, booking rules
   'purchase_document.book': 'bookkeeper',

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { Field, FieldSheet, FormError, FormSuccess } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
@@ -8,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { MAIL_PROVIDER_NAMES, MAX_SENDER_NAME, type MailFolder } from '@/core/mail-settings';
 import type { ActionResult } from '@/lib/action';
+import { formatMoment } from '@/lib/moment';
 import type { MailAccount, MailSettings } from '@/services/mail-accounts';
 import { SettingsSection } from '../section';
 import { addGmail, disconnect, findFolders, keepMailbox, keepSender, sendTest, startMicrosoft } from './actions';
@@ -218,6 +220,7 @@ function MailboxForm({ settings, show }: Part) {
   const [folders, setFolders] = useState<MailFolder[]>(saved ? [saved.folder, saved.processed] : []);
   const [folderId, setFolderId] = useState(saved?.folder.id ?? '');
   const [processedFolderId, setProcessedFolderId] = useState(saved?.processed.id ?? '');
+  const [collect, setCollect] = useState(saved?.collect ?? true);
   const account = accounts.find((a) => a.id === accountId);
 
   function elsewhere(id: string, box: string) {
@@ -237,8 +240,13 @@ function MailboxForm({ settings, show }: Part) {
 
   return (
     <SettingsSection title="Mailbox voor inkoopfacturen" description="Waar de facturen van je leveranciers binnenkomen.">
-      <form className="flex flex-col gap-4" data-testid="mailbox-form" onSubmit={(e) => { e.preventDefault(); run(() => keepMailbox({ accountId: accountId || null, mailbox, folderId, processedFolderId }), (next) => { show(next); return next.mailbox ? 'Mailbox opgeslagen.' : 'Er is geen mailbox meer gekozen.'; }); }}>
-        <p className="text-sm" data-testid="mailbox-notice">Daelder haalt nog geen facturen op uit de mailbox. Je kiest hier alvast de mappen; het ophalen volgt in een latere versie.</p>
+      <form className="flex flex-col gap-4" data-testid="mailbox-form" onSubmit={(e) => { e.preventDefault(); run(() => keepMailbox({ accountId: accountId || null, mailbox, folderId, processedFolderId, collect }), (next) => { show(next); return next.mailbox ? `Mailbox opgeslagen.${next.mailbox.collect ? ' Daelder kijkt elk uur in de map.' : ''}` : 'Er is geen mailbox meer gekozen.'; }); }}>
+        <p className="text-sm" data-testid="mailbox-notice">
+          {!saved && 'Neem een map waar alleen facturen in komen, bijvoorbeeld met een regel in je mailprogramma. Daelder leest elke mail in die map, ook de oude, en zet de bijlagen als concept bij Inkoop. Er wordt niets geboekt.'}
+          {saved && !saved.collect && 'Ophalen staat uit. Daelder kijkt niet in de mailbox.'}
+          {saved?.collect && <>Daelder kijkt elk uur in de map. {saved.checkedAt ? `Laatst gekeken: ${formatMoment(saved.checkedAt)}.` : 'Er is nog niet gekeken.'} <Link className="underline underline-offset-4" href="/inkoop/mail">Bekijk wat er is opgehaald</Link>.</>}
+        </p>
+        {saved?.problem && <p className="text-sm text-destructive" data-testid="mailbox-problem">{saved.problem}</p>}
         <FieldSheet>
           <Field label="Account" htmlFor="mailbox-account" className="flex-[1_1_14rem]">
             <NativeSelect id="mailbox-account" value={accountId} onChange={(e) => elsewhere(e.target.value, '')}>
@@ -258,6 +266,15 @@ function MailboxForm({ settings, show }: Part) {
             </>
           )}
         </FieldSheet>
+        {account && (
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor="mailbox-collect" className="flex items-center gap-2">
+              <Choice id="mailbox-collect" type="checkbox" checked={collect} onChange={(e) => setCollect(e.target.checked)} className="size-4 shrink-0 accent-primary" aria-describedby="mailbox-collect-hint" />
+              Elk uur nieuwe facturen ophalen
+            </label>
+            <p id="mailbox-collect-hint" className="text-muted-foreground">Een mail waar een concept uit komt, gaat naar de map voor verwerkte mails. Andere mails blijven staan.</p>
+          </div>
+        )}
         {messages}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending || (!!account && folders.length === 0)}>Mailbox opslaan</Button>

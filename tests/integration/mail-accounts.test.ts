@@ -302,7 +302,7 @@ describe('the mailbox with purchase invoices', () => {
   it('keeps two different folders that exist', async () => {
     const accountId = await signIn(A, true);
     const saved = await saveMailbox(A, { accountId, mailbox: 'facturen@example.test', folderId: 'inbox', processedFolderId: 'verwerkt' });
-    expect(saved.mailbox).toEqual({ accountId, mailbox: 'facturen@example.test', folder: { id: 'inbox', name: 'Gedeeld' }, processed: { id: 'verwerkt', name: 'Verwerkt' } });
+    expect(saved.mailbox).toEqual({ accountId, mailbox: 'facturen@example.test', folder: { id: 'inbox', name: 'Gedeeld' }, processed: { id: 'verwerkt', name: 'Verwerkt' }, collect: false, checkedAt: null, problem: null });
     expect(await refusal(saveMailbox(A, { accountId, folderId: 'inbox', processedFolderId: 'inbox' }))).toContain('andere map');
     expect(await refusal(saveMailbox(A, { accountId, folderId: 'inbox', processedFolderId: 'weg' }))).toContain('Kies de map');
     expect((await getMailSettings(A)).mailbox).toEqual(saved.mailbox);

@@ -242,7 +242,8 @@ from, and the database itself refuses changes to final documents, closed periods
 - When an owner of a Belgian administration connects a Peppol provider (**Instellingen**, **Peppol**), the invoices you send go through that
   provider, and Daelder fetches the invoices of your suppliers there. The key is stored encrypted, like the key for AI.
 - When an owner connects a mail account (**Instellingen**, **E-mail**), mailed invoices go through Microsoft or Google. The sign-in is stored
-  encrypted with `BETTER_AUTH_SECRET`.
+  encrypted with `BETTER_AUTH_SECRET`. If an owner turns on collecting purchase invoices, Daelder reads every mail in the chosen folder, every
+  hour. It stores the invoices, their sender and subject; of a mail without an invoice it keeps only a hash.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
 - Backups are not encrypted, unless you [set a key for them](docs/deploy.md#backups-versleutelen) (Dutch).
 
