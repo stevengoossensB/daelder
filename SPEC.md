@@ -224,6 +224,9 @@ Voor beide landen:
 - Inkoopfacturen ophalen uit de mailbox (BE72), voor beide landen: zet de eigenaar dit aan, dan kijkt de app elk uur in de gekozen map en maakt
   van elke factuur een concept bij Inkoop. Er wordt niets geboekt en niets uit de mailbox verwijderd. Een verwerkte mail gaat naar de andere map;
   een mail zonder factuur blijft staan. Ophalen en bekijken wat er binnenkwam kan ook via MCP, de instelling niet.
+- Betalingen zonder bon (BE73), voor beide landen: per jaar of kwartaal de betalingen die rechtstreeks als kost zijn geboekt zonder bon, met
+  een teken waar btw is afgetrokken. Daar kan een bon bij de betaling worden bewaard zonder iets te boeken, en staat een mail klaar om de
+  factuur op te vragen; de app verstuurt die niet. Lezen en toevoegen kan ook via MCP, loskoppelen alleen in de app.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,

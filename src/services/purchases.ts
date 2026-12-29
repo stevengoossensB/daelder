@@ -47,7 +47,7 @@ import { checkCodeFits, loadVatPeriod, noVatCode } from './vat-period';
 import { mutate, parseInput, read, requirePermission } from './run';
 import { inUploadTurn, limitUploads } from './upload-limit';
 import { LOCAL_READERS, READER_VERSION, isLocalType, readLocally } from './purchase-reader';
-import { closedPeriods, directlyBooked, ibansOf } from './direct-payments';
+import { closedPeriods, directlyBooked, ibansOf, paymentWithFile } from './direct-payments';
 import { consume } from '@/lib/rate-limit';
 
 // ===== Schemas =====
@@ -347,7 +347,7 @@ async function duplicatesOf(tx: Tx, ctx: Ctx, d: DocRow) {
 }
 
 /** A payment of this document that is already booked as costs, by a booking rule or directly (B71). */
-async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | 'invoiceNumber' | 'invoiceDate' | 'dueDate' | 'totalCents' | 'status' | 'extractionId'>, supplierName: string | null, { vatPeriod, country }: { vatPeriod: VatPeriod; country: BookkeepingCountry }, hasVat: boolean): Promise<{ payment: DirectPayment; warning: PurchaseWarning } | null> {
+async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | 'invoiceNumber' | 'invoiceDate' | 'dueDate' | 'totalCents' | 'status' | 'extractionId' | 'documentId'>, supplierName: string | null, { vatPeriod, country }: { vatPeriod: VatPeriod; country: BookkeepingCountry }, hasVat: boolean): Promise<{ payment: DirectPayment; warning: PurchaseWarning } | null> {
   if (!d.invoiceDate) return null;
   const { locks, isClosed } = await closedPeriods(tx, ctx);
   // A document from a closed quarter gets a later date to be booked. Its own date must still find the payment.
@@ -358,9 +358,12 @@ async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | '
   const closedDate = readDate && readDate < d.invoiceDate && isClosed(readDate) ? readDate : null;
   const { from } = directPaymentWindow(closedDate ?? d.invoiceDate);
   const { to } = directPaymentWindow(d.invoiceDate);
-  const payments = await directlyBooked(tx, ctx, 'costs', from, to);
+  // This very file was added to a payment (BE73): then there is nothing to guess.
+  const known = d.documentId ? await paymentWithFile(tx, ctx, d.documentId) : null;
+  const linked = known && (await directlyBooked(tx, ctx, 'costs', known.date, known.date)).find((p) => p.id === known.id);
+  const payments = linked ? [linked] : await directlyBooked(tx, ctx, 'costs', from, to);
   if (payments.length === 0) return null;
-  const payment = findDirectPayment({ ...d, closedDate, supplierName, supplierIbans: await ibansOf(tx, ctx, d.contactId) }, payments);
+  const payment = linked || findDirectPayment({ ...d, closedDate, supplierName, supplierIbans: await ibansOf(tx, ctx, d.contactId) }, payments);
   if (!payment) return null;
   // Without VAT a booking in a closed VAT quarter can still be reversed, as long as the year is open.
   const periodClosed = isClosed(payment.bookingDate, payment.hasVat);

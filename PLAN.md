@@ -660,7 +660,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
 | 12 | `list_audit_log` | |
 | 14 | `list_partners`, `get_partner_capital` | |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_peppol_documents`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen), `list_purchase_mails` (beide landen) | `collect_purchase_mails` (beide landen), `fetch_peppol_documents`, `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_peppol_documents`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen), `list_purchase_mails` (beide landen), `list_payments_without_document` (beide landen) | `collect_purchase_mails` (beide landen), `attach_payment_document` (beide landen), `fetch_peppol_documents`, `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1428,6 +1428,12 @@ in `src/core/collected-mail.ts`; de mailbox zelf in `src/lib/microsoft-mail.ts` 
 `src/services/mail-collect.ts`, met de klok in `src/services/mail-round.ts`. MCP: `list_purchase_mails` en `collect_purchase_mails`, voor beide
 landen. Nieuw pakket: `postal-mime`, om een mail te ontleden. Getest met een nagebootste Microsoft en Google, niet met een echt account. Niet
 gebouwd: zipbestanden, een factuur achter een link in de mail, en andere mailproviders.
+
+**Betalingen zonder bon (29-12-2026, BE73).** De jaarcontrole linkt naar een nieuwe pagina bij Rapporten met de betalingen zelf, voor beide
+landen. Daar kun je een bon toevoegen, of de factuur opvragen met een klaargezette mail. De jaarcontrole en de lijst gebruiken dezelfde query in
+`src/services/payment-documents.ts`; de mailtekst staat in `src/core/document-request.ts`. Belgische migratie `0026_payment_documents` met de
+tabel `payment_documents`. MCP: `list_payments_without_document` en `attach_payment_document`, voor beide landen. Niet gebouwd: de mail door
+Daelder laten versturen, en een bon lezen om na te gaan of hij bij de betaling past.
 
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
