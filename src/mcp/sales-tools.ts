@@ -16,6 +16,7 @@ import {
   salesInvoiceSummarySchema,
   updateSalesInvoiceDraft,
 } from '@/services/sales-invoices';
+import { listPaymentReminders, paymentRemindersSchema } from '@/services/payment-reminders';
 import { createRecurringInvoice, listRecurringInvoices, prepareRecurringInvoices, preparedInvoicesSchema, recurringInvoiceSchema, updateRecurringInvoice } from '@/services/recurring-invoices';
 import { page, readOnly, run } from './server';
 
@@ -347,6 +348,19 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
           idempotencyKey: a.idempotency_key,
         });
       }),
+  );
+
+  // ===== Reminders (BE78) =====
+  server.registerTool(
+    'list_payment_reminders',
+    {
+      title: 'Herinneringen',
+      description: 'Verkoopfacturen waarvan de vervaldatum voorbij is en waarop nog iets openstaat, de oudste eerst, voor een Nederlandse en een Belgische administratie. openCents is wat er na betalingen en creditfacturen nog open is. Per factuur hoeveel herinneringen er zijn verstuurd en of de volgende aan de beurt is (due), volgens de dagen in de instellingen. bank.until is de laatste dag waarvan betalingen bekend zijn. Een herinnering versturen kan alleen in de app, na controle door de gebruiker.',
+      inputSchema: z.object({ due_only: z.boolean().default(false).describe('Alleen facturen waarvan de herinnering nu aan de beurt is.'), limit: z.number().int().min(1).max(200).default(100) }).strict(),
+      outputSchema: paymentRemindersSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listPaymentReminders(ctx, { dueOnly: a.due_only, limit: a.limit })),
   );
 
   // ===== Recurring invoices (BE74) =====

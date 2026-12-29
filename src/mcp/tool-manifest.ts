@@ -76,6 +76,7 @@ export const TOOL_MANIFEST = {
   list_payments_without_document: { phase: 0, access: 'read' },
   attach_payment_document: { phase: 0, access: 'write' },
   list_recurring_invoices: { phase: 0, access: 'read' },
+  list_payment_reminders: { phase: 0, access: 'read' },
   create_recurring_invoice: { phase: 0, access: 'write' },
   update_recurring_invoice: { phase: 0, access: 'write' },
   prepare_recurring_invoices: { phase: 0, access: 'write' },

@@ -245,6 +245,10 @@ Voor beide landen:
 - Controle voor de btw-aangifte (BE77), voor beide landen, per kwartaal, maand of jaar: vijf vaste vragen aan de boekingen, van een mogelijke dubbele
   betaling tot btw zonder bon. Een punt verandert geen boeking en houdt het afsluiten niet tegen. Klopt het, dan legt de gebruiker het uit, met naam
   en datum; veranderen de cijfers, dan komt het terug. Lezen kan ook via MCP, uitleggen alleen in de app.
+- Herinneringen voor openstaande verkoopfacturen (BE78), voor beide landen. Dit komt in de plaats van "herinneringen" in de lijst hierboven van wat
+  buiten beeld blijft. Een herinnering vraagt het bedrag dat na betalingen en creditfacturen nog openstaat; een betaalde of gecrediteerde factuur krijgt er
+  nooit een. Er is een eigen tekst voor de eerste en voor latere herinneringen, en een instelling voor het aantal dagen. De gebruiker controleert en
+  verstuurt elke herinnering zelf in de app, nooit via MCP (punt 12). Er gaat niets automatisch weg, en de app rekent geen kosten of interest.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
