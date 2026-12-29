@@ -48,7 +48,7 @@ const EU_BUYER = { ...sample().buyer, countryCode: 'DE', vatId: 'DE123456789' };
 const read = (v: EInvoice) => parseUbl(new TextEncoder().encode(buildUblInvoice(v)));
 const xml = (v: EInvoice) => parseXml(buildUblInvoice(v));
 
-describe('buildUblInvoice (BE63)', () => {
+describe('buildUblInvoice (BE65)', () => {
   it('reads back through our own reader with the same data', () => {
     const v = sample({ deliveryDate: '2026-02-27', reference: 'PO 7' }, [
       { code: 'V21', unitPriceCents: 1999, quantityMilli: 1500 },

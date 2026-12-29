@@ -1377,7 +1377,7 @@ Inkoop en Verkoop, zonder journaalregels. Migratie `0020_expertm_paid_documents`
 rijen ook na de import toe. Voor een import van daarvoor staat op de importpagina de knop **Facturen toevoegen**
 (`listPaidExpertmInvoices`, actie `expertm.list_paid`), die het bewaarde bestand gebruikt. Net als de import niet via MCP.
 
-**E-factuur van een verkoopfactuur (29-12-2026, BE63, OE28).** Een definitieve factuur of creditfactuur in een Belgische administratie heeft de
+**E-factuur van een verkoopfactuur (29-12-2026, BE65, OE29).** Een definitieve factuur of creditfactuur in een Belgische administratie heeft de
 knop **E-factuur downloaden**. `src/core/belgium/ubl-invoice.ts` maakt de UBL uit de momentopname, `src/services/belgium/e-invoice.ts` haalt
 de gegevens op en voegt de pdf toe. Kan er geen e-factuur van gemaakt worden, dan staat de reden al bij het concept. MCP:
 `get_sales_e_invoice`, zonder de pdf. Geen migratie. Buiten de tests om gecontroleerd met de regels van CEN en Peppol en met het

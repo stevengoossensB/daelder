@@ -9,7 +9,7 @@ import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../
 import { asOwner, createTenant } from '../../helpers/db';
 import { completeSeller, draft, dutchCustomer, finalInvoice, germanCustomer } from '../../helpers/sales';
 
-// BE63: a final sales invoice as UBL. The contents are tested in src/core; here the snapshot, the PDF and the refusals.
+// BE65: a final sales invoice as UBL. The contents are tested in src/core; here the snapshot, the PDF and the refusals.
 
 type Tenant = Awaited<ReturnType<typeof createBelgianTenant>>;
 let A: Tenant;

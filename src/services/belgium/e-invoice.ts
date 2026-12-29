@@ -10,7 +10,7 @@ import { parseInput, read } from '../run';
 import { getSalesInvoicePdf, invoiceView } from '../sales-invoices';
 
 /**
- * A final sales invoice as an e-invoice (UBL, BE63). It is made from the snapshot of the invoice each time and not
+ * A final sales invoice as an e-invoice (UBL, BE65). It is made from the snapshot of the invoice each time and not
  * stored: nothing is sent yet, so there is no version to keep.
  */
 

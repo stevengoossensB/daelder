@@ -66,6 +66,8 @@ export function InviteSection({
   // Sending again is asked for further down the page, so it is confirmed and answered there.
   const resendIdentity = useConfirmIdentity(sessionId, me);
   const [resent, setResent] = useState<Made | null>(null);
+  // Sending again replaces the invitation: until the list has the new one, the old row can do nothing any more.
+  const [replaced, setReplaced] = useState<string | null>(null);
   const busy = pending || identity.asking || resendIdentity.asking;
 
   async function invite(values: { name: string; email: string; role: MembershipRole }): Promise<void> {
@@ -105,6 +107,7 @@ export function InviteSection({
         if (needsRecentSignIn(r)) return resendIdentity.ask(() => resend(row));
         return setRevokeError(r.error);
       }
+      setReplaced(row.id);
       setResent({ ...r.data, name: row.name, email: row.email });
     } catch {
       setRevokeError('Versturen is niet gelukt. Probeer het opnieuw.');
@@ -240,11 +243,11 @@ export function InviteSection({
                   action={
                     <div className="flex flex-wrap items-center gap-2.5">
                       {mail && mayInvite && (
-                        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { identity.cancel(); resendIdentity.cancel(); void resend(i); }}>
+                        <Button type="button" variant="outline" size="sm" disabled={busy || i.id === replaced} onClick={() => { identity.cancel(); resendIdentity.cancel(); void resend(i); }}>
                           Opnieuw versturen
                         </Button>
                       )}
-                      <Button type="button" variant="remove" size="sm" disabled={busy} onClick={() => setRevoking(i.id)}>
+                      <Button type="button" variant="remove" size="sm" disabled={busy || i.id === replaced} onClick={() => setRevoking(i.id)}>
                         <RemoveIcon className="size-4.5" /> Intrekken
                       </Button>
                     </div>

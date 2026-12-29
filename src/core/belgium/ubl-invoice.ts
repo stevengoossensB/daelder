@@ -3,7 +3,7 @@ import { type Grid } from './grids';
 import { isValidEnterpriseNumber, normalizeEnterpriseNumber, structuredCommunication } from './identifiers';
 
 /**
- * A final sales invoice or credit note as an e-invoice: UBL 2.1 following Peppol BIS Billing 3.0 (BE63 in
+ * A final sales invoice or credit note as an e-invoice: UBL 2.1 following Peppol BIS Billing 3.0 (BE65 in
  * docs/beslissingen-belgie.md). It says what the PDF says, from the same snapshot. Reading one is ./ubl.ts.
  */
 
@@ -102,7 +102,7 @@ const EXEMPTION_CODES: Partial<Record<Category, string>> = { AE: 'VATEX-EU-AE', 
 /** For a code without a text of its own, such as turnover outside the VAT. */
 const DEFAULT_REASONS: Partial<Record<Category, string>> = { AE: 'Btw verlegd', K: 'Intracommunautaire handeling', G: 'Uitvoer', E: 'Niet onderworpen aan btw' };
 
-/** The category as FPS Finance reads the codes of UNCL5305 (BE63). */
+/** The category as FPS Finance reads the codes of UNCL5305 (BE65). */
 function categoryOf(code: string, mechanism: string, grids: EInvoice['grids']): Category {
   if (mechanism === 'charged') return 'S';
   const grid = grids.get(code);
