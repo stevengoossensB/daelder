@@ -21,7 +21,7 @@ export default async function NieuweFactuurPage() {
   return (
     <div>
       <PageHeader title="Nieuwe factuur" description="Kies een klant. Daarna vul je de regels in." />
-      <NewInvoiceForm customers={items.map((c) => ({ id: c.id, name: c.companyName }))} />
+      <NewInvoiceForm customers={items.map((c) => ({ id: c.id, name: c.customerNumber ? `${c.companyName} (${c.customerNumber})` : c.companyName }))} />
     </div>
   );
 }

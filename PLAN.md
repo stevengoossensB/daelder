@@ -57,10 +57,22 @@ de actuele documentatie. Fiscale keuzes met bron staan in docs/beslissingen.md
   als er geen AI is ingesteld. Geen migratie. Zie "Fase 17" in paragraaf 9.
 - [x] Fase 20: kortere start (28-12-2026). Eén scherm in plaats van drie; de gegevens voor de factuur vraagt de app bij de eerste factuur.
   Geen migratie. Zie "Fase 20" in paragraaf 9.
+- [ ] Fase 22: facturen mailen. Deel 1, een factuur of creditfactuur mailen, is klaar (29-12-2026, migratie 0032). Deel 2, herinneringen, is nog
+  niet gebouwd. Zie "Fase 22" in paragraaf 9.
 
 Fase 8 t/m 15 zijn uitgewerkt op 24-12-2026, met een goal-prompt per fase, onder "Fase 8 t/m 15" in paragraaf 9.
 
 Per fase: afvinken met een korte notitie over wat afwijkt van dit plan.
+
+### Later
+
+Nog niet gepland en nog geen fase. Eerst een ontwerp, dan pas bouwen.
+
+- [ ] Online betalen: een betaallink op de factuur, en betalingen ophalen bij een provider zoals Mollie of BTCPay Server
+  (issue 42). Staat in SPEC.md buiten v1.
+- [ ] Tekst uit scans en foto's halen zonder AI, met OCR op de eigen server (issue 73).
+- [ ] AI-aanbieder, model en sleutel per administratie instellen in de app (issue 74). Hangt samen met een eigen AI-server (issue 34).
+- [ ] Controle van het boekjaar: een overzicht van wat er nog ontbreekt voor je een jaar afsluit (issue 75).
 
 ## 1. Beslissingen die je moet nalopen
 
@@ -94,7 +106,7 @@ keuze heb gemaakt die je anders kunt willen.
 7. **Boekingsregels vullen een voorstel in,** ze boeken niet zelf. Er is wel een
    bulkactie "bevestig alle voorstellen". Die slaat een transactie over die past bij een
    openstaande factuur of bon, want de regel zou kosten of omzet en btw dubbel boeken.
-8. **Geen e-mailverzending van facturen.** Je downloadt de pdf.
+8. **Facturen mailen kan sinds fase 22,** als er mail is ingesteld. Daarvoor kon je alleen de pdf downloaden.
 9. **Geanonimiseerde testbestanden zijn volledig verzonnen op de structuur na:** namen, IBAN's,
    kenmerken en omschrijvingen, en sinds het open source maken ook bedragen en datums (B69).
 10. **Drizzle 0.45 (stabiel) in plaats van 1.0-rc.** Geen relational queries v1
@@ -1377,6 +1389,11 @@ Inkoop en Verkoop, zonder journaalregels. Migratie `0020_expertm_paid_documents`
 rijen ook na de import toe. Voor een import van daarvoor staat op de importpagina de knop **Facturen toevoegen**
 (`listPaidExpertmInvoices`, actie `expertm.list_paid`), die het bewaarde bestand gebruikt. Net als de import niet via MCP.
 
+**Samengevoegd met fase 21 en 22 (29-12-2026, BE63 en BE64).** Facturen in vier talen, QR-code, klant- en productnummers en mailen werken ook
+in een Belgische administratie. De Belgische woorden staan in `src/core/belgium/invoice-language.ts` en de standaardteksten van de mail in
+`src/core/belgium/invoice-mail.ts`. Instellingen wijst op de taalregel in Vlaanderen, en het mailscherm op Peppol. Een klant uit een
+import krijgt geen klantnummer; daarvoor is er de knop bij Instellingen. Geen Belgische migratie en geen nieuwe tool.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
@@ -1646,12 +1663,12 @@ ondernemers alles door hun boekhouder laten doen (B80).
 | Alles bekijken, rapporten, exporteren | ja | ja | ja | ja |
 | Contacten, producten, concepten, bonnen en bankbestanden uploaden | ja | ja | ja | nee |
 | Bonnen en banktransacties boeken en tegenboeken, boekingsregels | ja | ja | nee | nee |
-| Facturen en memoriaal definitief maken | ja | ja | nee | nee |
+| Facturen en memoriaal definitief maken, facturen mailen | ja | ja | nee | nee |
 | Kwartaal en jaar afsluiten, auditfile importeren | ja | ja | nee | nee |
 | Grootboekschema en btw-codes | ja | ja | nee | nee |
 | België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45) | ja | ja | ja | nee |
 | België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45) | ja | ja | nee | nee |
-| Bedrijfsgegevens, IBAN, logo, factuurnummering, onboarding | ja | nee | nee | nee |
+| Bedrijfsgegevens, IBAN, logo, factuurnummering, mailteksten, onboarding | ja | nee | nee | nee |
 | AI-instellingen en de sleutel van de AI-aanbieder (BE52) | ja | nee | nee | nee |
 | Mensen uitnodigen, rol wijzigen, toegang intrekken | ja | nee | nee | nee |
 
@@ -2106,6 +2123,57 @@ zijn boekhouding zag.
 
 Tests: `tests/e2e/onboarding.spec.ts` (herschreven), de bestaande e2e-tests die door de inrichting gaan, en `administrationName` in
 `tests/integration/management.test.ts`.
+
+### Fase 21: betere facturen
+
+Aanleiding: vijf voorstellen van gebruikers over de verkoopfactuur, issues 40, 43, 44, 48 en 49. Elk onderdeel is een eigen pull request, in deze
+volgorde. Voor alle vijf geldt: wat een definitieve factuur nodig heeft staat in haar momentopname, dus bestaande facturen en pdf's veranderen niet.
+De instellingen gaan niet via MCP, net als de andere bedrijfsgegevens.
+
+- [x] **SEPA-QR-code (43).** Een instelling, standaard uit, die op een definitieve factuur een QR-code met naam, IBAN, bedrag en factuurnummer zet
+  (EPC069-12 v3.1, B193). De betaalgegevens blijven als tekst staan.
+- [x] **BIC en banknaam (48).** Twee optionele velden naast het IBAN, voor klanten buiten Nederland. Geen eigen sjabloon voor de hele factuur: de app
+  kan dan niet meer instaan voor de verplichte gegevens, en latere verbeteringen komen niet in een aangepast sjabloon.
+- [x] **Invulvelden (44).** `{maand}`, `{vorige_maand}`, `{kwartaal}`, `{factuurnummer}` en dergelijke in omschrijvingen, referentie, opmerkingen en
+  voettekst. De factuurdatum beslist. Definitief maken vult ze voorgoed in; een onbekend veld blijft staan, met een waarschuwing.
+- [x] **Factuur in het Engels (40).** Taal op het contact en op de factuur, met een eigen voettekst; alleen de pdf, de app blijft Nederlands. "Btw verlegd" staat er altijd bij.
+- [x] **Talen kiezen, met Duits en Frans** (29-12-2026, B215 en B216). Zie hieronder.
+- [x] **Klant- en productnummers (49).** Per soort aan te zetten, met een eigen voorvoegsel en eerste nummer. Een nieuwe kolom, want "Eigen
+  referentie" is van de auditfile-import. Het klantnummer op de factuur is een aparte keuze. Contacten uit een auditfile krijgen pas een
+  nummer met de knop bij Instellingen.
+
+**Talen kiezen.** Een vaste lijst talen voor iedereen groeit steeds door, dus kiest de eigenaar ze zelf. Bij Instellingen staat "Talen voor facturen" met
+"Taal toevoegen". Zonder toegevoegde taal vraagt de app nergens naar een taal. Migratie 0033 maakt `invoice_languages` en `invoice_footers`, zet
+de Engelse voettekst over en laat `invoice_footer_en` vallen. Een nieuwe taal is een blok in `src/core/invoice-language.ts` en vier mailteksten in
+`src/core/invoice-mail.ts`; wat ontbreekt is een typefout. Aan- en uitzetten gaat niet via MCP, net als de andere instellingen. Een tool weigert
+een taal die niet aanstaat.
+
+- [ ] Voor de release: laat iemand die goed Duits en iemand die goed Frans kent de teksten lezen. Vraag vooral naar: "Reverse Charge" in de
+  btw-kolom, "Steuerfrei" en "USt-IdNr. des Lieferanten"; "Date de livraison" bij diensten, "Total" naast "Total HT", en "Sans TVA".
+
+Tests: `src/core/invoice-language.test.ts`, `tests/integration/sales.test.ts`, `tests/integration/invoice-languages-migration.test.ts`,
+`tests/integration/invoice-mails.test.ts`, `tests/mcp/sales-tools.test.ts`, `tests/e2e/verkoop.spec.ts` en `tests/e2e/mail/facturen.spec.ts`.
+
+### Fase 22: facturen mailen
+
+Aanleiding: issue 45. Het goedgekeurde ontwerp staat in `docs/voorstel-facturen-mailen.md`, de keuzes in B210 t/m B214. Elk deel is een eigen pull request.
+
+- [x] **Deel 1: een factuur of creditfactuur mailen** (29-12-2026). De knop Mailen op een definitieve factuur, eigen teksten bij Instellingen, en bij de
+  factuur wat er is gemaild. Migratie 0032 met `invoice_emails` en `invoice_email_texts`.
+- [ ] **Deel 2: een herinnering mailen.**
+
+Wat er in deel 1 afwijkt van het ontwerp of daar niet in stond:
+- Bij `INVOICE_SMTP_URL` en `SMTP_URL` controleert de app voor facturen altijd het certificaat van de mailserver, ook als het adres dat uitzet.
+- Een mail die de mailserver niet bereikte (geen verbinding, geen TLS, verkeerd wachtwoord) telt niet mee voor de daglimiet. Al het andere wel.
+- Een ingevuld adres komt pas bij de klant te staan als de mail is verstuurd. Een tikfout blijft zo niet staan.
+- Een invulveld zonder waarde, zoals `{iban}` zonder IBAN, blijft staan. Versturen kan pas als het weg is.
+- Twee keer tegelijk hetzelfde document bewaren kon mislukken op de naam van het tijdelijke bestand (`src/lib/storage.ts`). De test voor dubbel
+  klikken vond dat; elk tijdelijk bestand heeft nu een eigen naam.
+- Migratie 0031 en B198 t/m B209 zijn vrijgehouden voor issue 36. Wordt die later gemerged, dan moet de `when` van 0031 in `_journal.json` hoger zijn dan
+  die van 0032, anders slaat Drizzle hem over.
+
+Tests: `src/core/invoice-mail.test.ts`, `tests/integration/invoice-mails.test.ts`, `tests/integration/mail.test.ts`, `tests/mcp/sales-tools.test.ts` en
+`tests/e2e/mail/facturen.spec.ts`.
 
 ## 10. Risico's
 

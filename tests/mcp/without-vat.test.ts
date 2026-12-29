@@ -93,7 +93,7 @@ describe('a year without VAT returns', () => {
     expect(row!.vat.withoutVat).toBe(true);
     const i = invoices[0]!;
     const view: InvoiceView = {
-      kind: 'invoice', status: 'final', number: i.number, invoiceDate: i.invoiceDate, deliveryDate: null, dueDate: i.dueDate, reference: null, notes: null, seller: row!.seller, buyer: row!.buyer,
+      language: 'nl', kind: 'invoice', status: 'final', number: i.number, invoiceDate: i.invoiceDate, deliveryDate: null, dueDate: i.dueDate, reference: null, notes: null, seller: row!.seller, buyer: row!.buyer,
       lines: [{ description: 'Cursusdag', quantityMilli: 3000, unit: null, unitPriceCents: 50000, lineTotalCents: 150000, vatRateBps: 0, vatCode: 'VGEEN' }],
       vat: row!.vat, subtotalCents: 150000, vatCents: 0, totalCents: 150000,
     };

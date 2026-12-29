@@ -11,7 +11,7 @@ process.env.APP_URL = `http://127.0.0.1:${Number(process.env.TEST_PORT_BASE ?? 4
 process.env.BETTER_AUTH_SECRET ??= 'test-secret-test-secret-test-secret-123';
 
 // No mail, also when .env sets it up: a test that wants mail asks for it (helpers/mail.ts).
-for (const name of ['SMTP_URL', 'MAIL_FROM', 'MAIL_DIR']) process.env[name] = '';
+for (const name of ['SMTP_URL', 'MAIL_FROM', 'MAIL_DIR', 'INVOICE_SMTP_URL', 'INVOICE_MAIL_FROM', 'INVOICE_MAILS_PER_DAY']) process.env[name] = '';
 
 // Never a paid call from a test: keys and choices from .env or the shell do not count, and the SDKs are
 // pointed at a closed port. Empty instead of deleted, because dotenv would fill in a missing variable again.

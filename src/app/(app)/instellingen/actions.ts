@@ -1,18 +1,21 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import type { ExtraLanguage } from '@/core/invoice-language';
 import { type ActionResult, runAction } from '@/lib/action';
+import type { RecordKind } from '@/core/record-number';
 import type { VatPeriod } from '@/core/vat-period';
 import { validatePartners } from '@/core/partners';
 import { partnersFromRows } from '@/lib/partner-input';
-import { blank, parseCompanyIdentifiers } from '@/lib/company-input';
+import { blank, parseBic, parseCompanyIdentifiers } from '@/lib/company-input';
 import { requireActionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
-import { updateAdministration } from '@/services/administration';
+import { type Administration, getAdministration, updateAdministration } from '@/services/administration';
 import { setCarVat } from '@/services/belgium/car-vat';
 import { getBookkeepingCountry } from '@/services/country';
 import { type Partner, updatePartners } from '@/services/partners';
 import { removeLogo, uploadLogo } from '@/services/settings';
+import { type RecordNumberingState, numberExisting, setRecordNumbering } from '@/services/record-numbers';
 import { setInvoiceNumbering } from '@/services/sales-invoices';
 
 export interface CompanyValues {
@@ -68,6 +71,33 @@ export async function saveCompany(values: CompanyValues): Promise<ActionResult> 
   return result;
 }
 
+/** What is printed on an invoice next to the company details. */
+export async function saveInvoiceSettings(values: { bic: string; bankName: string; paymentQr: boolean; customerNumberOnInvoice: boolean }): Promise<ActionResult> {
+  const ctx = await requireActionCtx();
+  const result = await runAction(async () => {
+    const parsed = parseBic(values.bic);
+    if (!parsed.ok) throw new ServiceError('validation', parsed.error);
+    await updateAdministration(ctx, { bic: parsed.bic, bankName: blank(values.bankName), paymentQr: values.paymentQr, customerNumberOnInvoice: values.customerNumberOnInvoice });
+    return undefined;
+  });
+  if (result.ok) revalidatePath('/', 'layout');
+  return result;
+}
+
+/** Adds or removes one language and saves the footers that changed; what is not named stays as it is, also when another tab changed it. */
+export async function saveInvoiceLanguages(change: { add?: ExtraLanguage; remove?: ExtraLanguage; footers: Partial<Record<ExtraLanguage, string>> }): Promise<ActionResult<Pick<Administration, 'invoiceLanguages' | 'invoiceFooters'>>> {
+  const ctx = await requireActionCtx();
+  const result = await runAction(async () => {
+    const { add, remove, footers } = change;
+    const { invoiceLanguages: on } = await getAdministration(ctx);
+    const languages = add || remove ? { invoiceLanguages: [...on, ...(add ? [add] : [])].filter((l) => l !== remove) } : {};
+    const { invoiceLanguages, invoiceFooters } = await updateAdministration(ctx, { ...languages, invoiceFooters: footers });
+    return { invoiceLanguages, invoiceFooters };
+  });
+  if (result.ok) revalidatePath('/', 'layout');
+  return result;
+}
+
 export async function saveNumbering(values: { format: string; nextValue: string; includeNextValue: boolean }): Promise<ActionResult<{ nextNumber: string }>> {
   const ctx = await requireActionCtx();
   const result = await runAction(async () => {
@@ -90,6 +120,20 @@ export async function saveCarVat(vatCodeId: string): Promise<ActionResult> {
     await setCarVat(ctx, { vatCodeId });
     return undefined;
   });
+  if (result.ok) revalidatePath('/', 'layout');
+  return result;
+}
+
+export async function saveRecordNumbering(values: { kind: RecordKind; enabled: boolean; prefix: string; start: string }): Promise<ActionResult<RecordNumberingState>> {
+  const ctx = await requireActionCtx();
+  const result = await runAction(() => setRecordNumbering(ctx, values));
+  if (result.ok) revalidatePath('/', 'layout');
+  return result;
+}
+
+export async function numberExistingRecords(kind: RecordKind): Promise<ActionResult<RecordNumberingState>> {
+  const ctx = await requireActionCtx();
+  const result = await runAction(() => numberExisting(ctx, { kind }));
   if (result.ok) revalidatePath('/', 'layout');
   return result;
 }
