@@ -10,3 +10,11 @@ ALTER TABLE administrations DISABLE TRIGGER USER;
 UPDATE administrations a SET legal_form = 'sole_proprietorship', vat_period = CASE WHEN a.vat_period = 'none' THEN 'none' ELSE 'quarter' END
   FROM app.parked_administrations p WHERE p.administration_id = a.id;
 ALTER TABLE administrations ENABLE TRIGGER USER;
+--> statement-breakpoint
+-- The check on the format of a ledger import: Daelder's own 0031_opening_balance.sql does not know that of Expert/M
+-- (BE57), which stands as an auditfile while the migrations run.
+CREATE TABLE app.parked_ledger_imports AS SELECT id AS ledger_import_id, format FROM ledger_imports WHERE format NOT IN ('xaf_3_2', 'xaf_4_0');
+--> statement-breakpoint
+ALTER TABLE ledger_imports DISABLE TRIGGER USER;
+UPDATE ledger_imports i SET format = 'xaf_4_0' FROM app.parked_ledger_imports p WHERE p.ledger_import_id = i.id AND p.format = 'expertm_1';
+ALTER TABLE ledger_imports ENABLE TRIGGER USER;

@@ -692,7 +692,7 @@ export const salesInvoices = pgTable(
     buyerSnapshot: jsonb('buyer_snapshot'),
     vatSnapshot: jsonb('vat_snapshot'),
     isImported: boolean('is_imported').notNull().default(false),
-    /** The XAF import that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
+    /** The import or start that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
     ledgerImportId: uuid('ledger_import_id'),
     /** The import of past sales invoices this one came with, how it was treated, and the file it was read from (Belgium, BE55). */
     salesImportId: uuid('sales_import_id'),
@@ -801,7 +801,7 @@ export const purchaseDocuments = pgTable(
     extractionId: uuid('extraction_id'),
     replacesId: uuid('replaces_id'),
     isImported: boolean('is_imported').notNull().default(false),
-    /** The XAF import that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
+    /** The import or start that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
     ledgerImportId: uuid('ledger_import_id'),
     /** An invoice of an imported year that is not open, without journal lines of its own (Belgium, BE62). */
     importTreatment: text('import_treatment').$type<'reference' | 'unsettled'>(),
@@ -1762,7 +1762,8 @@ export const ledgerImports = pgTable(
   {
     id: id(),
     administrationId: administrationId(),
-    documentId: uuid('document_id').notNull(),
+    /** The auditfile; null for a start with an opening balance (0031_opening_balance.sql). */
+    documentId: uuid('document_id'),
     format: text('format').notNull(),
     fiscalYear: integer('fiscal_year').notNull(),
     periodStart: date('period_start').notNull(),

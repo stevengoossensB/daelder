@@ -102,8 +102,8 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     btw-overzicht, rapporten, open posten, grootboekrekeningen. Schrijven:
     factuurconcept, contact, bon uploaden, bankbestand importeren, transactie boeken,
     boekingsregel. Niet via MCP: factuur definitief maken, factuur mailen
-    (wat er is gemaild is wel te lezen), periode afsluiten of heropenen, verwijderen, instellingen,
-    mensen en rollen beheren, je eigen passkeys, wachtwoord en herstel, een
+    (wat er is gemaild is wel te lezen), periode afsluiten of heropenen, beginnen met een auditfile of
+    beginbalans, verwijderen, instellingen, mensen en rollen beheren, je eigen passkeys, wachtwoord en herstel, een
     administratie op alleen-lezen zetten, en de beheerkoppeling. Elke mutatie komt in een audit log met bron (ui/mcp);
     write-tools accepteren een idempotency key.
 13. Toegang voor anderen: de eigenaar nodigt per administratie iemand uit met een link (7 dagen
@@ -133,6 +133,12 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     beheerkoppeling kan dat pas als de administratie minstens 30 dagen onafgebroken op alleen-lezen staat, zodat
     er tijd is om alles te downloaden. Wie de server beheert kan het ook met een script, na bevestiging. Niet in
     de app en niet via MCP. In oude backups blijven de gegevens staan tot die zijn opgeruimd.
+17. Overstappen van een ander pakket, een keer per administratie: met een auditfile (XAF), of zonder
+    auditfile aan het begin van een boekjaar. Dan vult de gebruiker de balans van 31 december in, en de
+    verkoop- en inkoopfacturen die nog openstaan. Die tellen niet mee in het resultaat en niet in een
+    btw-aangifte. Het is een boeking die daarna vastligt, en voor de start kan niets meer worden geboekt.
+    Een fout in een saldo is met een memoriaalboeking te verbeteren, behalve bij een bankrekening.
+    Niet via MCP; de facturen zelf zijn er daarna wel te lezen en te betalen.
 
 ## Buiten scope v1
 PSD2-bankkoppeling, btw-aangifte indienen via Digipoort, e-facturen versturen of via Peppol

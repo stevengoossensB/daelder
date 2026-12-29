@@ -63,12 +63,13 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
   *maatschap* the result goes to the capital of each partner, in the proposed or your own division. For a *bv*, a draft that
   divides the result over reserves and dividend after the shareholders' decision. For a *stichting* or *vereniging* it goes to
   the free capital, and what a board member or volunteer paid in advance stays a debt until it is paid back.
-- **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV, all documents
-  as a zip, and an audit file (XAF 4.0) per financial year.
+- **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0). No audit file? Start a financial year by typing the
+  opening balance and the open sales and purchase invoices. Export every table as CSV, all documents as a zip, and an audit
+  file (XAF 4.0) per financial year.
 - **Access for others**: invite your bookkeeper with a link, to do everything, to prepare drafts or only to look. Change or
   take back the access at any time, and see who did what.
 - **MCP server**: the same use cases as the interface, over OAuth, for Claude or another MCP client. Closing periods,
-  making manual entries final and importing an audit file are deliberately left out.
+  making manual entries final and moving in (audit file or opening balance) are deliberately left out.
 
 **Bank transactions, processed with a few keys.** Pick a suggestion with a number, press Enter, on to the next one.
 
