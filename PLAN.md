@@ -1490,6 +1490,10 @@ apart, en `src/services/belgium/purchase-batch.ts` leest de wachtende stukken ee
 met wat overblijft. MCP: `get_purchase_reading_batch`, `read_purchase_batch`, en `read_later` bij `upload_purchase_document`. Geen migratie.
 Een los stuk en een Nederlandse administratie werken zoals ervoor.
 
+**Wettelijke vermeldingen in de taal van de factuur (29-12-2026, BE84, OE45).** Fase 21 bracht de factuurtalen en BE63 de Belgische woorden. De reden
+zonder btw staat nu volledig in de taal van de factuur, met de Nederlandse tekst erachter. Alleen `src/core/belgium/invoice-language.ts` en de uitleg
+bij Instellingen; geen migratie en geen nieuwe tool.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
