@@ -41,6 +41,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Last year's annual accounts**: reads the XBRL file filed with the National Bank and prepares the opening balance.
 - **Annual accounts for Belgium**: the micro and abridged models with last year's figures, a list of what is still missing, the
   XBRL file for the National Bank and a readable PDF. You file them yourself.
+- **Books as Excel in Belgium**: trial balance, ledger, journal, customers and suppliers of a year in one workbook for your accountant. There is no SAF-T file.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
 - **Fee slips in Belgium**: fees paid per payee without VAT, who needs a slip 281.50 and what is missing. No upload file yet.
