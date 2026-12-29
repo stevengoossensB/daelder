@@ -92,6 +92,10 @@ export const PERMISSIONS = {
   // The AI that reads purchase documents, and its key (BE52)
   'ai_settings.save': 'owner',
   'ai_settings.remove': 'owner',
+  // The mail accounts for sending invoices and collecting purchase invoices (BE68)
+  'mail_account.connect': 'owner',
+  'mail_account.disconnect': 'owner',
+  'mail_settings.save': 'owner',
   // Who has access
   'member.invite': 'owner',
   'member.revoke_invitation': 'owner',

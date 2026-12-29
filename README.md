@@ -171,6 +171,7 @@ Run these in the folder `daelder`:
 | Read photos and scans with AI | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
 | Sign in with a password too, recover access and invite people by mail | Set `SMTP_URL` and `MAIL_FROM` in `.env` ([how](docs/deploy.md#mail-instellen), Dutch) |
 | Mail invoices to customers | The same two settings, or `INVOICE_SMTP_URL` and `INVOICE_MAIL_FROM` for a sender of its own ([how](docs/deploy.md#facturen-mailen), Dutch) |
+| Mail invoices from your own Office 365 or Gmail account | Connect it in the app, per administration ([how](docs/deploy.md#een-eigen-mailaccount-per-administratie), Dutch) |
 | Connect Claude Code | `claude mcp add --transport http daelder http://localhost:3100/mcp` |
 
 A backup is written to `backups/` at every start and once a day. Copy that folder **and `.env`** to another disk. Never run
@@ -239,6 +240,8 @@ from, and the database itself refuses changes to final documents, closed periods
   Documents then go to OpenAI through that ChatGPT account, under its terms and data settings.
 - When an owner of a Belgian administration connects a Peppol provider (**Instellingen**, **Peppol**), the invoices you send go through that
   provider, and Daelder fetches the invoices of your suppliers there. The key is stored encrypted, like the key for AI.
+- When an owner connects a mail account (**Instellingen**, **E-mail**), mailed invoices go through Microsoft or Google. The sign-in is stored
+  encrypted with `BETTER_AUTH_SECRET`.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
 - Backups are not encrypted, unless you [set a key for them](docs/deploy.md#backups-versleutelen) (Dutch).
 

@@ -162,6 +162,13 @@
       "when": 1799300000000,
       "tag": "0022_peppol",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1799400000000,
+      "tag": "0023_mail_settings",
+      "breakpoints": true
     }
   ]
 }

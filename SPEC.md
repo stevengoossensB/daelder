@@ -217,6 +217,10 @@ Voor beide landen:
   ook niet om te lezen: een sleutel hoort niet in een gesprek met een assistent.
 - OpenAI kan de eigenaar ook koppelen door aan te melden met ChatGPT, als Daelder op zijn eigen computer draait (BE54). Ook dat kan
   alleen in de app en niet via MCP: tokens horen evenmin in een gesprek met een assistent.
+- E-mailinstellingen: de eigenaar koppelt per administratie een mailaccount (Office 365 of Gmail), kiest het afzenderadres, de naam en het
+  antwoordadres van gemailde facturen, en kiest de mailbox en mappen waar inkoopfacturen binnenkomen (BE68 tot BE70). Zonder keuze gaan
+  facturen via de mailserver van de installatie. Mails over inloggen en uitnodigingen gaan altijd via die server. Alleen in de app en
+  niet via MCP. Facturen ophalen uit de mailbox kan nog niet.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,

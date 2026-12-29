@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: 'Mailteksten' };
 
 export default async function MailtekstenPage({ searchParams }: { searchParams: Promise<{ taal?: string | string[] }> }) {
   const ctx = await requireSessionCtx();
-  if (!invoiceMailAvailable()) notFound();
+  if (!(await invoiceMailAvailable(ctx))) notFound();
   const [templates, mayChange, country] = await Promise.all([listMailTemplates(ctx), sessionCan('administration.mail_texts'), getBookkeepingCountry(ctx)]);
   const languages = [...new Set(templates.map((t) => t.language))];
   const { taal } = await searchParams;

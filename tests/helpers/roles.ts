@@ -37,6 +37,7 @@ const LINES: Record<string, Action[]> = {
   'Bedrijfsgegevens, IBAN, logo, factuurnummering, mailteksten, onboarding': ['administration.mail_texts', 'administration.update', 'administration.upload_logo', 'administration.remove_logo', 'administration.invoice_numbering', 'administration.record_numbering', 'administration.number_existing', 'administration.onboard', 'partner.update', 'administration.set_car_vat'],
   'AI-instellingen en de sleutel van de AI-aanbieder (BE52)': ['ai_settings.save', 'ai_settings.remove'],
   'België: Peppol-koppeling en haar sleutel (BE67)': ['peppol_settings.save', 'peppol_settings.remove'],
+  'E-mailinstellingen en de gekoppelde mailaccounts (BE68)': ['mail_account.connect', 'mail_account.disconnect', 'mail_settings.save'],
   'Mensen uitnodigen, rol wijzigen, toegang intrekken': ['member.invite', 'member.revoke_invitation', 'member.change_role', 'member.remove'],
 };
 

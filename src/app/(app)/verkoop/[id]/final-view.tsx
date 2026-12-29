@@ -44,7 +44,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const hasPdf = !fromImport || invoice.pdfDocumentId !== null;
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
   const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
-  const canMail = !fromImport && invoiceMailAvailable() && (await sessionCan('sales_invoice.mail'));
+  const canMail = !fromImport && (await invoiceMailAvailable(ctx)) && (await sessionCan('sales_invoice.mail'));
   const mayPeppol = peppol !== null && (await sessionCan('sales_invoice.send_peppol'));
   // One that did not certainly fail stands in the way of another, per environment.
   const canPeppol = mayPeppol && eInvoice?.problem === null && !deliveries.some((d) => d.environment === peppol.environment && d.status !== 'failed');
