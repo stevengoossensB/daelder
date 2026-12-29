@@ -70,6 +70,7 @@ export const TOOL_MANIFEST = {
   get_partner_capital: { phase: 14, access: 'read' },
   // For both countries, after the comparison with Komptine: also outside the numbered phases
   get_year_check: { phase: 0, access: 'read' },
+  get_vat_check: { phase: 0, access: 'read' },
   list_purchase_mails: { phase: 0, access: 'read' },
   collect_purchase_mails: { phase: 0, access: 'write' },
   list_payments_without_document: { phase: 0, access: 'read' },

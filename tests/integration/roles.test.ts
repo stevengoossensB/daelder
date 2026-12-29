@@ -36,6 +36,7 @@ import * as numbers from '../../src/services/record-numbers';
 import * as sales from '../../src/services/sales-invoices';
 import { removeLogo, uploadLogo } from '../../src/services/settings';
 import * as vat from '../../src/services/vat-codes';
+import { explainVatFinding, withdrawVatExplanation } from '../../src/services/vat-check';
 import { explainFinding, withdrawExplanation } from '../../src/services/year-check';
 import { FIXTURE_IBAN, ingCsv } from '../helpers/bank';
 import { accountId, forgetInvoicePdfs, vatCodeId } from '../helpers/db';
@@ -142,6 +143,8 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'bank_account.update': ({ ctx }) => bank.updateBankAccount(ctx, { id: id(), name: 'x' }),
   'year_check.explain': ({ ctx }) => explainFinding(ctx, { year: 2026, key: 'niets', fingerprint: '', reason: 'Klopt zo' }),
   'year_check.withdraw': ({ ctx }) => withdrawExplanation(ctx, { year: 2026, key: 'niets' }),
+  'vat_check.explain': ({ ctx }) => explainVatFinding(ctx, { year: 2026, key: 'vat_check:niets', fingerprint: '', reason: 'Klopt zo' }),
+  'vat_check.withdraw': ({ ctx }) => withdrawVatExplanation(ctx, { year: 2026, key: 'vat_check:niets' }),
   'administration.update': ({ ctx }) => admin.updateAdministration(ctx, { city: 'Gouda' }),
   'administration.upload_logo': ({ ctx }) => uploadLogo(ctx, { filename: 'logo.png', mimeType: 'image/png', bytes: PNG }),
   'administration.remove_logo': ({ ctx }) => removeLogo(ctx),

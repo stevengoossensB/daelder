@@ -9,8 +9,10 @@ import { type ClosingBlockers, getVatQuarter, listFiscalYearClosings } from '@/s
 import { getLegalFormProfile } from '@/services/legal-form';
 import { getPartnerCapital } from '@/services/partners';
 import { getPeriodStatus } from '@/services/reports';
+import { getVatCheck } from '@/services/vat-check';
 import { getVatPeriod } from '@/services/vat-period';
 import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, parseYear, qs } from '../shared';
+import { VatCheckLink } from '../btw/controle/check-link';
 import { BelgianPeriods } from './belgian-periods';
 import { CloseQuarterButton, CloseYearButton, SetFiledOnButton } from './close-buttons';
 import { CloseYearDivision } from './close-year-division';
@@ -109,6 +111,7 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
   // Without VAT returns there are no quarters, only the year.
   const withVat = vatPeriod !== 'none';
   const details = await Promise.all(status.quarters.map((q) => getVatQuarter(ctx, { year, quarter: q.quarter })));
+  const check = await getVatCheck(ctx, { year });
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
   const allVatLocked = status.quarters.every((q) => q.vatLocked);
@@ -179,6 +182,7 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
                   </>
                 )}
                 <Reopenings items={status.reopenings.filter((r) => r.quarter === q.quarter)} />
+                <VatCheckLink check={check} year={year} period={`k${q.quarter}`} from={q.from} to={q.to} />
                 <Link className="inline-flex min-h-10 items-center self-start text-sm underline underline-offset-4" href={`/rapporten/btw${qs({ jaar: year, kwartaal: q.quarter })}`}>
                   Btw-overzicht bekijken
                 </Link>

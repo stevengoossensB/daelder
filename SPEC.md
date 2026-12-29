@@ -242,6 +242,9 @@ Voor beide landen:
 - Voorgestelde boekingsregels (BE76), voor beide landen: is een tegenpartij in 24 maanden minstens drie keer en altijd gelijk geboekt, dan stelt de
   app een regel voor met het aantal boekingen. Overnemen, aanpassen of afwijzen is aan de gebruiker, en een afgewezen voorstel komt niet terug. Dit
   is tellen, zonder AI. Kan ook via MCP.
+- Controle voor de btw-aangifte (BE77), voor beide landen, per kwartaal, maand of jaar: vijf vaste vragen aan de boekingen, van een mogelijke dubbele
+  betaling tot btw zonder bon. Een punt verandert geen boeking en houdt het afsluiten niet tegen. Klopt het, dan legt de gebruiker het uit, met naam
+  en datum; veranderen de cijfers, dan komt het terug. Lezen kan ook via MCP, uitleggen alleen in de app.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,
