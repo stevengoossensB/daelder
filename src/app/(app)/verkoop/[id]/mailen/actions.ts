@@ -13,6 +13,7 @@ export interface MailValues {
   body: string;
   sequenceNo: number;
   saveAddress: boolean;
+  reminderOpenCents?: number;
 }
 
 /** Back to the invoice, which shows what became of it. Only a mail that certainly did not go out stays on the form. */

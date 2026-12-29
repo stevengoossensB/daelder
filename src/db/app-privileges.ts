@@ -94,6 +94,9 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   vat_id_checks: ['INSERT', 'SELECT'],
   // A suggested booking rule that was not wanted stays away (BE76)
   dismissed_rule_suggestions: ['INSERT', 'SELECT'],
+  // Belgium: reminders for invoices, for both countries (BE78)
+  reminder_settings: NO_DELETE,
+  reminder_texts: FULL,
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

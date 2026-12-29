@@ -23,6 +23,7 @@ import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
 import type { ExtraLanguage, InvoiceLanguage } from '../../core/invoice-language';
 import type { MailFailure, MailKind, MailStatus } from '../../core/invoice-mail';
+import type { ReminderKind } from '../../core/payment-reminder';
 import type { LegalForm } from '../../core/legal-forms';
 import type { PartnerRole } from '../../core/partners';
 import type { VatPeriod } from '../../core/vat-period';
@@ -149,6 +150,8 @@ export const invoiceEmails = pgTable(
     documentId: uuid('document_id').notNull(),
     /** The e-invoice (UBL) went along too: only in a Belgian administration (BE66, migrations-belgium/0021). */
     withEInvoice: boolean('with_e_invoice').notNull().default(false),
+    /** 1 for the first reminder, null for a mail that is none (BE78, migrations-belgium/0030). */
+    reminderNo: integer('reminder_no'),
     status: text('status').$type<MailStatus>().notNull().default('sending'),
     failure: text('failure').$type<MailFailure>(),
     createdByUserId: text('created_by_user_id').notNull(),
@@ -1706,6 +1709,35 @@ export const dismissedRuleSuggestions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique('dismissed_rule_suggestions_administration_id_id_key').on(t.administrationId, t.id), unique('dismissed_rule_suggestions_value_key').on(t.administrationId, t.matchField, t.matchValue, t.direction)],
+);
+
+/** After how many days a reminder is due (BE78); without a row the standard of src/core/payment-reminder.ts applies. */
+export const reminderSettings = pgTable(
+  'reminder_settings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    firstDays: integer('first_days').notNull(),
+    nextDays: integer('next_days').notNull(),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('reminder_settings_administration_id_id_key').on(t.administrationId, t.id), unique('reminder_settings_administration_key').on(t.administrationId)],
+);
+
+/** The own texts of the reminders (BE78). */
+export const reminderTexts = pgTable(
+  'reminder_texts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    kind: text('kind').$type<ReminderKind>().notNull(),
+    language: text('language').$type<InvoiceLanguage>().notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('reminder_texts_administration_id_id_key').on(t.administrationId, t.id), unique('reminder_texts_kind_key').on(t.administrationId, t.kind, t.language)],
 );
 
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */

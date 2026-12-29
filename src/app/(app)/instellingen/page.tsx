@@ -68,6 +68,11 @@ export default async function InstellingenPage() {
                 Mailteksten
               </Button>
             )}
+            {mayChange && mayMail && (
+              <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/herinneringen" />}>
+                Herinneringen
+              </Button>
+            )}
             {/* An auditfile (XAF) for a Dutch administration, past years from Expert/M for a Belgian one (BE57). */}
             {mayImport && (
               <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/import" />}>

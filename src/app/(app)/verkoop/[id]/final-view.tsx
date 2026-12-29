@@ -43,12 +43,13 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   // An imported invoice only has a PDF when the original came along (BE55).
   const hasPdf = !fromImport || invoice.pdfDocumentId !== null;
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
+  const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
   const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
   const canMail = !fromImport && (await invoiceMailAvailable(ctx)) && (await sessionCan('sales_invoice.mail'));
+  const canRemind = overdue && (invoice.openCents ?? 0) > 0 && hasPdf && (await invoiceMailAvailable(ctx)) && (await sessionCan('sales_invoice.mail'));
   const mayPeppol = peppol !== null && (await sessionCan('sales_invoice.send_peppol'));
   // One that did not certainly fail stands in the way of another, per environment.
   const canPeppol = mayPeppol && eInvoice?.problem === null && !deliveries.some((d) => d.environment === peppol.environment && d.status !== 'failed');
-  const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
 
   const canRepeat = kind === 'invoice' && !fromImport && (await sessionCan('recurring_invoice.save'));
   const download = hasPdf && (
@@ -117,6 +118,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
         {hasPdf && <Button nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf`} target="_blank" rel="noreferrer" />}>Pdf bekijken</Button>}
         {canPeppol && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/${invoice.id}/peppol`} />}>Via Peppol versturen</Button>}
         {canMail && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/${invoice.id}/mailen`} />}>Mailen</Button>}
+        {canRemind && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/${invoice.id}/herinnering`} />}>Herinnering mailen</Button>}
         {!imported && kind === 'invoice' && canCredit ? <CreditButton invoiceId={invoice.id}>{download}</CreditButton> : download}
         <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/verkoop" />}>Terug naar verkoop</Button>
       </div>

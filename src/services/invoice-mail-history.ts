@@ -19,6 +19,8 @@ export const invoiceMailSchema = z.object({
   createdAt: z.string(),
   /** Only there when the e-invoice (UBL) went along with the PDF, in a Belgian administration. */
   eInvoice: z.literal(true).optional(),
+  /** Only there when this was a reminder: 1 for the first (BE78). */
+  reminder: z.number().int().optional(),
 });
 export type InvoiceMailItem = z.infer<typeof invoiceMailSchema>;
 export type InvoiceMailWithText = InvoiceMailItem & { sequenceNo: number; body: string };
@@ -46,6 +48,7 @@ export async function loadInvoiceMails(tx: Tx, ctx: Ctx, invoiceId: string): Pro
       sentBy: names.get(r.createdByUserId) ?? null,
       createdAt: r.createdAt.toISOString(),
       ...(r.withEInvoice && { eInvoice: true as const }),
+      ...(r.reminderNo !== null && { reminder: r.reminderNo }),
     };
   });
 }
