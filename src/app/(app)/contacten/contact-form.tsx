@@ -14,7 +14,9 @@ import { type ExtraLanguage, type InvoiceLanguage, LANGUAGE_NAMES, languageChoic
 import type { ErrorDetail } from '@/lib/action';
 import type { Contact } from '@/services/contacts';
 import type { VatCode } from '@/services/vat-codes';
+import type { VatIdStatus } from '@/services/vat-id-checks';
 import { type ContactValues, saveContact, setContactArchived } from './actions';
+import { VatIdCheck } from './vat-id-check';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -25,7 +27,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function ContactForm({ contact, vatCodes, country, withVat, numbered, languagesOn }: { contact?: Contact; vatCodes: VatCode[]; country: BookkeepingCountry; withVat: boolean; /** New customers get a number by themselves. */ numbered: boolean; /** Next to Dutch. */ languagesOn: ExtraLanguage[] }) {
+export function ContactForm({ contact, vatCodes, country, withVat, numbered, languagesOn, vatIdStatus }: { contact?: Contact; vatIdStatus?: VatIdStatus; vatCodes: VatCode[]; country: BookkeepingCountry; withVat: boolean; /** New customers get a number by themselves. */ numbered: boolean; /** Next to Dutch. */ languagesOn: ExtraLanguage[] }) {
   const [v, setV] = useState<ContactValues>({
     companyName: contact?.companyName ?? '',
     isCustomer: contact?.isCustomer ?? true,
@@ -51,6 +53,7 @@ export function ContactForm({ contact, vatCodes, country, withVat, numbered, lan
   const languages = languageChoices(languagesOn, contact?.language);
   const isOn = (l: InvoiceLanguage) => languageChoices(languagesOn).includes(l);
   const [isKnownCustomer, setIsKnownCustomer] = useState(contact?.isCustomer ?? false);
+  const [savedVatId, setSavedVatId] = useState(contact?.vatId ?? null);
   const [archived, setArchived] = useState(contact?.archived ?? false);
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
@@ -74,6 +77,7 @@ export function ContactForm({ contact, vatCodes, country, withVat, numbered, lan
         setSaved('Contact opgeslagen.');
         // Somebody who became a customer just got a number.
         setIsKnownCustomer(v.isCustomer);
+        setSavedVatId(r.data.vatId);
         setV((p) => ({ ...p, customerNumber: r.data.customerNumber ?? '' }));
       }
     });
@@ -150,6 +154,12 @@ export function ContactForm({ contact, vatCodes, country, withVat, numbered, lan
             </Field>
           )}
         </FieldSheet>
+        {contact && vatIdStatus && (
+          <VatIdCheck contactId={contact.id} initial={vatIdStatus} savedVatId={savedVatId} changed={v.vatId.replace(/[\s.]/g, '').toUpperCase() !== (savedVatId ?? '')} onTake={(found) => {
+            setV((p) => ({ ...p, ...found }));
+            setSaved(null);
+          }} />
+        )}
       </Section>
       </ReadOnly>
       <div className="flex flex-col gap-3 border-t border-rule pt-5">

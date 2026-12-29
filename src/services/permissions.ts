@@ -23,6 +23,7 @@ export const PERMISSIONS = {
   // Contacts, products, drafts, uploading receipts and bank files
   'contact.create': 'preparer',
   'contact.update': 'preparer',
+  'contact.check_vat_id': 'preparer',
   'product.create': 'preparer',
   'product.update': 'preparer',
   'sales_invoice.create_draft': 'preparer',

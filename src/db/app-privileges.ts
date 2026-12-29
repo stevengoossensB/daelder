@@ -90,6 +90,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   recurring_invoices: NO_DELETE,
   recurring_invoice_lines: ['DELETE', 'INSERT', 'SELECT'],
   recurring_invoice_periods: ['INSERT', 'SELECT'],
+  // What VIES said, kept as proof (BE75)
+  vat_id_checks: ['INSERT', 'SELECT'],
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing
