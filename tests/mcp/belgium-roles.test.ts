@@ -42,6 +42,7 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   create_recurring_invoice: ['recurring_invoice.save', () => ({ invoice_id: id(), interval_months: 1, next_date: '2099-01-01' })],
   update_recurring_invoice: ['recurring_invoice.save', () => ({ id: id(), status: 'paused' })],
   prepare_recurring_invoices: ['recurring_invoice.prepare', () => ({})],
+  check_vat_number: ['contact.check_vat_id', () => ({ contact_id: id() })],
   attach_payment_document: ['payment_document.attach', () => ({ bank_transaction_id: id(), filename: 'bon.pdf', content_base64: b64('%PDF-1.4 een bon') })],
   set_fee_accounts: ['fee_slips.accounts', () => ({ year: 2025, accounts: ['699999'] })],
   create_payroll_draft: ['payroll.save', () => ({ period: '2024-01', staff_gross_cents: 10000, net_cents: 10000 })],
@@ -79,7 +80,9 @@ beforeAll(async () => {
   costs = await accountId(T.administrationId, '610000');
   const { ctx } = T.people.owner;
   await completeBelgianSeller(ctx);
-  READ_ARGS.get_sales_e_invoice = { id: (await finalInvoice(ctx, (await belgianCustomer(ctx, { vatId: 'BE0876543270' })).id)).id };
+  const customer = await belgianCustomer(ctx, { vatId: 'BE0876543270' });
+  READ_ARGS.get_sales_e_invoice = { id: (await finalInvoice(ctx, customer.id)).id };
+  READ_ARGS.get_vat_number_status = { contact_id: customer.id };
 });
 afterAll(async () => {
   await server?.close();

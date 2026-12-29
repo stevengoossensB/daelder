@@ -3,6 +3,7 @@ import { PLACEHOLDER_NAMES } from '@/core/invoice-text';
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { type Ctx, ServiceError } from '@/services/context';
+import { checkContactVatId, getVatIdStatus, vatIdStatusSchema } from '@/services/vat-id-checks';
 import { contactSchema, createContact, getContact, listContacts, updateContact } from '@/services/contacts';
 import { documentWithUrlSchema, getDocument } from '@/services/documents';
 import { createProduct, listProducts, productSchema, updateProduct } from '@/services/products';
@@ -183,6 +184,18 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     (a) => run(() => getDocument(ctx, a.id)),
   );
 
+  server.registerTool(
+    'get_vat_number_status',
+    {
+      title: 'Controles van een btw-nummer',
+      description: 'Of het btw-nummer van een contact is nagekeken in VIES, met de uitslag en de datum van de laatste controles. Kijkt zelf niets na; dat doet check_vat_number.',
+      inputSchema: z.object({ contact_id: uuid }).strict(),
+      outputSchema: vatIdStatusSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getVatIdStatus(ctx, { contactId: a.contact_id })),
+  );
+
   // ===== Write =====
   server.registerTool(
     'create_contact',
@@ -215,6 +228,22 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
         requireWrite(ctx);
         const { idempotency_key, id, archived, ...rest } = a;
         return updateContact(ctx, { id, archived, ...contactToService(rest), idempotencyKey: idempotency_key });
+      }),
+  );
+
+  server.registerTool(
+    'check_vat_number',
+    {
+      title: 'Btw-nummer nakijken in VIES',
+      description: 'Kijkt het btw-nummer van een contact na in VIES, de databank van de Europese Commissie, en bewaart de uitslag met de datum. Alleen het btw-nummer gaat naar buiten. Antwoordt VIES niet, dan volgt een fout en wordt er niets bewaard; dat zegt niets over het nummer. De gevonden naam en het adres worden niet in het contact gezet.',
+      inputSchema: z.object({ contact_id: uuid, idempotency_key: idempotencyKey }).strict(),
+      outputSchema: vatIdStatusSchema,
+      annotations: { ...write, openWorldHint: true },
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return checkContactVatId(ctx, { contactId: a.contact_id, idempotencyKey: a.idempotency_key });
       }),
   );
 

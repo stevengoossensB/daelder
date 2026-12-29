@@ -13,6 +13,7 @@ import * as admin from '../../src/services/administration';
 import * as bank from '../../src/services/bank';
 import * as closing from '../../src/services/closing';
 import * as contacts from '../../src/services/contacts';
+import { checkContactVatId } from '../../src/services/vat-id-checks';
 import { ServiceError } from '../../src/services/context';
 import { requestExport } from '../../src/services/export';
 import { BELGIAN_PERMISSIONS, type BelgianAction } from '../../src/services/belgium/permissions';
@@ -85,6 +86,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   },
   'contact.create': ({ ctx }) => contacts.createContact(ctx, { companyName: 'Nieuw' }),
   'contact.update': ({ ctx }) => contacts.updateContact(ctx, { id: id(), companyName: 'x' }),
+  'contact.check_vat_id': ({ ctx }) => checkContactVatId(ctx, { contactId: id() }),
   'product.create': async ({ ctx }) => products.createProduct(ctx, { name: 'Uur', unitPriceCents: 100, vatCodeId: await vatCodeId(T.administrationId, 'V21'), revenueAccountId: await accountId(T.administrationId, '8000') }),
   'product.update': ({ ctx }) => products.updateProduct(ctx, { id: id(), name: 'x' }),
   'sales_invoice.create_draft': ({ ctx }) => sales.createSalesInvoiceDraft(ctx, { contactId: id(), lines: [] }),

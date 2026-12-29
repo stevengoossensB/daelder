@@ -18,6 +18,7 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'sales_invoice.store_pdf': 'Pdf van factuur bewaard',
   'contact.create': 'Contact aangemaakt',
   'contact.update': 'Contact gewijzigd',
+  'contact.check_vat_id': 'Btw-nummer nagekeken in VIES',
   'product.create': 'Product aangemaakt',
   'product.update': 'Product gewijzigd',
   'sales_invoice.create_draft': 'Conceptfactuur gemaakt',

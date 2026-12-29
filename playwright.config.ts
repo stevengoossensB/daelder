@@ -12,6 +12,8 @@ export const FAKE_OPENAI_PORT = port + 2;
 export const FAKE_PEPPYRUS_PORT = port + 3;
 /** The stand-in for Microsoft while a test connects Office 365. */
 export const FAKE_MICROSOFT_PORT = port + 4;
+/** The stand-in for VIES while a test looks up a VAT number; without it VIES does not answer. */
+export const FAKE_VIES_PORT = port + 5;
 const baseURL = `http://localhost:${port}`;
 const mailPort = Number(process.env.E2E_MAIL_PORT ?? 3201);
 const mailURL = `http://localhost:${mailPort}`;
@@ -24,7 +26,7 @@ export const E2E_BACKUP_DIR = 'test-results/backups';
 export const E2E_EXPERTM_DIR = 'test-results/expertm';
 
 function serverEnv(appUrl: string) {
-  return { EXTRACTION_MOCK: '1', PEPPYRUS_URL: `http://127.0.0.1:${FAKE_PEPPYRUS_PORT}/v1`, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`, OPENAI_AUTH_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}`, MICROSOFT_LOGIN_URL: `http://127.0.0.1:${FAKE_MICROSOFT_PORT}`, MICROSOFT_GRAPH_URL: `http://127.0.0.1:${FAKE_MICROSOFT_PORT}`, GMAIL_SMTP_URL: 'smtp://127.0.0.1:9', GMAIL_IMAP_URL: 'imaps://127.0.0.1:9', APP_URL: appUrl, BACKUP_DIR: E2E_BACKUP_DIR, EXPERTM_DIR: E2E_EXPERTM_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' };
+  return { EXTRACTION_MOCK: '1', VIES_URL: `http://127.0.0.1:${FAKE_VIES_PORT}/check-vat-number`, PEPPYRUS_URL: `http://127.0.0.1:${FAKE_PEPPYRUS_PORT}/v1`, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OPENAI_BASE_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`, OPENAI_AUTH_URL: `http://127.0.0.1:${FAKE_OPENAI_PORT}`, MICROSOFT_LOGIN_URL: `http://127.0.0.1:${FAKE_MICROSOFT_PORT}`, MICROSOFT_GRAPH_URL: `http://127.0.0.1:${FAKE_MICROSOFT_PORT}`, GMAIL_SMTP_URL: 'smtp://127.0.0.1:9', GMAIL_IMAP_URL: 'imaps://127.0.0.1:9', APP_URL: appUrl, BACKUP_DIR: E2E_BACKUP_DIR, EXPERTM_DIR: E2E_EXPERTM_DIR, READ_ONLY_HELP_URL: 'https://verder.example/' };
 }
 
 export default defineConfig({

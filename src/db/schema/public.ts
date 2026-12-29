@@ -1676,6 +1676,23 @@ export const recurringInvoicePeriods = pgTable(
   ],
 );
 
+/** What VIES said about the VAT number of a contact; never changed (BE75). */
+export const vatIdChecks = pgTable(
+  'vat_id_checks',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    contactId: uuid('contact_id').notNull(),
+    vatId: text('vat_id').notNull(),
+    valid: boolean('valid').notNull(),
+    name: text('name'),
+    address: text('address'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('vat_id_checks_administration_id_id_key').on(t.administrationId, t.id), index('vat_id_checks_contact_idx').on(t.administrationId, t.contactId, t.checkedAt)],
+);
+
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */
 export const salesInvoiceImports = pgTable(
   'sales_invoice_imports',

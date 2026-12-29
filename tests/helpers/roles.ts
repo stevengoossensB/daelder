@@ -9,7 +9,7 @@ import { type Action, type MembershipRole } from '../../src/services/permissions
 const LINES: Record<string, Action[]> = {
   'Alles bekijken, rapporten, exporteren': ['export.request', 'sales_invoice.store_pdf'],
   'Contacten, producten, concepten, bonnen en bankbestanden uploaden': [
-    'contact.create', 'contact.update', 'product.create', 'product.update',
+    'contact.create', 'contact.update', 'contact.check_vat_id', 'product.create', 'product.update',
     'sales_invoice.create_draft', 'sales_invoice.update_draft', 'sales_invoice.delete_draft', 'sales_invoice.create_credit_note_draft',
     'manual_entry.create_draft', 'manual_entry.update_draft', 'manual_entry.delete_draft', 'result_appropriation.create_draft',
     'purchase_document.request_upload', 'purchase_document.upload', 'purchase_document.extract', 'purchase_document.update', 'purchase_document.delete',
