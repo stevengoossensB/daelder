@@ -196,6 +196,7 @@ test('several files at once: every file has a result, and a refused one does not
   await expect(results.nth(2)).toHaveAttribute('data-state', 'duplicate');
   await expect(results.nth(2).getByRole('link')).toHaveAttribute('href', `/inkoop/${knownId}`);
   await expect(results.nth(3)).toHaveAttribute('data-state', 'done');
+  await expect(page.getByTestId('upload-summary')).toHaveText('Klaar: 2 concepten gemaakt, 1 al eerder geüpload, 2 niet geüpload.');
 
   // The user stays on the list, which shows the new drafts.
   await expect(page).toHaveURL(/\/inkoop$/);
@@ -217,4 +218,42 @@ test('several files dropped at once are all uploaded', async ({ page }) => {
   }, [generatedPdf().toString('latin1'), generatedPdf().toString('latin1')]);
   await page.getByTestId('upload-area').dispatchEvent('drop', { dataTransfer: transfer });
   await expect(page.locator('[data-testid="upload-result"][data-state="done"]')).toHaveCount(2, { timeout: 60_000 });
+});
+
+test('leaving the app while files still wait asks first, and another page of the app does not stop them', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  await page.goto('/inkoop');
+  await page.waitForLoadState('networkidle');
+  // Every file after the first waits until the test lets it go.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  let posts = 0;
+  await page.route('**/inkoop', async (route) => {
+    if (route.request().method() === 'POST' && ++posts > 1) await released;
+    await route.continue();
+  });
+  await page.getByTestId('upload-input').setInputFiles([1, 2, 3].map((n) => ({ name: `bon-${n}.pdf`, mimeType: 'application/pdf', buffer: generatedPdf() })));
+  const results = page.getByTestId('upload-result');
+  await expect(results.nth(1)).toHaveAttribute('data-state', 'busy', { timeout: 60_000 });
+  await expect(results.nth(0)).toHaveAttribute('data-state', 'done');
+  await expect(results.nth(0).getByRole('link')).toHaveCount(0);
+
+  const asked = page.waitForEvent('dialog');
+  // Not page.reload(): that keeps waiting for a page that never comes.
+  await page.evaluate(() => void setTimeout(() => location.reload()));
+  const dialog = await asked;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+  await expect(results).toHaveCount(3);
+
+  await page.getByRole('link', { name: 'Contacten' }).first().click();
+  release();
+  await expect(page).toHaveURL(/\/contacten$/, { timeout: 30_000 });
+  await expect(async () => {
+    const [row] = await ownerQuery<{ n: string }>('select count(*)::text as n from purchase_documents d join administrations a on a.id = d.administration_id where a.name = $1', [administration]);
+    expect(row!.n).toBe('3');
+  }).toPass({ timeout: 30_000 });
 });

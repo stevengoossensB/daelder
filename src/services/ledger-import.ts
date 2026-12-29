@@ -59,6 +59,9 @@ import { inUploadTurn, limitUploads } from './upload-limit';
 
 export const MAX_LEDGER_FILE_BYTES = 20 * 1024 * 1024;
 
+/** ledger_imports.format of a start with a typed opening balance (opening-balance.ts). It has no auditfile. */
+export const OPENING_BALANCE_FORMAT = 'opening_balance';
+
 const uuid = z.uuid();
 const idempotencyKey = z.string().min(1).max(200).optional();
 const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'revenue', 'expense'] as const;
@@ -183,7 +186,8 @@ export type LedgerImportResult = z.infer<typeof ledgerImportResultSchema>;
 
 export const ledgerImportSummarySchema = z.object({
   id: uuid,
-  documentId: uuid,
+  /** Null for a start with an opening balance. */
+  documentId: uuid.nullable(),
   format: z.string(),
   fiscalYear: z.number().int(),
   periodStart: z.string(),
@@ -222,13 +226,13 @@ function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
   };
 }
 
-async function loadBooks(tx: Tx, administrationId: string) {
+export async function loadBooks(tx: Tx, administrationId: string) {
   const accounts = await tx.select().from(ledgerAccounts).where(eq(ledgerAccounts.administrationId, administrationId)).orderBy(asc(ledgerAccounts.code));
   const codes = await tx.select().from(vatCodes).where(eq(vatCodes.administrationId, administrationId)).orderBy(asc(vatCodes.code));
   const relations = await tx.select().from(contacts).where(eq(contacts.administrationId, administrationId));
   return { accounts, codes, relations };
 }
-type Books = Awaited<ReturnType<typeof loadBooks>>;
+export type Books = Awaited<ReturnType<typeof loadBooks>>;
 
 async function loadFile(tx: Tx, ctx: Ctx, documentId: string) {
   const [doc] = await tx.select().from(documents).where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.id, documentId)));
@@ -237,7 +241,7 @@ async function loadFile(tx: Tx, ctx: Ctx, documentId: string) {
   return { doc, file: parseFile(bytes) };
 }
 
-const normalizeName = (s: string) =>
+export const normalizeName = (s: string) =>
   s
     .toLowerCase()
     .replace(/\b(b\.?v\.?|n\.?v\.?|v\.?o\.?f\.?|gmbh|ltd|inc|llc|sarl|sas)\b/g, '')
@@ -321,8 +325,11 @@ function closingWarnings(file: XafFile, mapping: ImportMapping, result: ResultWo
 async function blockersFor(tx: Tx, ctx: Ctx, file: XafFile): Promise<{ code: 'conflict' | 'validation'; message: string }[]> {
   const out: { code: 'conflict' | 'validation'; message: string }[] = [];
   const nl = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
-  const imports = await tx.select({ fiscalYear: ledgerImports.fiscalYear }).from(ledgerImports).where(eq(ledgerImports.administrationId, ctx.administrationId));
-  if (imports.some((i) => i.fiscalYear === file.header.fiscalYear)) {
+  const imports = await tx.select({ fiscalYear: ledgerImports.fiscalYear, format: ledgerImports.format }).from(ledgerImports).where(eq(ledgerImports.administrationId, ctx.administrationId));
+  const started = imports.find((i) => i.format === OPENING_BALANCE_FORMAT);
+  if (started) {
+    out.push({ code: 'conflict', message: `Deze administratie is al begonnen met een beginbalans op 1 januari ${started.fiscalYear + 1}. Een auditfile zou de beginbalans dubbel boeken.` });
+  } else if (imports.some((i) => i.fiscalYear === file.header.fiscalYear)) {
     out.push({ code: 'conflict', message: `Boekjaar ${file.header.fiscalYear} is al geïmporteerd.` });
   } else if (imports.length > 0) {
     out.push({ code: 'conflict', message: `Deze administratie heeft al een geïmporteerd boekjaar (${imports.map((i) => i.fiscalYear).join(', ')}). Een tweede import zou de beginbalans dubbel boeken.` });
@@ -647,6 +654,23 @@ async function importContacts(tx: Tx, ctx: Ctx, file: XafFile, books: Books, rol
   return { ids, created, matched };
 }
 
+/** The company on an imported invoice. */
+export const sellerSnapshot = (adm: typeof administrations.$inferSelect) => ({
+  name: adm.legalName ?? adm.name,
+  addressLine1: adm.addressLine1,
+  addressLine2: adm.addressLine2,
+  postalCode: adm.postalCode,
+  city: adm.city,
+  countryCode: adm.countryCode,
+  kvkNumber: adm.kvkNumber,
+  vatId: adm.vatId,
+  iban: adm.iban,
+  email: adm.email,
+  phone: adm.phone,
+  invoiceFooter: adm.invoiceFooter,
+  logoDocumentId: adm.logoDocumentId,
+});
+
 /** The open items as imported sales invoices and purchase documents; returns open item ref to document. */
 async function importOpenItems(
   tx: Tx,
@@ -714,21 +738,7 @@ async function importOpenItems(
           subtotalCents: item.subtotalCents,
           vatCents: item.vatCents,
           totalCents: total,
-          sellerSnapshot: {
-            name: adm.legalName ?? adm.name,
-            addressLine1: adm.addressLine1,
-            addressLine2: adm.addressLine2,
-            postalCode: adm.postalCode,
-            city: adm.city,
-            countryCode: adm.countryCode,
-            kvkNumber: adm.kvkNumber,
-            vatId: adm.vatId,
-            iban: adm.iban,
-            email: adm.email,
-            phone: adm.phone,
-            invoiceFooter: adm.invoiceFooter,
-            logoDocumentId: adm.logoDocumentId,
-          },
+          sellerSnapshot: sellerSnapshot(adm),
           buyerSnapshot: {
             companyName: contact!.companyName,
             attention: contact!.attention,
@@ -924,7 +934,7 @@ export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confir
   });
 }
 
-/** The imports of this administration, newest year first. */
+/** How this administration started: the imported auditfile or the opening balance. */
 export async function listLedgerImports(ctx: Ctx): Promise<{ items: LedgerImportSummary[] }> {
   return read(ctx, async (tx) => {
     const rows = await tx.select().from(ledgerImports).where(eq(ledgerImports.administrationId, ctx.administrationId)).orderBy(sql`${ledgerImports.fiscalYear} desc`);
