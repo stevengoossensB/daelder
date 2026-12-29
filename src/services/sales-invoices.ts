@@ -788,7 +788,8 @@ export const invoiceNumberingSchema = z.object({
   editable: z.boolean(),
 });
 
-async function numbering(tx: Tx, ctx: Ctx, invoiceDate: string) {
+/** The numbering for an invoice of this date, inside the caller's transaction. */
+export async function loadNumbering(tx: Tx, ctx: Ctx, invoiceDate: string) {
   const [adm] = await tx.select({ format: administrations.invoiceNumberFormat }).from(administrations).where(eq(administrations.id, ctx.administrationId));
   if (!adm) throw notFound('Administratie');
   const seriesKey = invoiceSeriesKey(adm.format, invoiceDate);
@@ -814,7 +815,7 @@ async function numbering(tx: Tx, ctx: Ctx, invoiceDate: string) {
 
 export async function getInvoiceNumbering(ctx: Ctx, input: { invoiceDate?: string } = {}): Promise<z.infer<typeof invoiceNumberingSchema>> {
   const q = parseInput(z.object({ invoiceDate: z.iso.date().optional() }).strict(), input);
-  return read(ctx, (tx) => numbering(tx, ctx, q.invoiceDate ?? today()));
+  return read(ctx, (tx) => loadNumbering(tx, ctx, q.invoiceDate ?? today()));
 }
 
 /**
@@ -832,7 +833,7 @@ export async function setInvoiceNumbering(ctx: Ctx, input: { format?: string; ne
   return mutate(ctx, { action: 'administration.invoice_numbering', entityType: 'administration', input: data }, async (tx) => {
     if (data.format !== undefined) await tx.update(administrations).set({ invoiceNumberFormat: data.format }).where(eq(administrations.id, ctx.administrationId));
     if (data.nextValue !== undefined) {
-      const current = await numbering(tx, ctx, date);
+      const current = await loadNumbering(tx, ctx, date);
       if (!current.editable && data.nextValue !== current.nextValue) {
         throw new ServiceError('validation', 'In deze reeks zijn al facturen definitief gemaakt; het volgende nummer ligt vast.');
       }
@@ -841,7 +842,7 @@ export async function setInvoiceNumbering(ctx: Ctx, input: { format?: string; ne
         .values({ administrationId: ctx.administrationId, kind: 'sales_invoice', seriesKey: current.seriesKey, nextValue: data.nextValue })
         .onConflictDoUpdate({ target: [numberSequences.administrationId, numberSequences.kind, numberSequences.seriesKey], set: { nextValue: data.nextValue } });
     }
-    const result = await numbering(tx, ctx, date);
+    const result = await loadNumbering(tx, ctx, date);
     return { result, entityId: ctx.administrationId, summary: { format: result.format, seriesKey: result.seriesKey, nextValue: result.nextValue } };
   });
 }

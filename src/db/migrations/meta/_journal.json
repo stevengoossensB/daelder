@@ -232,6 +232,13 @@
       "when": 1798408800000,
       "tag": "0033_invoice_languages",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798484400000,
+      "tag": "0031_opening_balance",
+      "breakpoints": true
     }
   ]
 }

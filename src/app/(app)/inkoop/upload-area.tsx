@@ -3,7 +3,7 @@
 import { CameraIcon, UploadIcon } from 'lucide-react';
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
-import { useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { FormError } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { useEarlyInput } from '@/components/ui/early-input';
@@ -18,6 +18,15 @@ interface Item {
   state: 'waiting' | 'busy' | 'done' | 'refused';
   document?: UploadedDocument;
   error?: string;
+}
+
+/** What became of all of them, so that a refused one in a long list is not missed. */
+function summary(items: readonly Item[]): string {
+  const refused = items.filter((i) => i.state === 'refused').length;
+  const known = items.filter((i) => i.document?.duplicate).length;
+  const made = items.length - refused - known;
+  const parts = [made > 0 && (made === 1 ? '1 concept gemaakt' : `${made} concepten gemaakt`), known > 0 && `${known} al eerder geüpload`, refused > 0 && `${refused} niet geüpload`];
+  return `Klaar: ${parts.filter(Boolean).join(', ')}.`;
 }
 
 const formOf = (file: File) => {
@@ -35,6 +44,15 @@ export function UploadArea() {
   const cameraInput = useRef<HTMLInputElement>(null);
   const fileRef = useEarlyInput(fileInput, {});
   const cameraRef = useEarlyInput(cameraInput, {});
+
+  // Another page of the app is fine, but closing or reloading the tab loses the files that still wait.
+  const uploadingMany = pending && items.length > 0;
+  useEffect(() => {
+    if (!uploadingMany) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [uploadingMany]);
 
   function upload(list: FileList | null) {
     // A copy: the browser empties the list when the input is cleared.
@@ -97,8 +115,8 @@ export function UploadArea() {
   const finished = items.filter((i) => i.state === 'done' || i.state === 'refused').length;
   const hint = !pending
     ? 'Sleep bonnen of facturen hierheen: pdf, foto of e-factuur (UBL), maximaal 20 MB per bestand.'
-    : items.length > 0
-      ? `Bezig met uploaden en uitlezen: ${finished} van ${items.length} klaar. Blijf op deze pagina tot alles klaar is.`
+    : uploadingMany
+      ? `Bezig met uploaden en uitlezen: ${finished} van ${items.length} klaar. Laat dit tabblad open tot alles klaar is.`
       : 'Bezig met uploaden en uitlezen...';
 
   return (
@@ -127,8 +145,9 @@ export function UploadArea() {
         <input ref={cameraRef} data-testid="camera-input" aria-label="Foto maken" className="sr-only" type="file" accept="image/*" capture="environment" onChange={onPick} disabled={pending} tabIndex={-1} />
       </div>
       <FormError error={error} />
+      <p role="status" className="text-sm font-medium empty:hidden" data-testid="upload-summary">{!pending && items.length > 0 && summary(items)}</p>
       {items.length > 0 && (
-        <ul className="flex flex-col divide-y border text-sm" data-testid="upload-results" aria-live="polite">
+        <ul className="flex flex-col divide-y border text-sm" data-testid="upload-results">
           {items.map((item, i) => (
             <li key={`${item.name}-${i}`} data-testid="upload-result" data-state={item.document?.duplicate ? 'duplicate' : item.state} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-2">
               <span className="min-w-0 font-medium break-all">{item.name}</span>
@@ -137,7 +156,9 @@ export function UploadArea() {
               {item.state === 'refused' && <span className="text-destructive">{item.error}</span>}
               {item.document && (
                 <span>
-                  {item.document.duplicate ? 'Was al geüpload' : 'Concept gemaakt'}. <Link className="underline underline-offset-4" href={`/inkoop/${item.document.id}`} aria-label={`Bekijk ${item.name}`}>Bekijken</Link>
+                  {item.document.duplicate ? 'Was al geüpload' : 'Concept gemaakt'}.
+                  {/* Not before all are done: until then the link would wait for the file that is being uploaded. */}
+                  {!pending && <> <Link className="underline underline-offset-4" href={`/inkoop/${item.document.id}`} aria-label={`${item.name} bekijken`}>Bekijken</Link></>}
                 </span>
               )}
             </li>
