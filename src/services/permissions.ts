@@ -53,6 +53,8 @@ export const PERMISSIONS = {
   'booking_rule.delete': 'bookkeeper',
   // Final invoices and manual entries
   'sales_invoice.finalize': 'bookkeeper',
+  // Only from the app: SPEC.md point 12
+  'sales_invoice.mail': 'bookkeeper',
   'manual_entry.post': 'bookkeeper',
   'manual_entry.reverse': 'bookkeeper',
   'journal_entry.post': 'bookkeeper',
@@ -76,12 +78,15 @@ export const PERMISSIONS = {
   'year_check.explain': 'bookkeeper',
   'year_check.withdraw': 'bookkeeper',
 
-  // Company details, IBAN, logo, invoice numbers, onboarding
+  // Company details, IBAN, logo, numbers, onboarding
   'administration.update': 'owner',
   'administration.upload_logo': 'owner',
   'administration.remove_logo': 'owner',
   'administration.invoice_numbering': 'owner',
+  'administration.record_numbering': 'owner',
+  'administration.number_existing': 'owner',
   'administration.onboard': 'owner',
+  'administration.mail_texts': 'owner',
   // The partners of a vof or maatschap and their percentages; dividing a result is part of fiscal_year.close
   'partner.update': 'owner',
   // The AI that reads purchase documents, and its key (BE52)

@@ -85,6 +85,9 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   deleted_administrations: READ_ONLY,
   // Phase 16: written by the functions of 0025_management.sql, for the role of the management link
   management_commands: READ_ONLY,
+  // Phase 22: a mail gets its result once after it was stored; a trigger refuses every other change
+  invoice_emails: NO_DELETE,
+  invoice_email_texts: FULL,
 };
 
 /** Tables that may never get UPDATE or DELETE for the app role, whatever the spec above says. */

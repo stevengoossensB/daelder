@@ -10,6 +10,7 @@ import { Choice } from '@/components/ui/choice';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { type BookkeepingCountry } from '@/core/countries';
+import { type ExtraLanguage, type InvoiceLanguage, LANGUAGE_NAMES, languageChoices } from '@/core/invoice-language';
 import type { ErrorDetail } from '@/lib/action';
 import type { Contact } from '@/services/contacts';
 import type { VatCode } from '@/services/vat-codes';
@@ -24,7 +25,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function ContactForm({ contact, vatCodes, country, withVat }: { contact?: Contact; vatCodes: VatCode[]; country: BookkeepingCountry; withVat: boolean }) {
+export function ContactForm({ contact, vatCodes, country, withVat, numbered, languagesOn }: { contact?: Contact; vatCodes: VatCode[]; country: BookkeepingCountry; withVat: boolean; /** New customers get a number by themselves. */ numbered: boolean; /** Next to Dutch. */ languagesOn: ExtraLanguage[] }) {
   const [v, setV] = useState<ContactValues>({
     companyName: contact?.companyName ?? '',
     isCustomer: contact?.isCustomer ?? true,
@@ -43,7 +44,13 @@ export function ContactForm({ contact, vatCodes, country, withVat }: { contact?:
     paymentTermDays: contact?.paymentTermDays === null || contact?.paymentTermDays === undefined ? '' : String(contact.paymentTermDays),
     defaultSalesVatCodeId: contact?.defaultSalesVatCodeId ?? '',
     externalRef: contact?.externalRef ?? '',
+    customerNumber: contact?.customerNumber ?? '',
+    language: contact?.language ?? 'nl',
   });
+  // The one this customer has stays in the list, also when it was turned off.
+  const languages = languageChoices(languagesOn, contact?.language);
+  const isOn = (l: InvoiceLanguage) => languageChoices(languagesOn).includes(l);
+  const [isKnownCustomer, setIsKnownCustomer] = useState(contact?.isCustomer ?? false);
   const [archived, setArchived] = useState(contact?.archived ?? false);
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
@@ -63,7 +70,12 @@ export function ContactForm({ contact, vatCodes, country, withVat }: { contact?:
       if (r && !r.ok) {
         setError(r.error);
         setDetails(r.details);
-      } else if (r?.ok) setSaved('Contact opgeslagen.');
+      } else if (r?.ok) {
+        setSaved('Contact opgeslagen.');
+        // Somebody who became a customer just got a number.
+        setIsKnownCustomer(v.isCustomer);
+        setV((p) => ({ ...p, customerNumber: r.data.customerNumber ?? '' }));
+      }
     });
   }
 
@@ -82,7 +94,12 @@ export function ContactForm({ contact, vatCodes, country, withVat }: { contact?:
       <ReadOnly when={!canSave}>
       <Section title="Bedrijf">
         <FieldSheet>
-          <Field label="Bedrijfsnaam" htmlFor="companyName" className="w-full"><Input id="companyName" value={v.companyName} onChange={set('companyName')} required /></Field>
+          <Field label="Bedrijfsnaam" htmlFor="companyName" className="flex-[3_1_16rem]"><Input id="companyName" value={v.companyName} onChange={set('companyName')} required /></Field>
+          {v.isCustomer && (
+            <Field label="Klantnummer" htmlFor="customerNumber" className="flex-[1_1_9rem]" hint={numbered && !isKnownCustomer ? 'Leeg: het volgende nummer.' : undefined}>
+              <Input id="customerNumber" value={v.customerNumber} onChange={set('customerNumber')} maxLength={30} />
+            </Field>
+          )}
         </FieldSheet>
         <div className="flex gap-6">
           <label className="flex min-h-10 items-center gap-2 text-sm" htmlFor="isCustomer">
@@ -117,6 +134,13 @@ export function ContactForm({ contact, vatCodes, country, withVat }: { contact?:
           <Field label={country === 'BE' ? 'Btw-nummer' : 'Btw-id'} htmlFor="vatId" className="flex-[1_1_12rem]"><Input id="vatId" value={v.vatId} onChange={set('vatId')} /></Field>
           <Field label="Eigen referentie" htmlFor="externalRef" className="flex-[1_1_12rem]"><Input id="externalRef" value={v.externalRef} onChange={set('externalRef')} /></Field>
           <Field label="Betaaltermijn (dagen)" htmlFor="paymentTermDays" className="flex-[1_1_14rem]" hint="Leeg: de betaaltermijn uit de instellingen."><Input id="paymentTermDays" value={v.paymentTermDays} onChange={set('paymentTermDays')} inputMode="numeric" /></Field>
+          {languages.length > 1 && (
+            <Field label="Taal van facturen" htmlFor="language" className="flex-[1_1_11rem]" hint={isOn(v.language) ? undefined : `${LANGUAGE_NAMES[v.language]} staat uit bij Instellingen. Nieuwe facturen zijn in het Nederlands.`}>
+              <NativeSelect id="language" value={v.language} onChange={set('language')}>
+                {languages.map((l) => <option key={l} value={l}>{LANGUAGE_NAMES[l]}{isOn(l) ? '' : ' (staat uit)'}</option>)}
+              </NativeSelect>
+            </Field>
+          )}
           {withVat && (
             <Field label="Standaard btw-code verkoop" htmlFor="defaultSalesVatCodeId" className="flex-[1_1_14rem]">
               <NativeSelect id="defaultSalesVatCodeId" value={v.defaultSalesVatCodeId} onChange={set('defaultSalesVatCodeId')}>

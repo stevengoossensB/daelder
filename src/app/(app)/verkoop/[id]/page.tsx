@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { INVOICE_LANGUAGES, languageChoices } from '@/core/invoice-language';
 import { ibansIn } from '@/core/purchase-text';
 import { validateFinalization } from '@/core/sales-invoice';
 import type { VatPeriod } from '@/core/vat-period';
@@ -8,11 +9,12 @@ import { allLedgerAccounts, allProducts, allVatCodes } from '@/lib/lookups';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { type Administration, getAdministration } from '@/services/administration';
 import { getEInvoiceStatus } from '@/services/belgium/e-invoice';
+import { getContact } from '@/services/contacts';
 import { ServiceError } from '@/services/context';
 import { getLegalFormProfile } from '@/services/legal-form';
-import { getSalesInvoice } from '@/services/sales-invoices';
+import { footerIn, getSalesInvoice } from '@/services/sales-invoices';
 import { getVatPeriod } from '@/services/vat-period';
-import { DraftEditor, type MissingIban } from './draft-editor';
+import { DraftEditor, type MissingIban, type TextSource } from './draft-editor';
 import { FinalView } from './final-view';
 
 export const metadata: Metadata = { title: 'Factuur' };
@@ -25,16 +27,17 @@ export default async function FactuurPage({ params }: { params: Promise<{ id: st
     throw e;
   });
   if (invoice.status === 'final') return <FinalView ctx={ctx} invoice={invoice} />;
-  const [vatCodes, accounts, products, vatPeriod, { words }, administration, eInvoice] = await Promise.all([allVatCodes(ctx), allLedgerAccounts(ctx), allProducts(ctx), getVatPeriod(ctx), getLegalFormProfile(ctx), getAdministration(ctx), getEInvoiceStatus(ctx, id)]);
+  const [vatCodes, accounts, products, vatPeriod, { words }, administration, eInvoice, contact] = await Promise.all([allVatCodes(ctx), allLedgerAccounts(ctx), allProducts(ctx), getVatPeriod(ctx), getLegalFormProfile(ctx), getAdministration(ctx), getEInvoiceStatus(ctx, id), getContact(ctx, invoice.contactId)]);
   const sellerDetails = await missingSellerDetails(administration, invoice.invoiceDate, vatPeriod);
   // Not required, but without it the customer cannot see where to pay. A credit note asks for no payment, and
   // somebody can have put the IBAN in the footer.
-  const withoutIban = invoice.kind === 'invoice' && !administration.iban && ibansIn(administration.invoiceFooter ?? '').length === 0;
+  const withoutIban = invoice.kind === 'invoice' && !administration.iban && ibansIn(footerIn(invoice.language, administration) ?? '').length === 0;
   const missingIban: MissingIban | undefined = !withoutIban ? undefined : sellerDetails ? 'here' : (await sessionCan('administration.update')) ? 'settings' : 'owner';
+  const textSource = { customer: contact.companyName, attention: contact.attention, paymentTermDays: contact.paymentTermDays ?? administration.defaultPaymentTermDays, footer: Object.fromEntries(INVOICE_LANGUAGES.map((l) => [l, footerIn(l, administration)])) as TextSource['footer'] };
   return (
     <div className="flex flex-col gap-6">
       {eInvoice?.problem && <Alert className="max-w-5xl"><AlertDescription data-testid="e-invoice-problem">Van deze factuur kan Daelder straks geen e-factuur (UBL) maken. {eInvoice.problem}</AlertDescription></Alert>}
-      <DraftEditor sellerDetails={sellerDetails} missingIban={missingIban} revenueWord={words.result.revenue} key={invoice.id} invoice={invoice} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts.filter((a) => a.type === 'revenue')} products={products} />
+      <DraftEditor textSource={textSource} languages={languageChoices(administration.invoiceLanguages, invoice.language)} sellerDetails={sellerDetails} missingIban={missingIban} revenueWord={words.result.revenue} key={invoice.id} invoice={invoice} vatCodes={vatCodes} withVat={vatPeriod !== 'none'} accounts={accounts.filter((a) => a.type === 'revenue')} products={products} />
     </div>
   );
 }

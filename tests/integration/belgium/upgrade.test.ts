@@ -89,8 +89,10 @@ describe.each([
   it('keeps every booking, VAT code, closed period and contact', async () => {
     const after = await content();
     const added = (after.vat_codes as { row: { code: string } }[]).filter((c) => c.row.code === 'I21A35');
+    // Later versions of Daelder gave every contact a language and room for a customer number (B196, B197).
+    const contacts = before.contacts!.map((c) => ({ row: { ...(c as { row: object }).row, language: 'nl', customer_number: null } }));
     // Only the flat rate for cars is new (BE27), once for each Belgian administration.
-    expect({ ...after, vat_codes: after.vat_codes!.filter((c) => !added.includes(c as never)) }).toEqual(before);
+    expect({ ...after, vat_codes: after.vat_codes!.filter((c) => !added.includes(c as never)) }).toEqual({ ...before, contacts });
     expect(added.map((c) => c.row)).toEqual([COMPANY, SOLE].map((id) => expect.objectContaining({ administration_id: id, name: 'Aankoop 21%, btw 35% aftrekbaar (auto, forfait)', deductible_bps: 3500, base_rubric: 'IN', deduction_rubric: '59', archived_at: null })));
   });
 

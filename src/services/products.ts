@@ -1,15 +1,18 @@
-import { and, asc, eq, gt, ilike, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, ilike, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { ledgerAccounts, products, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError, notFound } from './context';
 import { type Page } from './pagination';
+import { nextRecordNumber, recordNumberInput } from './record-numbers';
 import { mutate, parseInput, read } from './run';
 import { acceptVatFields, checkCodeIdsFit, vatDefaults } from './vat-period';
 
 export const productSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  /** Unique in the administration. */
+  productNumber: z.string().nullable(),
   description: z.string().nullable(),
   unit: z.string().nullable(),
   unitPriceCents: z.number().int(),
@@ -22,6 +25,7 @@ export type Product = z.infer<typeof productSchema>;
 const columns = {
   id: products.id,
   name: products.name,
+  productNumber: products.productNumber,
   description: products.description,
   unit: products.unit,
   unitPriceCents: products.unitPriceCents,
@@ -40,6 +44,8 @@ const optionalText = (max: number) => z.string().trim().max(max).transform((s) =
 export const createProductInput = z
   .object({
     name: z.string().trim().min(1).max(200),
+    /** Without one a product gets the next number, if the administration has them. */
+    productNumber: recordNumberInput.optional(),
     description: optionalText(2000),
     unit: optionalText(20),
     unitPriceCents: z.number().int().refine(Number.isSafeInteger),
@@ -72,7 +78,8 @@ export async function createProduct(ctx: Ctx, input: z.input<typeof createProduc
     const defaults = await vatDefaults(tx, ctx.administrationId);
     const vatCodeId = data.vatCodeId ?? defaults.salesId;
     if (!vatCodeId) throw new ServiceError('validation', 'Kies een btw-code voor verkoop.');
-    const [row] = await tx.insert(products).values({ administrationId: ctx.administrationId, ...data, vatCodeId }).returning(columns);
+    const productNumber = data.productNumber ?? (await nextRecordNumber(tx, ctx.administrationId, 'product'));
+    const [row] = await tx.insert(products).values({ administrationId: ctx.administrationId, ...data, productNumber, vatCodeId }).returning(columns);
     if (!row) throw new Error('insert returned nothing');
     return { result: toDto(row, defaults), entityId: row.id, summary: { name: row.name } };
   });
@@ -82,6 +89,7 @@ export const updateProductInput = z
   .object({
     id: z.uuid(),
     name: z.string().trim().min(1).max(200).optional(),
+    productNumber: recordNumberInput.optional(),
     description: optionalText(2000),
     unit: optionalText(20),
     unitPriceCents: z.number().int().refine(Number.isSafeInteger).optional(),
@@ -129,6 +137,7 @@ export const listProductsInput = z
 export async function listProducts(ctx: Ctx, input: z.input<typeof listProductsInput> = {}): Promise<Page<Product>> {
   const q = parseInput(listProductsInput, input);
   return read(ctx, async (tx) => {
+    const pattern = q.search ? `%${q.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : undefined;
     const rows = await tx
       .select(columns)
       .from(products)
@@ -137,7 +146,7 @@ export async function listProducts(ctx: Ctx, input: z.input<typeof listProductsI
           eq(products.administrationId, ctx.administrationId),
           q.includeArchived ? undefined : isNull(products.archivedAt),
           q.cursor ? gt(products.id, q.cursor) : undefined,
-          q.search ? ilike(products.name, `%${q.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`) : undefined,
+          pattern ? or(ilike(products.name, pattern), ilike(products.productNumber, pattern)) : undefined,
         ),
       )
       .orderBy(asc(products.id))

@@ -20,7 +20,7 @@ const LINES: Record<string, Action[]> = {
     'bank_transaction.book', 'bank_transaction.reverse', 'bank_transaction.confirm_proposals',
     'booking_rule.create', 'booking_rule.update', 'booking_rule.delete',
   ],
-  'Facturen en memoriaal definitief maken': ['sales_invoice.finalize', 'manual_entry.post', 'manual_entry.reverse', 'journal_entry.post', 'journal_entry.reverse'],
+  'Facturen en memoriaal definitief maken, facturen mailen': ['sales_invoice.finalize', 'sales_invoice.mail', 'manual_entry.post', 'manual_entry.reverse', 'journal_entry.post', 'journal_entry.reverse'],
   'Kwartaal en jaar afsluiten, auditfile importeren': ['vat_quarter.close', 'vat_return.set_filed_on', 'fiscal_year.close', 'ledger_file.upload', 'ledger_import.confirm'],
   'Grootboekschema en btw-codes': ['ledger_account.create', 'ledger_account.update', 'ledger_account.delete', 'vat_code.create', 'vat_code.update', 'bank_account.create', 'bank_account.update'],
   'België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45)': [
@@ -34,7 +34,7 @@ const LINES: Record<string, Action[]> = {
     'filed_accounts.delete', 'filed_accounts.import', 'fixed_asset.create', 'fixed_asset.delete', 'payroll.explain', 'payroll.no_wages', 'sales_invoice.import',
     'year_check.explain', 'year_check.withdraw',
   ],
-  'Bedrijfsgegevens, IBAN, logo, factuurnummering, onboarding': ['administration.update', 'administration.upload_logo', 'administration.remove_logo', 'administration.invoice_numbering', 'administration.onboard', 'partner.update', 'administration.set_car_vat'],
+  'Bedrijfsgegevens, IBAN, logo, factuurnummering, mailteksten, onboarding': ['administration.mail_texts', 'administration.update', 'administration.upload_logo', 'administration.remove_logo', 'administration.invoice_numbering', 'administration.record_numbering', 'administration.number_existing', 'administration.onboard', 'partner.update', 'administration.set_car_vat'],
   'AI-instellingen en de sleutel van de AI-aanbieder (BE52)': ['ai_settings.save', 'ai_settings.remove'],
   'Mensen uitnodigen, rol wijzigen, toegang intrekken': ['member.invite', 'member.revoke_invitation', 'member.change_role', 'member.remove'],
 };

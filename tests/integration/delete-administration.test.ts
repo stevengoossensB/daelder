@@ -8,6 +8,9 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ownerDb } from '../../src/db/admin';
+import { updateAdministration } from '../../src/services/administration';
+import { mailInvoice, saveMailTemplate } from '../../src/services/invoice-mails';
+import { mailToFolder } from '../helpers/mail';
 import { type ErasableStorage, LocalStorage, S3Storage, getStorage, storageKey } from '../../src/lib/storage';
 import { createBookingRule } from '../../src/services/bank';
 import { closeFiscalYear } from '../../src/services/closing';
@@ -99,6 +102,16 @@ async function connectApp(userId: string, administrationId: string, clientId: st
 const passkey = (userId: string) =>
   asOwner(`insert into auth.passkeys (id, name, public_key, user_id, credential_id, counter, device_type, backed_up, created_at) values ($1, 'Test', 'key', $2, $1, 0, 'singleDevice', false, now())`, [randomUUID(), userId]);
 
+/** A mail about an invoice of this administration, and an own text for it. */
+async function mailSomething(ctx: Ctx): Promise<void> {
+  const invoiceId = (await asOwner<{ id: string }>(`select id from sales_invoices where administration_id = $1 and status = 'final' and not is_imported limit 1`, [ctx.administrationId])).rows[0]!.id;
+  await saveMailTemplate(ctx, { kind: 'invoice', language: 'nl', subject: 'Factuur {factuurnummer}', body: 'Bij deze.' });
+  const mail = mailToFolder();
+  await updateAdministration(ctx, { email: 'info@example.test' });
+  await mailInvoice(ctx, { invoiceId, to: `klant-${ctx.administrationId}@example.test`, subject: 'Factuur', body: 'Bij deze.', sequenceNo: 1 });
+  mail.off();
+}
+
 /** Two fiscal years of a vof, one of them closed, with every kind of data the app has except an imported auditfile. */
 async function fullAdministration(name: string): Promise<Ctx> {
   const ctx = await createPartnership({ ...TWO_PARTNERS, name });
@@ -118,6 +131,7 @@ async function fullAdministration(name: string): Promise<Ctx> {
   await asOwner(`insert into contact_ibans (administration_id, contact_id, iban) select administration_id, id, 'NL02XBNK0000000001' from contacts where administration_id = $1 limit 1`, [ctx.administrationId]);
   await inviteMember(ctx, await createSession(ctx.userId, { administrationId: ctx.administrationId }), { name: 'Nog Niet', email: `open-${randomUUID()}@example.test`, role: 'viewer' });
   await requestExport(ctx, { kind: 'documents_zip' });
+  await mailSomething(ctx);
   return ctx;
 }
 
@@ -256,7 +270,7 @@ describe('what may never be deleted', () => {
       select c.relname as t, pg_get_triggerdef(tg.oid) as def from pg_trigger tg join pg_class c on c.oid = tg.tgrelid join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public' and not tg.tgisinternal and tg.tgname <> 'a_read_only' and tg.tgtype & 8 <> 0 order by 1, tg.tgname`);
     expect(r.rows.map((x) => x.t)).toEqual([
-      'audit_log', 'documents', 'fiscal_year_closings', 'journal_entries', 'journal_lines', 'ledger_accounts', 'ledger_accounts', 'ledger_imports', 'manual_entries', 'partners',
+      'audit_log', 'documents', 'fiscal_year_closings', 'invoice_emails', 'journal_entries', 'journal_lines', 'ledger_accounts', 'ledger_accounts', 'ledger_imports', 'manual_entries', 'partners',
       'period_locks', 'profit_distributions', 'purchase_document_lines', 'purchase_documents', 'sales_invoice_lines', 'sales_invoices', 'vat_returns',
     ]);
     for (const x of r.rows) expect(x.def).toMatch(/BEFORE DELETE ON public\.\w+ FOR EACH ROW WHEN \(\(NOT app\.is_being_deleted\(old\.administration_id\)\)\)/);

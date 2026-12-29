@@ -85,7 +85,7 @@ export function CompanyForm({ administration: a, vatPeriodFixed }: { administrat
                 {belgian ? <option value="month">Per maand</option> : <option value="none">Geen btw-aangifte</option>}
               </NativeSelect>
             </Field>
-            <Field label="Factuurvoettekst" htmlFor="invoiceFooter" hint={a.legalForm === 'company' ? 'Een vennootschap vermeldt hier ook de ondernemingsrechtbank van haar zetel, bijvoorbeeld RPR Antwerpen, afdeling Turnhout.' : undefined} className="w-full"><Textarea id="invoiceFooter" value={v.invoiceFooter} onChange={set('invoiceFooter')} /></Field>
+            <Field label="Factuurvoettekst" htmlFor="invoiceFooter" className="w-full" hint={`Mag invulvelden hebben, zoals {factuurnummer} en {vervaldatum}.${a.legalForm === 'company' ? ' Een vennootschap vermeldt hier ook de ondernemingsrechtbank van haar zetel, bijvoorbeeld RPR Antwerpen, afdeling Turnhout.' : ''}`}><Textarea id="invoiceFooter" value={v.invoiceFooter} onChange={set('invoiceFooter')} /></Field>
           </FieldSheet>
           <div className="flex flex-col gap-3">
             <FormError error={error} details={details} />

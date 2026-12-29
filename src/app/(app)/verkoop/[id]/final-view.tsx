@@ -8,23 +8,27 @@ import { allLedgerAccounts } from '@/lib/lookups';
 import { sessionCan } from '@/lib/session';
 import type { Ctx } from '@/services/context';
 import { getEInvoiceStatus } from '@/services/belgium/e-invoice';
+import { invoiceMailAvailable, listInvoiceMails } from '@/services/invoice-mails';
 import { getJournalEntry } from '@/services/journal';
 import type { SalesInvoice } from '@/services/sales-invoices';
 import { ImportedBadge } from '@/components/imported-badge';
 import { isImportedInvoice } from '@/lib/imported';
 import { todayInNetherlands } from '@/services/reports';
 import { getVatPeriod } from '@/services/vat-period';
+import { LANGUAGE_NAMES } from '@/core/invoice-language';
 import { StatusBadge } from '../status-badge';
 import { TitleRow } from '../title-row';
 import { TotalRow, Totals } from '../totals';
 import { CreditButton } from './credit-button';
+import { MailHistory } from './mail-history';
 
 export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvoice }) {
-  const [entry, accounts, vatPeriod, eInvoice] = await Promise.all([
+  const [entry, accounts, vatPeriod, eInvoice, mails] = await Promise.all([
     invoice.journalEntryId ? getJournalEntry(ctx, invoice.journalEntryId) : Promise.resolve(null),
     allLedgerAccounts(ctx, true),
     getVatPeriod(ctx),
     getEInvoiceStatus(ctx, invoice.id),
+    listInvoiceMails(ctx, invoice.id),
   ]);
   const withVat = vatPeriod !== 'none';
   const accountById = new Map(accounts.map((a) => [a.id, a]));
@@ -35,6 +39,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const hasPdf = !fromImport || invoice.pdfDocumentId !== null;
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
   const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
+  const canMail = !fromImport && invoiceMailAvailable() && (await sessionCan('sales_invoice.mail'));
   const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
 
   const download = hasPdf && (
@@ -62,6 +67,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
         <div><dt className="text-muted-foreground">Leverdatum</dt><dd>{invoice.deliveryDate ? formatDateNl(invoice.deliveryDate) : '-'}</dd></div>
         <div><dt className="text-muted-foreground">Vervaldatum</dt><dd className={overdue ? 'text-destructive' : undefined}>{invoice.dueDate ? formatDateNl(invoice.dueDate) : '-'}</dd></div>
         <div><dt className="text-muted-foreground">Referentie</dt><dd>{invoice.reference ?? '-'}</dd></div>
+        {invoice.language !== 'nl' && <div><dt className="text-muted-foreground">Taal</dt><dd>{LANGUAGE_NAMES[invoice.language]}</dd></div>}
         {invoice.notes && <div className="col-span-2 @2xl/main:col-span-4"><dt className="text-muted-foreground">Notities</dt><dd className="whitespace-pre-line">{invoice.notes}</dd></div>}
       </dl>
 
@@ -99,10 +105,13 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
 
       <div className="flex flex-wrap items-center gap-2.5 border-t border-rule pt-5">
         {hasPdf && <Button nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf`} target="_blank" rel="noreferrer" />}>Pdf bekijken</Button>}
+        {canMail && <Button variant="outline" nativeButton={false} render={<Link href={`/verkoop/${invoice.id}/mailen`} />}>Mailen</Button>}
         {!imported && kind === 'invoice' && canCredit ? <CreditButton invoiceId={invoice.id}>{download}</CreditButton> : download}
         <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/verkoop" />}>Terug naar verkoop</Button>
       </div>
       {eInvoice?.problem && <p className="text-sm text-muted-foreground" data-testid="e-invoice-problem">Geen e-factuur (UBL). {eInvoice.problem}</p>}
+
+      <MailHistory mails={mails} />
 
       {entry && (
         <section className="mt-4 flex flex-col gap-2">
