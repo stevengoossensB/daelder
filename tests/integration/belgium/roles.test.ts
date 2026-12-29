@@ -15,6 +15,7 @@ import * as currency from '../../../src/services/belgium/currency';
 import { startDocumentReview } from '../../../src/services/belgium/document-review';
 import { confirmExpertmImport, listPaidExpertmInvoices, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
 import * as fees from '../../../src/services/belgium/fee-slips';
+import * as listed from '../../../src/services/belgium/listed-states';
 import * as filed from '../../../src/services/belgium/filed-accounts';
 import * as assets from '../../../src/services/belgium/fixed-assets';
 import { attachPleoReceipts, createStripeDrafts } from '../../../src/services/belgium/payment-services';
@@ -81,6 +82,9 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'fee_slips.accounts': (ctx) => fees.setFeeAccounts(ctx, { year: 2025, accounts: ['699999'] }),
   'fee_slips.decide': (ctx) => fees.saveFeeDecision(ctx, { year: 2025, contactId: id(), slip: 'auto' }),
   'fee_slips.identity': (ctx) => fees.saveFeeIdentity(ctx, { contactId: id(), kind: 'company', name: 'Voorbeeld' }),
+  'listed_states.add_country': (ctx) => listed.addListedState(ctx, { year: 2025, country: 'MT', source: 'Lijst van Staten' }),
+  'listed_states.confirm': (ctx) => listed.confirmPayeeCountry(ctx, { year: 2025, key: 'x', country: 'AE' }),
+  'listed_states.remove_country': (ctx) => listed.removeListedState(ctx, { year: 2025, country: 'TR' }),
   'fee_slips.identity_delete': (ctx) => fees.deleteFeeIdentity(ctx, { contactId: id() }),
   'filed_accounts.delete': (ctx) => filed.deleteFiledAccounts(ctx, { id: id() }),
   'filed_accounts.import': (ctx) => filed.importFiledAccounts(ctx, { filename: 'jaarrekening.xbrl', bytes: text('geen jaarrekening') }),

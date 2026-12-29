@@ -187,6 +187,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   nog voorlopig is (BE36). Via de UI en via MCP. De gebruiker typt de cijfers over in BizTax; de app dient niets in.
 - Fiches 281.50: betaalde erelonen en commissies per begunstigde, wie een fiche nodig heeft en wat er ontbreekt (BE37). Via de UI en via
   MCP, behalve het rijksregisternummer en het verwijderen van persoonsgegevens: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
+- Betalingen naar belastingparadijzen (vennootschap): per begunstigde wat meetelt voor het formulier 275F, met de grens van 100.000 euro en
+  een land dat de gebruiker bevestigt (BE81). Via de UI en via MCP; een toegevoegd land weghalen kan alleen in de app. Er wordt niets ingediend.
 - Lonen: de totalen van het sociaal secretariaat worden een conceptboeking; verschillen met de boeken en de bank krijgen een uitleg met
   naam (BE38). Geen gegevens per persoon. Via de UI en via MCP.
 - Vreemde valuta: bankrekeningen en leningen in een andere munt, met saldo in die munt, gerealiseerde en niet-gerealiseerde
