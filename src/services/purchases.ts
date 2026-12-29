@@ -31,7 +31,7 @@ import type { VatPeriod } from '@/core/vat-period';
 import { insertJournalEntry } from '@/db/journal-store';
 import { administrations, contacts, documents, extractions, journalEntries, journalLines, ledgerAccounts, purchaseDocumentLines, purchaseDocuments, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
-import { extractionConfigured, getExtractor, localReadingFirst } from '@/lib/extraction';
+import { type Extractor, type ExtractorInput, type ExtractorOutput, extractionConfigured, getExtractor, localReadingFirst } from '@/lib/extraction';
 import { heicToJpeg, prepareForExtraction } from '@/lib/images';
 import { readLocally as readOnThisComputer } from '@/lib/local-reader';
 import { signUploadUrl } from '@/lib/upload-url';
@@ -47,7 +47,7 @@ import { checkCodeFits, loadVatPeriod, noVatCode } from './vat-period';
 import { mutate, parseInput, read, requirePermission } from './run';
 import { inUploadTurn, limitUploads } from './upload-limit';
 import { LOCAL_READERS, READER_VERSION, isLocalType, readLocally } from './purchase-reader';
-import { closedPeriods, directlyBooked, ibansOf } from './direct-payments';
+import { closedPeriods, directlyBooked, ibansOf, paymentWithFile } from './direct-payments';
 import { consume } from '@/lib/rate-limit';
 
 // ===== Schemas =====
@@ -347,7 +347,7 @@ async function duplicatesOf(tx: Tx, ctx: Ctx, d: DocRow) {
 }
 
 /** A payment of this document that is already booked as costs, by a booking rule or directly (B71). */
-async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | 'invoiceNumber' | 'invoiceDate' | 'dueDate' | 'totalCents' | 'status' | 'extractionId'>, supplierName: string | null, { vatPeriod, country }: { vatPeriod: VatPeriod; country: BookkeepingCountry }, hasVat: boolean): Promise<{ payment: DirectPayment; warning: PurchaseWarning } | null> {
+async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | 'invoiceNumber' | 'invoiceDate' | 'dueDate' | 'totalCents' | 'status' | 'extractionId' | 'documentId'>, supplierName: string | null, { vatPeriod, country }: { vatPeriod: VatPeriod; country: BookkeepingCountry }, hasVat: boolean): Promise<{ payment: DirectPayment; warning: PurchaseWarning } | null> {
   if (!d.invoiceDate) return null;
   const { locks, isClosed } = await closedPeriods(tx, ctx);
   // A document from a closed quarter gets a later date to be booked. Its own date must still find the payment.
@@ -358,9 +358,12 @@ async function directPaymentOf(tx: Tx, ctx: Ctx, d: Pick<DocRow, 'contactId' | '
   const closedDate = readDate && readDate < d.invoiceDate && isClosed(readDate) ? readDate : null;
   const { from } = directPaymentWindow(closedDate ?? d.invoiceDate);
   const { to } = directPaymentWindow(d.invoiceDate);
-  const payments = await directlyBooked(tx, ctx, 'costs', from, to);
+  // This very file was added to a payment (BE73): then there is nothing to guess.
+  const known = d.documentId ? await paymentWithFile(tx, ctx, d.documentId) : null;
+  const linked = known && (await directlyBooked(tx, ctx, 'costs', known.date, known.date)).find((p) => p.id === known.id);
+  const payments = linked ? [linked] : await directlyBooked(tx, ctx, 'costs', from, to);
   if (payments.length === 0) return null;
-  const payment = findDirectPayment({ ...d, closedDate, supplierName, supplierIbans: await ibansOf(tx, ctx, d.contactId) }, payments);
+  const payment = linked || findDirectPayment({ ...d, closedDate, supplierName, supplierIbans: await ibansOf(tx, ctx, d.contactId) }, payments);
   if (!payment) return null;
   // Without VAT a booking in a closed VAT quarter can still be reversed, as long as the year is open.
   const periodClosed = isClosed(payment.bookingDate, payment.hasVat);
@@ -380,7 +383,7 @@ export class DuplicatePurchaseError extends ServiceError {
 async function vatClosedOn(tx: Tx, ctx: Ctx, date: string): Promise<string | null> {
   const r = await tx.execute<{ closed: boolean; imported: boolean; early: boolean }>(sql`
     select exists (select 1 from period_locks where administration_id = ${ctx.administrationId} and released_at is null and ${date}::date between start_date and end_date) as closed,
-           exists (select 1 from ledger_imports where administration_id = ${ctx.administrationId} and ${date}::date between period_start and period_end) as imported,
+           exists (select 1 from ledger_imports where administration_id = ${ctx.administrationId} and format <> 'opening_balance' and ${date}::date between period_start and period_end) as imported,
            exists (select 1 from administrations where id = ${ctx.administrationId} and ${date}::date < bookkeeping_start_date) as early`);
   const { closed, imported, early } = r.rows[0]!;
   return closed ? 'de btw van die periode is al afgesloten' : imported ? 'die periode is geïmporteerd uit een auditfile' : early ? 'die datum ligt voor de start van je boekhouding in Daelder' : null;
@@ -572,8 +575,8 @@ export const uploadPurchaseDocumentInput = z
   .object({
     filename: z.string().trim().min(1).max(255),
     bytes: z.instanceof(Uint8Array),
-    /** Run the extraction right after the upload (default). */
-    extract: z.boolean().default(true),
+    /** Run the extraction right after the upload (default). 'free': only an e-invoice; the rest waits for a batch with a limit (BE83). */
+    extract: z.union([z.boolean(), z.literal('free')]).default(true),
     idempotencyKey,
   })
   .strict();
@@ -586,12 +589,14 @@ export const uploadPurchaseDocumentInput = z
  * the user fills it in. In a Belgian administration the app always reads first, and AI only adds to it (BE49).
  */
 export async function uploadPurchaseDocument(ctx: Ctx, input: z.input<typeof uploadPurchaseDocumentInput>): Promise<PurchaseDocument & { duplicate: boolean }> {
-  const { idempotencyKey: key, extract, ...data } = parseInput(uploadPurchaseDocumentInput, input);
+  const { idempotencyKey: key, extract: wanted, ...data } = parseInput(uploadPurchaseDocumentInput, input);
+  // Waiting for a batch only exists in a Belgian administration.
+  const extract = wanted === 'free' && (await getBookkeepingCountry(ctx)) !== 'BE' ? true : wanted;
   if (data.bytes.byteLength > MAX_UPLOAD_BYTES) throw new ServiceError('validation', 'Het bestand is groter dan 20 MB.');
   limitUploads(ctx);
-  const out = await inUploadTurn(ctx, () => storePurchaseFile(ctx, data, extract, key));
+  const out = await inUploadTurn(ctx, () => storePurchaseFile(ctx, data, extract !== false, key));
   // Past the limit the file is kept and waits as 'Wordt uitgelezen', to be read later or filled in by hand.
-  if (extract && !out.duplicate && (out.reading || out.readsHere || (out.takesTurn && !extractionWait(ctx)))) await runExtraction(ctx, out.id, out.reading);
+  if (extract && !out.duplicate && (out.reading || out.readsHere || (extract === true && out.takesTurn && !extractionWait(ctx)))) await runExtraction(ctx, out.id, out.reading);
   return { ...(await getPurchaseDocument(ctx, out.id)), duplicate: out.duplicate };
 }
 
@@ -715,11 +720,21 @@ function extractionWait(ctx: Ctx): number {
 /** Receipts being read at this moment. One process serves the app, so asking twice does not pay twice. */
 const extracting = new Map<string, Promise<void>>();
 
-async function runExtraction(ctx: Ctx, id: string, reading: OwnReading | null = null): Promise<PurchaseDocument> {
+/** Asks the AI, or throws AiHeld when it may not be asked now: the document then keeps waiting (BE83). */
+export type AiGate = (extractor: Extractor, input: ExtractorInput) => Promise<ExtractorOutput>;
+export class AiHeld extends Error {}
+
+/** Reads one waiting document of a batch. Every request to the AI goes through the gate. */
+export async function extractThroughGate(ctx: Ctx, id: string, gate: AiGate): Promise<PurchaseDocument> {
+  await requirePermission(ctx, 'purchase_document.extract');
+  return runExtraction(ctx, id, null, gate);
+}
+
+async function runExtraction(ctx: Ctx, id: string, reading: OwnReading | null = null, gate?: AiGate): Promise<PurchaseDocument> {
   const key = `${ctx.administrationId} ${id}`;
   let busy = extracting.get(key);
   if (!busy) {
-    busy = extractOnce(ctx, id, reading).finally(() => extracting.delete(key));
+    busy = extractOnce(ctx, id, reading, gate).finally(() => extracting.delete(key));
     extracting.set(key, busy);
   }
   await busy;
@@ -757,7 +772,7 @@ function parseStored(result: unknown, country: BookkeepingCountry): ExtractionPa
 const outcomeOf = (raw: unknown, parsed: ExtractionParseResult): Outcome => (parsed.ok ? { ok: true, raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` });
 
 /** `reading` is what the app already read while it stored the file. */
-async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Promise<void> {
+async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null, gate?: AiGate): Promise<void> {
   const pending = await read(ctx, async (tx) => {
     const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, id)));
     if (!d) throw notFound('Inkoopstuk');
@@ -819,11 +834,12 @@ async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Pr
             if (!extractor) throw new Error('er is geen AI ingesteld');
             if (pending.model === LOCAL_MODEL) ai = { model: extractor.model, promptVersion: extractor.promptVersion };
             const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);
-            const res = await extractor.extract(prepared);
+            const res = await (gate ? gate(extractor, prepared) : extractor.extract(prepared));
             answeredModel = res.model;
             tokens = { input: res.inputTokens, output: res.outputTokens };
             outcome = outcomeOf(res.raw, parseExtraction(res.raw, country));
           } catch (e) {
+            if (e instanceof AiHeld) throw e;
             outcome = failed(e);
           }
           // AI is an extra: when it fails, what was read here still counts.
@@ -836,6 +852,7 @@ async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Pr
       }
     }
   } catch (e) {
+    if (e instanceof AiHeld) return;
     outcome = failed(e);
   }
 
@@ -1260,6 +1277,7 @@ export async function reversePurchaseDocument(ctx: Ctx, input: { id: string; dat
     const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, data.id))).for('update');
     if (!d) throw notFound('Inkoopstuk');
     if (d.status !== 'booked') throw new ServiceError('validation', 'Alleen een geboekt inkoopstuk kan worden tegengeboekt.');
+    if (d.isImported) throw new ServiceError('validation', 'Dit stuk komt uit je vorige pakket en kan niet worden tegengeboekt. Corrigeer het met een memoriaalboeking.');
     const open = (await openAmounts(tx, ctx.administrationId, [d.id])).get(d.id) ?? 0;
     if (open !== d.totalCents) {
       const { words } = await loadProfile(tx, ctx.administrationId);

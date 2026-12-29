@@ -10,6 +10,7 @@ import { formatDateNl } from '@/core/sales-invoice';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getBookkeepingCountry } from '@/services/country';
 import { systemNotices } from '@/lib/system-notices';
+import { recurringWaiting } from '@/services/recurring-invoices';
 import { getDashboardView, listOpenItems, type OpenItemView } from '@/services/reports';
 
 export const metadata: Metadata = { title: 'Dashboard' };
@@ -37,7 +38,7 @@ const FIGURE_NOTE = 'col-start-1 row-start-2 text-muted-foreground @2xl/main:row
 
 export default async function DashboardPage() {
   const ctx = await requireSessionCtx();
-  const [d, receivables, country, notices] = await Promise.all([getDashboardView(ctx), listOpenItems(ctx, { kind: 'receivable', limit: 100 }), getBookkeepingCountry(ctx), systemNotices()]);
+  const [d, receivables, country, notices, recurring] = await Promise.all([getDashboardView(ctx), listOpenItems(ctx, { kind: 'receivable', limit: 100 }), getBookkeepingCountry(ctx), systemNotices(), recurringWaiting(ctx)]);
   const belgian = country === 'BE';
   const invoices = [...receivables.items].sort(byDueDate).slice(0, MAX_ROWS);
   const canBook = await sessionCan('bank_transaction.book');
@@ -71,6 +72,33 @@ export default async function DashboardPage() {
             <Alert key={n.code} data-code={n.code}>
               <AlertTitle>{NOTICE_TITLES[n.code] ?? 'Ter info'}</AlertTitle>
               <AlertDescription>{n.message}</AlertDescription>
+            </Alert>
+          ))}
+        </div>
+      )}
+
+      {(recurring.drafts.length > 0 || recurring.problems.length > 0) && (
+        <div className="mb-6 flex flex-col gap-3" data-testid="recurring">
+          {recurring.drafts.length > 0 && (
+            <Alert>
+              <AlertTitle>{plural(recurring.drafts.length, 'terugkerende factuur staat', 'terugkerende facturen staan')} klaar als concept</AlertTitle>
+              <AlertDescription>
+                <ul>
+                  {recurring.drafts.slice(0, MAX_ROWS).map((r) => (
+                    <li key={r.salesInvoiceId}>
+                      <Link className="underline underline-offset-4" href={`/verkoop/${r.salesInvoiceId}`}>{r.contactName}, {formatDateNl(r.date)}</Link>
+                      {r.late && ' (later klaargezet, want Daelder stond die dag uit; kijk de factuurdatum na)'}
+                    </li>
+                  ))}
+                </ul>
+                {recurring.drafts.length > MAX_ROWS && <Link className="underline underline-offset-4" href="/verkoop">Alle concepten</Link>}
+              </AlertDescription>
+            </Alert>
+          )}
+          {recurring.problems.map((r) => (
+            <Alert key={r.id}>
+              <AlertTitle>Een terugkerende factuur kon niet worden klaargezet</AlertTitle>
+              <AlertDescription><Link className="underline underline-offset-4" href={`/verkoop/terugkerend/${r.id}`}>{r.contactName}</Link>: {r.problem}</AlertDescription>
             </Alert>
           ))}
         </div>

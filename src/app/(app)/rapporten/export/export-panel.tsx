@@ -26,7 +26,7 @@ export function ExportPanel({ years, defaultYear, withVat, resultTitle, belgian 
     setNotices([]);
     setBusy(kind);
     run(async () => {
-      const chosenYear = kind === 'year_overview_pdf' ? year : kind === 'auditfile_xaf' ? auditYear : undefined;
+      const chosenYear = kind === 'year_overview_pdf' ? year : kind === 'auditfile_xaf' || kind === 'year_workbook_xlsx' ? auditYear : undefined;
       const r = await startExport(kind, chosenYear, crypto.randomUUID());
       setBusy(null);
       if (!r.ok) {
@@ -104,6 +104,28 @@ export function ExportPanel({ years, defaultYear, withVat, resultTitle, belgian 
             </div>
             <Button type="button" variant="outline" disabled={busy !== null} onClick={() => go('auditfile_xaf')}>
               {busy === 'auditfile_xaf' ? 'Bezig...' : 'Auditfile downloaden'}
+            </Button>
+          </div>
+        </section>
+      )}
+      {/* For the accountant of a Belgian administration (BE82). */}
+      {belgian && (
+        <section className="flex flex-col gap-3 border-t border-rule pt-4 pb-8">
+          <h2 className="text-lg">Boekhouding als Excel</h2>
+          <p className="text-sm text-muted-foreground">Een werkboek met de kolommenbalans, het grootboek, het journaal, de klanten en de leveranciers van een jaar, voor je boekhouder. Een jaar dat nog niet is afgesloten, kan nog veranderen.</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="export-workbook-year">Periode</Label>
+              <NativeSelect id="export-workbook-year" value={auditYear} onChange={(e) => setAuditYear(Number(e.target.value))} className="w-28">
+                {auditYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <Button type="button" variant="outline" disabled={busy !== null} onClick={() => go('year_workbook_xlsx')}>
+              {busy === 'year_workbook_xlsx' ? 'Bezig...' : 'Excel downloaden'}
             </Button>
           </div>
         </section>

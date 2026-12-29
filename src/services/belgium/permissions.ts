@@ -10,6 +10,7 @@ export const BELGIAN_PERMISSIONS = {
   'currency.valuation': 'preparer',
   'document_review.start': 'preparer',
   'document_review.result': 'preparer',
+  'purchase_batch.read': 'preparer',
   'fixed_asset.create_depreciation_draft': 'preparer',
   'fixed_asset.create_disposal_draft': 'preparer',
   'payroll.save': 'preparer',
@@ -17,6 +18,8 @@ export const BELGIAN_PERMISSIONS = {
   'stripe_payout.create_drafts': 'preparer',
   'tax_advice.save': 'preparer',
   'vat_correction.create_draft': 'preparer',
+  // Fetching what suppliers sent through Peppol; it becomes drafts
+  'peppol.receive': 'preparer',
 
   // Booking, closing a VAT period
   'accrual.post': 'bookkeeper',
@@ -42,12 +45,20 @@ export const BELGIAN_PERMISSIONS = {
   'filed_accounts.import': 'bookkeeper',
   'fixed_asset.create': 'bookkeeper',
   'fixed_asset.delete': 'bookkeeper',
+  'listed_states.add_country': 'bookkeeper',
+  'listed_states.confirm': 'bookkeeper',
+  'listed_states.remove_country': 'bookkeeper',
   'payroll.explain': 'bookkeeper',
   'payroll.no_wages': 'bookkeeper',
   'sales_invoice.import': 'bookkeeper',
+  // A final invoice to the customer
+  'sales_invoice.send_peppol': 'bookkeeper',
 
   // Which part of the VAT on cars is deducted by default
   'administration.set_car_vat': 'owner',
+  // The Peppol provider and its key
+  'peppol_settings.save': 'owner',
+  'peppol_settings.remove': 'owner',
 } as const;
 
 export type BelgianAction = keyof typeof BELGIAN_PERMISSIONS;

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { CARD_LINES, KBC_IBAN, OTHER_IBAN, codaFile, kbcCsv, pdfOf } from '../helpers/belgian-bank';
+import { textPdf } from '../helpers/scans';
 import { ublBytes } from '../helpers/ubl';
 import { addVirtualAuthenticator, createUserWithAdministration } from './helpers';
 
@@ -122,6 +123,13 @@ test('a Belgian company from the first setup to a closed month and its file for 
   await expect(page.getByTestId('listing-row')).toContainText('EUR 400,00');
   await expect(page.getByTestId('client-listing')).toBeVisible();
 
+  // The books of the year for the accountant.
+  await page.goto('/rapporten/export');
+  await page.waitForLoadState('networkidle');
+  await page.locator('#export-workbook-year').selectOption(String(YEAR));
+  const [workbook] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Excel downloaden' }).click()]);
+  expect(workbook.suggestedFilename()).toBe(`daelder-boekhouding-${YEAR}.xlsx`);
+
   // Bank files of Belgian banks go straight in: a CODA file with two accounts, then the csv of the same period.
   await page.goto('/bank');
   await page.waitForLoadState('networkidle');
@@ -191,6 +199,18 @@ test('a VAT correction with its document, and the VAT code for cars', async ({ p
   await expect(page).toHaveURL(/\/inkoop\/[0-9a-f-]{36}$/, { timeout: 20_000 });
   await expect(page.getByTestId('extraction-succeeded')).toBeVisible();
   await expect(page.getByTestId('document-preview')).toContainText('E-factuur zonder pdf');
+
+  // Several files wait for a reading with a limit; the mock has no known price, so the limit is a number of documents.
+  await page.goto('/inkoop');
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('upload-input').setInputFiles(['a', 'b'].map((n) => ({ name: `stapel-${n}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(textPdf([`Stapel ${n} ${administration}`])) })));
+  await expect(page.getByTestId('batch-estimate')).toContainText('2 stukken wachten', { timeout: 30_000 });
+  await page.getByLabel('Hoogstens met AI lezen (stukken)').fill('1');
+  await page.getByRole('button', { name: 'Lezen', exact: true }).click();
+  await expect(page.getByTestId('batch-summary')).toContainText('1 stuk met AI gelezen. Gestopt.', { timeout: 30_000 });
+  await expect(page.getByTestId('batch-result')).toHaveCount(2);
+  await expect(page.getByTestId('batch-result').nth(1)).toHaveAttribute('data-outcome', 'waiting');
+  await expect(page.getByTestId('batch-estimate')).toContainText('1 stuk wacht');
 
   // The flat rate for cars is the owner's choice.
   await page.goto('/instellingen');

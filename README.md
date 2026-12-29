@@ -41,9 +41,17 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Last year's annual accounts**: reads the XBRL file filed with the National Bank and prepares the opening balance.
 - **Annual accounts for Belgium**: the micro and abridged models with last year's figures, a list of what is still missing, the
   XBRL file for the National Bank and a readable PDF. You file them yourself.
+- **Peppol for Belgium**: send a final invoice as an e-invoice and see whether it was delivered, and receive the e-invoices of suppliers as drafts, with an account of your own at Peppyrus. Not yet tried with the real service.
+- **VAT numbers in VIES**: check the number of a contact, and before an invoice without VAT to another EU country; the answer is kept with its date. Not yet tried with the real service.
+- **Suggested booking rules**: a counterparty that was booked the same way three times or more gets a suggestion for a rule; nothing is booked by itself.
+- **Check before the VAT return**: possible double payments, foreign suppliers, reverse charge, unusual deductions and VAT without a document; each one links to its booking and can be explained.
+- **Payment reminders**: overdue invoices with the amount still open, an own text for the first and later reminders; you check and send each one yourself.
+- **Books as Excel in Belgium**: trial balance, ledger, journal, customers and suppliers of a year in one workbook for your accountant. There is no SAF-T file.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
+- **A limit on AI costs in Belgium**: upload many purchase documents at once, see what reading them costs, and set the most it may cost. What does not fit keeps waiting.
 - **Fee slips in Belgium**: fees paid per payee without VAT, who needs a slip 281.50 and what is missing. No upload file yet.
+- **Payments to tax havens in Belgium**: payments and higher debts to payees in a listed country, and whether form 275F is due. You confirm the countries and add those on the Global Forum list yourself; nothing is submitted.
 - **Payroll in Belgium**: the totals of the social secretariat become an entry; differences with the books and the bank need an explanation. No data per person.
 - **Foreign currency in Belgium**: bank accounts and loans in another currency beside the euro books, with realised and unrealised differences and the year-end valuation. Movements are entered by hand; bank files are still in euro only.
 - **Stripe and Pleo in Belgium**: a Stripe payout report split into sales, refunds and fees over a clearing account, and a Pleo export with its receipts. Anything uncertain is skipped and reported.
@@ -58,12 +66,13 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
   *maatschap* the result goes to the capital of each partner, in the proposed or your own division. For a *bv*, a draft that
   divides the result over reserves and dividend after the shareholders' decision. For a *stichting* or *vereniging* it goes to
   the free capital, and what a board member or volunteer paid in advance stays a debt until it is paid back.
-- **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0), export every table as CSV, all documents
-  as a zip, and an audit file (XAF 4.0) per financial year.
+- **Moving in and out**: import a Moneybird audit file (XAF 3.2 or 4.0). No audit file? Start a financial year by typing the
+  opening balance and the open sales and purchase invoices. Export every table as CSV, all documents as a zip, and an audit
+  file (XAF 4.0) per financial year.
 - **Access for others**: invite your bookkeeper with a link, to do everything, to prepare drafts or only to look. Change or
   take back the access at any time, and see who did what.
 - **MCP server**: the same use cases as the interface, over OAuth, for Claude or another MCP client. Closing periods,
-  making manual entries final and importing an audit file are deliberately left out.
+  making manual entries final and moving in (audit file or opening balance) are deliberately left out.
 
 **Bank transactions, processed with a few keys.** Pick a suggestion with a number, press Enter, on to the next one.
 
@@ -170,6 +179,7 @@ Run these in the folder `daelder`:
 | Read photos and scans with AI | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
 | Sign in with a password too, recover access and invite people by mail | Set `SMTP_URL` and `MAIL_FROM` in `.env` ([how](docs/deploy.md#mail-instellen), Dutch) |
 | Mail invoices to customers | The same two settings, or `INVOICE_SMTP_URL` and `INVOICE_MAIL_FROM` for a sender of its own ([how](docs/deploy.md#facturen-mailen), Dutch) |
+| Mail invoices from your own Office 365 or Gmail account | Connect it in the app, per administration ([how](docs/deploy.md#een-eigen-mailaccount-per-administratie), Dutch) |
 | Connect Claude Code | `claude mcp add --transport http daelder http://localhost:3100/mcp` |
 
 A backup is written to `backups/` at every start and once a day. Copy that folder **and `.env`** to another disk. Never run
@@ -236,6 +246,11 @@ from, and the database itself refuses changes to final documents, closed periods
   stored encrypted with `BETTER_AUTH_SECRET`, so a backup of the database does not hold it in readable form. Keep `.env` private.
 - On your own computer (`http://localhost`) an owner can also connect OpenAI by signing in with ChatGPT Plus or Pro instead of a key.
   Documents then go to OpenAI through that ChatGPT account, under its terms and data settings.
+- When an owner of a Belgian administration connects a Peppol provider (**Instellingen**, **Peppol**), the invoices you send go through that
+  provider, and Daelder fetches the invoices of your suppliers there. The key is stored encrypted, like the key for AI.
+- When an owner connects a mail account (**Instellingen**, **E-mail**), mailed invoices go through Microsoft or Google. The sign-in is stored
+  encrypted with `BETTER_AUTH_SECRET`. If an owner turns on collecting purchase invoices, Daelder reads every mail in the chosen folder, every
+  hour. It stores the invoices, their sender and subject; of a mail without an invoice it keeps only a hash.
 - An MCP client you connect can read your books and passes what it reads to its model provider.
 - Backups are not encrypted, unless you [set a key for them](docs/deploy.md#backups-versleutelen) (Dutch).
 

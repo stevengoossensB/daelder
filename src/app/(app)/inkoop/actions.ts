@@ -6,6 +6,7 @@ import { formatEuro, parseEuro } from '@/core/money';
 import { type ActionResult, type ErrorDetail, runAction } from '@/lib/action';
 import { parseFxRateE6 } from '@/lib/fx-rate';
 import { requireActionCtx } from '@/lib/session';
+import { type BatchResult, readPurchaseBatch } from '@/services/belgium/purchase-batch';
 import { type Ctx, ServiceError } from '@/services/context';
 import {
   DuplicatePurchaseError,
@@ -60,21 +61,29 @@ export interface UploadedDocument {
   duplicate: boolean;
 }
 
-async function store(ctx: Ctx, formData: FormData): Promise<ActionResult<UploadedDocument>> {
+async function store(ctx: Ctx, formData: FormData, extract: true | 'free' = true): Promise<ActionResult<UploadedDocument>> {
   const result = await runAction(async () => {
     const file = formData.get('file');
     if (!(file instanceof File) || file.size === 0) throw new ServiceError('validation', 'Kies een bestand om te uploaden.');
     if (file.size > MAX_UPLOAD_BYTES) throw new ServiceError('validation', 'Het bestand is groter dan 20 MB.');
-    const doc = await uploadPurchaseDocument(ctx, { filename: file.name || 'bon', bytes: new Uint8Array(await file.arrayBuffer()) });
+    const doc = await uploadPurchaseDocument(ctx, { filename: file.name || 'bon', bytes: new Uint8Array(await file.arrayBuffer()), extract });
     return { id: doc.id, duplicate: doc.duplicate };
   });
   if (result.ok) revalidatePath('/inkoop');
   return result;
 }
 
-/** One file of several: stays on the page, which shows the result of every file (BE53). */
-export async function uploadDocumentOfMany(formData: FormData): Promise<ActionResult<UploadedDocument>> {
-  return store(await requireActionCtx(), formData);
+/** One file of several: stays on the page, which shows the result of every file. */
+export async function uploadDocumentOfMany(formData: FormData, readLater = false): Promise<ActionResult<UploadedDocument>> {
+  return store(await requireActionCtx(), formData, readLater ? 'free' : true);
+}
+
+/** Some of the documents that wait, within what is left of the limit (BE83). The page goes on until it is done. */
+export async function readBatch(limit: { maxUsdCents?: number; maxDocuments?: number }, skip: string[]): Promise<ActionResult<BatchResult>> {
+  const ctx = await requireActionCtx();
+  const result = await runAction(() => readPurchaseBatch(ctx, { ...limit, skip }));
+  if (result.ok) revalidatePath('/inkoop');
+  return result;
 }
 
 /** One file: opens its draft. */

@@ -39,6 +39,34 @@ function ai() {
 const useClaude = () => vi.stubEnv('ANTHROPIC_API_KEY', 'test-anthropic-key');
 const useOpenAi = () => vi.stubEnv('OPENAI_API_KEY', 'test-openai-key');
 
+describe('a request with a ceiling on its cost (BE83)', () => {
+  it('Claude counts first, then asks once, without a second model', async () => {
+    useClaude();
+    api.replies({ input_tokens: 2_000 });
+    expect(await ai().mostTokens!(PDF)).toEqual({ input: 2_700, output: 16_000 });
+    expect(api.requests[0]!.path).toContain('/v1/messages/count_tokens');
+    expect(api.requests[0]!.body).not.toHaveProperty('max_tokens');
+    api.requests.length = 0;
+    api.replies({ type: 'error', error: { type: 'overloaded_error', message: 'x' } }, 529);
+    await expect(ai().extract(PDF, { capped: true })).rejects.toThrow();
+    expect(api.requests).toHaveLength(1);
+    expect(api.requests[0]!.body).toMatchObject({ max_tokens: 16_000 });
+    expect(api.requests[0]!.body).not.toHaveProperty('fallbacks');
+  });
+
+  it('OpenAI counts first, then asks once with a limit on the answer', async () => {
+    useOpenAi();
+    api.replies({ object: 'response.input_tokens', input_tokens: 1_000 });
+    expect(await ai().mostTokens!(PNG)).toEqual({ input: 1_600, output: 16_000 });
+    expect(api.requests[0]!.path).toBe('/v1/responses/input_tokens');
+    api.requests.length = 0;
+    api.replies({ error: { message: 'x' } }, 500);
+    await expect(ai().extract(PNG, { capped: true })).rejects.toThrow();
+    expect(api.requests).toHaveLength(1);
+    expect(api.requests[0]!.body).toMatchObject({ max_output_tokens: 16_000 });
+  });
+});
+
 describe('which provider and model read a document', () => {
   it.each([
     ['no key, but Claude chosen', { EXTRACTION_PROVIDER: 'anthropic' }, DEFAULT_EXTRACTION_MODEL],

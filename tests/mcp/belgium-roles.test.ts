@@ -37,6 +37,14 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   set_corporate_tax_details: ['corporate_tax.save', () => ({ year: 2025, details: {} })],
   confirm_fee_slip: ['fee_slips.decide', () => ({ year: 2025, contact_id: id(), slip: 'auto' })],
   set_fee_beneficiary: ['fee_slips.identity', () => ({ contact_id: id(), kind: 'company', name: 'Voorbeeld' })],
+  fetch_peppol_documents: ['peppol.receive', () => ({})],
+  collect_purchase_mails: ['purchase_mail.collect', () => ({})],
+  create_recurring_invoice: ['recurring_invoice.save', () => ({ invoice_id: id(), interval_months: 1, next_date: '2099-01-01' })],
+  update_recurring_invoice: ['recurring_invoice.save', () => ({ id: id(), status: 'paused' })],
+  prepare_recurring_invoices: ['recurring_invoice.prepare', () => ({})],
+  dismiss_booking_rule_suggestion: ['booking_rule.dismiss_suggestion', () => ({ match_field: 'counterparty_name', match_value: id(), direction: 'out' })],
+  check_vat_number: ['contact.check_vat_id', () => ({ contact_id: id() })],
+  attach_payment_document: ['payment_document.attach', () => ({ bank_transaction_id: id(), filename: 'bon.pdf', content_base64: b64('%PDF-1.4 een bon') })],
   set_fee_accounts: ['fee_slips.accounts', () => ({ year: 2025, accounts: ['699999'] })],
   create_payroll_draft: ['payroll.save', () => ({ period: '2024-01', staff_gross_cents: 10000, net_cents: 10000 })],
   set_no_wages: ['payroll.no_wages', () => ({ year: 2020, no_wages: true })],
@@ -45,10 +53,13 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   create_currency_movement_draft: ['currency.movement', () => ({ account_id: id(), date: '2026-06-01', description: 'Kosten', direction: 'out', foreign_cents: 100, transfer: true, rate })],
   set_currency_statement: ['currency.statement', () => ({ account_id: id(), date: '2026-06-01', foreign_cents: 100 })],
   create_currency_valuation_draft: ['currency.valuation', () => ({ year: 2025, currency: 'USD', rate })],
+  confirm_payee_country: ['listed_states.confirm', () => ({ year: 2025, key: 'x', country: 'AE' })],
+  add_listed_state: ['listed_states.add_country', () => ({ year: 2025, country: 'MT', source: 'Lijst van Staten' })],
   create_stripe_payout_drafts: ['stripe_payout.create_drafts', () => ({ content_base64: b64('geen rapport'), sales_account_id: id(), sales_vat_code_id: id(), fees_account_id: id(), fees_vat_code_id: id() })],
   attach_pleo_receipts: ['pleo_receipt.attach', () => ({ files: [{ filename: '1.pdf', content_base64: b64('%PDF-1.4') }] })],
   store_past_sales_invoices: ['sales_invoice.import', () => ({ files: [{ filename: 'facturen.csv', content_base64: b64('geen tabel') }], token: '0'.repeat(64), numbers: ['1'] })],
   start_document_review: ['document_review.start', () => ({ year: 2025, sample_size: 1 })],
+  read_purchase_batch: ['purchase_batch.read', () => ({ max_usd_cents: 0, max_documents: 0 })],
   save_tax_advice: ['tax_advice.save', () => ({ year: 2025, summary: 'Samenvatting van het advies', assumptions: '', recommendations: [{ title: 'Voorafbetalen', text: 'Betaal op tijd vooraf.', legal_basis: 'art. 218 WIB 92', amount_cents: 100, deadline: '2026-04-10' }] })],
   save_car: ['car.save', () => ({ id: id(), name: 'Auto', fuel: 'electric', ordered_on: '2025-01-01', in_use_from: '2025-01-01' })],
   assign_car_costs: ['car.assign_costs', () => ({ line_ids: [id()], car_id: null })],
@@ -61,6 +72,12 @@ const READ_ARGS: Partial<Record<Belgian, Record<string, unknown>>> = {
   get_belgian_vat_period: { year: 2026, quarter: 2 },
   get_intra_listing: { year: 2026, quarter: 2 },
   list_filed_accounts: {},
+  list_peppol_documents: {},
+  list_purchase_mails: {},
+  list_recurring_invoices: {},
+  list_payment_reminders: {},
+  list_booking_rule_suggestions: {},
+  get_purchase_reading_batch: {},
   preview_past_sales_invoices: { files: [{ filename: 'facturen.csv', content_base64: b64('geen tabel') }] },
 };
 
@@ -70,7 +87,9 @@ beforeAll(async () => {
   costs = await accountId(T.administrationId, '610000');
   const { ctx } = T.people.owner;
   await completeBelgianSeller(ctx);
-  READ_ARGS.get_sales_e_invoice = { id: (await finalInvoice(ctx, (await belgianCustomer(ctx, { vatId: 'BE0876543270' })).id)).id };
+  const customer = await belgianCustomer(ctx, { vatId: 'BE0876543270' });
+  READ_ARGS.get_sales_e_invoice = { id: (await finalInvoice(ctx, customer.id)).id };
+  READ_ARGS.get_vat_number_status = { contact_id: customer.id };
 });
 afterAll(async () => {
   await server?.close();

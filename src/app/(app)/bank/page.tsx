@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/form-bits';
 import { Button } from '@/components/ui/button';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { listBankAccounts } from '@/services/bank';
+import { listRuleSuggestions } from '@/services/rule-suggestions';
 import { getBookkeepingCountry } from '@/services/country';
 import { AccountCard } from './account-card';
 import { ArchivedAccounts } from './archived-accounts';
@@ -24,6 +25,7 @@ export default async function BankPage() {
     sessionCan('bank_transaction.book'),
     sessionCan('bank_transaction.confirm_proposals'),
   ]);
+  const suggested = (await sessionCan('booking_rule.create')) ? (await listRuleSuggestions(ctx)).items.length : 0;
   const formats = belgian ? '(CODA, CAMT.053, csv, Excel of pdf)' : '(CAMT.053 of ING-csv)';
   return (
     <div className="flex max-w-4xl flex-col">
@@ -39,6 +41,7 @@ export default async function BankPage() {
         }
       />
       {canImport && <ImportArea belgian={belgian} />}
+      {suggested > 0 && <p className="mt-4 text-sm" data-testid="suggested-rules"><Link className="underline underline-offset-4" href="/bank/regels">{suggested === 1 ? '1 voorgestelde boekingsregel' : `${suggested} voorgestelde boekingsregels`}</Link> op basis van je eerdere boekingen.</p>}
       <section className="mt-5 flex flex-col gap-3" aria-labelledby="accounts-heading">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-b border-rule pb-2">
           <h2 id="accounts-heading" className="text-lg leading-10">Bankrekeningen</h2>

@@ -26,7 +26,7 @@ export function MailForm({ preview: p, replyTo }: { preview: InvoiceMailPreview;
     e.preventDefault();
     setError(null);
     start(async () => {
-      const r = await sendMail({ invoiceId: p.invoiceId, to, subject, body, sequenceNo, saveAddress: p.canSaveAddress && saveAddress });
+      const r = await sendMail({ invoiceId: p.invoiceId, to, subject, body, sequenceNo, saveAddress: p.canSaveAddress && saveAddress, ...(p.reminder && { reminderOpenCents: p.reminder.openCents }) });
       if (!r.ok) return setError(r.error);
       // It certainly did not go out, and the next try is a new mail.
       setSequenceNo(sequenceNo + 1);

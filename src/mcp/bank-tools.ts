@@ -19,6 +19,7 @@ import {
   reverseBankBooking,
   updateBookingRule,
 } from '@/services/bank';
+import { dismissRuleSuggestion, listRuleSuggestions, ruleSuggestionSchema } from '@/services/rule-suggestions';
 import { type Ctx, ServiceError } from '@/services/context';
 import { page, readOnly, run } from './server';
 
@@ -139,6 +140,18 @@ export function registerBankTools(server: McpServer, ctx: Ctx, profile: LegalFor
       annotations: readOnly,
     },
     () => run(() => listBookingRules(ctx)),
+  );
+
+  server.registerTool(
+    'list_booking_rule_suggestions',
+    {
+      title: 'Voorgestelde boekingsregels',
+      description: 'Tegenpartijen die de laatste 24 maanden minstens drie keer en altijd op dezelfde manier zijn geboekt, terwijl geen boekingsregel ze dekt. Dit is tellen, zonder AI. Neem een voorstel over met create_booking_rule (match_operator equals), of wijs het af met dismiss_booking_rule_suggestion. Laat partner_id weg als partnerId null is.',
+      inputSchema: z.object({}).strict(),
+      outputSchema: z.object({ items: z.array(ruleSuggestionSchema) }),
+      annotations: readOnly,
+    },
+    () => run(() => listRuleSuggestions(ctx)),
   );
 
   // ===== Write =====
@@ -266,6 +279,22 @@ export function registerBankTools(server: McpServer, ctx: Ctx, profile: LegalFor
       run(() => {
         requireWrite(ctx);
         return createBookingRule(ctx, { ...(toService(a) as Parameters<typeof createBookingRule>[1]), idempotencyKey: a.idempotency_key });
+      }),
+  );
+
+  server.registerTool(
+    'dismiss_booking_rule_suggestion',
+    {
+      title: 'Voorstel voor een boekingsregel afwijzen',
+      description: 'Stelt voor deze tegenpartij en richting nooit meer een boekingsregel voor. Neem de velden over uit list_booking_rule_suggestions. Zelf een regel maken kan daarna nog altijd.',
+      inputSchema: z.object({ match_field: z.enum(['counterparty_iban', 'counterparty_name']), match_value: z.string().min(1).max(200), direction: z.enum(['in', 'out']), idempotency_key: idempotencyKey }).strict(),
+      outputSchema: z.object({ matchField: z.string(), matchValue: z.string(), direction: z.string() }),
+      annotations: write,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return dismissRuleSuggestion(ctx, { matchField: a.match_field, matchValue: a.match_value, direction: a.direction, idempotencyKey: a.idempotency_key });
       }),
   );
 

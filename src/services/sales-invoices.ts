@@ -244,14 +244,14 @@ export async function loadVatCodes(tx: Tx, administrationId: string): Promise<Va
   return tx.select().from(vatCodes).where(eq(vatCodes.administrationId, administrationId));
 }
 
-async function loadContact(tx: Tx, administrationId: string, id: string) {
+export async function loadContact(tx: Tx, administrationId: string, id: string) {
   const [c] = await tx.select().from(contacts).where(and(eq(contacts.administrationId, administrationId), eq(contacts.id, id)));
   if (!c) throw new ServiceError('validation', 'Het contact bestaat niet in deze administratie.');
   return c;
 }
 
 /** Fills in product, VAT code and revenue account defaults and computes the line totals. */
-async function resolveLines(tx: Tx, administrationId: string, contact: typeof contacts.$inferSelect, inputs: z.output<typeof invoiceLineInput>[]) {
+export async function resolveLines(tx: Tx, administrationId: string, contact: typeof contacts.$inferSelect, inputs: z.output<typeof invoiceLineInput>[]) {
   if (inputs.length === 0) return [];
   const codes = await loadVatCodes(tx, administrationId);
   const vatPeriod = await loadVatPeriod(tx, administrationId);
@@ -499,28 +499,34 @@ export async function getSalesInvoice(ctx: Ctx, id: string): Promise<SalesInvoic
 export async function createSalesInvoiceDraft(ctx: Ctx, input: z.input<typeof createSalesInvoiceDraftInput>): Promise<SalesInvoice> {
   const { idempotencyKey: key, ...data } = parseInput(createSalesInvoiceDraftInput, input);
   return mutate(ctx, { action: 'sales_invoice.create_draft', entityType: 'sales_invoice', input: data, idempotencyKey: key }, async (tx) => {
-    const contact = await loadContact(tx, ctx.administrationId, data.contactId);
-    if (contact.archivedAt) throw new ServiceError('validation', 'Dit contact is gearchiveerd.');
-    await requireLanguageOn(tx, ctx.administrationId, data.language);
-    const lines = await resolveLines(tx, ctx.administrationId, contact, data.lines);
-    const [row] = await tx
-      .insert(salesInvoices)
-      .values({
-        administrationId: ctx.administrationId,
-        kind: 'invoice',
-        contactId: contact.id,
-        invoiceDate: data.invoiceDate ?? today(),
-        deliveryDate: data.deliveryDate ?? null,
-        reference: data.reference ?? null,
-        notes: data.notes ?? null,
-        language: data.language ?? (await languageForCustomer(tx, ctx.administrationId, contact.language)),
-      })
-      .returning({ id: salesInvoices.id });
-    if (!row) throw new Error('insert returned nothing');
-    const totals = await writeLines(tx, ctx.administrationId, row.id, null, lines);
-    await tx.update(salesInvoices).set(totals).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, row.id)));
-    return { result: await loadInvoice(tx, ctx, row.id), entityId: row.id, summary: { lines: lines.length, totalCents: totals.totalCents } };
+    const { id, lines, totalCents } = await insertInvoiceDraft(tx, ctx, data);
+    return { result: await loadInvoice(tx, ctx, id), entityId: id, summary: { lines, totalCents } };
   });
+}
+
+/** Writes a draft inside the caller's transaction. */
+export async function insertInvoiceDraft(tx: Tx, ctx: Ctx, data: Omit<z.output<typeof createSalesInvoiceDraftInput>, 'idempotencyKey'>): Promise<{ id: string; lines: number; totalCents: number }> {
+  const contact = await loadContact(tx, ctx.administrationId, data.contactId);
+  if (contact.archivedAt) throw new ServiceError('validation', 'Dit contact is gearchiveerd.');
+  await requireLanguageOn(tx, ctx.administrationId, data.language);
+  const lines = await resolveLines(tx, ctx.administrationId, contact, data.lines);
+  const [row] = await tx
+    .insert(salesInvoices)
+    .values({
+      administrationId: ctx.administrationId,
+      kind: 'invoice',
+      contactId: contact.id,
+      invoiceDate: data.invoiceDate ?? today(),
+      deliveryDate: data.deliveryDate ?? null,
+      reference: data.reference ?? null,
+      notes: data.notes ?? null,
+      language: data.language ?? (await languageForCustomer(tx, ctx.administrationId, contact.language)),
+    })
+    .returning({ id: salesInvoices.id });
+  if (!row) throw new Error('insert returned nothing');
+  const totals = await writeLines(tx, ctx.administrationId, row.id, null, lines);
+  await tx.update(salesInvoices).set(totals).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, row.id)));
+  return { id: row.id, lines: lines.length, totalCents: totals.totalCents };
 }
 
 export async function updateSalesInvoiceDraft(ctx: Ctx, input: z.input<typeof updateSalesInvoiceDraftInput>): Promise<SalesInvoice> {
@@ -782,7 +788,8 @@ export const invoiceNumberingSchema = z.object({
   editable: z.boolean(),
 });
 
-async function numbering(tx: Tx, ctx: Ctx, invoiceDate: string) {
+/** The numbering for an invoice of this date, inside the caller's transaction. */
+export async function loadNumbering(tx: Tx, ctx: Ctx, invoiceDate: string) {
   const [adm] = await tx.select({ format: administrations.invoiceNumberFormat }).from(administrations).where(eq(administrations.id, ctx.administrationId));
   if (!adm) throw notFound('Administratie');
   const seriesKey = invoiceSeriesKey(adm.format, invoiceDate);
@@ -808,7 +815,7 @@ async function numbering(tx: Tx, ctx: Ctx, invoiceDate: string) {
 
 export async function getInvoiceNumbering(ctx: Ctx, input: { invoiceDate?: string } = {}): Promise<z.infer<typeof invoiceNumberingSchema>> {
   const q = parseInput(z.object({ invoiceDate: z.iso.date().optional() }).strict(), input);
-  return read(ctx, (tx) => numbering(tx, ctx, q.invoiceDate ?? today()));
+  return read(ctx, (tx) => loadNumbering(tx, ctx, q.invoiceDate ?? today()));
 }
 
 /**
@@ -826,7 +833,7 @@ export async function setInvoiceNumbering(ctx: Ctx, input: { format?: string; ne
   return mutate(ctx, { action: 'administration.invoice_numbering', entityType: 'administration', input: data }, async (tx) => {
     if (data.format !== undefined) await tx.update(administrations).set({ invoiceNumberFormat: data.format }).where(eq(administrations.id, ctx.administrationId));
     if (data.nextValue !== undefined) {
-      const current = await numbering(tx, ctx, date);
+      const current = await loadNumbering(tx, ctx, date);
       if (!current.editable && data.nextValue !== current.nextValue) {
         throw new ServiceError('validation', 'In deze reeks zijn al facturen definitief gemaakt; het volgende nummer ligt vast.');
       }
@@ -835,7 +842,7 @@ export async function setInvoiceNumbering(ctx: Ctx, input: { format?: string; ne
         .values({ administrationId: ctx.administrationId, kind: 'sales_invoice', seriesKey: current.seriesKey, nextValue: data.nextValue })
         .onConflictDoUpdate({ target: [numberSequences.administrationId, numberSequences.kind, numberSequences.seriesKey], set: { nextValue: data.nextValue } });
     }
-    const result = await numbering(tx, ctx, date);
+    const result = await loadNumbering(tx, ctx, date);
     return { result, entityId: ctx.administrationId, summary: { format: result.format, seriesKey: result.seriesKey, nextValue: result.nextValue } };
   });
 }

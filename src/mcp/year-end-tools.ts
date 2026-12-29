@@ -13,11 +13,14 @@ import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollSta
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
 import { MAX_REVIEW_SAMPLE, documentReviewsSchema, listDocumentReviews, startDocumentReview } from '@/services/belgium/document-review';
+import { addListedState, addListedStateInput, confirmPayeeCountry, confirmPayeeInput, getListedStates, listedStatesSchema } from '@/services/belgium/listed-states';
+import { MAX_PER_CALL, batchResultSchema, getReadingBatch, readPurchaseBatch, readPurchaseBatchInput, readingBatchSchema } from '@/services/belgium/purchase-batch';
 import { getTaxAdvice, recommendationSchema, saveTaxAdvice, saveTaxAdviceInput, taxAdviceSchema } from '@/services/belgium/tax-advice';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
 import { manualEntrySchema } from '@/services/manual-entries';
+import { getVatCheck, vatCheckSchema } from '@/services/vat-check';
 import { getYearCheck, yearCheckSchema } from '@/services/year-check';
 import { readOnly, run } from './server';
 
@@ -57,6 +60,23 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: readOnly,
     },
     (a) => run(() => getYearCheck(ctx, a)),
+  );
+
+  // ===== The check before a VAT return (BE77), for both countries =====
+
+  server.registerTool(
+    'get_vat_check',
+    {
+      title: 'Controle voor de btw-aangifte',
+      description:
+        'Punten om na te kijken voor de btw-aangifte van een kwartaal, een maand of een heel jaar, voor een Nederlandse en een Belgische administratie: double_payment (mogelijk dubbel betaald), foreign_supplier_vat (binnenlandse btw van een buitenlandse leverancier), reverse_charge_country (verlegde btw die niet bij het land van de leverancier past), unusual_deduction (btw op kosten waar dat ongewoon is) en deduction_without_document (btw afgetrokken zonder bon of factuur). Elk punt kan ook kloppen: het houdt de afsluiting niet tegen en verandert geen boeking. Uitleggen doet de gebruiker in de app. Alleen lezen.',
+      inputSchema: z
+        .object({ year, quarter: z.number().int().min(1).max(4).optional().describe('Kwartaal 1-4. Geef quarter of month, niet allebei; zonder allebei het hele jaar.'), month: z.number().int().min(1).max(12).optional().describe('Maand 1-12, voor wie maandelijks aangeeft.') })
+        .strict(),
+      outputSchema: vatCheckSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getVatCheck(ctx, a)),
   );
 
   // ===== Fixed assets (BE30) =====
@@ -601,6 +621,32 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
     (a) => change(() => startDocumentReview(ctx, { year: a.year, sampleSize: a.sample_size, idempotencyKey: a.idempotency_key })),
   );
 
+  // ===== Reading many documents with a limit (BE83) =====
+
+  server.registerTool(
+    'get_purchase_reading_batch',
+    {
+      title: 'Stukken die wachten om gelezen te worden (België)',
+      description: 'Alleen voor een Belgische administratie: hoeveel geüploade inkoopstukken nog gelezen moeten worden, wat dat met AI ongeveer kost, en of het maximum in geld of in aantal stukken gaat. Noem dit aan de gebruiker voor je read_purchase_batch gebruikt.',
+      inputSchema: z.object({}).strict(),
+      outputSchema: readingBatchSchema,
+      annotations: readOnly,
+    },
+    () => run(() => getReadingBatch(ctx)),
+  );
+
+  server.registerTool(
+    'read_purchase_batch',
+    {
+      title: 'Wachtende stukken lezen met een maximum (België)',
+      description: `Alleen voor een Belgische administratie: leest tot ${MAX_PER_CALL} wachtende inkoopstukken. De app leest eerst zelf; AI alleen voor wat dan ontbreekt, en nooit voorbij het maximum. Vraag de gebruiker om dat maximum. Voor de rest roep je de tool opnieuw aan met het maximum min spentUsdCents, en in skip de stukken die bleven wachten. Meld elk stuk met outcome failed of waiting, met de reden. Er wordt niets geboekt.`,
+      inputSchema: z.object({ max_usd_cents: readPurchaseBatchInput.shape.maxUsdCents, max_documents: readPurchaseBatchInput.shape.maxDocuments, skip: z.array(z.uuid()).max(1000).optional().describe('Stukken die nu niet geprobeerd worden.'), idempotency_key }).strict(),
+      outputSchema: batchResultSchema,
+      annotations: { ...write, openWorldHint: true },
+    },
+    (a) => change(() => readPurchaseBatch(ctx, { maxUsdCents: a.max_usd_cents, maxDocuments: a.max_documents, skip: a.skip, idempotencyKey: a.idempotency_key })),
+  );
+
   // ===== Tax advice (BE44) =====
 
   server.registerTool(
@@ -644,6 +690,45 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
           idempotencyKey: a.idempotency_key,
         }),
       ),
+  );
+
+  // ===== Payments to listed States (BE81) =====
+
+  server.registerTool(
+    'get_listed_state_payments',
+    {
+      title: 'Betalingen naar belastingparadijzen, formulier 275F (België)',
+      description:
+        'Alleen voor een Belgische vennootschap, vanaf 2025. Betalingen en gegroeide schulden aan begunstigden in een land op de Belgische of Europese lijst, per begunstigde, en of het formulier 275F nodig is (vanaf 100.000 euro samen). state check: eerst de landen laten bevestigen. De lijst van het Mondiaal Forum zit er niet in: noem de warnings altijd. Er wordt niets ingediend.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: listedStatesSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getListedStates(ctx, a)),
+  );
+
+  server.registerTool(
+    'confirm_payee_country',
+    {
+      title: 'Land van een begunstigde bevestigen (België)',
+      description: 'Legt voor een jaar vast in welk land een begunstigde uit get_listed_state_payments gevestigd is of zijn rekening heeft, met de aard van de betalingen en het adres voor het formulier 275F. Vraag het de gebruiker; leid het land niet zelf af.',
+      inputSchema: z.object({ year, key: confirmPayeeInput.shape.key, country: confirmPayeeInput.shape.country, nature: confirmPayeeInput.shape.nature, address: confirmPayeeInput.shape.address, idempotency_key }).strict(),
+      outputSchema: listedStatesSchema,
+      annotations: write,
+    },
+    ({ idempotency_key: idempotencyKey, ...a }) => change(() => confirmPayeeCountry(ctx, { ...a, idempotencyKey })),
+  );
+
+  server.registerTool(
+    'add_listed_state',
+    {
+      title: 'Land toevoegen voor formulier 275F (België)',
+      description: 'Laat een land voor een jaar meetellen dat niet op de lijsten in de app staat, zoals een land dat volgens het Mondiaal Forum niet of maar gedeeltelijk aan de standaard voldoet. Geef de officiële bron; verzin niets. Weghalen kan alleen in de app.',
+      inputSchema: z.object({ year, country: addListedStateInput.shape.country, from: addListedStateInput.shape.from, until: addListedStateInput.shape.until, source: addListedStateInput.shape.source, idempotency_key }).strict(),
+      outputSchema: listedStatesSchema,
+      annotations: write,
+    },
+    ({ idempotency_key: idempotencyKey, ...a }) => change(() => addListedState(ctx, { ...a, idempotencyKey })),
   );
 
   // ===== Over two years (BE31) =====

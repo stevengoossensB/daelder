@@ -8,6 +8,7 @@ import { parseQuantityMilli } from '@/core/sales-invoice';
 import { type ActionResult, runAction } from '@/lib/action';
 import { requireActionCtx } from '@/lib/session';
 import { ServiceError } from '@/services/context';
+import { vatIdQuestion } from '@/services/vat-id-checks';
 import { DirectReceiptError, createCreditNoteDraft, createSalesInvoiceDraft, deleteSalesInvoiceDraft, finalizeSalesInvoice, updateSalesInvoiceDraft } from '@/services/sales-invoices';
 import { getVatPeriod } from '@/services/vat-period';
 
@@ -108,12 +109,18 @@ export async function deleteDraft(id: string): Promise<ActionResult> {
 
 /**
  * Saves the draft first, then finalizes it. A refusal leaves the saved draft in place. `directReceipt` is
- * the question before a receipt counts twice; `confirmDirectReceipt` answers it with yes.
+ * the question before a receipt counts twice; `confirmDirectReceipt` answers it with yes. `vatIdQuestion` is what VIES
+ * says about the customer's VAT number, when that needs an answer; `confirmVatId` goes on.
  */
-export async function saveAndFinalize(id: string, v: DraftValues, version: string, confirmDirectReceipt?: boolean): Promise<ActionResult & { savedVersion?: string; directReceipt?: boolean }> {
+export async function saveAndFinalize(id: string, v: DraftValues, version: string, confirmDirectReceipt?: boolean, confirmVatId?: boolean): Promise<ActionResult & { savedVersion?: string; directReceipt?: boolean; vatIdQuestion?: string }> {
   const saved = await saveDraft(id, v, version);
   if (!saved.ok) return saved;
   const ctx = await requireActionCtx();
+  if (!confirmVatId) {
+    const asked = await runAction(() => vatIdQuestion(ctx, { invoiceId: id }));
+    if (!asked.ok) return { ...asked, savedVersion: saved.data.version };
+    if (asked.data) return { ok: false, error: asked.data, savedVersion: saved.data.version, vatIdQuestion: asked.data };
+  }
   let directReceipt = false;
   const result = await runAction(async () => {
     try {

@@ -7,7 +7,12 @@ import { Money } from '@/components/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { type SearchParams, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
+import { peppolStatus } from '@/services/belgium/peppol-settings';
+import { mailCollecting } from '@/services/mail-accounts';
+import { getReadingBatch } from '@/services/belgium/purchase-batch';
+import { getBookkeepingCountry } from '@/services/country';
 import { listPurchaseDocuments } from '@/services/purchases';
+import { BatchPanel } from './batch-panel';
 import { ExtractionBadge, PurchaseStatusBadge } from './status-badge';
 import { UploadArea } from './upload-area';
 import { ImportedBadge } from '@/components/imported-badge';
@@ -20,10 +25,13 @@ export default async function InkoopPage({ searchParams }: { searchParams: Promi
   const ctx = await requireSessionCtx();
   const { items, nextCursor } = await listPurchaseDocuments(ctx, { cursor });
   const canUpload = await sessionCan('purchase_document.upload');
+  const [peppol, mail] = await Promise.all([peppolStatus(ctx), mailCollecting(ctx)]);
+  const batch = canUpload && (await getBookkeepingCountry(ctx)) === 'BE' ? await getReadingBatch(ctx) : null;
   return (
     <div className="flex max-w-5xl flex-col gap-6">
-      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een of meer stukken, controleer elk voorstel en boek.' : 'Bonnen en inkoopfacturen.'} />
-      {canUpload && <UploadArea />}
+      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een of meer stukken, controleer elk voorstel en boek.' : 'Bonnen en inkoopfacturen.'} actions={(peppol?.receive || mail) && <>{mail && <Button variant="outline" nativeButton={false} render={<Link href="/inkoop/mail" />}>Uit de mailbox</Button>}{peppol?.receive && <Button variant="outline" nativeButton={false} render={<Link href="/inkoop/peppol" />}>Ontvangen via Peppol</Button>}</>} />
+      {canUpload && <UploadArea readLater={batch?.available} />}
+      {batch && <BatchPanel batch={batch} />}
       <Table data-testid="purchase-list">
         <TableHeader>
           <TableRow className="max-md:flex max-md:justify-between">
