@@ -17,6 +17,8 @@ export const invoiceMailSchema = z.object({
   problem: z.string().nullable(),
   sentBy: z.string().nullable(),
   createdAt: z.string(),
+  /** Only there when the e-invoice (UBL) went along with the PDF, in a Belgian administration. */
+  eInvoice: z.literal(true).optional(),
 });
 export type InvoiceMailItem = z.infer<typeof invoiceMailSchema>;
 export type InvoiceMailWithText = InvoiceMailItem & { sequenceNo: number; body: string };
@@ -43,6 +45,7 @@ export async function loadInvoiceMails(tx: Tx, ctx: Ctx, invoiceId: string): Pro
       problem: failure && MAIL_FAILURE_TEXTS[failure],
       sentBy: names.get(r.createdByUserId) ?? null,
       createdAt: r.createdAt.toISOString(),
+      ...(r.withEInvoice && { eInvoice: true as const }),
     };
   });
 }

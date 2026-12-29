@@ -99,7 +99,7 @@ The first setup asks for the country of your books. The Netherlands is the defau
 - the intra-Community listing and the annual client listing
 - XML files of the return and both listings, which you upload to Intervat yourself
 - electronic invoices in UBL (Peppol), read without AI into the same draft as a PDF
-- your own sales invoices as UBL (Peppol BIS Billing 3.0) to download; Daelder does not send them over Peppol yet
+- your own sales invoices as UBL (Peppol BIS Billing 3.0) to download, and attached when you mail an invoice; Daelder does not send them over Peppol yet
 - 50% or the flat 35% VAT deduction for cars, and VAT corrections in grids 61 and 62 with a reason and a document
 - a register of fixed assets with straight-line depreciation; the yearly entry and a sale are prepared as drafts
 - costs and income spread over two years, as a pair of drafts on 31 December and 1 January

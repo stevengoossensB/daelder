@@ -13,6 +13,7 @@ export interface SentMail {
   from?: { name: string; address: string };
   replyTo?: string;
   attachment?: { filename: string; size: number };
+  eInvoice?: { filename: string; xml: string };
 }
 
 /** Turns mail on for this test file, into a folder of its own. Call it before the first use of the auth server. */

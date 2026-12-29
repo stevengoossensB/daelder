@@ -41,8 +41,8 @@ export function MailForm({ preview: p, replyTo }: { preview: InvoiceMailPreview;
         <dd data-testid="mail-from">{p.fromName} &lt;{p.from}&gt;</dd>
         <dt className="text-muted-foreground">Antwoord aan</dt>
         <dd data-testid="mail-reply-to">{replyTo}</dd>
-        <dt className="text-muted-foreground">Bijlage</dt>
-        <dd><a className="underline" href={`/verkoop/${p.invoiceId}/pdf`} target="_blank" rel="noreferrer">{p.attachment}</a></dd>
+        <dt className="text-muted-foreground">{p.eInvoice ? 'Bijlagen' : 'Bijlage'}</dt>
+        <dd data-testid="mail-attachments"><a className="underline" href={`/verkoop/${p.invoiceId}/pdf`} target="_blank" rel="noreferrer">{p.attachment}</a>{p.eInvoice && <>{' en de '}<a className="underline" href={`/verkoop/${p.invoiceId}/e-factuur`}>e-factuur (UBL)</a></>}</dd>
       </dl>
       <div className="flex flex-col gap-2">
         <FieldSheet>
