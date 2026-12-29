@@ -188,7 +188,7 @@ instelling op de server nodig, maar de app moet `api.peppyrus.be` kunnen bereike
 vraagt elk uur zelf naar nieuwe facturen, dus er hoeft niets van buitenaf bij de app te kunnen. Staat de computer uit, dan haalt ze de
 facturen op als ze weer draait. Verander je `BETTER_AUTH_SECRET`, vul de sleutel dan opnieuw in (BE67).
 
-### Btw-nummers nakijken (VIES)
+#### Btw-nummers nakijken (VIES)
 
 Er is geen instelling nodig. De app moet `ec.europa.eu` kunnen bereiken; lukt dat niet, dan zegt ze dat het nummer niet is nagekeken en gaat het
 werk door. Alleen het btw-nummer van het contact wordt verstuurd.
