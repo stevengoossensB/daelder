@@ -37,6 +37,7 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   set_corporate_tax_details: ['corporate_tax.save', () => ({ year: 2025, details: {} })],
   confirm_fee_slip: ['fee_slips.decide', () => ({ year: 2025, contact_id: id(), slip: 'auto' })],
   set_fee_beneficiary: ['fee_slips.identity', () => ({ contact_id: id(), kind: 'company', name: 'Voorbeeld' })],
+  fetch_peppol_documents: ['peppol.receive', () => ({})],
   set_fee_accounts: ['fee_slips.accounts', () => ({ year: 2025, accounts: ['699999'] })],
   create_payroll_draft: ['payroll.save', () => ({ period: '2024-01', staff_gross_cents: 10000, net_cents: 10000 })],
   set_no_wages: ['payroll.no_wages', () => ({ year: 2020, no_wages: true })],
@@ -61,6 +62,7 @@ const READ_ARGS: Partial<Record<Belgian, Record<string, unknown>>> = {
   get_belgian_vat_period: { year: 2026, quarter: 2 },
   get_intra_listing: { year: 2026, quarter: 2 },
   list_filed_accounts: {},
+  list_peppol_documents: {},
   preview_past_sales_invoices: { files: [{ filename: 'facturen.csv', content_base64: b64('geen tabel') }] },
 };
 

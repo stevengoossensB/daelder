@@ -18,6 +18,7 @@ import {
 import type { AccrualDirection } from '../../core/belgium/accruals';
 import type { CarFuel } from '../../core/belgium/cars';
 import type { CapitalModel } from '../../core/belgium/nbb-rubrics';
+import type { PeppolEnvironment, PeppolStatus } from '../../core/belgium/peppol';
 import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
 import type { ExtraLanguage, InvoiceLanguage } from '../../core/invoice-language';
@@ -584,7 +585,7 @@ export const documents = pgTable(
     unique('documents_administration_id_sha256_key').on(t.administrationId, t.sha256),
     unique('documents_storage_key_key').on(t.storageKey),
     foreignKey({ name: 'documents_derived_from_fk', columns: [t.administrationId, t.derivedFromDocumentId], foreignColumns: [t.administrationId, t.id] }),
-    check('documents_kind_check', sql`${t.kind} in ('purchase', 'sales_pdf', 'bank_file', 'ledger_file', 'logo', 'export', 'vat_correction')`),
+    check('documents_kind_check', sql`${t.kind} in ('purchase', 'sales_pdf', 'bank_file', 'ledger_file', 'logo', 'export', 'vat_correction', 'peppol')`),
     check('documents_uploaded_via_check', sql`${t.uploadedVia} in ('ui', 'mcp', 'system')`),
     check('documents_size_check', sql`${t.sizeBytes} >= 0`),
     check('documents_sha256_check', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
@@ -1439,6 +1440,78 @@ export const aiSettings = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique('ai_settings_administration_id_id_key').on(t.administrationId, t.id), unique('ai_settings_administration_id_key').on(t.administrationId)],
+);
+
+/** The Peppol provider of an administration, with its encrypted key (Belgium, BE67). */
+export const peppolSettings = pgTable(
+  'peppol_settings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    provider: text('provider').$type<'peppyrus'>().notNull(),
+    environment: text('environment').$type<PeppolEnvironment>().notNull(),
+    apiKeyEncrypted: text('api_key_encrypted').notNull(),
+    apiKeyLast4: text('api_key_last4').notNull(),
+    /** The address of this company on Peppol, as the provider gave it. */
+    participantId: text('participant_id').notNull(),
+    /** Fetch what comes in, every hour and on request. */
+    receive: boolean('receive').notNull().default(false),
+    /** The last time the inbox was looked at, and what went wrong then. */
+    checkedAt: timestamp('checked_at', { withTimezone: true }),
+    problem: text('problem'),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('peppol_settings_administration_id_id_key').on(t.administrationId, t.id), unique('peppol_settings_administration_id_key').on(t.administrationId)],
+);
+
+/** A sales invoice that was sent through Peppol; the index allows a second one only after a failure (Belgium, BE67). */
+export const peppolDeliveries = pgTable(
+  'peppol_deliveries',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    salesInvoiceId: uuid('sales_invoice_id').notNull(),
+    provider: text('provider').$type<'peppyrus'>().notNull(),
+    environment: text('environment').$type<PeppolEnvironment>().notNull(),
+    sender: text('sender').notNull(),
+    recipient: text('recipient').notNull(),
+    /** The file exactly as it was sent. */
+    documentId: uuid('document_id').notNull(),
+    status: text('status').$type<PeppolStatus>().notNull().default('sending'),
+    providerMessageId: text('provider_message_id'),
+    problem: text('problem'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('peppol_deliveries_administration_id_id_key').on(t.administrationId, t.id),
+    uniqueIndex('peppol_deliveries_once_key').on(t.administrationId, t.salesInvoiceId, t.environment).where(sql`${t.status} <> 'failed'`),
+  ],
+);
+
+/** A message that came in through Peppol, stored before it is confirmed to the provider (Belgium, BE67). */
+export const peppolReceipts = pgTable(
+  'peppol_receipts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    provider: text('provider').$type<'peppyrus'>().notNull(),
+    environment: text('environment').$type<PeppolEnvironment>().notNull(),
+    providerMessageId: text('provider_message_id').notNull(),
+    sender: text('sender').notNull(),
+    documentType: text('document_type').notNull(),
+    /** The original. */
+    documentId: uuid('document_id').notNull(),
+    /** Null when it could not become a draft, or when that draft was deleted. */
+    purchaseDocumentId: uuid('purchase_document_id'),
+    /** Why there is no draft. */
+    problem: text('problem'),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('peppol_receipts_administration_id_id_key').on(t.administrationId, t.id), unique('peppol_receipts_message_key').on(t.administrationId, t.provider, t.environment, t.providerMessageId)],
 );
 
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */

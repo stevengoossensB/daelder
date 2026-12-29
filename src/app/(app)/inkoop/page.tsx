@@ -7,6 +7,7 @@ import { Money } from '@/components/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { type SearchParams, uuidParam } from '@/lib/query-params';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
+import { peppolStatus } from '@/services/belgium/peppol-settings';
 import { listPurchaseDocuments } from '@/services/purchases';
 import { ExtractionBadge, PurchaseStatusBadge } from './status-badge';
 import { UploadArea } from './upload-area';
@@ -20,9 +21,10 @@ export default async function InkoopPage({ searchParams }: { searchParams: Promi
   const ctx = await requireSessionCtx();
   const { items, nextCursor } = await listPurchaseDocuments(ctx, { cursor });
   const canUpload = await sessionCan('purchase_document.upload');
+  const peppol = await peppolStatus(ctx);
   return (
     <div className="flex max-w-5xl flex-col gap-6">
-      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een of meer stukken, controleer elk voorstel en boek.' : 'Bonnen en inkoopfacturen.'} />
+      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een of meer stukken, controleer elk voorstel en boek.' : 'Bonnen en inkoopfacturen.'} actions={peppol?.receive && <Button variant="outline" nativeButton={false} render={<Link href="/inkoop/peppol" />}>Ontvangen via Peppol</Button>} />
       {canUpload && <UploadArea />}
       <Table data-testid="purchase-list">
         <TableHeader>

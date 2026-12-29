@@ -53,6 +53,11 @@ export default async function InstellingenPage() {
                 AI-instellingen
               </Button>
             )}
+            {mayChange && administration.bookkeepingCountry === 'BE' && (
+              <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/peppol" />}>
+                Peppol
+              </Button>
+            )}
             {mayChange && invoiceMailAvailable() && (
               <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/mailteksten" />}>
                 Mailteksten
