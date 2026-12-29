@@ -32,7 +32,7 @@ const LINES: Record<string, Action[]> = {
     'accrual.post', 'accrual.reverse', 'vat_period.close', 'annual_accounts.save', 'car.assign_costs', 'car.save', 'car.set_benefit', 'corporate_tax.save',
     'currency.create_account', 'currency.statement', 'expertm.import', 'expertm.list_paid', 'expertm.upload', 'fee_slips.accounts', 'fee_slips.decide', 'fee_slips.identity', 'fee_slips.identity_delete',
     'filed_accounts.delete', 'filed_accounts.import', 'fixed_asset.create', 'fixed_asset.delete', 'payroll.explain', 'payroll.no_wages', 'sales_invoice.import', 'sales_invoice.send_peppol',
-    'year_check.explain', 'year_check.withdraw',
+    'year_check.explain', 'year_check.withdraw', 'vat_check.explain', 'vat_check.withdraw',
   ],
   'Bedrijfsgegevens, IBAN, logo, factuurnummering, mailteksten, onboarding': ['administration.mail_texts', 'administration.update', 'administration.upload_logo', 'administration.remove_logo', 'administration.invoice_numbering', 'administration.record_numbering', 'administration.number_existing', 'administration.onboard', 'partner.update', 'administration.set_car_vat'],
   'AI-instellingen en de sleutel van de AI-aanbieder (BE52)': ['ai_settings.save', 'ai_settings.remove'],

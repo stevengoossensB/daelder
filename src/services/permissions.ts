@@ -87,6 +87,9 @@ export const PERMISSIONS = {
   // Explaining a point of the yearly check
   'year_check.explain': 'bookkeeper',
   'year_check.withdraw': 'bookkeeper',
+  // The same for the check before a VAT return (BE77)
+  'vat_check.explain': 'bookkeeper',
+  'vat_check.withdraw': 'bookkeeper',
 
   // Company details, IBAN, logo, numbers, onboarding
   'administration.update': 'owner',

@@ -49,7 +49,7 @@ export type PaymentWithoutDocument = PaymentsWithoutDocument['items'][number];
  * Costs without a document of their own are left out: pay, depreciation, taxes and bank costs in Belgium (classes 62
  * to 67), accounts without a VAT code in the Netherlands.
  */
-const needsDocument = (belgian: boolean) => sql`a.type = 'expense' and a.system_role is null and ${belgian ? sql`a.code !~ '^6[2-7]'` : sql`a.default_vat_code_id is not null`}`;
+export const needsDocument = (belgian: boolean) => sql`a.type = 'expense' and a.system_role is null and ${belgian ? sql`a.code !~ '^6[2-7]'` : sql`a.default_vat_code_id is not null`}`;
 
 const hasDocument = sql`exists (select 1 from payment_documents p where p.administration_id = t.administration_id and p.bank_transaction_id = t.id)`;
 

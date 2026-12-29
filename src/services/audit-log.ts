@@ -69,6 +69,8 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'bank_account.update': 'Bankrekening gewijzigd',
   'year_check.explain': 'Punt van de jaarcontrole uitgelegd',
   'year_check.withdraw': 'Uitleg bij de jaarcontrole ingetrokken',
+  'vat_check.explain': 'Punt van de btw-controle uitgelegd',
+  'vat_check.withdraw': 'Uitleg bij de btw-controle ingetrokken',
   'administration.update': 'Bedrijfsgegevens gewijzigd',
   'administration.upload_logo': 'Logo gewijzigd',
   'administration.remove_logo': 'Logo verwijderd',
