@@ -127,6 +127,9 @@ describe('containsDocumentNumber', () => {
     ['ref 20260001', '2026-0001', true],
     ['inv-778812 paid', 'INV-778812', true],
     ['order 12', '12', false],
+    ['betaling abc 12 dank', 'ABC 12', true],
+    ['betaling café 2026 dank', 'CAFÉ 2026', true],
+    ['betaling abc 123 dank', 'ABC 12', false],
     ['', '2026-0001', false],
   ])('%s contains %s: %s', (text, number, expected) => {
     expect(containsDocumentNumber(text, number)).toBe(expected);

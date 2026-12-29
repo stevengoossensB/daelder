@@ -221,6 +221,38 @@ describe('an update with legal forms that only one of the two series knows (BE46
     expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
   }, 120_000);
 
+  it('keeps an import from Expert/M when Daelder gets the opening balance (BE71)', async () => {
+    // Both series as in the fork before the opening balance: everything but 0031 (the last one) and the Belgian ones after 0020.
+    const all = readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, 'migrations') });
+    const opening = all.findIndex((m) => m.sql.join().includes('ledger_imports_source_check'));
+    for (const [folder, table, from, to] of [['migrations', '__drizzle_migrations', 18, opening], ['migrations-belgium', '__belgium_migrations', 0, 21]] as const) {
+      await client.query(`create table if not exists drizzle.${table} (id serial primary key, hash text not null, created_at bigint)`);
+      for (const m of readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, folder) }).slice(from, to)) {
+        await client.query('begin');
+        for (const statement of m.sql) await client.query(statement);
+        await client.query(`insert into drizzle.${table} (hash, created_at) values ($1, $2)`, [m.hash, m.folderMillis]);
+        await client.query('commit');
+      }
+    }
+    await client.query('begin');
+    for (const t of ['administrations', 'documents', 'ledger_imports']) await client.query(`alter table ${t} disable trigger user`);
+    await client.query(`insert into administrations (id, name, country_code, bookkeeping_country, legal_form, vat_period, onboarded_at) values ($1, 'Vennootschap', 'BE', 'BE', 'company', 'month', now())`, [COMPANY]);
+    await client.query(`insert into documents (administration_id, storage_key, original_filename, mime_type, size_bytes, sha256, kind, uploaded_via) values ($1::uuid, 'adm/' || $1::text || '/x', 'dossier.bak', 'application/octet-stream', 1, repeat('a', 64), 'ledger_file', 'ui')`, [COMPANY]);
+    await client.query(`insert into ledger_imports (administration_id, document_id, format, fiscal_year, period_start, period_end, account_mapping, vat_code_mapping, entry_count, created_by_user_id, created_via)
+      select administration_id, id, 'expertm_1', 2025, '2023-01-01', '2025-12-31', '{}', '{}', 3, 'someone', 'ui' from documents where administration_id = $1`, [COMPANY]);
+    for (const t of ['administrations', 'documents', 'ledger_imports']) await client.query(`alter table ${t} enable trigger user`);
+    await client.query('commit');
+    const imports = () => rows('select to_jsonb(i) as row from ledger_imports i');
+    const before = await imports();
+    expect(before).toHaveLength(1);
+
+    await runMigrations(urls.ownerUrl);
+    expect(await pendingMigrations(urls.ownerUrl)).toBeNull();
+    expect(await imports()).toEqual(before);
+    expect(await rows(`select to_regclass('app.parked_ledger_imports')::text as t`)).toEqual([{ t: null }]);
+    expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
+  }, 120_000);
+
   it('keeps a vof of an installation without the Belgian migrations', async () => {
     // Another folder than that of the app: Daelder's own series alone.
     await cp(path.join(MIGRATIONS, 'migrations'), path.join(work, 'migrations'), { recursive: true });
