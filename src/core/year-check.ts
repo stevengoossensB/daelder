@@ -106,7 +106,7 @@ export function findingsOf(f: YearFacts): Finding[] {
   if (f.draftPurchases > 0) add('documents', 'todo', 'draft_purchases', `${count(f.draftPurchases, 'conceptbon is', 'conceptbonnen zijn')} nog niet geboekt.`, f.draftPurchases, '/inkoop');
   if (f.draftSales > 0) add('documents', 'check', 'draft_sales', `${count(f.draftSales, 'verkoopfactuur staat', 'verkoopfacturen staan')} nog als concept.`, f.draftSales, '/verkoop');
   if (f.withoutDocument.count > 0) {
-    add('documents', 'check', 'without_document', `${count(f.withoutDocument.count, 'betaling is', 'betalingen zijn')} als kost geboekt zonder bon, samen ${formatEuro(f.withoutDocument.amountCents)}.`, `${f.withoutDocument.count}:${f.withoutDocument.amountCents}`, `/rapporten/journaal?van=${first}&tot=${last}&bron=bank_transaction`);
+    add('documents', 'check', 'without_document', `${count(f.withoutDocument.count, 'betaling is', 'betalingen zijn')} als kost geboekt zonder bon, samen ${formatEuro(f.withoutDocument.amountCents)}.`, `${f.withoutDocument.count}:${f.withoutDocument.amountCents}`, `/rapporten/zonder-bon?jaar=${f.year}`);
   }
 
   const ledger = (id: string | null) => (id ? `/rapporten/grootboekkaart?rekening=${id}&van=${first}&tot=${last}` : '/rapporten/kolommenbalans');

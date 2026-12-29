@@ -5,11 +5,13 @@ import { ownerDb } from '../../src/db/admin';
 import { bookTestAdministration } from '../../src/db/seed';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { closeVatPeriod } from '../../src/services/belgium/closing';
+import { savePeppolSettings } from '../../src/services/belgium/peppol-settings';
 import { readDocument } from '../../src/services/documents';
 import balans from '../fixtures/belgie/balans.json';
 import btwOverzicht from '../fixtures/belgie/btw-overzicht.json';
 import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../helpers/belgium';
 import { accountId, createTenant, ownerUrl } from '../helpers/db';
+import { PEPPYRUS_KEY, startFakePeppyrus } from '../helpers/fake-peppyrus';
 import { startAppServer } from '../helpers/http-server';
 import { pdfBytes } from '../helpers/purchases';
 import { ublBytes } from '../helpers/ubl';
@@ -21,7 +23,7 @@ import { signAccessToken } from '../helpers/tokens';
 // tests/fixtures/belgie; a token of A never reads B.
 
 /** Also for a Dutch administration: tests/mcp/year-check.test.ts. */
-const BOTH_COUNTRIES = ['get_year_check'];
+const BOTH_COUNTRIES = ['get_year_check', 'get_vat_check', 'list_purchase_mails', 'list_payments_without_document', 'list_recurring_invoices', 'list_payment_reminders', 'get_vat_number_status', 'list_booking_rule_suggestions'];
 const READ_TOOLS = Object.entries(TOOL_MANIFEST)
   .filter(([n, t]) => !BOTH_COUNTRIES.includes(n) && t.phase === 0 && t.access === 'read')
   .map(([n]) => n);
@@ -36,6 +38,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   list_accruals: { year: 2026 },
   preview_past_sales_invoices: { files: [{ filename: 'facturen.csv', content_base64: Buffer.from('geen tabel').toString('base64') }] },
   list_filed_accounts: {},
+  list_peppol_documents: {},
   get_annual_accounts: { year: 2025 },
   list_cars: { year: 2025 },
   get_corporate_tax: { year: 2025 },
@@ -155,6 +158,30 @@ describe('the tools for Belgium with the real MCP client', () => {
     expect(file.xml).not.toContain('EmbeddedDocumentBinaryObject');
     expect(await callError(a, 'get_sales_e_invoice', { id: inv.id })).toMatch(/niet gevonden/);
     await Promise.all([a.close(), b.close()]);
+  });
+
+  it('fetch_peppol_documents makes drafts of what came in, and nothing sends or shows the key', async () => {
+    const fake = await startFakePeppyrus();
+    process.env.PEPPYRUS_URL = fake.url;
+    const [a, b] = [await connect(A), await connect(B, 'read write')];
+    try {
+      expect(await callError(b, 'fetch_peppol_documents', { idempotency_key: 'p-1' })).toMatch(/nog geen Peppol-aanbieder/);
+      await savePeppolSettings(B.ctx, { environment: 'production', apiKey: PEPPYRUS_KEY, receive: true });
+      const message = fake.deliver(ublBytes({ id: 'MCP-1' }));
+      expect(await call(b, 'fetch_peppol_documents', { idempotency_key: 'p-1' })).toEqual({ received: 1, unreadable: 0 });
+      expect(message.confirmed).toBe(true);
+      const list = await call<{ received: { purchaseDocumentId: string }[]; sent: unknown[] }>(b, 'list_peppol_documents', {});
+      expect(list).toMatchObject({ received: [{ sender: '0208:0876543270', problem: null }], sent: [] });
+      expect(await call(b, 'get_purchase_document', { id: list.received[0]!.purchaseDocumentId })).toMatchObject({ invoiceNumber: 'MCP-1', status: 'draft' });
+      expect(JSON.stringify(list)).not.toContain(PEPPYRUS_KEY.slice(-4));
+      expect(await call(a, 'list_peppol_documents', {})).toEqual({ received: [], sent: [] });
+      const { tools } = await b.listTools();
+      expect(tools.map((x) => x.name).filter((n) => n.includes('peppol')).sort()).toEqual(['fetch_peppol_documents', 'list_peppol_documents']);
+    } finally {
+      delete process.env.PEPPYRUS_URL;
+      await fake.close();
+      await Promise.all([a.close(), b.close()]);
+    }
   });
 
   it('contacts take the enterprise number', async () => {

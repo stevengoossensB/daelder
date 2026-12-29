@@ -25,6 +25,8 @@ export default async function VerkoopPage({ searchParams }: { searchParams: Prom
   return (
     <div className="flex max-w-5xl flex-col">
       <PageHeader title="Verkoop" description="Verkoopfacturen en creditfacturen." actions={<>
+        <Button variant="outline" nativeButton={false} render={<Link href="/verkoop/herinneringen" />}>Herinneringen</Button>
+        <Button variant="outline" nativeButton={false} render={<Link href="/verkoop/terugkerend" />}>Terugkerende facturen</Button>
         {canImport && <Button variant="outline" nativeButton={false} render={<Link href="/verkoop/importeren" />}>Oude facturen inlezen</Button>}
         {(await sessionCan('sales_invoice.create_draft')) && <Button nativeButton={false} render={<Link href="/verkoop/nieuw" />}>Nieuwe factuur</Button>}
       </>} />

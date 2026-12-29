@@ -62,3 +62,15 @@ export async function directlyBooked(tx: Tx, ctx: Ctx, side: 'costs' | 'revenue'
     hasVat: t.hasVat,
   }));
 }
+
+/** A file, the file it was taken from and the files taken from it: a pdf inside an e-invoice is the same purchase. */
+export const sameFiles = (ctx: Ctx, documentId: string) => sql`(select d.id from documents d where d.administration_id = ${ctx.administrationId}
+  and (d.id = ${documentId} or d.derived_from_document_id = ${documentId} or d.id = (select s.derived_from_document_id from documents s where s.administration_id = ${ctx.administrationId} and s.id = ${documentId})))`;
+
+/** The payment that this file was added to, while it is still booked straight on costs. */
+export async function paymentWithFile(tx: Tx, ctx: Ctx, documentId: string): Promise<{ id: string; date: string } | null> {
+  const r = await tx.execute<{ id: string; date: string }>(sql`
+    select t.id, t.booking_date::text as date from payment_documents p join bank_transactions t on t.administration_id = p.administration_id and t.id = p.bank_transaction_id
+     where p.administration_id = ${ctx.administrationId} and p.document_id in ${sameFiles(ctx, documentId)} and t.journal_entry_id is not null order by t.booking_date, t.id limit 1`);
+  return r.rows[0] ?? null;
+}

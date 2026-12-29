@@ -20,6 +20,9 @@ import * as filed from '../../../src/services/belgium/filed-accounts';
 import * as assets from '../../../src/services/belgium/fixed-assets';
 import { attachPleoReceipts, createStripeDrafts } from '../../../src/services/belgium/payment-services';
 import * as payroll from '../../../src/services/belgium/payroll';
+import { fetchPeppolInbox } from '../../../src/services/belgium/peppol-receive';
+import { sendPeppolInvoice } from '../../../src/services/belgium/peppol-send';
+import { removePeppolSettings, savePeppolSettings } from '../../../src/services/belgium/peppol-settings';
 import { BELGIAN_PERMISSIONS, type BelgianAction } from '../../../src/services/belgium/permissions';
 import { importSalesInvoices } from '../../../src/services/belgium/sales-import';
 import { saveTaxAdvice } from '../../../src/services/belgium/tax-advice';
@@ -95,6 +98,10 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'payroll.explain': (ctx) => payroll.explainPayrollDifference(ctx, { year: 2025, key: '620000', differenceCents: 1, name: 'Iemand', text: 'Klopt zo' }),
   'payroll.no_wages': (ctx) => payroll.setNoWages(ctx, { year: 2020, noWages: true }),
   'payroll.save': (ctx) => payroll.savePayrollStatement(ctx, { period: '2024-01', staffGrossCents: 10000, netCents: 10000 }),
+  'peppol.receive': (ctx) => fetchPeppolInbox(ctx),
+  'peppol_settings.save': (ctx) => savePeppolSettings(ctx, { environment: 'test', receive: false }),
+  'peppol_settings.remove': (ctx) => removePeppolSettings(ctx),
+  'sales_invoice.send_peppol': (ctx) => sendPeppolInvoice(ctx, { invoiceId: id(), environment: 'test', recipient: '0208:0876543270' }),
   'pleo_receipt.attach': (ctx) => attachPleoReceipts(ctx, { files: [{ filename: '1.pdf', bytes: text('%PDF-1.4') }] }),
   'sales_invoice.import': (ctx) => importSalesInvoices(ctx, { files: [{ filename: 'facturen.csv', bytes: text('geen tabel') }], token: '0'.repeat(64), numbers: ['1'] }),
   'stripe_payout.create_drafts': (ctx) => createStripeDrafts(ctx, { bytes: text('geen rapport'), salesAccountId: id(), salesVatCodeId: id(), feesAccountId: id(), feesVatCodeId: id() }),

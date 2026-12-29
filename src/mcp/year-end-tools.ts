@@ -19,6 +19,7 @@ import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fi
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
 import { manualEntrySchema } from '@/services/manual-entries';
+import { getVatCheck, vatCheckSchema } from '@/services/vat-check';
 import { getYearCheck, yearCheckSchema } from '@/services/year-check';
 import { readOnly, run } from './server';
 
@@ -58,6 +59,23 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: readOnly,
     },
     (a) => run(() => getYearCheck(ctx, a)),
+  );
+
+  // ===== The check before a VAT return (BE77), for both countries =====
+
+  server.registerTool(
+    'get_vat_check',
+    {
+      title: 'Controle voor de btw-aangifte',
+      description:
+        'Punten om na te kijken voor de btw-aangifte van een kwartaal, een maand of een heel jaar, voor een Nederlandse en een Belgische administratie: double_payment (mogelijk dubbel betaald), foreign_supplier_vat (binnenlandse btw van een buitenlandse leverancier), reverse_charge_country (verlegde btw die niet bij het land van de leverancier past), unusual_deduction (btw op kosten waar dat ongewoon is) en deduction_without_document (btw afgetrokken zonder bon of factuur). Elk punt kan ook kloppen: het houdt de afsluiting niet tegen en verandert geen boeking. Uitleggen doet de gebruiker in de app. Alleen lezen.',
+      inputSchema: z
+        .object({ year, quarter: z.number().int().min(1).max(4).optional().describe('Kwartaal 1-4. Geef quarter of month, niet allebei; zonder allebei het hele jaar.'), month: z.number().int().min(1).max(12).optional().describe('Maand 1-12, voor wie maandelijks aangeeft.') })
+        .strict(),
+      outputSchema: vatCheckSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getVatCheck(ctx, a)),
   );
 
   // ===== Fixed assets (BE30) =====

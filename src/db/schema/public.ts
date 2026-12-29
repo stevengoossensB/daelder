@@ -18,10 +18,12 @@ import {
 import type { AccrualDirection } from '../../core/belgium/accruals';
 import type { CarFuel } from '../../core/belgium/cars';
 import type { CapitalModel } from '../../core/belgium/nbb-rubrics';
+import type { PeppolEnvironment, PeppolStatus } from '../../core/belgium/peppol';
 import type { FirstYearRule } from '../../core/belgium/fixed-assets';
 import type { BookkeepingCountry } from '../../core/countries';
 import type { ExtraLanguage, InvoiceLanguage } from '../../core/invoice-language';
 import type { MailFailure, MailKind, MailStatus } from '../../core/invoice-mail';
+import type { ReminderKind } from '../../core/payment-reminder';
 import type { LegalForm } from '../../core/legal-forms';
 import type { PartnerRole } from '../../core/partners';
 import type { VatPeriod } from '../../core/vat-period';
@@ -148,6 +150,8 @@ export const invoiceEmails = pgTable(
     documentId: uuid('document_id').notNull(),
     /** The e-invoice (UBL) went along too: only in a Belgian administration (BE66, migrations-belgium/0021). */
     withEInvoice: boolean('with_e_invoice').notNull().default(false),
+    /** 1 for the first reminder, null for a mail that is none (BE78, migrations-belgium/0030). */
+    reminderNo: integer('reminder_no'),
     status: text('status').$type<MailStatus>().notNull().default('sending'),
     failure: text('failure').$type<MailFailure>(),
     createdByUserId: text('created_by_user_id').notNull(),
@@ -584,7 +588,7 @@ export const documents = pgTable(
     unique('documents_administration_id_sha256_key').on(t.administrationId, t.sha256),
     unique('documents_storage_key_key').on(t.storageKey),
     foreignKey({ name: 'documents_derived_from_fk', columns: [t.administrationId, t.derivedFromDocumentId], foreignColumns: [t.administrationId, t.id] }),
-    check('documents_kind_check', sql`${t.kind} in ('purchase', 'sales_pdf', 'bank_file', 'ledger_file', 'logo', 'export', 'vat_correction')`),
+    check('documents_kind_check', sql`${t.kind} in ('purchase', 'sales_pdf', 'bank_file', 'ledger_file', 'logo', 'export', 'vat_correction', 'peppol')`),
     check('documents_uploaded_via_check', sql`${t.uploadedVia} in ('ui', 'mcp', 'system')`),
     check('documents_size_check', sql`${t.sizeBytes} >= 0`),
     check('documents_sha256_check', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
@@ -688,7 +692,7 @@ export const salesInvoices = pgTable(
     buyerSnapshot: jsonb('buyer_snapshot'),
     vatSnapshot: jsonb('vat_snapshot'),
     isImported: boolean('is_imported').notNull().default(false),
-    /** The XAF import that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
+    /** The import or start that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
     ledgerImportId: uuid('ledger_import_id'),
     /** The import of past sales invoices this one came with, how it was treated, and the file it was read from (Belgium, BE55). */
     salesImportId: uuid('sales_import_id'),
@@ -797,7 +801,7 @@ export const purchaseDocuments = pgTable(
     extractionId: uuid('extraction_id'),
     replacesId: uuid('replaces_id'),
     isImported: boolean('is_imported').notNull().default(false),
-    /** The XAF import that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
+    /** The import or start that created this open item (0007_ledger_import.sql); set exactly when is_imported. */
     ledgerImportId: uuid('ledger_import_id'),
     /** An invoice of an imported year that is not open, without journal lines of its own (Belgium, BE62). */
     importTreatment: text('import_treatment').$type<'reference' | 'unsettled'>(),
@@ -1441,6 +1445,301 @@ export const aiSettings = pgTable(
   (t) => [unique('ai_settings_administration_id_id_key').on(t.administrationId, t.id), unique('ai_settings_administration_id_key').on(t.administrationId)],
 );
 
+/** The Peppol provider of an administration, with its encrypted key (Belgium, BE67). */
+export const peppolSettings = pgTable(
+  'peppol_settings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    provider: text('provider').$type<'peppyrus'>().notNull(),
+    environment: text('environment').$type<PeppolEnvironment>().notNull(),
+    apiKeyEncrypted: text('api_key_encrypted').notNull(),
+    apiKeyLast4: text('api_key_last4').notNull(),
+    /** The address of this company on Peppol, as the provider gave it. */
+    participantId: text('participant_id').notNull(),
+    /** Fetch what comes in, every hour and on request. */
+    receive: boolean('receive').notNull().default(false),
+    /** The last time the inbox was looked at, and what went wrong then. */
+    checkedAt: timestamp('checked_at', { withTimezone: true }),
+    problem: text('problem'),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('peppol_settings_administration_id_id_key').on(t.administrationId, t.id), unique('peppol_settings_administration_id_key').on(t.administrationId)],
+);
+
+/** A sales invoice that was sent through Peppol; the index allows a second one only after a failure (Belgium, BE67). */
+export const peppolDeliveries = pgTable(
+  'peppol_deliveries',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    salesInvoiceId: uuid('sales_invoice_id').notNull(),
+    provider: text('provider').$type<'peppyrus'>().notNull(),
+    environment: text('environment').$type<PeppolEnvironment>().notNull(),
+    sender: text('sender').notNull(),
+    recipient: text('recipient').notNull(),
+    /** The file exactly as it was sent. */
+    documentId: uuid('document_id').notNull(),
+    status: text('status').$type<PeppolStatus>().notNull().default('sending'),
+    providerMessageId: text('provider_message_id'),
+    problem: text('problem'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('peppol_deliveries_administration_id_id_key').on(t.administrationId, t.id),
+    uniqueIndex('peppol_deliveries_once_key').on(t.administrationId, t.salesInvoiceId, t.environment).where(sql`${t.status} <> 'failed'`),
+  ],
+);
+
+/** A message that came in through Peppol, stored before it is confirmed to the provider (Belgium, BE67). */
+export const peppolReceipts = pgTable(
+  'peppol_receipts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    provider: text('provider').$type<'peppyrus'>().notNull(),
+    environment: text('environment').$type<PeppolEnvironment>().notNull(),
+    providerMessageId: text('provider_message_id').notNull(),
+    sender: text('sender').notNull(),
+    documentType: text('document_type').notNull(),
+    /** The original. */
+    documentId: uuid('document_id').notNull(),
+    /** Null when it could not become a draft, or when that draft was deleted. */
+    purchaseDocumentId: uuid('purchase_document_id'),
+    /** Why there is no draft. */
+    problem: text('problem'),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('peppol_receipts_administration_id_id_key').on(t.administrationId, t.id), unique('peppol_receipts_message_key').on(t.administrationId, t.provider, t.environment, t.providerMessageId)],
+);
+
+/** A mail account that an owner connected (BE68). The tokens or the password are encrypted (src/lib/secret-box.ts). */
+export const mailAccounts = pgTable(
+  'mail_accounts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    provider: text('provider').$type<'microsoft' | 'gmail'>().notNull(),
+    email: text('email').notNull(),
+    mayRead: boolean('may_read').notNull(),
+    secretEncrypted: text('secret_encrypted').notNull(),
+    ended: boolean('ended').notNull().default(false),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('mail_accounts_administration_id_id_key').on(t.administrationId, t.id), unique('mail_accounts_administration_id_provider_email_key').on(t.administrationId, t.provider, t.email)],
+);
+
+/** Which account mails the invoices and which mailbox has the purchase invoices; nothing chosen: the settings of the server, and no mailbox (BE68). */
+export const mailSettings = pgTable(
+  'mail_settings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    sendAccountId: uuid('send_account_id'),
+    fromAddress: text('from_address'),
+    fromName: text('from_name'),
+    replyTo: text('reply_to'),
+    readAccountId: uuid('read_account_id'),
+    readMailbox: text('read_mailbox'),
+    readFolderId: text('read_folder_id'),
+    readFolderName: text('read_folder_name'),
+    processedFolderId: text('processed_folder_id'),
+    processedFolderName: text('processed_folder_name'),
+    /** Take the purchase invoices out of the folder, every hour and on request (BE72). */
+    collect: boolean('collect').notNull().default(false),
+    /** The last time the folder was looked at, and what went wrong then. */
+    collectedAt: timestamp('collected_at', { withTimezone: true }),
+    collectProblem: text('collect_problem'),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('mail_settings_administration_id_id_key').on(t.administrationId, t.id),
+    unique('mail_settings_administration_id_key').on(t.administrationId),
+    foreignKey({ name: 'mail_settings_send_account_fk', columns: [t.administrationId, t.sendAccountId], foreignColumns: [mailAccounts.administrationId, mailAccounts.id] }),
+    foreignKey({ name: 'mail_settings_read_account_fk', columns: [t.administrationId, t.readAccountId], foreignColumns: [mailAccounts.administrationId, mailAccounts.id] }),
+  ],
+);
+
+/** A mail from the folder with purchase invoices that was looked at, so that it is never looked at twice (BE72). */
+export const mailReceipts = pgTable(
+  'mail_receipts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    /** Which mail in which mailbox, hashed. */
+    mailRef: text('mail_ref').notNull(),
+    /** What is in the mail, hashed: the same mail in another folder or under another number is the same. */
+    mailKey: text('mail_key').notNull(),
+    /** Without an invoice nothing about the mail is kept, and it stays where it is. */
+    outcome: text('outcome').$type<'collected' | 'unreadable' | 'no_invoice'>().notNull(),
+    sender: text('sender'),
+    subject: text('subject'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    /** What was not taken, and why. */
+    note: text('note'),
+    movedAt: timestamp('moved_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('mail_receipts_administration_id_id_key').on(t.administrationId, t.id), unique('mail_receipts_ref_key').on(t.administrationId, t.mailRef), unique('mail_receipts_key_key').on(t.administrationId, t.mailKey)],
+);
+
+/** A purchase draft that came out of a mail (BE72). */
+export const mailReceiptDocuments = pgTable(
+  'mail_receipt_documents',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    mailReceiptId: uuid('mail_receipt_id').notNull(),
+    filename: text('filename').notNull(),
+    /** Null when that draft was deleted. */
+    purchaseDocumentId: uuid('purchase_document_id'),
+    /** The same file was there already. */
+    known: boolean('known').notNull(),
+  },
+  (t) => [unique('mail_receipt_documents_administration_id_id_key').on(t.administrationId, t.id), index('mail_receipt_documents_receipt_idx').on(t.administrationId, t.mailReceiptId)],
+);
+
+/** A receipt with a payment that was booked straight on costs: only proof, never booked (BE73). */
+export const paymentDocuments = pgTable(
+  'payment_documents',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    bankTransactionId: uuid('bank_transaction_id').notNull(),
+    documentId: uuid('document_id').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('payment_documents_administration_id_id_key').on(t.administrationId, t.id), unique('payment_documents_file_key').on(t.administrationId, t.bankTransactionId, t.documentId), index('payment_documents_document_idx').on(t.administrationId, t.documentId)],
+);
+
+/** A sales invoice that comes back every so many months; the app prepares a draft (BE74). */
+export const recurringInvoices = pgTable(
+  'recurring_invoices',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    contactId: uuid('contact_id').notNull(),
+    status: text('status').$type<'active' | 'paused' | 'stopped'>().notNull().default('active'),
+    intervalMonths: integer('interval_months').notNull(),
+    /** The chosen day of the month; a shorter month uses its last day. */
+    day: integer('day').notNull(),
+    /** The first period without a draft. */
+    nextDate: date('next_date').notNull(),
+    endDate: date('end_date'),
+    reference: text('reference'),
+    notes: text('notes'),
+    language: text('language').$type<InvoiceLanguage>().notNull(),
+    /** Why the last draft could not be made. */
+    problem: text('problem'),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('recurring_invoices_administration_id_id_key').on(t.administrationId, t.id)],
+);
+
+export const recurringInvoiceLines = pgTable(
+  'recurring_invoice_lines',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    recurringInvoiceId: uuid('recurring_invoice_id').notNull(),
+    position: integer('position').notNull(),
+    productId: uuid('product_id'),
+    description: text('description').notNull(),
+    quantityMilli: bigint('quantity_milli', { mode: 'number' }).notNull(),
+    unitPriceCents: money('unit_price_cents').notNull(),
+    vatCodeId: uuid('vat_code_id').notNull(),
+    revenueAccountId: uuid('revenue_account_id').notNull(),
+  },
+  (t) => [unique('recurring_invoice_lines_administration_id_id_key').on(t.administrationId, t.id), unique('recurring_invoice_lines_position_key').on(t.recurringInvoiceId, t.position)],
+);
+
+/** A period that got its draft. The row stays when that draft is deleted, so that the period never comes back (BE74). */
+export const recurringInvoicePeriods = pgTable(
+  'recurring_invoice_periods',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    recurringInvoiceId: uuid('recurring_invoice_id').notNull(),
+    periodDate: date('period_date').notNull(),
+    preparedOn: date('prepared_on').notNull(),
+    salesInvoiceId: uuid('sales_invoice_id'),
+  },
+  (t) => [
+    unique('recurring_invoice_periods_administration_id_id_key').on(t.administrationId, t.id),
+    unique('recurring_invoice_periods_period_key').on(t.administrationId, t.recurringInvoiceId, t.periodDate),
+    index('recurring_invoice_periods_invoice_idx').on(t.administrationId, t.salesInvoiceId),
+  ],
+);
+
+/** What VIES said about the VAT number of a contact; never changed (BE75). */
+export const vatIdChecks = pgTable(
+  'vat_id_checks',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    contactId: uuid('contact_id').notNull(),
+    vatId: text('vat_id').notNull(),
+    valid: boolean('valid').notNull(),
+    name: text('name'),
+    address: text('address'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('vat_id_checks_administration_id_id_key').on(t.administrationId, t.id), index('vat_id_checks_contact_idx').on(t.administrationId, t.contactId, t.checkedAt)],
+);
+
+/** A suggested booking rule that the user did not want (BE76). */
+export const dismissedRuleSuggestions = pgTable(
+  'dismissed_rule_suggestions',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    matchField: text('match_field').notNull(),
+    matchValue: text('match_value').notNull(),
+    direction: text('direction').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('dismissed_rule_suggestions_administration_id_id_key').on(t.administrationId, t.id), unique('dismissed_rule_suggestions_value_key').on(t.administrationId, t.matchField, t.matchValue, t.direction)],
+);
+
+/** After how many days a reminder is due (BE78); without a row the standard of src/core/payment-reminder.ts applies. */
+export const reminderSettings = pgTable(
+  'reminder_settings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    firstDays: integer('first_days').notNull(),
+    nextDays: integer('next_days').notNull(),
+    updatedByUserId: text('updated_by_user_id').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('reminder_settings_administration_id_id_key').on(t.administrationId, t.id), unique('reminder_settings_administration_key').on(t.administrationId)],
+);
+
+/** The own texts of the reminders (BE78). */
+export const reminderTexts = pgTable(
+  'reminder_texts',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    kind: text('kind').$type<ReminderKind>().notNull(),
+    language: text('language').$type<InvoiceLanguage>().notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('reminder_texts_administration_id_id_key').on(t.administrationId, t.id), unique('reminder_texts_kind_key').on(t.administrationId, t.kind, t.language)],
+);
+
 /** One import of sales invoices from an earlier program; its invoices are only made in the same transaction (Belgium, BE55). */
 export const salesInvoiceImports = pgTable(
   'sales_invoice_imports',
@@ -1463,7 +1762,8 @@ export const ledgerImports = pgTable(
   {
     id: id(),
     administrationId: administrationId(),
-    documentId: uuid('document_id').notNull(),
+    /** The auditfile; null for a start with an opening balance (0031_opening_balance.sql). */
+    documentId: uuid('document_id'),
     format: text('format').notNull(),
     fiscalYear: integer('fiscal_year').notNull(),
     periodStart: date('period_start').notNull(),

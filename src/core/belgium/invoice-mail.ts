@@ -17,7 +17,13 @@ const CREDIT_NOTE: Partial<Record<InvoiceLanguage, [usual: string, belgian: stri
 };
 
 /** What to know before mailing an invoice to a Belgian customer with a VAT number (BE64). */
-export const BELGIAN_MAIL_NOTE = 'Aan een Belgische klant met een btw-nummer moet de factuur sinds 2026 meestal als e-factuur via Peppol gaan. Een mail is dan niet genoeg, ook niet met de e-factuur als bijlage. Daelder verstuurt zelf nog niet via Peppol.';
+export const BELGIAN_MAIL_NOTE = 'Aan een Belgische klant met een btw-nummer moet de factuur sinds 2026 meestal als e-factuur via Peppol gaan. Een mail is dan niet genoeg, ook niet met de e-factuur als bijlage. Versturen via Peppol doe je bij de factuur, als er bij Instellingen een Peppol-aanbieder is gekoppeld.';
+
+/** A text with the usual payment line, in the words of this country. */
+export function paymentWords(country: BookkeepingCountry, language: InvoiceLanguage, text: string): string {
+  const [usual, belgian] = PAYMENT[language];
+  return country === 'BE' ? text.replace(usual, belgian) : text;
+}
 
 /** The standard text of a mail about an invoice. Dutch administrations have theirs in `invoice-mail.ts`. */
 export function defaultMailText(country: BookkeepingCountry, kind: MailKind, language: InvoiceLanguage): MailText {

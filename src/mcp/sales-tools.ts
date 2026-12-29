@@ -3,6 +3,7 @@ import { PLACEHOLDER_NAMES } from '@/core/invoice-text';
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { type Ctx, ServiceError } from '@/services/context';
+import { checkContactVatId, getVatIdStatus, vatIdStatusSchema } from '@/services/vat-id-checks';
 import { contactSchema, createContact, getContact, listContacts, updateContact } from '@/services/contacts';
 import { documentWithUrlSchema, getDocument } from '@/services/documents';
 import { createProduct, listProducts, productSchema, updateProduct } from '@/services/products';
@@ -15,6 +16,8 @@ import {
   salesInvoiceSummarySchema,
   updateSalesInvoiceDraft,
 } from '@/services/sales-invoices';
+import { listPaymentReminders, paymentRemindersSchema } from '@/services/payment-reminders';
+import { createRecurringInvoice, listRecurringInvoices, prepareRecurringInvoices, preparedInvoicesSchema, recurringInvoiceSchema, updateRecurringInvoice } from '@/services/recurring-invoices';
 import { page, readOnly, run } from './server';
 
 /**
@@ -182,6 +185,18 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     (a) => run(() => getDocument(ctx, a.id)),
   );
 
+  server.registerTool(
+    'get_vat_number_status',
+    {
+      title: 'Controles van een btw-nummer',
+      description: 'Of het btw-nummer van een contact is nagekeken in VIES, met de uitslag en de datum van de laatste controles. Kijkt zelf niets na; dat doet check_vat_number.',
+      inputSchema: z.object({ contact_id: uuid }).strict(),
+      outputSchema: vatIdStatusSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getVatIdStatus(ctx, { contactId: a.contact_id })),
+  );
+
   // ===== Write =====
   server.registerTool(
     'create_contact',
@@ -214,6 +229,22 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
         requireWrite(ctx);
         const { idempotency_key, id, archived, ...rest } = a;
         return updateContact(ctx, { id, archived, ...contactToService(rest), idempotencyKey: idempotency_key });
+      }),
+  );
+
+  server.registerTool(
+    'check_vat_number',
+    {
+      title: 'Btw-nummer nakijken in VIES',
+      description: 'Kijkt het btw-nummer van een contact na in VIES, de databank van de Europese Commissie, en bewaart de uitslag met de datum. Alleen het btw-nummer gaat naar buiten. Antwoordt VIES niet, dan volgt een fout en wordt er niets bewaard; dat zegt niets over het nummer. De gevonden naam en het adres worden niet in het contact gezet.',
+      inputSchema: z.object({ contact_id: uuid, idempotency_key: idempotencyKey }).strict(),
+      outputSchema: vatIdStatusSchema,
+      annotations: { ...write, openWorldHint: true },
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return checkContactVatId(ctx, { contactId: a.contact_id, idempotencyKey: a.idempotency_key });
       }),
   );
 
@@ -316,6 +347,106 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
           lines: linesToService(a.lines),
           idempotencyKey: a.idempotency_key,
         });
+      }),
+  );
+
+  // ===== Reminders (BE78) =====
+  server.registerTool(
+    'list_payment_reminders',
+    {
+      title: 'Herinneringen',
+      description: 'Verkoopfacturen waarvan de vervaldatum voorbij is en waarop nog iets openstaat, de oudste eerst, voor een Nederlandse en een Belgische administratie. openCents is wat er na betalingen en creditfacturen nog open is. Per factuur hoeveel herinneringen er zijn verstuurd en of de volgende aan de beurt is (due), volgens de dagen in de instellingen. bank.until is de laatste dag waarvan betalingen bekend zijn. Een herinnering versturen kan alleen in de app, na controle door de gebruiker.',
+      inputSchema: z.object({ due_only: z.boolean().default(false).describe('Alleen facturen waarvan de herinnering nu aan de beurt is.'), limit: z.number().int().min(1).max(200).default(100) }).strict(),
+      outputSchema: paymentRemindersSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listPaymentReminders(ctx, { dueOnly: a.due_only, limit: a.limit })),
+  );
+
+  // ===== Recurring invoices (BE74) =====
+  const RECURRING = 'Op de datum maakt de app zelf een concept; het nummer komt pas als de gebruiker dat in de app definitief maakt, en er wordt niets verstuurd.';
+  const recurringLines = z.array(lineInput).min(1).max(200).optional();
+
+  server.registerTool(
+    'list_recurring_invoices',
+    {
+      title: 'Terugkerende facturen',
+      description: `De terugkerende facturen met hun regels, de volgende datum en de laatste periodes met het concept of de factuur die eruit kwam. ${RECURRING}`,
+      inputSchema: z.object({}).strict(),
+      outputSchema: z.object({ items: z.array(recurringInvoiceSchema) }),
+      annotations: readOnly,
+    },
+    () => run(() => listRecurringInvoices(ctx)),
+  );
+
+  server.registerTool(
+    'create_recurring_invoice',
+    {
+      title: 'Factuur laten terugkeren',
+      description: `Laat een bestaande factuur of een concept elke zoveel maanden terugkeren. Klant, teksten en regels komen van die factuur. In een definitieve factuur zijn invulvelden al ingevuld: geef dan lines met bijvoorbeeld {maand} in de omschrijving. ${RECURRING}`,
+      inputSchema: z
+        .object({
+          invoice_id: uuid.describe('Een verkoopfactuur of concept (list_sales_invoices).'),
+          interval_months: z.number().int().min(1).max(60).describe('Om de hoeveel maanden: 1 is maandelijks, 3 per kwartaal, 12 jaarlijks.'),
+          next_date: z.iso.date().describe('De eerste keer, vandaag of later. De 31e wordt in een kortere maand de laatste dag.'),
+          end_date: z.iso.date().nullable().optional().describe('De laatste dag waarop nog een concept mag komen.'),
+          reference: z.string().max(200).nullable().optional(),
+          notes: z.string().max(2000).nullable().optional(),
+          lines: recurringLines.describe('Vervangt de regels van de factuur.'),
+          idempotency_key: idempotencyKey,
+        })
+        .strict(),
+      outputSchema: recurringInvoiceSchema,
+      annotations: write,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return createRecurringInvoice(ctx, { invoiceId: a.invoice_id, intervalMonths: a.interval_months, nextDate: a.next_date, endDate: a.end_date, reference: a.reference, notes: a.notes, lines: linesToService(a.lines), idempotencyKey: a.idempotency_key });
+      }),
+  );
+
+  server.registerTool(
+    'update_recurring_invoice',
+    {
+      title: 'Terugkerende factuur wijzigen',
+      description: 'Wijzigt, pauzeert of stopt een terugkerende factuur. Wat er al als concept of factuur staat, verandert niet. Na een pauze gaat het verder met de eerste periode vanaf vandaag; de periodes ertussen worden niet meer gefactureerd. Stoppen is definitief. Velden die je weglaat, blijven staan.',
+      inputSchema: z
+        .object({
+          id: uuid,
+          status: z.enum(['active', 'paused', 'stopped']).optional(),
+          interval_months: z.number().int().min(1).max(60).optional(),
+          next_date: z.iso.date().optional(),
+          end_date: z.iso.date().nullable().optional(),
+          reference: z.string().max(200).nullable().optional(),
+          notes: z.string().max(2000).nullable().optional(),
+          lines: recurringLines.describe('Vervangt alle regels.'),
+          idempotency_key: idempotencyKey,
+        })
+        .strict(),
+      outputSchema: recurringInvoiceSchema,
+      annotations: write,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return updateRecurringInvoice(ctx, { id: a.id, status: a.status, intervalMonths: a.interval_months, nextDate: a.next_date, endDate: a.end_date, reference: a.reference, notes: a.notes, lines: linesToService(a.lines), idempotencyKey: a.idempotency_key });
+      }),
+  );
+
+  server.registerTool(
+    'prepare_recurring_invoices',
+    {
+      title: 'Terugkerende facturen klaarzetten',
+      description: 'Maakt nu de concepten van alle terugkerende facturen waarvan de datum bereikt is. De app doet dit zelf ook elk uur. Een periode krijgt nooit een tweede concept, dus nog een keer oproepen kan geen kwaad.',
+      inputSchema: z.object({ idempotency_key: z.string().min(1).max(200).describe('Eigen sleutel voor deze oproep. Los daarvan krijgt elke periode maar één concept.') }).strict(),
+      outputSchema: preparedInvoicesSchema,
+      annotations: write,
+    },
+    () =>
+      run(() => {
+        requireWrite(ctx);
+        return prepareRecurringInvoices(ctx);
       }),
   );
 

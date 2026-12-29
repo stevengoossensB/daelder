@@ -36,14 +36,15 @@ export interface RuleTransaction {
   description: string | null;
 }
 
-const text = (s: string | null) => (s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Text as the rules compare it. */
+export const comparableText = (s: string | null) => (s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
 function fieldValue(field: RuleField, tx: RuleTransaction): string {
   if (field === 'counterparty_iban') return normalizeIban(tx.counterpartyIban) ?? '';
-  return text(field === 'counterparty_name' ? tx.counterpartyName : tx.description);
+  return comparableText(field === 'counterparty_name' ? tx.counterpartyName : tx.description);
 }
 
-const wantedValue = (rule: BookingRuleDef) => (rule.matchField === 'counterparty_iban' ? (normalizeIban(rule.matchValue) ?? '') : text(rule.matchValue));
+const wantedValue = (rule: BookingRuleDef) => (rule.matchField === 'counterparty_iban' ? (normalizeIban(rule.matchValue) ?? '') : comparableText(rule.matchValue));
 
 function fits(rule: BookingRuleDef, want: string, amountCents: Cents, haveOf: (field: RuleField) => string): boolean {
   if (rule.direction === 'in' && amountCents <= 0) return false;

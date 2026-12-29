@@ -18,16 +18,19 @@ import {
   placeholdersLeft,
   shownMailStatus,
 } from '@/core/invoice-mail';
-import { administrations, contacts, invoiceEmailTexts, invoiceEmails, salesInvoices } from '@/db/schema/public';
+import { type ReminderState, reminderKind } from '@/core/payment-reminder';
+import { administrations, contacts, documents, invoiceEmailTexts, invoiceEmails, salesInvoices } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
-import { type SendResult, invoiceMailSetup, sendInvoiceMail, senderName } from '@/lib/mail';
+import { type SendResult, sendInvoiceMail, senderName } from '@/lib/mail';
 import type { BuyerSnapshot, SellerSnapshot } from '@/lib/pdf/invoice-html';
 import { getEInvoice, getEInvoiceStatus } from './belgium/e-invoice';
 import { updateContact } from './contacts';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { invoiceLanguagesOf, requireLanguageOn } from './invoice-languages';
+import { type InvoiceSender, invoiceSender } from './mail-accounts';
 import { type InvoiceMailWithText, loadInvoiceMails } from './invoice-mail-history';
+import { type BankState, loadBankState, loadReminderState, loadReminderText } from './payment-reminders';
 import { mutate, parseInput, read, requirePermission } from './run';
 import { getSalesInvoicePdf, invoicePdfFilename, openAmounts } from './sales-invoices';
 
@@ -40,11 +43,11 @@ import { getSalesInvoicePdf, invoicePdfFilename, openAmounts } from './sales-inv
 const OFF = 'Facturen mailen staat op deze installatie niet aan.';
 const NO_REPLY_ADDRESS = 'Vul eerst het e-mailadres van je bedrijf in bij Instellingen. Daar komen de antwoorden van je klant binnen.';
 
-/** Whether this installation mails invoices at all. */
-export const invoiceMailAvailable = (): boolean => invoiceMailSetup() !== null;
+/** Whether this administration can mail invoices: through its own mail account (BE68) or the server of the installation. */
+export const invoiceMailAvailable = async (ctx: Ctx): Promise<boolean> => (await invoiceSender(ctx)) !== null;
 
-function requireSetup() {
-  const setup = invoiceMailSetup();
+async function requireSetup(ctx: Ctx): Promise<InvoiceSender> {
+  const setup = await invoiceSender(ctx);
   if (!setup) throw new ServiceError('validation', OFF);
   return setup;
 }
@@ -123,13 +126,20 @@ interface Mailable {
   contactEmail: string | null;
   replyTo: string | null;
   needsPeppol: boolean;
+  /** Belgium: the customer has no VAT number (BE78). */
+  belgianConsumer: boolean;
   values: InvoiceMailValues;
 }
 
+async function hasPdf(tx: Tx, ctx: Ctx, invoiceId: string): Promise<boolean> {
+  const [row] = await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.salesInvoiceId, invoiceId), eq(documents.kind, 'sales_pdf'))).limit(1);
+  return row !== undefined;
+}
+
 /** The invoice with everything a mail about it needs, or a refusal. */
-async function loadMailable(tx: Tx, ctx: Ctx, id: string): Promise<Mailable> {
+async function loadMailable(tx: Tx, ctx: Ctx, id: string, reminder = false): Promise<Mailable> {
   const [row] = await tx
-    .select({ invoice: salesInvoices, contactEmail: contacts.email, companyEmail: administrations.email, country: administrations.bookkeepingCountry, iban: administrations.iban })
+    .select({ invoice: salesInvoices, contactEmail: contacts.email, contactName: contacts.companyName, companyName: sql<string>`coalesce(${administrations.legalName}, ${administrations.name})`, companyEmail: administrations.email, country: administrations.bookkeepingCountry, iban: administrations.iban })
     .from(salesInvoices)
     .innerJoin(contacts, and(eq(contacts.administrationId, salesInvoices.administrationId), eq(contacts.id, salesInvoices.contactId)))
     .innerJoin(administrations, eq(administrations.id, salesInvoices.administrationId))
@@ -137,9 +147,12 @@ async function loadMailable(tx: Tx, ctx: Ctx, id: string): Promise<Mailable> {
   if (!row) throw notFound('Factuur');
   const { invoice } = row;
   if (invoice.status !== 'final') throw new ServiceError('validation', 'Maak de factuur eerst definitief. Een concept kun je niet mailen.');
-  if (invoice.isImported || invoice.importTreatment !== null) throw new ServiceError('validation', 'Deze factuur is geïmporteerd en heeft geen pdf van Daelder. Mail hem vanuit het programma waar hij vandaan komt.');
+  // A reminder may go with the original PDF of an imported invoice, if that came along (BE55, BE78).
+  if (reminder && invoice.isImported && !(await hasPdf(tx, ctx, id))) throw new ServiceError('validation', 'Deze factuur is geïmporteerd zonder pdf. Stuur de herinnering vanuit het programma waar ze vandaan komt.');
+  if (!reminder && (invoice.isImported || invoice.importTreatment !== null)) throw new ServiceError('validation', 'Deze factuur is geïmporteerd en heeft geen pdf van Daelder. Mail hem vanuit het programma waar hij vandaan komt.');
   // What the customer reads in the mail is what is on the invoice, also when the contact or the company changed since.
-  const [seller, buyer] = [invoice.sellerSnapshot as SellerSnapshot, invoice.buyerSnapshot as BuyerSnapshot];
+  // An imported invoice may have neither.
+  const [seller, buyer] = [invoice.sellerSnapshot as SellerSnapshot | null, invoice.buyerSnapshot as BuyerSnapshot | null];
   const open = (await openAmounts(tx, ctx.administrationId, [id])).get(id) ?? 0;
   return {
     kind: invoice.kind as MailKind,
@@ -149,18 +162,19 @@ async function loadMailable(tx: Tx, ctx: Ctx, id: string): Promise<Mailable> {
     contactId: invoice.contactId,
     contactEmail: row.contactEmail,
     replyTo: row.companyEmail && isMailAddress(row.companyEmail) ? row.companyEmail : null,
-    needsPeppol: seller.bookkeepingCountry === 'BE' && Boolean(seller.vatId) && buyer.countryCode === 'BE' && Boolean(buyer.vatId),
+    belgianConsumer: row.country === 'BE' && buyer?.countryCode === 'BE' && !buyer.vatId,
+    needsPeppol: seller?.bookkeepingCountry === 'BE' && Boolean(seller.vatId) && buyer?.countryCode === 'BE' && Boolean(buyer.vatId),
     values: {
       language: invoice.language,
       invoiceDate: invoice.invoiceDate,
       dueDate: invoice.dueDate!,
       number: invoice.number!,
-      customer: buyer.companyName,
-      attention: buyer.attention,
+      customer: buyer?.companyName ?? row.contactName,
+      attention: buyer?.attention ?? null,
       totalCents: invoice.totalCents!,
       openCents: Math.abs(open),
-      iban: seller.iban ?? row.iban,
-      companyName: seller.name,
+      iban: seller?.iban ?? row.iban,
+      companyName: seller?.name ?? row.companyName,
     },
   };
 }
@@ -188,33 +202,44 @@ export interface InvoiceMailPreview extends MailText {
   needsPeppol: boolean;
   /** Goes back with `sendInvoiceMail`, which refuses when another mail went out in between. */
   sequenceNo: number;
+  /** Only for a reminder (BE78). `openCents` goes back with `mailInvoice`, which refuses when a payment came in. */
+  reminder?: ReminderState & { openCents: number; belgianConsumer: boolean; bank: BankState };
   /** The last one, whatever became of it. */
   previous: Pick<InvoiceMailWithText, 'to' | 'status' | 'createdAt'> | null;
 }
 
+/** A paid or credited invoice never gets a reminder, nor one that is not due yet. */
+async function requireReminder(tx: Tx, ctx: Ctx, id: string): Promise<ReminderState> {
+  const state = await loadReminderState(tx, ctx, id);
+  if (!state) throw new ServiceError('validation', 'Voor deze factuur is geen herinnering nodig: ze is betaald, gecrediteerd of nog niet vervallen.');
+  return state;
+}
+
 /** The mail as it would go out, with the text of the administration filled in. */
-export async function previewInvoiceMail(ctx: Ctx, invoiceId: string): Promise<InvoiceMailPreview> {
+export async function previewInvoiceMail(ctx: Ctx, invoiceId: string, { reminder = false }: { reminder?: boolean } = {}): Promise<InvoiceMailPreview> {
   const id = parseInput(z.uuid(), invoiceId);
   await requirePermission(ctx, 'sales_invoice.mail');
-  const setup = requireSetup();
-  const eInvoice = (await getEInvoiceStatus(ctx, id))?.problem === null;
+  const setup = await requireSetup(ctx);
+  const eInvoice = !reminder && (await getEInvoiceStatus(ctx, id))?.problem === null;
   return read(ctx, async (tx) => {
-    const m = await loadMailable(tx, ctx, id);
-    const text = fillMailText(await loadTemplate(tx, ctx, m.kind, m.language), m.values);
+    const m = await loadMailable(tx, ctx, id, reminder);
+    const state = reminder ? await requireReminder(tx, ctx, id) : null;
+    const text = fillMailText(state ? await loadReminderText(tx, ctx, reminderKind(state.number), m.language) : await loadTemplate(tx, ctx, m.kind, m.language), m.values);
     const [last] = await loadInvoiceMails(tx, ctx, id);
     return {
       invoiceId: id,
       kind: m.kind,
       number: m.number,
       from: setup.from,
-      fromName: senderName(m.values.companyName),
-      replyTo: m.replyTo,
+      fromName: senderName(setup.fromName ?? m.values.companyName),
+      replyTo: setup.replyTo ?? m.replyTo,
       attachment: invoicePdfFilename(m, m.country),
       eInvoice,
       to: m.contactEmail ?? '',
       canSaveAddress: m.contactEmail === null,
       settled: m.kind === 'invoice' && m.values.openCents === 0,
-      needsPeppol: m.needsPeppol,
+      needsPeppol: !reminder && m.needsPeppol,
+      ...(state && { reminder: { ...state, openCents: m.values.openCents, belgianConsumer: m.belgianConsumer, bank: await loadBankState(tx, ctx) } }),
       sequenceNo: (last?.sequenceNo ?? 0) + 1,
       previous: last ? { to: last.to, status: last.status, createdAt: last.createdAt } : null,
       ...text,
@@ -239,6 +264,8 @@ export const mailInvoiceInput = z
     sequenceNo: z.number().int().min(1),
     /** Keep the address with the contact, when that has none. */
     saveAddress: z.boolean().default(false),
+    /** Makes it a reminder: the open amount that the screen showed (BE78). */
+    reminderOpenCents: z.number().int().positive().optional(),
   })
   .strict();
 
@@ -248,10 +275,11 @@ export interface MailInvoiceResult {
 }
 
 export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInput>): Promise<MailInvoiceResult> {
-  const { invoiceId, to, sequenceNo, saveAddress, ...typed } = parseInput(mailInvoiceInput, input);
+  const { invoiceId, to, sequenceNo, saveAddress, reminderOpenCents, ...typed } = parseInput(mailInvoiceInput, input);
   if (ctx.source === 'mcp') throw new ServiceError('forbidden', 'Een factuur mailen kan alleen in de app.');
   await requirePermission(ctx, 'sales_invoice.mail');
-  const setup = requireSetup();
+  const setup = await requireSetup(ctx);
+  const reminder = reminderOpenCents !== undefined;
   const text = normalizeMailText(typed);
   const left = placeholdersLeft(text);
   const errors = [
@@ -262,14 +290,16 @@ export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInp
   ];
   if (errors.length > 0) throw new ServiceError('validation', errors.join(' '));
 
-  const mailable = await read(ctx, (tx) => loadMailable(tx, ctx, invoiceId));
-  const { replyTo } = mailable;
+  const mailable = await read(ctx, (tx) => loadMailable(tx, ctx, invoiceId, reminder));
+  const replyTo = setup.replyTo ?? mailable.replyTo;
   if (!replyTo) throw new ServiceError('validation', NO_REPLY_ADDRESS);
+  // An account that needs a new sign-in is told now, and not as a mail that failed.
+  await setup.check();
   // Before the mail is stored: making the PDF the first time takes a moment and can fail.
   const pdf = await getSalesInvoicePdf(ctx, invoiceId);
-  const eInvoice = (await getEInvoiceStatus(ctx, invoiceId))?.problem === null ? await getEInvoice(ctx, { id: invoiceId, withPdf: true }) : undefined;
+  const eInvoice = !reminder && (await getEInvoiceStatus(ctx, invoiceId))?.problem === null ? await getEInvoice(ctx, { id: invoiceId, withPdf: true }) : undefined;
 
-  const mailId = await mutate(ctx, { action: 'sales_invoice.mail', entityType: 'sales_invoice', input: { invoiceId, to, sequenceNo, ...text } }, async (tx) => {
+  const mailId = await mutate(ctx, { action: 'sales_invoice.mail', entityType: 'sales_invoice', input: { invoiceId, to, sequenceNo, ...text, ...(reminder && { reminderOpenCents }) } }, async (tx) => {
     // One at a time for this administration: the count and the number below stay right until the commit.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('daelder.invoice_mail:' || ${ctx.administrationId}::text, 0))`);
     const [last] = await tx
@@ -284,6 +314,11 @@ export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInp
       // The app stopped halfway that one. What became of it stays unknown.
       await finish(tx, ctx, last.id, { status: 'unknown', failure: 'interrupted' });
     }
+    // A payment or a credit note that came in while the screen was open holds the reminder back.
+    const reminderNo = reminder ? (await requireReminder(tx, ctx, invoiceId)).number : null;
+    if (reminder && (await openAmounts(tx, ctx.administrationId, [invoiceId])).get(invoiceId) !== reminderOpenCents) {
+      throw new ServiceError('conflict', 'Het openstaande bedrag is intussen veranderd. Open de herinnering opnieuw.');
+    }
     // Every mail the server got to see, so that nobody can try addresses without end.
     const [sent] = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -292,26 +327,26 @@ export async function mailInvoice(ctx: Ctx, input: z.input<typeof mailInvoiceInp
     if (sent!.n >= setup.perDay) throw new ServiceError('rate_limited', `Je kunt per 24 uur ${setup.perDay} facturen mailen. Dat aantal is bereikt. Probeer het later opnieuw.`);
     const [row] = await tx
       .insert(invoiceEmails)
-      .values({ administrationId: ctx.administrationId, salesInvoiceId: invoiceId, sequenceNo, kind: mailable.kind, recipient: to, ...text, documentId: pdf.documentId!, withEInvoice: Boolean(eInvoice), createdByUserId: ctx.userId })
+      .values({ administrationId: ctx.administrationId, salesInvoiceId: invoiceId, sequenceNo, kind: mailable.kind, recipient: to, ...text, documentId: pdf.documentId!, withEInvoice: Boolean(eInvoice), reminderNo, createdByUserId: ctx.userId })
       .returning({ id: invoiceEmails.id });
-    return { result: row!.id, entityId: invoiceId, summary: { number: mailable.number, ...(eInvoice && { eInvoice: true }) } };
+    return { result: row!.id, entityId: invoiceId, summary: { number: mailable.number, ...(eInvoice && { eInvoice: true }), ...(reminderNo !== null && { reminder: reminderNo }) } };
   });
 
-  const result = await sendInvoiceMail(setup, { to, fromName: mailable.values.companyName, replyTo, subject: text.subject, text: text.body, attachment: pdf, eInvoice }).catch((): SendResult => ({ status: 'unknown', failure: 'interrupted' }));
+  const result = await sendInvoiceMail(setup, { to, fromName: setup.fromName ?? mailable.values.companyName, replyTo, subject: text.subject, text: text.body, attachment: pdf, eInvoice }).catch((): SendResult => ({ status: 'unknown', failure: 'interrupted' }));
   try {
     await read(ctx, (tx) => finish(tx, ctx, mailId, result));
   } catch {
     // It stays "sending" and counts as unknown after a while. Who sent it hears the real result now.
     console.error(`The result of invoice mail ${mailId} was not stored (${result.status})`);
   }
-  if (saveAddress && result.status === 'sent') await keepAddress(ctx, invoiceId, to);
+  if (saveAddress && result.status === 'sent') await keepAddress(ctx, invoiceId, to, reminder);
   return { status: result.status, problem: result.status === 'sent' ? null : MAIL_FAILURE_TEXTS[result.failure] };
 }
 
 /** Only an address that worked, and only for a contact that still has none. */
-async function keepAddress(ctx: Ctx, invoiceId: string, email: string): Promise<void> {
+async function keepAddress(ctx: Ctx, invoiceId: string, email: string, reminder: boolean): Promise<void> {
   try {
-    const { contactId, contactEmail } = await read(ctx, (tx) => loadMailable(tx, ctx, invoiceId));
+    const { contactId, contactEmail } = await read(ctx, (tx) => loadMailable(tx, ctx, invoiceId, reminder));
     if (contactEmail === null) await updateContact(ctx, { id: contactId, email });
   } catch {
     // The mail went out, and that is what has to be told. The next time the address is asked again.

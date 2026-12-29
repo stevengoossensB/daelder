@@ -193,7 +193,8 @@ describe('sales flow via MCP', () => {
     const seen = await call<{ mails: Record<string, unknown>[] }>(client, 'get_sales_invoice', { id: final.id });
     expect(seen.mails).toEqual([expect.objectContaining({ to: 'klant@example.test', subject: 'Je factuur', status: 'sent', problem: null })]);
     expect(JSON.stringify(seen)).not.toContain('Alleen voor de klant');
-    expect((await client.listTools()).tools.map((t) => t.name).filter((n) => /mail/.test(n))).toEqual([]);
+    // The only tools about mail are the ones that take purchase invoices out of a mailbox (BE72).
+    expect((await client.listTools()).tools.map((t) => t.name).filter((n) => /mail/.test(n)).sort()).toEqual(['collect_purchase_mails', 'list_purchase_mails']);
     await client.close();
   });
 

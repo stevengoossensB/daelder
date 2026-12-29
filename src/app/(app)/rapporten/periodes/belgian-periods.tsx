@@ -8,7 +8,9 @@ import { listFiscalYearClosings } from '@/services/closing';
 import { type Ctx } from '@/services/context';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { getPeriodStatus } from '@/services/reports';
+import { getVatCheck } from '@/services/vat-check';
 import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, qs } from '../shared';
+import { VatCheckLink } from '../btw/controle/check-link';
 import { ClosePeriodButton, IntervatButtons, SetPeriodFiledOnButton } from './belgian-buttons';
 import { CloseYearButton } from './close-buttons';
 import { Reopenings } from './reopenings';
@@ -102,6 +104,7 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
   const details = await Promise.all(periods.map((p) => getVatPeriod(ctx, { year, ...(p.kind === 'month' ? { month: p.number } : { quarter: p.number }) })));
   const register = await listFixedAssets(ctx, { year });
   const missingDepreciation = register.dueCents + register.earlierYearsOpen.reduce((n, y) => n + y.amountCents, 0);
+  const check = await getVatCheck(ctx, { year });
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
   const [canClosePeriod, canCloseYear, canSetFiledOn] = await Promise.all([sessionCan('vat_period.close'), sessionCan('fiscal_year.close'), sessionCan('vat_return.set_filed_on')]);
@@ -164,6 +167,7 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
                 </>
               )}
               <Reopenings items={status.reopenings.filter((r) => r.kind === p.kind && (r.month ?? r.quarter) === p.number)} />
+              <VatCheckLink check={check} year={year} period={id} from={p.start} to={p.end} />
               <Link className="inline-flex min-h-10 items-center self-start text-sm underline underline-offset-4" href={`/rapporten/btw${qs({ jaar: year, periode: id })}`}>
                 Btw-overzicht bekijken
               </Link>
