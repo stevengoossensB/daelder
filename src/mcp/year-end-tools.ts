@@ -13,6 +13,7 @@ import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollSta
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
 import { MAX_REVIEW_SAMPLE, documentReviewsSchema, listDocumentReviews, startDocumentReview } from '@/services/belgium/document-review';
+import { addListedState, addListedStateInput, confirmPayeeCountry, confirmPayeeInput, getListedStates, listedStatesSchema } from '@/services/belgium/listed-states';
 import { getTaxAdvice, recommendationSchema, saveTaxAdvice, saveTaxAdviceInput, taxAdviceSchema } from '@/services/belgium/tax-advice';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
@@ -662,6 +663,45 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
           idempotencyKey: a.idempotency_key,
         }),
       ),
+  );
+
+  // ===== Payments to listed States (BE81) =====
+
+  server.registerTool(
+    'get_listed_state_payments',
+    {
+      title: 'Betalingen naar belastingparadijzen, formulier 275F (België)',
+      description:
+        'Alleen voor een Belgische vennootschap, vanaf 2025. Betalingen en gegroeide schulden aan begunstigden in een land op de Belgische of Europese lijst, per begunstigde, en of het formulier 275F nodig is (vanaf 100.000 euro samen). state check: eerst de landen laten bevestigen. De lijst van het Mondiaal Forum zit er niet in: noem de warnings altijd. Er wordt niets ingediend.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: listedStatesSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getListedStates(ctx, a)),
+  );
+
+  server.registerTool(
+    'confirm_payee_country',
+    {
+      title: 'Land van een begunstigde bevestigen (België)',
+      description: 'Legt voor een jaar vast in welk land een begunstigde uit get_listed_state_payments gevestigd is of zijn rekening heeft, met de aard van de betalingen en het adres voor het formulier 275F. Vraag het de gebruiker; leid het land niet zelf af.',
+      inputSchema: z.object({ year, key: confirmPayeeInput.shape.key, country: confirmPayeeInput.shape.country, nature: confirmPayeeInput.shape.nature, address: confirmPayeeInput.shape.address, idempotency_key }).strict(),
+      outputSchema: listedStatesSchema,
+      annotations: write,
+    },
+    ({ idempotency_key: idempotencyKey, ...a }) => change(() => confirmPayeeCountry(ctx, { ...a, idempotencyKey })),
+  );
+
+  server.registerTool(
+    'add_listed_state',
+    {
+      title: 'Land toevoegen voor formulier 275F (België)',
+      description: 'Laat een land voor een jaar meetellen dat niet op de lijsten in de app staat, zoals een land dat volgens het Mondiaal Forum niet of maar gedeeltelijk aan de standaard voldoet. Geef de officiële bron; verzin niets. Weghalen kan alleen in de app.',
+      inputSchema: z.object({ year, country: addListedStateInput.shape.country, from: addListedStateInput.shape.from, until: addListedStateInput.shape.until, source: addListedStateInput.shape.source, idempotency_key }).strict(),
+      outputSchema: listedStatesSchema,
+      annotations: write,
+    },
+    ({ idempotency_key: idempotencyKey, ...a }) => change(() => addListedState(ctx, { ...a, idempotencyKey })),
   );
 
   // ===== Over two years (BE31) =====

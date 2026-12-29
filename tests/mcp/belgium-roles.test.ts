@@ -53,6 +53,8 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   create_currency_movement_draft: ['currency.movement', () => ({ account_id: id(), date: '2026-06-01', description: 'Kosten', direction: 'out', foreign_cents: 100, transfer: true, rate })],
   set_currency_statement: ['currency.statement', () => ({ account_id: id(), date: '2026-06-01', foreign_cents: 100 })],
   create_currency_valuation_draft: ['currency.valuation', () => ({ year: 2025, currency: 'USD', rate })],
+  confirm_payee_country: ['listed_states.confirm', () => ({ year: 2025, key: 'x', country: 'AE' })],
+  add_listed_state: ['listed_states.add_country', () => ({ year: 2025, country: 'MT', source: 'Lijst van Staten' })],
   create_stripe_payout_drafts: ['stripe_payout.create_drafts', () => ({ content_base64: b64('geen rapport'), sales_account_id: id(), sales_vat_code_id: id(), fees_account_id: id(), fees_vat_code_id: id() })],
   attach_pleo_receipts: ['pleo_receipt.attach', () => ({ files: [{ filename: '1.pdf', content_base64: b64('%PDF-1.4') }] })],
   store_past_sales_invoices: ['sales_invoice.import', () => ({ files: [{ filename: 'facturen.csv', content_base64: b64('geen tabel') }], token: '0'.repeat(64), numbers: ['1'] })],
