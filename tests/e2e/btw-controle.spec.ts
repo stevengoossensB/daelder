@@ -22,7 +22,10 @@ test('a double payment is found and explained', async ({ page }) => {
   await expect(page.getByRole('combobox', { name: 'Grootboekrekening' })).toBeFocused();
   await page.keyboard.type('kantoor');
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Btw-code' })).toBeFocused();
   await page.keyboard.press('Enter');
+  // Leaving before the booking is stored would cancel it.
+  await expect(page.getByTestId('tx-row')).toHaveCount(1);
 
   await expect(async () => {
     await page.goto(`/rapporten/periodes?jaar=${YEAR}`);
