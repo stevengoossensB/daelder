@@ -162,6 +162,13 @@
       "when": 1799300000000,
       "tag": "0022_peppol",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1799450000000,
+      "tag": "0024_ledger_import_formats",
+      "breakpoints": true
     }
   ]
 }

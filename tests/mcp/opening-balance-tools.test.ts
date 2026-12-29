@@ -54,7 +54,8 @@ afterAll(async () => {
 describe('the open invoices of a start with the real MCP client', () => {
   it('has no tool to start with', async () => {
     const { tools } = await client.listTools();
-    expect(tools.filter((t) => /opening|import/.test(t.name)).map((t) => t.name)).toEqual(['import_bank_file']);
+    // The second is Belgian and only makes a draft (BE33).
+    expect(tools.filter((t) => /opening|import/.test(t.name)).map((t) => t.name).sort()).toEqual(['create_opening_balance_draft', 'import_bank_file']);
   });
 
   it('reads them, also as open items, and only in this administration', async () => {

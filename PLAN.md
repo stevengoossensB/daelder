@@ -1416,6 +1416,10 @@ facturen van leveranciers op naar Inkoop. Belgische migratie `0022_peppol`: `pep
 `fetch_peppol_documents`. Getest met een nagemaakte Peppyrus (`tests/helpers/fake-peppyrus.ts`), nog niet met de echte. Niet
 gebouwd: automatisch versturen, een tweede aanbieder, en antwoorden aan leveranciers over een ontvangen factuur.
 
+**Samengevoegd met de beginbalans (29-12-2026, BE71).** De ingevulde beginbalans blijft voor een Nederlandse administratie. Belgische migratie
+`0024_ledger_import_formats` zet de controle op het formaat van een import opnieuw voor beide landen, en `park.sql` en `restore.sql` zetten
+een import uit Expert/M opzij tijdens de update.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
