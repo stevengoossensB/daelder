@@ -33,10 +33,18 @@ export interface ExtractorOutput {
 export interface Extractor {
   readonly model: string;
   readonly promptVersion: string;
-  extract(input: ExtractorInput): Promise<ExtractorOutput>;
+  /** `capped`: one request, one model, and no more output than `mostTokens` said, so the cost has a ceiling (BE83). */
+  extract(input: ExtractorInput, options?: { capped?: boolean }): Promise<ExtractorOutput>;
+  /** The most that a capped request can use. Asks the provider to count, which costs nothing. Absent when there is no price per token. */
+  mostTokens?(input: ExtractorInput): Promise<{ input: number; output: number }>;
 }
 
 export class ExtractionError extends Error {}
+
+/** The most output of one reading, thinking included. */
+const MAX_OUTPUT_TOKENS = 16_000;
+/** The provider calls its own count an estimate; this leaves room for what it is off. */
+const withMargin = (counted: number) => Math.ceil(counted * 1.1) + 500;
 
 /** What an owner chose for this administration (services/ai-settings.ts). It replaces the settings of the server as a whole. */
 export interface SavedAi {
@@ -92,24 +100,34 @@ const openAiClient = (apiKey?: string, options: { timeout?: number; maxRetries?:
 
 function claudeExtractor(model: string, buyer: string, country: Variant, apiKey?: string): Extractor {
   const variant = VARIANTS[country];
+  const request = (input: ExtractorInput) => {
+    const data = Buffer.from(input.bytes).toString('base64');
+    const source: Anthropic.Beta.BetaContentBlockParam =
+      input.mimeType === 'application/pdf'
+        ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
+        : { type: 'image', source: { type: 'base64', media_type: input.mimeType as 'image/jpeg' | 'image/png' | 'image/webp', data } };
+    return {
+      model,
+      system: variant.system(buyer),
+      output_config: { effort: 'high' as const, format: betaZodOutputFormat<z.ZodType>(variant.schema) },
+      messages: [{ role: 'user' as const, content: [source, { type: 'text' as const, text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
+    };
+  };
   return {
     model,
     promptVersion: variant.promptVersion,
-    async extract(input) {
-      const client = claudeClient(apiKey);
-      const data = Buffer.from(input.bytes).toString('base64');
-      const source: Anthropic.Beta.BetaContentBlockParam =
-        input.mimeType === 'application/pdf'
-          ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
-          : { type: 'image', source: { type: 'base64', media_type: input.mimeType as 'image/jpeg' | 'image/png' | 'image/webp', data } };
-      const withFallback = SERVER_FALLBACK_MODELS.has(model);
+    async mostTokens(input) {
+      const { input_tokens } = await claudeClient(apiKey).beta.messages.countTokens(request(input));
+      return { input: withMargin(input_tokens), output: MAX_OUTPUT_TOKENS };
+    },
+    async extract(input, options) {
+      const client = claudeClient(apiKey, options?.capped ? { maxRetries: 0 } : {});
+      // A fallback is a second model that is paid as well.
+      const withFallback = !options?.capped && SERVER_FALLBACK_MODELS.has(model);
       const response = await client.beta.messages.create({
-        model,
-        max_tokens: 16000,
+        ...request(input),
+        max_tokens: MAX_OUTPUT_TOKENS,
         ...(withFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-        system: variant.system(buyer),
-        output_config: { effort: 'high', format: betaZodOutputFormat<z.ZodType>(variant.schema) },
-        messages: [{ role: 'user', content: [source, { type: 'text', text: 'Lees dit inkoopstuk uit volgens het schema.' }] }],
       });
       if (response.stop_reason === 'refusal') throw new ExtractionError('Het model weigerde dit stuk uit te lezen.');
       if (response.stop_reason === 'max_tokens') throw new ExtractionError('Het antwoord van het model was afgebroken.');
@@ -153,10 +171,14 @@ function openAiExtractor(model: string, buyer: string, country: Variant, apiKey?
   return {
     model,
     promptVersion: variant.promptVersion,
-    async extract(input) {
+    async mostTokens(input) {
+      const { input_tokens } = await openAiClient(apiKey).responses.inputTokens.count(openAiRequest(model, buyer, variant, input));
+      return { input: withMargin(input_tokens), output: MAX_OUTPUT_TOKENS };
+    },
+    async extract(input, options) {
       // Here and not earlier: without a key the constructor throws, and that must not stop the upload.
-      const client = openAiClient(apiKey);
-      const response = await client.responses.create(openAiRequest(model, buyer, variant, input));
+      const client = openAiClient(apiKey, options?.capped ? { maxRetries: 0 } : {});
+      const response = await client.responses.create({ ...openAiRequest(model, buyer, variant, input), ...(options?.capped ? { max_output_tokens: MAX_OUTPUT_TOKENS } : {}) });
       if (response.status === 'failed') throw new ExtractionError(`Het uitlezen is mislukt bij OpenAI: ${response.error?.message ?? 'reden onbekend'}`);
       if (response.status === 'incomplete') throw new ExtractionError(`Het antwoord van het model was afgebroken (${response.incomplete_details?.reason ?? 'onbekend'}).`);
       const refusal = response.output.flatMap((o) => (o.type === 'message' ? o.content : [])).find((c) => c.type === 'refusal');
@@ -348,20 +370,18 @@ function savedExtractor(buyer: string, country: Variant, saved: SavedAi): Extrac
     saved.provider === 'openai'
       ? openAiExtractor(saved.model ?? DEFAULT_OPENAI_MODEL, buyer, country, apiKey ?? '')
       : claudeExtractor(saved.model ?? DEFAULT_EXTRACTION_MODEL, buyer, country, apiKey ?? '');
-  return {
-    ...extractor,
-    async extract(input) {
-      if (!apiKey) throw new ExtractionError('De bewaarde API-sleutel is niet meer te lezen. Een eigenaar vult hem opnieuw in bij Instellingen, AI-instellingen.');
-      try {
-        return await extractor.extract(input);
-      } catch (e) {
-        // This error is stored with the document and shown to everybody with access.
-        if (e instanceof Anthropic.AuthenticationError || e instanceof OpenAI.AuthenticationError) throw new ExtractionError('De AI-aanbieder weigert de API-sleutel. Een eigenaar kan hem nakijken bij Instellingen, AI-instellingen.');
-        if (e instanceof Error && e.message.includes(apiKey)) throw new ExtractionError(e.message.replaceAll(apiKey, '[sleutel]'));
-        throw e;
-      }
-    },
+  const withKey = async <T>(ask: () => Promise<T>): Promise<T> => {
+    if (!apiKey) throw new ExtractionError('De bewaarde API-sleutel is niet meer te lezen. Een eigenaar vult hem opnieuw in bij Instellingen, AI-instellingen.');
+    try {
+      return await ask();
+    } catch (e) {
+      // This error is stored with the document and shown to everybody with access.
+      if (e instanceof Anthropic.AuthenticationError || e instanceof OpenAI.AuthenticationError) throw new ExtractionError('De AI-aanbieder weigert de API-sleutel. Een eigenaar kan hem nakijken bij Instellingen, AI-instellingen.');
+      if (e instanceof Error && e.message.includes(apiKey)) throw new ExtractionError(e.message.replaceAll(apiKey, '[sleutel]'));
+      throw e;
+    }
   };
+  return { ...extractor, extract: (input, options) => withKey(() => extractor.extract(input, options)), mostTokens: (input) => withKey(() => extractor.mostTokens!(input)) };
 }
 
 /** Asks for the model with this key; sends no document and costs nothing. Null when it works, otherwise what is wrong. */

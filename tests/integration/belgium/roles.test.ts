@@ -14,6 +14,7 @@ import { saveCorporateTax } from '../../../src/services/belgium/corporate-tax';
 import * as currency from '../../../src/services/belgium/currency';
 import { startDocumentReview } from '../../../src/services/belgium/document-review';
 import { confirmExpertmImport, listPaidExpertmInvoices, uploadExpertmFile } from '../../../src/services/belgium/expertm-import';
+import { readPurchaseBatch } from '../../../src/services/belgium/purchase-batch';
 import * as fees from '../../../src/services/belgium/fee-slips';
 import * as filed from '../../../src/services/belgium/filed-accounts';
 import * as assets from '../../../src/services/belgium/fixed-assets';
@@ -81,6 +82,7 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'fee_slips.accounts': (ctx) => fees.setFeeAccounts(ctx, { year: 2025, accounts: ['699999'] }),
   'fee_slips.decide': (ctx) => fees.saveFeeDecision(ctx, { year: 2025, contactId: id(), slip: 'auto' }),
   'fee_slips.identity': (ctx) => fees.saveFeeIdentity(ctx, { contactId: id(), kind: 'company', name: 'Voorbeeld' }),
+  'purchase_batch.read': (ctx) => readPurchaseBatch(ctx, { maxUsdCents: 0, maxDocuments: 0 }),
   'fee_slips.identity_delete': (ctx) => fees.deleteFeeIdentity(ctx, { contactId: id() }),
   'filed_accounts.delete': (ctx) => filed.deleteFiledAccounts(ctx, { id: id() }),
   'filed_accounts.import': (ctx) => filed.importFiledAccounts(ctx, { filename: 'jaarrekening.xbrl', bytes: text('geen jaarrekening') }),

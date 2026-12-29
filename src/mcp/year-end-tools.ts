@@ -13,6 +13,7 @@ import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollSta
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
 import { MAX_REVIEW_SAMPLE, documentReviewsSchema, listDocumentReviews, startDocumentReview } from '@/services/belgium/document-review';
+import { MAX_PER_CALL, batchResultSchema, getReadingBatch, readPurchaseBatch, readPurchaseBatchInput, readingBatchSchema } from '@/services/belgium/purchase-batch';
 import { getTaxAdvice, recommendationSchema, saveTaxAdvice, saveTaxAdviceInput, taxAdviceSchema } from '@/services/belgium/tax-advice';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
@@ -599,6 +600,32 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: { ...write, openWorldHint: true },
     },
     (a) => change(() => startDocumentReview(ctx, { year: a.year, sampleSize: a.sample_size, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Reading many documents with a limit (BE83) =====
+
+  server.registerTool(
+    'get_purchase_reading_batch',
+    {
+      title: 'Stukken die wachten om gelezen te worden (België)',
+      description: 'Alleen voor een Belgische administratie: hoeveel geüploade inkoopstukken nog gelezen moeten worden, wat dat met AI ongeveer kost, en of het maximum in geld of in aantal stukken gaat. Noem dit aan de gebruiker voor je read_purchase_batch gebruikt.',
+      inputSchema: z.object({}).strict(),
+      outputSchema: readingBatchSchema,
+      annotations: readOnly,
+    },
+    () => run(() => getReadingBatch(ctx)),
+  );
+
+  server.registerTool(
+    'read_purchase_batch',
+    {
+      title: 'Wachtende stukken lezen met een maximum (België)',
+      description: `Alleen voor een Belgische administratie: leest tot ${MAX_PER_CALL} wachtende inkoopstukken. De app leest eerst zelf; AI alleen voor wat dan ontbreekt, en nooit voorbij het maximum. Vraag de gebruiker om dat maximum. Voor de rest roep je de tool opnieuw aan met het maximum min spentUsdCents, en in skip de stukken die bleven wachten. Meld elk stuk met outcome failed of waiting, met de reden. Er wordt niets geboekt.`,
+      inputSchema: z.object({ max_usd_cents: readPurchaseBatchInput.shape.maxUsdCents, max_documents: readPurchaseBatchInput.shape.maxDocuments, skip: z.array(z.uuid()).max(1000).optional().describe('Stukken die nu niet geprobeerd worden.'), idempotency_key }).strict(),
+      outputSchema: batchResultSchema,
+      annotations: { ...write, openWorldHint: true },
+    },
+    (a) => change(() => readPurchaseBatch(ctx, { maxUsdCents: a.max_usd_cents, maxDocuments: a.max_documents, skip: a.skip, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Tax advice (BE44) =====

@@ -10,6 +10,7 @@ export const BELGIAN_PERMISSIONS = {
   'currency.valuation': 'preparer',
   'document_review.start': 'preparer',
   'document_review.result': 'preparer',
+  'purchase_batch.read': 'preparer',
   'fixed_asset.create_depreciation_draft': 'preparer',
   'fixed_asset.create_disposal_draft': 'preparer',
   'payroll.save': 'preparer',

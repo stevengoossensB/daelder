@@ -43,6 +43,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
   XBRL file for the National Bank and a readable PDF. You file them yourself.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
+- **A limit on AI costs in Belgium**: upload many purchase documents at once, see what reading them costs, and set the most it may cost. What does not fit keeps waiting.
 - **Fee slips in Belgium**: fees paid per payee without VAT, who needs a slip 281.50 and what is missing. No upload file yet.
 - **Payroll in Belgium**: the totals of the social secretariat become an entry; differences with the books and the bank need an explanation. No data per person.
 - **Foreign currency in Belgium**: bank accounts and loans in another currency beside the euro books, with realised and unrealised differences and the year-end valuation. Movements are entered by hand; bank files are still in euro only.

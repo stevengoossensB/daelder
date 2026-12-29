@@ -26,7 +26,8 @@ const formOf = (file: File) => {
   return data;
 };
 
-export function UploadArea() {
+/** `readLater`: several files wait for a reading with a limit on the cost (BE83). */
+export function UploadArea({ readLater = false }: { readLater?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -71,7 +72,7 @@ export function UploadArea() {
         }
         show(i, { state: 'busy' });
         try {
-          const r = await uploadDocumentOfMany(formOf(file));
+          const r = await uploadDocumentOfMany(formOf(file), readLater);
           if (r.ok) show(i, { state: 'done', document: r.data });
           else {
             show(i, { state: 'refused', error: r.error });
@@ -98,7 +99,7 @@ export function UploadArea() {
   const hint = !pending
     ? 'Sleep bonnen of facturen hierheen: pdf, foto of e-factuur (UBL), maximaal 20 MB per bestand.'
     : items.length > 0
-      ? `Bezig met uploaden en uitlezen: ${finished} van ${items.length} klaar. Blijf op deze pagina tot alles klaar is.`
+      ? `Bezig met uploaden${readLater ? '' : ' en uitlezen'}: ${finished} van ${items.length} klaar. Blijf op deze pagina tot alles klaar is.`
       : 'Bezig met uploaden en uitlezen...';
 
   return (

@@ -109,6 +109,8 @@ export const TOOL_MANIFEST = {
   store_past_sales_invoices: { phase: 0, access: 'write' },
   list_document_reviews: { phase: 0, access: 'read' },
   start_document_review: { phase: 0, access: 'write' },
+  get_purchase_reading_batch: { phase: 0, access: 'read' },
+  read_purchase_batch: { phase: 0, access: 'write' },
   get_tax_advice: { phase: 0, access: 'read' },
   save_tax_advice: { phase: 0, access: 'write' },
   save_car: { phase: 0, access: 'write' },

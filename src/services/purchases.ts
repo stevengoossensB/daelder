@@ -31,7 +31,7 @@ import type { VatPeriod } from '@/core/vat-period';
 import { insertJournalEntry } from '@/db/journal-store';
 import { administrations, contacts, documents, extractions, journalEntries, journalLines, ledgerAccounts, purchaseDocumentLines, purchaseDocuments, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
-import { extractionConfigured, getExtractor, localReadingFirst } from '@/lib/extraction';
+import { type Extractor, type ExtractorInput, type ExtractorOutput, extractionConfigured, getExtractor, localReadingFirst } from '@/lib/extraction';
 import { heicToJpeg, prepareForExtraction } from '@/lib/images';
 import { readLocally as readOnThisComputer } from '@/lib/local-reader';
 import { signUploadUrl } from '@/lib/upload-url';
@@ -572,8 +572,8 @@ export const uploadPurchaseDocumentInput = z
   .object({
     filename: z.string().trim().min(1).max(255),
     bytes: z.instanceof(Uint8Array),
-    /** Run the extraction right after the upload (default). */
-    extract: z.boolean().default(true),
+    /** Run the extraction right after the upload (default). 'free': only an e-invoice; the rest waits for a batch with a limit (BE83). */
+    extract: z.union([z.boolean(), z.literal('free')]).default(true),
     idempotencyKey,
   })
   .strict();
@@ -586,12 +586,14 @@ export const uploadPurchaseDocumentInput = z
  * the user fills it in. In a Belgian administration the app always reads first, and AI only adds to it (BE49).
  */
 export async function uploadPurchaseDocument(ctx: Ctx, input: z.input<typeof uploadPurchaseDocumentInput>): Promise<PurchaseDocument & { duplicate: boolean }> {
-  const { idempotencyKey: key, extract, ...data } = parseInput(uploadPurchaseDocumentInput, input);
+  const { idempotencyKey: key, extract: wanted, ...data } = parseInput(uploadPurchaseDocumentInput, input);
+  // Waiting for a batch only exists in a Belgian administration.
+  const extract = wanted === 'free' && (await getBookkeepingCountry(ctx)) !== 'BE' ? true : wanted;
   if (data.bytes.byteLength > MAX_UPLOAD_BYTES) throw new ServiceError('validation', 'Het bestand is groter dan 20 MB.');
   limitUploads(ctx);
-  const out = await inUploadTurn(ctx, () => storePurchaseFile(ctx, data, extract, key));
+  const out = await inUploadTurn(ctx, () => storePurchaseFile(ctx, data, extract !== false, key));
   // Past the limit the file is kept and waits as 'Wordt uitgelezen', to be read later or filled in by hand.
-  if (extract && !out.duplicate && (out.reading || out.readsHere || (out.takesTurn && !extractionWait(ctx)))) await runExtraction(ctx, out.id, out.reading);
+  if (extract && !out.duplicate && (out.reading || out.readsHere || (extract === true && out.takesTurn && !extractionWait(ctx)))) await runExtraction(ctx, out.id, out.reading);
   return { ...(await getPurchaseDocument(ctx, out.id)), duplicate: out.duplicate };
 }
 
@@ -715,11 +717,21 @@ function extractionWait(ctx: Ctx): number {
 /** Receipts being read at this moment. One process serves the app, so asking twice does not pay twice. */
 const extracting = new Map<string, Promise<void>>();
 
-async function runExtraction(ctx: Ctx, id: string, reading: OwnReading | null = null): Promise<PurchaseDocument> {
+/** Asks the AI, or throws AiHeld when it may not be asked now: the document then keeps waiting (BE83). */
+export type AiGate = (extractor: Extractor, input: ExtractorInput) => Promise<ExtractorOutput>;
+export class AiHeld extends Error {}
+
+/** Reads one waiting document of a batch. Every request to the AI goes through the gate. */
+export async function extractThroughGate(ctx: Ctx, id: string, gate: AiGate): Promise<PurchaseDocument> {
+  await requirePermission(ctx, 'purchase_document.extract');
+  return runExtraction(ctx, id, null, gate);
+}
+
+async function runExtraction(ctx: Ctx, id: string, reading: OwnReading | null = null, gate?: AiGate): Promise<PurchaseDocument> {
   const key = `${ctx.administrationId} ${id}`;
   let busy = extracting.get(key);
   if (!busy) {
-    busy = extractOnce(ctx, id, reading).finally(() => extracting.delete(key));
+    busy = extractOnce(ctx, id, reading, gate).finally(() => extracting.delete(key));
     extracting.set(key, busy);
   }
   await busy;
@@ -757,7 +769,7 @@ function parseStored(result: unknown, country: BookkeepingCountry): ExtractionPa
 const outcomeOf = (raw: unknown, parsed: ExtractionParseResult): Outcome => (parsed.ok ? { ok: true, raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` });
 
 /** `reading` is what the app already read while it stored the file. */
-async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Promise<void> {
+async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null, gate?: AiGate): Promise<void> {
   const pending = await read(ctx, async (tx) => {
     const [d] = await tx.select().from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, ctx.administrationId), eq(purchaseDocuments.id, id)));
     if (!d) throw notFound('Inkoopstuk');
@@ -819,11 +831,12 @@ async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Pr
             if (!extractor) throw new Error('er is geen AI ingesteld');
             if (pending.model === LOCAL_MODEL) ai = { model: extractor.model, promptVersion: extractor.promptVersion };
             const prepared = await prepareForExtraction(file.bytes, file.meta.mimeType);
-            const res = await extractor.extract(prepared);
+            const res = await (gate ? gate(extractor, prepared) : extractor.extract(prepared));
             answeredModel = res.model;
             tokens = { input: res.inputTokens, output: res.outputTokens };
             outcome = outcomeOf(res.raw, parseExtraction(res.raw, country));
           } catch (e) {
+            if (e instanceof AiHeld) throw e;
             outcome = failed(e);
           }
           // AI is an extra: when it fails, what was read here still counts.
@@ -836,6 +849,7 @@ async function extractOnce(ctx: Ctx, id: string, reading: OwnReading | null): Pr
       }
     }
   } catch (e) {
+    if (e instanceof AiHeld) return;
     outcome = failed(e);
   }
 

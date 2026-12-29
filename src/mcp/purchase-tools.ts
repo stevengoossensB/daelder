@@ -107,6 +107,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
         .object({
           filename: z.string().min(1).max(255),
           content_base64: z.string().min(16).max(MAX_INLINE_BASE64).describe('De bytes van het bestand als base64.'),
+          read_later: z.boolean().optional().describe('Alleen voor een Belgische administratie: bewaar het stuk en lees het pas met read_purchase_batch, met een maximum voor de kosten. Gebruik dit bij veel stukken. Een e-factuur wordt wel meteen gelezen: dat is gratis.'),
           idempotency_key: idempotencyKey,
         })
         .strict(),
@@ -117,7 +118,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
       run(() => {
         requireWrite(ctx);
         if (!/^[A-Za-z0-9+/]+={0,2}$/.test(a.content_base64)) throw new ServiceError('validation', 'content_base64 is geen geldige base64.');
-        return uploadPurchaseDocument(ctx, { filename: a.filename, bytes: new Uint8Array(Buffer.from(a.content_base64, 'base64')), idempotencyKey: a.idempotency_key });
+        return uploadPurchaseDocument(ctx, { filename: a.filename, bytes: new Uint8Array(Buffer.from(a.content_base64, 'base64')), ...(a.read_later ? { extract: 'free' as const } : {}), idempotencyKey: a.idempotency_key });
       }),
   );
 

@@ -24,7 +24,7 @@ const LINES: Record<string, Action[]> = {
   'Kwartaal en jaar afsluiten, auditfile importeren': ['vat_quarter.close', 'vat_return.set_filed_on', 'fiscal_year.close', 'ledger_file.upload', 'ledger_import.confirm'],
   'Grootboekschema en btw-codes': ['ledger_account.create', 'ledger_account.update', 'ledger_account.delete', 'vat_code.create', 'vat_code.update', 'bank_account.create', 'bank_account.update'],
   'België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45)': [
-    'accrual.create_draft', 'accrual.delete_draft', 'currency.movement', 'currency.valuation', 'document_review.start', 'document_review.result',
+    'accrual.create_draft', 'accrual.delete_draft', 'currency.movement', 'currency.valuation', 'document_review.start', 'document_review.result', 'purchase_batch.read',
     'fixed_asset.create_depreciation_draft', 'fixed_asset.create_disposal_draft', 'payroll.save', 'pleo_receipt.attach', 'stripe_payout.create_drafts',
     'tax_advice.save', 'vat_correction.create_draft',
   ],
