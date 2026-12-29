@@ -21,6 +21,12 @@ describe('preparing a document for the extraction', () => {
     expect(out.mimeType).toBe('application/pdf');
   });
 
+  it('sends a pdf without the byte order mark in front of it', async () => {
+    const out = await prepareForExtraction(new TextEncoder().encode('\uFEFF%PDF-1.4'), 'application/pdf');
+    expect(new Uint8Array(out.bytes)).toEqual(new TextEncoder().encode('%PDF-1.4'));
+    expect(out.mimeType).toBe('application/pdf');
+  });
+
   it('leaves a small photo as it is, up to and including 2000 px', async () => {
     const bytes = new Uint8Array(await photo(2000, 1000).png().toBuffer());
     const out = await prepareForExtraction(bytes, 'image/png');

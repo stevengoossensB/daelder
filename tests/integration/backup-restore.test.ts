@@ -15,10 +15,13 @@ import { resetEnvForTests } from '../../src/env';
 import { LocalStorage, type Storage, getStorage, storageKey } from '../../src/lib/storage';
 import { type Ctx } from '../../src/services/context';
 import { closeFiscalYear, closeVatQuarter } from '../../src/services/closing';
+import { listLedgerImports } from '../../src/services/ledger-import';
 import { createManualEntryDraft, postManualEntry } from '../../src/services/manual-entries';
 import { reopenPeriod } from '../../src/services/reopen';
-import { getBalanceSheet, getPeriodStatus, getVatReport } from '../../src/services/reports';
+import { getBalanceSheet, getPeriodStatus, getVatReport, listOpenItems } from '../../src/services/reports';
+import { getSalesInvoice } from '../../src/services/sales-invoices';
 import { asOwner, createTenant, ownerUrl } from '../helpers/db';
+import { startWith, typedInvoice } from '../helpers/opening-balance';
 import { TEST_DATABASE, testRoleUrls } from '../helpers/urls';
 
 // PLAN.md fase 7: a backup restored into an empty database gives the same VAT report, the same
@@ -250,6 +253,38 @@ describe('a reopened period survives a restore', () => {
     const after = await getPeriodStatus(ctx, { year: 2024 });
     expect(after.yearClosed).toBeNull();
     expect(after.reopenings).toHaveLength(2);
+  });
+});
+
+describe('a bookkeeping that began with an opening balance survives a restore', () => {
+  const original = testRoleUrls();
+  let work: string;
+  beforeAll(async () => {
+    ensurePgTools();
+    work = await mkdtemp(path.join(os.tmpdir(), 'daelder-backup-opening-'));
+    await dropDatabase(original.superuserUrl, RESTORE_DATABASE);
+  });
+  afterAll(async () => {
+    await pointAppAt(original);
+    await dropDatabase(original.superuserUrl, RESTORE_DATABASE);
+    await rm(work, { recursive: true, force: true });
+  });
+
+  it('keeps the balances and the open invoices, and is still fixed', async () => {
+    const { ctx } = await createTenant('Beginbalans BV');
+    await startWith(ctx, 2025, { '1000': 50000, '1100': 36000, '1600': -12100, '0500': -73900 }, { sales: [typedInvoice('V-1', 36000)], purchases: [typedInvoice('I-1', 12100, { contactName: 'Leverancier' })] });
+    const view = async () => ({ balance: await getBalanceSheet(ctx, { date: '2025-01-01' }), open: await listOpenItems(ctx, { date: '2025-01-01' }), imports: (await listLedgerImports(ctx)).items, vat: await getVatReport(ctx, { year: 2025 }) });
+    const before = await view();
+    expect(before.open.items).toHaveLength(2);
+
+    const backup = await createBackup({ backupUrl: original.backupUrl, storage: getStorage(), dir: work });
+    await restoreBackup({ from: backup.path, urls: restoreUrls(), storage: new LocalStorage(path.join(work, 'storage')) });
+    await pointAppAt(restoreUrls());
+    expect(await view()).toEqual(before);
+
+    await expect(startWith(ctx, 2025, { '1000': 100, '0500': -100 })).rejects.toThrow();
+    const invoice = before.open.items.find((i) => i.kind === 'sales_invoice')!;
+    expect(await getSalesInvoice(ctx, invoice.documentId!)).toMatchObject({ number: 'V-1', openCents: 36000, isImported: true });
   });
 });
 

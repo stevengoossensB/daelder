@@ -1,0 +1,23 @@
+{
+  "_toelichting": {
+    "stukken": "Verzonnen eenmanszaak die op 1 januari 2025 begint met een beginbalans en ingevulde openstaande facturen. Met de hand uitgerekend.",
+    "beginbalans": "Debet: computers 3000 + bank 8450,25 + debiteuren 2662 = 14112,25. Credit: afschrijving 1200 + btw over Q4 2024 1234 + crediteuren 847 + overige schulden 500 = 3781, dus eigen vermogen 14112,25 - 3781 = 10331,25.",
+    "openstaande_verkoop": "F2024-0040 1210 (1000 + 21%). F2024-0041 823 (500 + 21% = 605, 200 + 9% = 218) min de al verrekende creditfactuur C2024-0002 van 121 = 702. F2024-0042 500 zonder btw. Samen 2412; 2662 - 2412 = 250 zonder factuur.",
+    "openstaande_inkoop": "L-77 363 (300 + 63) en huur december 484 (400 + 84). Samen 847, dus geen verschil.",
+    "eerste_kwartaal": "Ontvangen 1210 (F2024-0040), betaald 363 (L-77) en 1234 (btw Q4 2024). Nieuwe factuur 2000 + 420 btw. Creditfactuur op F2024-0041: 100 + 21 btw.",
+    "bank": "8450,25 + 1210 - 363 - 1234 = 8063,25.",
+    "debiteuren": "2662 - 1210 + 2420 - 121 = 3751: F2024-0041 581, F2024-0042 500, nieuw 2420, zonder factuur 250.",
+    "btw_q1": "Alleen de omzet van dit kwartaal: 2000 - 100 = 1900, btw 420 - 21 = 399. De btw van de oude facturen en de 1234 van Q4 komen er niet in.",
+    "resultaat": "2000 - 100 = 1900. Eigen vermogen na afsluiten 10331,25 + 1900 = 12231,25."
+  },
+  "openingLines": { "0100": 300000, "0110": -120000, "0500": -1033125, "1000": 845025, "1100": 266200, "1550": -123400, "1600": -84700, "1690": -50000 },
+  "restDebtors": 25000,
+  "q1": {
+    "trialBalance": { "0100": 300000, "0110": -120000, "0500": -1033125, "1000": 806325, "1100": 375100, "1500": -39900, "1600": -48400, "1690": -50000, "8000": -190000 },
+    "openSales": { "F2024-0041": 58100, "F2024-0042": 50000, "2025-0001": 242000 },
+    "openPurchases": { "HUUR-12": 48400 },
+    "vat": { "base1a": 190000, "vat1a": 39900 },
+    "revenue": 190000
+  },
+  "yearEnd": { "equity": 1223125 }
+}

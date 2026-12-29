@@ -23,12 +23,12 @@ beforeAll(async () => {
   work = await mkdtemp(path.join(os.tmpdir(), 'daelder-languages-'));
   await dropDatabase(urls.superuserUrl, DATABASE);
   await restoreBackup({ from: path.join(RELEASE, 'backup'), urls, storage: new LocalStorage(path.join(work, 'storage')) });
-  // Up to and including 0032.
+  // Everything before 0033, in the order of the journal: 0031 came later than its number says.
   const before = path.join(work, 'migrations');
   await cp(MIGRATIONS, before, { recursive: true });
   const file = path.join(before, 'meta', '_journal.json');
   const journal = JSON.parse(await readFile(file, 'utf8')) as { entries: { tag: string }[] };
-  await writeFile(file, JSON.stringify({ ...journal, entries: journal.entries.filter((e) => e.tag < '0033') }));
+  await writeFile(file, JSON.stringify({ ...journal, entries: journal.entries.slice(0, journal.entries.findIndex((e) => e.tag.startsWith('0033'))) }));
   await runMigrations(urls.ownerUrl, before);
   db = new pg.Client({ connectionString: urls.ownerUrl });
   await db.connect();
