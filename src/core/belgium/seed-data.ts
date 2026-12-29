@@ -111,12 +111,12 @@ export function chartForLegalForm(form: LegalForm): (LedgerAccountDef & { archiv
 }
 
 // Wording on the invoice (KB nr. 1 art. 5; docs/beslissingen-belgie.md BE9).
-const NOTE_COCONTRACTANT =
+export const NOTE_COCONTRACTANT =
   'Verlegging van heffing. Bij gebrek aan schriftelijke betwisting binnen een termijn van één maand na de ontvangst van de factuur, wordt de afnemer geacht te erkennen dat hij een belastingplichtige is gehouden tot de indiening van periodieke aangiften. Als die voorwaarde niet vervuld is, is de afnemer ten aanzien van die voorwaarde aansprakelijk voor de betaling van de verschuldigde belasting, interesten en geldboeten.';
-const NOTE_EU_SERVICES = 'Btw verlegd: artikel 44 en 196 van richtlijn 2006/112/EG';
-const NOTE_EU_GOODS = 'Vrijgestelde intracommunautaire levering: artikel 39bis van het Btw-wetboek';
+export const NOTE_EU_SERVICES = 'Btw verlegd: artikel 44 en 196 van richtlijn 2006/112/EG';
+export const NOTE_EU_GOODS = 'Vrijgestelde intracommunautaire levering: artikel 39bis van het Btw-wetboek';
 const NOTE_EXPORT = 'Niet onderworpen aan Belgische btw of vrijgesteld wegens uitvoer';
-const NOTE_EXEMPT = 'Vrijgesteld van btw: artikel 44 van het Btw-wetboek';
+export const NOTE_EXEMPT = 'Vrijgesteld van btw: artikel 44 van het Btw-wetboek';
 
 /** Standard VAT codes and their grids (docs/beslissingen-belgie.md BE1-BE4). */
 export const BELGIAN_VAT_CODES: readonly VatCodeDef[] = [

@@ -44,6 +44,8 @@ export function LanguagesForm({ administration: a }: { administration: Administr
         {a.bookkeepingCountry === 'BE' && (
           <p className="text-sm text-muted-foreground" data-testid="belgian-language-rule">
             Werkt je bedrijf vanuit Vlaanderen, dan is een factuur in het Nederlands verplicht. Een versie in een andere taal is een extra naast de Nederlandse.
+            {' '}Heeft je klant geen vestiging in België maar wel in een ander land van de EER, dan mag de factuur ook in een taal die jullie allebei verstaan, naast de Nederlandse.
+            {' '}Vanuit Wallonië is het Frans verplicht, vanuit Brussel kies je Nederlands of Frans. De wettelijke reden zonder btw staat op elke factuur ook in het Nederlands.
           </p>
         )}
         {languages.length > 0 && (

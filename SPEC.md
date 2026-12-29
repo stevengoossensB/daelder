@@ -185,6 +185,7 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   Via de UI en via MCP. Er wordt niets geboekt.
 - Vennootschapsbelasting (vennootschap): van het resultaat naar de belasting, per code van de aangifte en van 275U, met een lijst van wat
   nog voorlopig is (BE36). Via de UI en via MCP. De gebruiker typt de cijfers over in BizTax; de app dient niets in.
+- Factuur in een andere taal: de wettelijke reden zonder btw staat er volledig in die taal, met de Nederlandse tekst erachter (BE84).
 - Fiches 281.50: betaalde erelonen en commissies per begunstigde, wie een fiche nodig heeft en wat er ontbreekt (BE37). Via de UI en via
   MCP, behalve het rijksregisternummer en het verwijderen van persoonsgegevens: dat blijft in de app, voor de eigenaar. Nog geen bestand voor Belcotax (OE20).
 - Lonen: de totalen van het sociaal secretariaat worden een conceptboeking; verschillen met de boeken en de bank krijgen een uitleg met

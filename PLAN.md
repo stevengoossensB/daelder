@@ -1405,6 +1405,10 @@ op Peppol zit.
 `0021_mailed_e_invoice` voegt `invoice_emails.with_e_invoice` toe. Via MCP zegt `get_sales_invoice` bij `mails` of de e-factuur meeging; mailen
 zelf kan alleen in de app.
 
+**Wettelijke vermeldingen in de taal van de factuur (29-12-2026, BE84, OE45).** Fase 21 bracht de factuurtalen en BE63 de Belgische woorden. De reden
+zonder btw staat nu volledig in de taal van de factuur, met de Nederlandse tekst erachter. Alleen `src/core/belgium/invoice-language.ts` en de uitleg
+bij Instellingen; geen migratie en geen nieuwe tool.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
