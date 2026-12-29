@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { GRIDS } from '@/core/belgium/grids';
 import { CORRECTION_GRIDS } from '@/core/belgium/vat-correction';
 import { getVatPeriod, vatPeriodSchema } from '@/services/belgium/closing';
+import { eInvoiceSchema, getEInvoice } from '@/services/belgium/e-invoice';
 import { belgianVatReportSchema, clientListingSchema, getBelgianVatReport, getClientListing, getIntraListing, intraListingSchema } from '@/services/belgium/reports';
 import { createVatCorrectionDraft } from '@/services/belgium/vat-corrections';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -102,6 +103,19 @@ export function registerBelgiumTools(server: McpServer, ctx: Ctx): void {
       annotations: readOnly,
     },
     (a) => run(() => getClientListing(ctx, a)),
+  );
+
+  server.registerTool(
+    'get_sales_e_invoice',
+    {
+      title: 'E-factuur van een verkoopfactuur (België)',
+      description:
+        'Alleen voor een Belgische administratie. De e-factuur (UBL 2.1, Peppol BIS Billing 3.0) van een definitieve verkoopfactuur of creditfactuur, als xml en zonder de pdf. In de app download je hem met de pdf erin. Daelder verstuurt niets: ook deze tool niet. Een klant zonder ondernemingsnummer of btw-nummer, een concept en een factuur uit een vorig programma worden geweigerd.',
+      inputSchema: z.object({ id: z.uuid().describe('Id van de verkoopfactuur (list_sales_invoices).') }).strict(),
+      outputSchema: eInvoiceSchema,
+      annotations: readOnly,
+    },
+    ({ id }) => run(() => getEInvoice(ctx, { id, withPdf: false })),
   );
 
   server.registerTool(

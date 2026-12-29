@@ -31,6 +31,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_belgian_vat_period: { year: 2026, quarter: 1 },
   get_intra_listing: { year: 2026, quarter: 1 },
   get_client_listing: { year: 2026 },
+  get_sales_e_invoice: { id: '00000000-0000-4000-8000-000000000000' },
   list_fixed_assets: { year: 2026 },
   list_accruals: { year: 2026 },
   preview_past_sales_invoices: { files: [{ filename: 'facturen.csv', content_base64: Buffer.from('geen tabel').toString('base64') }] },
@@ -140,6 +141,19 @@ describe('the tools for Belgium with the real MCP client', () => {
     expect(exp).toMatchObject({ exportKind: 'intervat_vat_return', mimeType: 'application/xml' });
     expect(Buffer.from((await readDocument(B.ctx, exp.id)).bytes).toString('utf8')).toContain('GridNumber="44">300.00<');
     await client.close();
+  });
+
+  it('get_sales_e_invoice gives the file of an own final invoice', async () => {
+    const [a, b] = [await connect(A), await connect(B)];
+    const { items } = await call<{ items: { id: string; number: string; contactName: string }[] }>(b, 'list_sales_invoices', {});
+    const inv = items.find((i) => i.contactName === 'Kunde GmbH')!;
+    const file = await call<{ filename: string; xml: string }>(b, 'get_sales_e_invoice', { id: inv.id });
+    expect(file.filename).toBe(`factuur-${inv.number}.xml`);
+    expect(file.xml).toContain(`<cbc:ID>${inv.number}</cbc:ID>`);
+    expect(file.xml).toContain('<cbc:PayableAmount currencyID="EUR">300.00</cbc:PayableAmount>');
+    expect(file.xml).not.toContain('EmbeddedDocumentBinaryObject');
+    expect(await callError(a, 'get_sales_e_invoice', { id: inv.id })).toMatch(/niet gevonden/);
+    await Promise.all([a.close(), b.close()]);
   });
 
   it('contacts take the enterprise number', async () => {

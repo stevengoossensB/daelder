@@ -158,6 +158,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Lezen via MCP: Belgisch btw-overzicht, btw-periode, intracommunautaire opgave en klantenlisting.
 - Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29). Ophalen bij een
   Peppol-aanbieder en zelf versturen horen er niet bij.
+- Van een definitieve verkoopfactuur of creditfactuur een e-factuur (UBL, Peppol BIS Billing 3.0) downloaden, met de pdf erin, of
+  lezen via MCP (BE63). De gebruiker verstuurt het bestand zelf.
 - Een pdf of foto bij Inkoop wordt eerst op de eigen computer gelezen, met de tekst van de pdf of met OCR, ook zonder sleutel
   voor een AI-aanbieder. AI is een aanvulling als er een sleutel is (BE47). In een
   Nederlandse administratie geldt punt 6; daar leest OCR een scan of foto als er geen AI is ingesteld (BE49).

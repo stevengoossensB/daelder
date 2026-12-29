@@ -648,7 +648,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 11 | | `create_result_appropriation_draft`, `reverse_private_payment` |
 | 12 | `list_audit_log` | |
 | 14 | `list_partners`, `get_partner_capital` | |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen) | `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1376,6 +1376,13 @@ niet meer als totaal. Geen migratie en geen nieuwe tool.
 Inkoop en Verkoop, zonder journaalregels. Migratie `0020_expertm_paid_documents` voegt `purchase_documents.import_treatment` toe en laat deze
 rijen ook na de import toe. Voor een import van daarvoor staat op de importpagina de knop **Facturen toevoegen**
 (`listPaidExpertmInvoices`, actie `expertm.list_paid`), die het bewaarde bestand gebruikt. Net als de import niet via MCP.
+
+**E-factuur van een verkoopfactuur (29-12-2026, BE63, OE28).** Een definitieve factuur of creditfactuur in een Belgische administratie heeft de
+knop **E-factuur downloaden**. `src/core/belgium/ubl-invoice.ts` maakt de UBL uit de momentopname, `src/services/belgium/e-invoice.ts` haalt
+de gegevens op en voegt de pdf toe. Kan er geen e-factuur van gemaakt worden, dan staat de reden al bij het concept. MCP:
+`get_sales_e_invoice`, zonder de pdf. Geen migratie. Buiten de tests om gecontroleerd met de regels van CEN en Peppol en met het
+UBL-schema: 15 voorbeelden, met elke Belgische verkoopcode, een creditfactuur en gemengde btw. Niet gebouwd: versturen via Peppol, en nakijken of een klant
+op Peppol zit.
 
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 

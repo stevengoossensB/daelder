@@ -7,6 +7,7 @@ import { formatDateNl, formatQuantity, signedAmount } from '@/core/sales-invoice
 import { allLedgerAccounts } from '@/lib/lookups';
 import { sessionCan } from '@/lib/session';
 import type { Ctx } from '@/services/context';
+import { getEInvoiceStatus } from '@/services/belgium/e-invoice';
 import { getJournalEntry } from '@/services/journal';
 import type { SalesInvoice } from '@/services/sales-invoices';
 import { ImportedBadge } from '@/components/imported-badge';
@@ -19,10 +20,11 @@ import { TotalRow, Totals } from '../totals';
 import { CreditButton } from './credit-button';
 
 export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvoice }) {
-  const [entry, accounts, vatPeriod] = await Promise.all([
+  const [entry, accounts, vatPeriod, eInvoice] = await Promise.all([
     invoice.journalEntryId ? getJournalEntry(ctx, invoice.journalEntryId) : Promise.resolve(null),
     allLedgerAccounts(ctx, true),
     getVatPeriod(ctx),
+    getEInvoiceStatus(ctx, invoice.id),
   ]);
   const withVat = vatPeriod !== 'none';
   const accountById = new Map(accounts.map((a) => [a.id, a]));
@@ -35,7 +37,12 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
   const canCredit = await sessionCan('sales_invoice.create_credit_note_draft');
   const overdue = kind === 'invoice' && !invoice.paid && invoice.dueDate !== null && invoice.dueDate < todayInNetherlands();
 
-  const download = hasPdf && <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>;
+  const download = hasPdf && (
+    <>
+      <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/pdf?download`} />}>Pdf downloaden</Button>
+      {eInvoice?.problem === null && <Button variant="outline" nativeButton={false} render={<a href={`/verkoop/${invoice.id}/e-factuur`} />}>E-factuur downloaden</Button>}
+    </>
+  );
 
   return (
     <div className="flex max-w-5xl flex-col gap-6">
@@ -95,6 +102,7 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
         {!imported && kind === 'invoice' && canCredit ? <CreditButton invoiceId={invoice.id}>{download}</CreditButton> : download}
         <Button variant="link" className="px-0" nativeButton={false} render={<Link href="/verkoop" />}>Terug naar verkoop</Button>
       </div>
+      {eInvoice?.problem && <p className="text-sm text-muted-foreground" data-testid="e-invoice-problem">Geen e-factuur (UBL). {eInvoice.problem}</p>}
 
       {entry && (
         <section className="mt-4 flex flex-col gap-2">

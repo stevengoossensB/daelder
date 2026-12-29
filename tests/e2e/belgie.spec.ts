@@ -90,6 +90,11 @@ test('a Belgian company from the first setup to a closed month and its file for 
   await expect(page.getByLabel('Btw-aangifte').locator('option:checked')).toHaveText('Per maand');
   await bookInvoice(page, `${YEAR}-01-15`);
 
+  // The e-invoice of the final invoice.
+  const [eInvoice] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'E-factuur downloaden' }).click()]);
+  expect(eInvoice.suggestedFilename()).toBe(`factuur-${YEAR}-0001.xml`);
+  expect(readFileSync(await eInvoice.path(), 'utf8')).toContain('<cbc:PayableAmount currencyID="EUR">484.00</cbc:PayableAmount>');
+
   // The VAT overview has grids instead of rubrics, with the lines behind them.
   await page.goto(`/rapporten/btw?jaar=${YEAR}&periode=m1`);
   await expect(page.getByTestId('grid-03')).toHaveText('EUR 400,00');
