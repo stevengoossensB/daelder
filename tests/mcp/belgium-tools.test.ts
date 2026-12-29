@@ -144,6 +144,9 @@ describe('the tools for Belgium with the real MCP client', () => {
     const exp = await call<{ id: string }>(client, 'request_export', args);
     expect(exp).toMatchObject({ exportKind: 'intervat_vat_return', mimeType: 'application/xml' });
     expect(Buffer.from((await readDocument(B.ctx, exp.id)).bytes).toString('utf8')).toContain('GridNumber="44">300.00<');
+    const workbook = await call<{ id: string; notices: string[] }>(client, 'request_export', { kind: 'year_workbook_xlsx', year: 2025, idempotency_key: 'werkboek-1' });
+    expect(workbook).toMatchObject({ originalFilename: 'daelder-boekhouding-2025.xlsx', notices: [expect.stringContaining('nog niet afgesloten')] });
+    expect(Buffer.from((await readDocument(B.ctx, workbook.id)).bytes).subarray(0, 2).toString()).toBe('PK');
     await client.close();
   });
 

@@ -14,6 +14,7 @@ import { getStorage } from '@/lib/storage';
 import { createZip, type ZipEntry } from '@/lib/zip';
 import { annualAccountsFile, getAnnualAccounts } from './belgium/annual-accounts';
 import { intervatFile } from './belgium/intervat';
+import { yearWorkbook } from './belgium/year-workbook';
 import { auditfileName, buildAdministrationAuditfile } from './auditfile';
 import { type Ctx, ServiceError } from './context';
 import { documentWithUrlSchema, storeDocument } from './documents';
@@ -26,10 +27,10 @@ import { mutate, parseInput, read, requirePermission } from './run';
  * that is valid for five minutes (PLAN.md 8). Everything is read as the app role inside the tenant
  * transaction, so RLS limits it to the active administration. A Belgian administration can also get the
  * files for Intervat (docs/beslissingen-belgie.md BE12) and the annual accounts for the National Bank (BE34), which the
- * user uploads there.
+ * user uploads there, and the books of a year as an Excel workbook for the accountant (BE82).
  */
 
-export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'auditfile_xaf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing', 'annual_accounts_xbrl', 'annual_accounts_pdf'] as const;
+export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'auditfile_xaf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing', 'annual_accounts_xbrl', 'annual_accounts_pdf', 'year_workbook_xlsx'] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 /** Files for Intervat about one VAT period. */
@@ -50,6 +51,7 @@ export const requestExportInput = z
   .strict()
   .refine((v) => v.kind !== 'year_overview_pdf' || v.year !== undefined, { message: 'Een jaaroverzicht heeft een jaar nodig.', path: ['year'] })
   .refine((v) => v.kind !== 'auditfile_xaf' || v.year !== undefined, { message: 'Een auditfile heeft een boekjaar nodig.', path: ['year'] })
+  .refine((v) => v.kind !== 'year_workbook_xlsx' || v.year !== undefined, { message: 'Een Excel-werkboek heeft een jaar nodig.', path: ['year'] })
   .refine((v) => !v.kind.startsWith('intervat_') || v.year !== undefined, { message: 'Een bestand voor Intervat heeft een jaar nodig.', path: ['year'] })
   .refine((v) => !v.kind.startsWith('annual_accounts_') || v.year !== undefined, { message: 'Een jaarrekening heeft een jaar nodig.', path: ['year'] })
   .refine((v) => !PERIOD_KINDS.has(v.kind) || (v.quarter === undefined) !== (v.month === undefined), { message: 'Geef een kwartaal of een maand.', path: ['quarter'] });
@@ -57,7 +59,7 @@ export const requestExportInput = z
 export const exportResultSchema = documentWithUrlSchema.extend({
   exportKind: z.enum(EXPORT_KINDS),
   fileCount: z.number().int().describe('Aantal bestanden in de zip (1 bij een pdf, xml of auditfile).'),
-  notices: z.array(z.string()).optional().describe('Alleen bij auditfile_xaf: wat je over dit bestand moet weten, bijvoorbeeld dat het jaar nog niet is afgesloten.'),
+  notices: z.array(z.string()).optional().describe('Alleen bij auditfile_xaf en year_workbook_xlsx: wat je over dit bestand moet weten, bijvoorbeeld dat het jaar nog niet is afgesloten.'),
 });
 export type ExportResult = z.infer<typeof exportResultSchema>;
 
@@ -65,6 +67,7 @@ export type ExportResult = z.infer<typeof exportResultSchema>;
 export const EXPORT_TABLES: readonly string[] = Object.keys(APP_PRIVILEGES).sort();
 
 const ZIP = 'application/zip';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const CSV_NOTE =
   'UTF-8 met BOM, komma, CRLF. Een leeg veld is NULL, "" is lege tekst. Bedragen (*_cents) in centen, positief is debet. ' +
@@ -184,6 +187,8 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
     } else if (q.kind === 'auditfile_xaf') {
       const { xml, notices } = await buildAdministrationAuditfile(tx, ctx, q.year!);
       file = { filename: auditfileName(q.year!), mimeType: 'application/xml', bytes: Buffer.from(xml, 'utf8'), count: 1, notices };
+    } else if (q.kind === 'year_workbook_xlsx') {
+      file = { ...(await yearWorkbook(tx, ctx, q.year!)), mimeType: XLSX, count: 1 };
     } else {
       file = { filename: q.kind === 'annual_accounts_pdf' ? `jaarrekening-${q.year}.pdf` : `daelder-jaaroverzicht-${q.year}.pdf`, mimeType: 'application/pdf', bytes: prepared.pdf!, count: 1 };
     }

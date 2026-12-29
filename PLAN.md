@@ -1481,6 +1481,10 @@ journaalposten optelt wat naar landen op de Belgische en de EU-lijst ging, met d
 `get_listed_state_payments`, `confirm_payee_country` en `add_listed_state`. De lijst van het Mondiaal Forum ontbreekt (OE41). Niet gebouwd: het
 formulier zelf als bestand, en een melding in de jaarcontrole.
 
+**Boekhouding als Excel (29-12-2026, BE82, OE43).** Export heeft in een Belgische administratie een werkboek per jaar.
+`src/core/belgium/year-workbook.ts` maakt de bladen en `xlsx-writer.ts` schrijft het bestand, zonder nieuwe afhankelijkheid. MCP: `request_export` met
+`year_workbook_xlsx`. Geen migratie en geen overlap met de auditfile van fase 13. Niet gebouwd: SAF-T.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
