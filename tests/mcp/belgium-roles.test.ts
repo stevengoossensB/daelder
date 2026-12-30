@@ -39,6 +39,8 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   set_fee_beneficiary: ['fee_slips.identity', () => ({ contact_id: id(), kind: 'company', name: 'Voorbeeld' })],
   fetch_peppol_documents: ['peppol.receive', () => ({})],
   collect_purchase_mails: ['purchase_mail.collect', () => ({})],
+  save_budget: ['budget.save', () => ({ year: 2026, lines: [{ ledger_account_id: id(), year_cents: 1200 }] })],
+  start_budget_from_last_year: ['budget.save', () => ({ year: 2026 })],
   create_recurring_invoice: ['recurring_invoice.save', () => ({ invoice_id: id(), interval_months: 1, next_date: '2099-01-01' })],
   update_recurring_invoice: ['recurring_invoice.save', () => ({ id: id(), status: 'paused' })],
   prepare_recurring_invoices: ['recurring_invoice.prepare', () => ({})],

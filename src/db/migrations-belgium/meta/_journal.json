@@ -232,6 +232,13 @@
       "when": 1800200000000,
       "tag": "0032_loans",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1800300000000,
+      "tag": "0033_budgets",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import { type LegalFormProfile } from '@/core/legal-form-profiles';
 import { RUBRICS } from '@/core/vat';
 import { type Ctx, ServiceError } from '@/services/context';
 import { auditLogItemSchema, listAuditLog } from '@/services/audit-log';
+import { budgetSchema, getBudget, saveBudget, startBudgetFromLastYear } from '@/services/budget';
 import { EXPORT_KINDS, exportResultSchema, requestExport } from '@/services/export';
 import {
   SOURCE_TYPES,
@@ -44,6 +45,7 @@ const periodArgs = {
   quarter: z.number().int().min(1).max(4).optional().describe('Kwartaal 1-4, samen met year.'),
   month: z.number().int().min(1).max(12).optional().describe('Maand 1-12, samen met year; niet samen met quarter.'),
 };
+const compare_with_last_year = z.boolean().optional().describe('true: geeft in comparison ook dezelfde periode of dag een jaar eerder, met het verschil per rekening.');
 const limit = (max = 100, def = 100) => z.number().int().min(1).max(max).default(def).describe(`Maximaal aantal resultaten (1-${max}).`);
 const cursor = z.string().max(100).optional().describe('nextCursor van de vorige pagina.');
 
@@ -103,11 +105,11 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     {
       title: words.result.statement,
       description: words.result.mcp,
-      inputSchema: z.object(periodArgs).strict(),
+      inputSchema: z.object({ ...periodArgs, compare_with_last_year }).strict(),
       outputSchema: advancesAccount ? incomeAndCostsSchema : profitAndLossSchema,
       annotations: readOnly,
     },
-    (a) => run(() => getProfitAndLoss(ctx, a)),
+    ({ compare_with_last_year: compare, ...a }) => run(() => getProfitAndLoss(ctx, { ...a, compare })),
   );
 
   server.registerTool(
@@ -116,11 +118,84 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
       title: 'Balans',
       description:
         `Balans per datum (inclusief): activa (debet positief), schulden en ${words.equityInline} (credit positief) en het resultaat dat nog niet is afgesloten ("Resultaat lopend boekjaar"). balances geeft het saldo per rekeningcode, debet positief.`,
-      inputSchema: z.object({ date: date.describe('Peildatum (JJJJ-MM-DD).') }).strict(),
+      inputSchema: z.object({ date: date.describe('Peildatum (JJJJ-MM-DD).'), compare_with_last_year }).strict(),
       outputSchema: balanceSheetSchema.extend({ equity: balanceSheetSchema.shape.equity.describe(words.mcp.equityAccounts) }),
       annotations: readOnly,
     },
-    (a) => run(() => getBalanceSheet(ctx, a)),
+    ({ date: on, compare_with_last_year: compare }) => run(() => getBalanceSheet(ctx, { date: on, compare })),
+  );
+
+  // ===== Budget (PLAN.md 8, row 0; BE97) =====
+
+  const budgetYear = z.number().int().min(2000).max(2999).describe('Kalenderjaar.');
+  const budgetCents = z.number().int().min(-1_000_000_000_000).max(1_000_000_000_000);
+  const budgetKey = z.string().min(1).max(200).describe('Unieke sleutel per bedoelde wijziging; dezelfde sleutel met dezelfde invoer geeft hetzelfde antwoord.');
+
+  server.registerTool(
+    'get_budget',
+    {
+      title: 'Budget',
+      description: 'Het budget van een jaar per rekening van omzet en kosten, naast wat er geboekt is en naast het jaar ervoor. Vergelijkt van januari tot en met through_month; standaard is dat in het lopende jaar de laatste volledige maand, anders het hele jaar. Een budget is een plan: het is geen boeking en telt in geen enkel ander rapport mee.',
+      inputSchema: z.object({ year: budgetYear, through_month: z.number().int().min(1).max(12).optional().describe('Tot en met deze maand vergelijken.') }).strict(),
+      outputSchema: budgetSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getBudget(ctx, { year: a.year, throughMonth: a.through_month })),
+  );
+
+  server.registerTool(
+    'save_budget',
+    {
+      title: 'Budget invullen',
+      description: 'Zet het budget van een of meer rekeningen van omzet of kosten voor een jaar; dat vervangt wat er voor die rekeningen stond, de andere blijven staan. Geef per rekening twaalf bedragen in month_cents, of een bedrag in year_cents dat de app over de maanden verdeelt. Omzet en kosten zijn allebei positief. Er wordt niets geboekt.',
+      inputSchema: z
+        .object({
+          year: budgetYear,
+          lines: z
+            .array(
+              z
+                .object({
+                  ledger_account_id: z.uuid(),
+                  month_cents: z.array(budgetCents).length(12).optional().describe('Eurocent per maand, januari eerst.'),
+                  year_cents: budgetCents.optional().describe('Eurocent voor het hele jaar, in plaats van month_cents.'),
+                  spread: z.enum(['even', 'last_year']).optional().describe('Bij year_cents: gelijk over de maanden (standaard), of zoals de boekingen van het jaar ervoor.'),
+                })
+                .strict(),
+            )
+            .min(1)
+            .max(200),
+          idempotency_key: budgetKey,
+        })
+        .strict(),
+      outputSchema: budgetSchema,
+      annotations: exportAnnotations,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        const lines = a.lines.map((l) => {
+          if ((l.month_cents === undefined) === (l.year_cents === undefined)) throw new ServiceError('validation', 'Geef per rekening month_cents of year_cents, een van beide.');
+          if (l.month_cents) return { ledgerAccountId: l.ledger_account_id, monthCents: l.month_cents };
+          return { ledgerAccountId: l.ledger_account_id, yearCents: l.year_cents!, spread: l.spread };
+        });
+        return saveBudget(ctx, { year: a.year, lines, idempotencyKey: a.idempotency_key });
+      }),
+  );
+
+  server.registerTool(
+    'start_budget_from_last_year',
+    {
+      title: 'Budget beginnen met vorig jaar',
+      description: 'Vult het budget van een jaar met de omzet en kosten van het jaar ervoor, per maand, met een percentage meer of minder. Rekeningen die al een budget hebben, blijven staan. Er wordt niets geboekt.',
+      inputSchema: z.object({ year: budgetYear, change_percentage: z.number().min(-100).max(1000).multipleOf(0.01).optional().describe('Bijvoorbeeld 5 of -10; standaard 0.'), idempotency_key: budgetKey }).strict(),
+      outputSchema: budgetSchema,
+      annotations: exportAnnotations,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return startBudgetFromLastYear(ctx, { year: a.year, changeBps: Math.round((a.change_percentage ?? 0) * 100), idempotencyKey: a.idempotency_key });
+      }),
   );
 
   server.registerTool(

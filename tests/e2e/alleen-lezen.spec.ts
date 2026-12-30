@@ -47,7 +47,7 @@ test('a read-only administration can be read and exported, and nothing else', as
 
   const pages = [
     '/', '/bank', '/bank/verwerken', '/bank/regels', '/bank/bijwerken', '/inkoop', '/inkoop/betalen', `/inkoop/${document!.id}`, '/verkoop', `/verkoop/${invoice}`, `/verkoop/${draft}`, '/verkoop/nieuw', '/memoriaal', '/memoriaal/nieuw',
-    '/contacten', `/contacten/${contact!.id}`, '/contacten/nieuw', '/producten', '/producten/nieuw', '/rapporten', `/rapporten/periodes?jaar=${YEAR - 1}`, '/rapporten/export',
+    '/contacten', `/contacten/${contact!.id}`, '/contacten/nieuw', '/producten', '/producten/nieuw', '/rapporten', `/rapporten/periodes?jaar=${YEAR - 1}`, '/rapporten/export', '/rapporten/budget',
     '/instellingen', '/instellingen/personen', '/instellingen/activiteit', '/instellingen/grootboekschema', '/instellingen/import', '/toegang',
   ];
   const leftovers: string[] = [];

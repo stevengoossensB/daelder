@@ -4,7 +4,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { requireSessionCtx } from '@/lib/session';
 import { getLegalFormProfile } from '@/services/legal-form';
-import { getProfitAndLoss } from '@/services/reports';
+import { getProfitAndLoss, todayInNetherlands } from '@/services/reports';
 import { FilterField, FilterForm, Money, ReportHeader, YearSelect, formatDateNl, param, parseYear } from '../shared';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -12,24 +12,40 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: words.result.title };
 }
 
+type ComparedRow = { accountId: string; code: string; name: string; amountCents: number; previousCents?: number };
+
 export default async function WinstVerliesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
   const year = parseYear(sp);
   const kw = param(sp, 'kwartaal');
   const quarter = kw && ['1', '2', '3', '4'].includes(kw) ? Number(kw) : null;
-  const [pl, { words }] = await Promise.all([getProfitAndLoss(ctx, { year, ...(quarter ? { quarter } : {}) }), getLegalFormProfile(ctx)]);
+  const [pl, { words }] = await Promise.all([getProfitAndLoss(ctx, { year, ...(quarter ? { quarter } : {}), compare: true }), getLegalFormProfile(ctx)]);
   const { result } = words;
-  const section = (title: string, rows: typeof pl.revenue, total: number, testId: string) => (
+  const before = pl.comparison ?? null;
+  const columns = before ? 4 : 2;
+  /** The year before and the difference, when there was a bookkeeping then. */
+  const compared = (now: number, then: number | undefined, testId?: string) =>
+    before && (
+      <>
+        <TableCell className="text-right" data-testid={testId && `${testId}-before`}>
+          <Money cents={then ?? 0} bare />
+        </TableCell>
+        <TableCell className="text-right">
+          <Money cents={now - (then ?? 0)} bare />
+        </TableCell>
+      </>
+    );
+  const section = (title: string, rows: ComparedRow[], total: number, totalBefore: number | undefined, testId: string) => (
     <>
       <TableRow className="border-rule hover:bg-transparent">
-        <TableCell colSpan={2} className="pt-6 font-semibold">
+        <TableCell colSpan={columns} className="pt-6 font-semibold">
           {title}
         </TableCell>
       </TableRow>
       {rows.length === 0 && (
         <TableRow>
-          <TableCell colSpan={2} className="text-muted-foreground">
+          <TableCell colSpan={columns} className="text-muted-foreground">
             Geen boekingen.
           </TableCell>
         </TableRow>
@@ -42,6 +58,7 @@ export default async function WinstVerliesPage({ searchParams }: { searchParams:
           <TableCell className="text-right">
             <Money cents={a.amountCents} bare />
           </TableCell>
+          {compared(a.amountCents, a.previousCents)}
         </TableRow>
       ))}
       <TableRow className="font-semibold">
@@ -49,6 +66,7 @@ export default async function WinstVerliesPage({ searchParams }: { searchParams:
         <TableCell className="text-right" data-testid={testId}>
           <Money cents={total} bare />
         </TableCell>
+        {compared(total, totalBefore, testId)}
       </TableRow>
     </>
   );
@@ -75,12 +93,18 @@ export default async function WinstVerliesPage({ searchParams }: { searchParams:
         <TableHeader>
           <TableRow>
             <TableHead>Rekening</TableHead>
-            <TableHead className="text-right">Bedrag</TableHead>
+            <TableHead className="text-right">{before ? year : 'Bedrag'}</TableHead>
+            {before && (
+              <>
+                <TableHead className="text-right">{year - 1}</TableHead>
+                <TableHead className="text-right">Verschil</TableHead>
+              </>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {section(result.revenue, pl.revenue, pl.revenueTotalCents, 'pl-revenue')}
-          {section(result.expenses, pl.expenses, pl.expenseTotalCents, 'pl-expenses')}
+          {section(result.revenue, before?.revenue ?? pl.revenue, pl.revenueTotalCents, before?.revenueTotalCents, 'pl-revenue')}
+          {section(result.expenses, before?.expenses ?? pl.expenses, pl.expenseTotalCents, before?.expenseTotalCents, 'pl-expenses')}
         </TableBody>
         <TableFooter>
           {pl.resultBeforeTaxCents === undefined ? (
@@ -89,6 +113,7 @@ export default async function WinstVerliesPage({ searchParams }: { searchParams:
               <TableCell className="text-right" data-testid="pl-result">
                 <Money cents={pl.resultCents} bare />
               </TableCell>
+              {compared(pl.resultCents, before?.resultCents, 'pl-result')}
             </TableRow>
           ) : (
             <>
@@ -97,23 +122,32 @@ export default async function WinstVerliesPage({ searchParams }: { searchParams:
                 <TableCell className="text-right" data-testid="pl-before-tax">
                   <Money cents={pl.resultBeforeTaxCents} bare />
                 </TableCell>
+                {compared(pl.resultBeforeTaxCents, before?.resultBeforeTaxCents, 'pl-before-tax')}
               </TableRow>
               <TableRow>
                 <TableCell>Vennootschapsbelasting</TableCell>
                 <TableCell className="text-right" data-testid="pl-tax">
                   <Money cents={pl.corporateIncomeTaxCents ?? 0} bare />
                 </TableCell>
+                {compared(pl.corporateIncomeTaxCents ?? 0, before?.corporateIncomeTaxCents, 'pl-tax')}
               </TableRow>
               <TableRow>
                 <TableCell>Resultaat na belasting</TableCell>
                 <TableCell className="text-right" data-testid="pl-result">
                   <Money cents={pl.resultCents} bare />
                 </TableCell>
+                {compared(pl.resultCents, before?.resultCents, 'pl-result')}
               </TableRow>
             </>
           )}
         </TableFooter>
       </Table>
+      {before && (
+        <p className="mt-3 text-sm text-muted-foreground" data-testid="pl-comparison">
+          Vergeleken met {formatDateNl(before.period.from)} tot en met {formatDateNl(before.period.to)}.{!before.complete && ' De boekhouding begon pas tijdens die periode, dus die cijfers zijn niet volledig.'}
+          {pl.period.to > todayInNetherlands() && ' De periode loopt nog; het vorige jaar staat er volledig.'}
+        </p>
+      )}
       {pl.allocation && (
         <>
           <Table className="mt-8" data-testid="pl-allocation">
