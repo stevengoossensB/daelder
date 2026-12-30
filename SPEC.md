@@ -261,6 +261,10 @@ Voor beide landen:
   buiten beeld blijft. Een herinnering vraagt het bedrag dat na betalingen en creditfacturen nog openstaat; een betaalde of gecrediteerde factuur krijgt er
   nooit een. Er is een eigen tekst voor de eerste en voor latere herinneringen, en een instelling voor het aantal dagen. De gebruiker controleert en
   verstuurt elke herinnering zelf in de app, nooit via MCP (punt 12). Er gaat niets automatisch weg, en de app rekent geen kosten of interest.
+- Leveranciers betalen met een SEPA-bestand (BE92), voor beide landen. De gebruiker kiest open inkoopfacturen, een rekening en een datum, en uploadt het
+  bestand zelf bij de bank. De app verstuurt geen betaling en boekt niets: een factuur is pas betaald als de banktransactie is geboekt. De app
+  waarschuwt bij een ander IBAN dan voorheen en bij een factuur die al in een bestand zit. Maken, ophalen en intrekken kan alleen in de app; de
+  status lezen kan ook via MCP.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,

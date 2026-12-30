@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { findEnterpriseNumbers, vatIdCountry } from './belgium/identifiers';
+import { findEnterpriseNumbers, findStructuredCommunications, vatIdCountry } from './belgium/identifiers';
 import { type BookkeepingCountry } from './countries';
 import { type Segment, type TextLine } from './document-layout';
 import { type Cents } from './money';
@@ -43,6 +43,8 @@ export const storedLocalSchema = z
     certain: z.boolean(),
     /** AI was asked as well and failed. */
     aiError: text,
+    /** The structured reference to pay with (BE92); missing in what was read before that. */
+    paymentReference: z.string().nullable().optional(),
   })
   .strict();
 export type StoredLocal = z.infer<typeof storedLocalSchema>;
@@ -388,6 +390,8 @@ export function readDocument(all: readonly TextLine[], method: StoredLocal['meth
   const lines = all.slice(0, MAX_LINES).map((l) => l.slice(0, MAX_SEGMENTS).map((s) => ({ ...s, text: s.text.slice(0, MAX_SEGMENT) })));
   const joined = lines.map((l) => l.map((s) => s.text).join('   ')).join('\n');
   const { ibans, rest } = takeIbans(joined);
+  // Only with its marks: twelve loose digits can be anything.
+  const references = new Set([...joined.matchAll(/[+*]{3}[\d/ ]{12,18}[+*]{3}/g)].flatMap((m) => findStructuredCommunications(m[0])));
   const segments = lines.flat().map((s) => s.text);
 
   // Kind of document. "Creditnota" also occurs in the conditions of an invoice, so only a title counts.
@@ -480,6 +484,7 @@ export function readDocument(all: readonly TextLine[], method: StoredLocal['meth
     missing,
     certain,
     aiError: null,
+    paymentReference: references.size === 1 ? [...references][0]! : null,
   };
 }
 

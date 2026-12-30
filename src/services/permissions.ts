@@ -59,6 +59,9 @@ export const PERMISSIONS = {
   'bank_transaction.book': 'bookkeeper',
   'bank_transaction.reverse': 'bookkeeper',
   'bank_transaction.confirm_proposals': 'bookkeeper',
+  // A file for the bank, only from the app; books nothing (BE92)
+  'payment_file.create': 'bookkeeper',
+  'payment_file.withdraw': 'bookkeeper',
   'booking_rule.create': 'bookkeeper',
   'booking_rule.update': 'bookkeeper',
   'booking_rule.delete': 'bookkeeper',

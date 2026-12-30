@@ -12,7 +12,7 @@ const YEAR = new Date().getFullYear();
 /** Everything that may still be pressed: the menu, looking around, exporting, taking access away and the own account. */
 const HARMLESS = [
   /^Menu/, /thema en uitloggen/, /^Terug/, /^Tonen$/, /[Dd]ownload/, /^Exporteer|^Export|^Maak/, /^Bekijk/, /^Vorige|^Volgende|^Oudere|^Nieuwere/, /^Filter/, /^Zoeken/,
-  /[Pp]df$|^Pdf bekijken$|als zip$|\(zip\)$/, /^Boekingsregels$/, /^Herinneringen$/, /^Transacties bekijken/, /^Naar Bank$/, /^Hoe download ik dit\?$/, /^Herinnering: (elke maand|elk kwartaal|uit)$/, /^(Onverwerkt|Verwerkt)$/,
+  /[Pp]df$|^Pdf bekijken$|als zip$|\(zip\)$/, /^Boekingsregels$/, /^Herinneringen$/, /^Betalen$/, /^Transacties bekijken/, /^Naar Bank$/, /^Hoe download ik dit\?$/, /^Herinnering: (elke maand|elk kwartaal|uit)$/, /^(Onverwerkt|Verwerkt)$/,
   /^Mensen met toegang$/, /^Wie deed wat$/, /^Grootboekschema$/, /intrekken$/i, /^Intrekken$/, /[Pp]asskey/, /[Uu]itloggen/, /^Ontkoppelen/, /Next\.js/,
 ];
 
@@ -46,7 +46,7 @@ test('a read-only administration can be read and exported, and nothing else', as
   await expect(other.getByTestId('role-notice')).toContainText('staat op alleen-lezen');
 
   const pages = [
-    '/', '/bank', '/bank/verwerken', '/bank/regels', '/bank/bijwerken', '/inkoop', `/inkoop/${document!.id}`, '/verkoop', `/verkoop/${invoice}`, `/verkoop/${draft}`, '/verkoop/nieuw', '/memoriaal', '/memoriaal/nieuw',
+    '/', '/bank', '/bank/verwerken', '/bank/regels', '/bank/bijwerken', '/inkoop', '/inkoop/betalen', `/inkoop/${document!.id}`, '/verkoop', `/verkoop/${invoice}`, `/verkoop/${draft}`, '/verkoop/nieuw', '/memoriaal', '/memoriaal/nieuw',
     '/contacten', `/contacten/${contact!.id}`, '/contacten/nieuw', '/producten', '/producten/nieuw', '/rapporten', `/rapporten/periodes?jaar=${YEAR - 1}`, '/rapporten/export',
     '/instellingen', '/instellingen/personen', '/instellingen/activiteit', '/instellingen/grootboekschema', '/instellingen/import', '/toegang',
   ];

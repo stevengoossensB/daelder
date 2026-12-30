@@ -90,6 +90,8 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'mail_account.disconnect': 'Mailaccount ontkoppeld',
   'mail_settings.save': 'E-mailinstellingen gewijzigd',
   'purchase_mail.collect': 'Mail met inkoopfactuur bekeken',
+  'payment_file.create': 'Betaalbestand gemaakt',
+  'payment_file.withdraw': 'Betaalbestand ingetrokken',
   'payment_document.attach': 'Bon toegevoegd bij een betaling',
   'payment_document.detach': 'Bon losgekoppeld van een betaling',
   'recurring_invoice.save': 'Terugkerende factuur gewijzigd',
