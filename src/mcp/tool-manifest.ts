@@ -118,6 +118,8 @@ export const TOOL_MANIFEST = {
   get_listed_state_payments: { phase: 0, access: 'read' },
   confirm_payee_country: { phase: 0, access: 'write' },
   add_listed_state: { phase: 0, access: 'write' },
+  get_current_account_interest: { phase: 0, access: 'read' },
+  create_current_account_interest_draft: { phase: 0, access: 'write' },
   get_payroll: { phase: 0, access: 'read' },
   create_payroll_draft: { phase: 0, access: 'write' },
   set_no_wages: { phase: 0, access: 'write' },

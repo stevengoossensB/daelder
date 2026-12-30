@@ -9,6 +9,7 @@ import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts,
 import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } from '@/services/belgium/cars';
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
 import { feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
+import { createInterestDraft, currentAccountInterestSchema, getCurrentAccountInterest } from '@/services/belgium/current-account-interest';
 import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
@@ -387,6 +388,40 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => setFeeAccounts(ctx, { year: a.year, accounts: a.accounts, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Interest on the current account of the director (BE93) =====
+
+  const rates = {
+    debit_rate_bps: z.number().int().min(0).max(5000).describe('Rentevoet voor de debetstand in honderdsten van een procent: 557 is 5,57%.'),
+    credit_rate_bps: z.number().int().min(0).max(5000).describe('Rentevoet voor de creditstand in honderdsten van een procent.'),
+    limit_cents: z.number().int().min(0).max(1e13).describe('Belaste reserves bij het begin plus gestort kapitaal aan het einde van het jaar, als dat afwijkt van de boeken.'),
+  };
+  const interestRates = z.object({ year, debit_rate_bps: rates.debit_rate_bps.optional(), credit_rate_bps: rates.credit_rate_bps.optional(), limit_cents: rates.limit_cents.optional() }).strict();
+
+  server.registerTool(
+    'get_current_account_interest',
+    {
+      title: 'Rente op de rekening-courant van de bestuurder (België)',
+      description:
+        'Alleen voor een Belgische vennootschap: de debet- en creditrente over een jaar uit het saldo van elke dag, met de roerende voorheffing, het voordeel van alle aard en het deel dat als dividend kan gelden. Zonder rentevoet geldt die van de boeking, en anders voor de debetstand de officiële. Is die niet bekend, vraag de rentevoet dan aan de gebruiker; verzin er geen.',
+      inputSchema: interestRates,
+      outputSchema: currentAccountInterestSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getCurrentAccountInterest(ctx, { year: a.year, debitRateBps: a.debit_rate_bps, creditRateBps: a.credit_rate_bps, limitCents: a.limit_cents })),
+  );
+
+  server.registerTool(
+    'create_current_account_interest_draft',
+    {
+      title: 'Rente op de rekening-courant boeken (concept, België)',
+      description: `Alleen voor een Belgische vennootschap: maakt een concept-memoriaalboeking op 31 december met de rente uit get_current_account_interest. De gebruiker kiest de rentevoeten; laat credit_rate_bps weg als er geen creditrente wordt toegekend. ${DRAFT}`,
+      inputSchema: interestRates.extend({ idempotency_key }),
+      outputSchema: currentAccountInterestSchema,
+      annotations: write,
+    },
+    (a) => change(() => createInterestDraft(ctx, { year: a.year, debitRateBps: a.debit_rate_bps, creditRateBps: a.credit_rate_bps, limitCents: a.limit_cents, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Payroll (BE38) =====

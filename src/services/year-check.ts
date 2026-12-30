@@ -9,6 +9,7 @@ import { type BankFacts, YEAR_STEPS, type YearFacts, yearCheck } from '@/core/ye
 import { yearCheckExplanations } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { loadAccruals } from './belgium/accruals';
+import { debitWithoutInterest } from './belgium/current-account-interest';
 import { registerAgainstLedger } from './belgium/fixed-assets';
 import { loadVatPeriods } from './belgium/periods';
 import { loadTurnoverCheck } from './belgium/turnover-check';
@@ -127,6 +128,7 @@ export async function loadYearFacts(tx: Tx, ctx: Ctx, y: number): Promise<YearFa
   const drafts = accruals.filter((a) => a.status === 'draft').length;
   const earlier = belgian ? (await loadAccruals(tx, ctx, { year: y - 1 })).filter((a) => a.status === 'draft').length : 0;
   const turnover = belgian ? await loadTurnoverCheck(tx, ctx, y) : null;
+  const debit = belgian ? await debitWithoutInterest(tx, ctx, y) : null;
   return {
     year: y,
     today: today(),
@@ -142,6 +144,7 @@ export async function loadYearFacts(tx: Tx, ctx: Ctx, y: number): Promise<YearFa
     openVatPeriods: hasVatReturns ? await openVatPeriods(tx, ctx, y, belgian, start) : [],
     hasVatReturns,
     ...(turnover ? { unexplainedTurnover: { cents: turnover.openCents, fingerprint: openFingerprint(turnover) } } : {}),
+    ...(debit ? { debitWithoutInterest: debit } : {}),
     missingDepreciationCents: register.missingCents,
     assetDifferences: register.differences,
     brokenAccruals: accruals.filter((a) => a.sourceReversed && a.status === 'posted').length,

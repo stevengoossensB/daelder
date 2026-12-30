@@ -34,6 +34,7 @@ export const BELGIAN_ACTION_LABELS: Record<BelgianAction | 'vat_month.reopen', s
   'fixed_asset.create_depreciation_draft': 'Concept voor de afschrijving gemaakt',
   'fixed_asset.create_disposal_draft': 'Concept voor de uitboeking van een activum gemaakt',
   'fixed_asset.delete': 'Activum verwijderd',
+  'current_account.interest_draft': 'Concept voor de rente op de rekening-courant gemaakt',
   'payroll.explain': 'Verschil bij de lonen uitgelegd',
   'payroll.no_wages': 'Jaar zonder lonen vastgelegd',
   'payroll.save': 'Concept voor de lonen gemaakt',

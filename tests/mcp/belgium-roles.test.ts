@@ -46,6 +46,7 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   check_vat_number: ['contact.check_vat_id', () => ({ contact_id: id() })],
   attach_payment_document: ['payment_document.attach', () => ({ bank_transaction_id: id(), filename: 'bon.pdf', content_base64: b64('%PDF-1.4 een bon') })],
   set_fee_accounts: ['fee_slips.accounts', () => ({ year: 2025, accounts: ['699999'] })],
+  create_current_account_interest_draft: ['current_account.interest_draft', () => ({ year: 2024, debit_rate_bps: 0 })],
   create_payroll_draft: ['payroll.save', () => ({ period: '2024-01', staff_gross_cents: 10000, net_cents: 10000 })],
   set_no_wages: ['payroll.no_wages', () => ({ year: 2020, no_wages: true })],
   explain_payroll_difference: ['payroll.explain', () => ({ year: 2025, key: '620000', difference_cents: 1, name: 'Iemand', text: 'Klopt zo' })],
