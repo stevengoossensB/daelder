@@ -21,6 +21,11 @@ describe('transform', () => {
     expect(code).not.toContain('__x(contact.name)');
   });
 
+  it('takes the messages of a list, and leaves a list without texts alone', () => {
+    expect(keys("if (!x) warnings.push('Vul de naam in.');", 'a.ts')).toEqual(['Vul de naam in.']);
+    expect(transform('const A = ({ v }) => <ul>{v.warnings.map((w) => <li key={w}>{w}</li>)}{v.names.map((n) => <li key={n}>{n}</li>)}</ul>;', 'a.tsx').code).toMatch(/\{__x\(w\)\}.*>\{n\}</);
+  });
+
   it('takes the texts of other files without changing them', () => {
     const source = "throw new AppError(`Factuur ${n} bestaat niet.`);";
     expect(keys(source, 'a.ts')).toEqual(['Factuur {0} bestaat niet.']);

@@ -34,6 +34,12 @@ export function notation(language: Language, value: string): string {
   }
   const d = DATE.exec(value);
   if (d) return `${d[1]}/${d[2]}/${d[3]}`;
+  // A month on its own can start with a capital, as the heading of a choice.
+  const name = value.charAt(0).toLowerCase() + value.slice(1);
+  if (name !== value && DUTCH_MONTHS.includes(name)) {
+    const month = MONTHS[language][DUTCH_MONTHS.indexOf(name)]!;
+    return month.charAt(0).toUpperCase() + month.slice(1);
+  }
   const l = LONG_DATE.exec(value);
   if (l) {
     const month = MONTHS[language][DUTCH_MONTHS.indexOf(l[2]!)]!;
@@ -79,7 +85,7 @@ export class Translator {
       if (weight < 8 || !pieces.some((p) => /[a-zà-ÿ]{4}/i.test(p))) continue;
       this.patterns.push({
         piece: pieces.reduce((a, b) => (b.length > a.length ? b : a)),
-        test: new RegExp(`^${pieces.map(escape).join('([^]+?)')}$`),
+        test: new RegExp(`^${pieces.map(escape).join('([^]*?)')}$`),
         places: [...key.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1])),
         translation,
         weight,
@@ -122,6 +128,13 @@ export class Translator {
 
   /** What was filled in: an amount, a date, or a word of the app such as "facturen" or "3 dagen". Names stay as they are. */
   private value(value: string): string {
+    // A part that is only there sometimes brings its own space: "De kosten{0} tellen dubbel" with " en de btw".
+    const inside = value.trim();
+    // "De vergelijking met de aangiften" in "{0} is er alleen voor een vennootschap": more than a word, so no name.
+    if (/\S\s+\S/.test(value) && Object.hasOwn(this.catalog, value)) return this.text(value);
+    // The country of a supplier, in "een Belgisch btw-nummer".
+    if (/^(Belgisch|Nederlands)e?$/.test(value)) return this.language === 'fr' ? this.text(value).toLowerCase() : this.text(value);
+    if (inside !== value) return inside ? value.replace(inside, () => this.value(inside)) : value;
     if (/^[a-zà-ÿ]/.test(value)) return this.whole(value) ?? notation(this.language, value);
     const counted = /^(\d+) ([a-zà-ÿ][a-zà-ÿ -]*)$/.exec(value);
     if (counted) {

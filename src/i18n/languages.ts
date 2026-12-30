@@ -3,7 +3,7 @@ export const LANGUAGES = ['nl', 'fr', 'en'] as const;
 export type Language = (typeof LANGUAGES)[number];
 
 /** Each in its own language, so that everyone can find theirs. */
-export const LANGUAGE_NAMES: Record<Language, string> = { nl: 'Nederlands', fr: 'Français', en: 'English' };
+export const ownNames: Record<Language, string> = { nl: 'Nederlands', fr: 'Français', en: 'English' };
 
 /** Holds the choice, in the browser it was made in. */
 export const LANGUAGE_COOKIE = 'daelder_language';

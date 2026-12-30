@@ -2,6 +2,8 @@
 const { transform } = require('./transform.cjs');
 
 module.exports = function loader(source) {
+  // A changed rule makes the screens again, also from a saved build.
+  this.addDependency?.(require.resolve('./transform.cjs'));
   const { code, map } = transform(source, this.resourcePath);
   this.callback(null, code, map ?? undefined);
 };

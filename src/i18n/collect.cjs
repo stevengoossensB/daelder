@@ -15,7 +15,7 @@ const FOLDERS = ['src/app', 'src/components', 'src/hooks', 'src/core', 'src/serv
  * says which texts are for the visitor after all.
  */
 const NOT_SHOWN = {
-  'src/core/invoice-language.ts': null,
+  'src/core/invoice-language.ts': /^(Nederlands|Duits|Frans|Engels)$/,
   'src/core/belgium/invoice-language.ts': null,
   'src/core/invoice-mail.ts': /^Onbekend invulveld/,
   'src/core/belgium/invoice-mail.ts': null,
@@ -49,7 +49,7 @@ const NOT_SHOWN = {
   'src/lib/security-headers.ts': null,
   'src/lib/management-server.ts': null,
   'src/services/reopen.ts': null,
-  'src/services/country.ts': null,
+  'src/services/country.ts': /administratie\.$/,
   'src/db/admin.ts': null,
   'src/db/backup.ts': null,
   'src/db/backup-encryption.ts': null,
@@ -60,7 +60,7 @@ const NOT_SHOWN_FOLDERS = ['src/lib/pdf/', 'src/db/schema/', 'src/app/api/', 'sr
 /** What only an AI assistant gets to read. */
 const FOR_ASSISTANTS = /^Legt vast dat|\blist_|_id\b|credit positief\.$|per grootboekrekening over een periode/;
 /** Pieces of XML, HTML and SQL, and messages in English for programmers. */
-const CODE = /^\s*<|<\/|\/>|="|path=\/|charset=|max-age=|^\(max-width|^[A-Z]+:|\b[a-z]{3}:m\d|\bFROM\b.*\bWHERE\b|\b(the|belongs|refers|names a|would be|has no|carry|not an? |needs|differs|must|out of range|Invalid|cannot|Unknown|expected|Not found|foreign|request|key update|key share|Server Error|line total|many)\b|^(invalid|give|A correction|Only debtors|Entry date|Not an?|Bearer|openid|The)\b|^[\w.-]+(, ?[\w.-]+)+$/;
+const CODE = /^\s*<|<\/|\/>|="|path=\/|charset=|max-age=|^\(max-width|^[A-Z]+:|\b[a-z]{3}:m\d|\bFROM\b.*\bWHERE\b|\b(the|belongs|refers|names a|would be|has no|carry|not an? |needs|differs|must|out of range|Invalid|cannot|Unknown|expected|Not found|foreign|request|key update|key share|Server Error|line total|many)\b|^(invalid|give|A correction|Only debtors|Entry date|Not an?|Bearer|openid|The)\b|^(?!(KPMG|Practicali|Partena|Brussel), )[\w.-]+(, ?[\w.-]+)+$/;
 
 function files(folder) {
   return readdirSync(path.join(ROOT, folder), { recursive: true, withFileTypes: true })

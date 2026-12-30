@@ -614,7 +614,7 @@ export function planExpertm(d: ExpertmDossier, first: number, last: number): Exp
   }
   entries.push(...results);
   entries.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  if (moved > 0) notes.push(`${moved} ${moved === 1 ? 'stuk heeft' : 'stukken hebben'} een datum buiten ${moved === 1 ? 'zijn' : 'hun'} boekingsperiode in Expert/M. ${moved === 1 ? 'Het komt' : 'Ze komen'} in die periode, met de eigen datum in de omschrijving.`);
+  if (moved > 0) notes.push(`${moved} ${moved === 1 ? 'stuk heeft' : 'stukken hebben'} een datum buiten de eigen boekingsperiode in Expert/M. ${moved === 1 ? 'Het komt' : 'Ze komen'} in die periode, met de eigen datum in de omschrijving.`);
 
   const openingLines = splitOpening(openings.get(first) ?? new Map(), openStart, items, d);
   const opening: PlannedEntry | null = openingLines.length > 0 ? { kind: 'opening', date: years[0]!.from, description: `Beginbalans ${years[0]!.label} uit Expert/M`, lines: openingLines } : null;

@@ -1,5 +1,5 @@
 import { Fragment, createElement, type ReactNode } from 'react';
-import { isLanguage, type Language } from './languages';
+import { isLanguage, languageFromCookies, type Language } from './languages';
 import { Translator, fill, notation, type Catalog } from './translate';
 
 /**
@@ -34,7 +34,8 @@ function browserCatalog(language: Language): Catalog {
 export function __language(): Language {
   if (!inBrowser) return g.__daelderLanguages?.language() ?? 'nl';
   const lang = document.documentElement.lang;
-  return isLanguage(lang) ? lang : 'nl';
+  // A page that was not found is made in the browser, where the document has no language yet.
+  return isLanguage(lang) ? lang : languageFromCookies(document.cookie);
 }
 
 function translator(): Translator | null {

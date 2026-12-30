@@ -19,6 +19,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 > **Nederlands:** Daelder is een boekhoudapp voor Nederlandse bedrijven met btw-aangifte per kwartaal, nu voor de
 > eenmanszaak, de vof, de maatschap, de bv (ook als holding), de stichting en de vereniging. Je draait hem zelf, op je eigen
 > computer. De app en de boekhoudkundige documentatie zijn in het Nederlands; deze README en de regels voor bijdragen zijn in het Engels.
+> De app zelf kun je ook in het Frans of Engels gebruiken.
 > Beginnen: [docs/deploy.md](docs/deploy.md). Waarom iets zo geboekt wordt, met bron:
 > [docs/beslissingen.md](docs/beslissingen.md).
 
@@ -106,6 +107,7 @@ invoices and payroll. [SPEC.md](SPEC.md) has the full scope and
 The first setup asks for the country of your books. The Netherlands is the default; choose Belgium for a Belgian company or
 *eenmanszaak*. The choice is fixed after the first booking. A Belgian administration has:
 
+- the choice between Dutch, French and English for the app itself, per browser (Dutch administrations have it too)
 - the Belgian chart of accounts (MAR) and VAT codes for 21%, 12%, 6%, *medecontractant*, EU and import
 - a VAT return per grid (*rooster*) with drill-down, per quarter or per month
 - the intra-Community listing and the annual client listing

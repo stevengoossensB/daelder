@@ -19,13 +19,21 @@ const TEXT = new Set('label title placeholder description hint text alt message 
 /** Members and variables that hold a text of the app itself: a message of a service, the label of a choice. */
 const SHOWN = new Set(
   ('message error title label text hint reason problem problems warning warnings explanation summary question consequence notice advice heading caption tooltip term word words help info ' +
-    'singular plural refused stopped why what missing').split(' '),
+    'singular plural refused stopped why what missing note loss profit').split(' '),
 );
-const SHOWN_VARIABLES = new Set('error message hint summary problem warning reason notice refused stopped why'.split(' '));
+const SHOWN_VARIABLES = new Set('error message hint summary problem warning reason notice refused stopped why title label quarter'.split(' '));
+/** Lists of such texts: what a screen repeats for each of them is a text too. */
+const LISTS = new Set('labels warnings problems provisional todo missing steps notes remarks'.split(' '));
+/** Screens where a name that elsewhere holds what a user typed is a text of the app. */
+const SHOWN_IN = {
+  'instellingen/activiteit/page.tsx': new Set(['description', 'details']),
+  'bank/bijwerken/bank-choice.tsx': new Set(['name']),
+  'bank/bijwerken/guide.tsx': new Set(['name']),
+};
 /** Calls whose arguments are not texts. */
 const NOT_SHOWN_CALLS = new Set(
-  ('cn cva clsx fetch push replace redirect revalidatePath revalidateTag startsWith endsWith includes indexOf split match test get set has delete append getAll addEventListener removeEventListener ' +
-    'querySelector querySelectorAll getElementById closest matches getAttribute setAttribute sessionCan requireAction can require sql z describe setTheme createElement log warn debug assertNever parse regex padStart padEnd localeCompare').split(' '),
+  ('cn cva clsx fetch replace redirect revalidatePath revalidateTag startsWith endsWith includes indexOf split match test get set has delete append getAll addEventListener removeEventListener ' +
+    'querySelector querySelectorAll getElementById closest matches getAttribute setAttribute sessionCan requireAction can require sql z describe setTheme createElement log warn debug assertNever parse padStart padEnd localeCompare').split(' '),
 );
 
 const LETTERS = /[A-Za-zÀ-ÿ]{2}/;
@@ -65,6 +73,8 @@ function jsxText(raw) {
 const calleeName = (c) => (c.type === 'Identifier' ? c.name : (c.type === 'MemberExpression' || c.type === 'OptionalMemberExpression') && !c.computed ? c.property.name : null);
 const isConstant = (n) => n.type === 'Identifier' && /^[A-Z][A-Z0-9_]+$/.test(n.name);
 const unwrap = (n) => (n.type === 'TSAsExpression' || n.type === 'TSNonNullExpression' || n.type === 'TSSatisfiesExpression' || n.type === 'ParenthesizedExpression' ? unwrap(n.expression) : n);
+/** `words` holds what a legal form calls things. */
+const ofWords = (n) => isMember(n) && (n.object.name === 'words' || calleeName(n.object) === 'words' || ofWords(n.object));
 const isMember = (n) => n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression';
 
 function transform(source, filename) {
@@ -76,6 +86,11 @@ function transform(source, filename) {
   let changed = false;
   /** Variables that hold a formatted amount or date. */
   const formatted = new Set();
+  /** Variables that go over a list of texts, or over a constant of the screen. */
+  const listed = new Set();
+  const here = Object.entries(SHOWN_IN).find(([file]) => filename.replaceAll('\\', '/').endsWith(file))?.[1] ?? new Set();
+  const isShown = (name) => SHOWN.has(name) || here.has(name);
+  const isList = (n) => isConstant(n) || LISTS.has(isMember(n) && !n.computed ? n.property.name : n.name);
   const add = (key, node) => texts.push({ key, line: node.loc.start.line });
   const wrap = (node, before, after) => {
     // Attached to the expression itself, so that replacing the text around it keeps them, and an outer one goes outside.
@@ -98,7 +113,7 @@ function transform(source, filename) {
     const inner = { ...ctx, attribute: false };
     const key = node.quasis.map((q, i) => (i ? `{${i - 1}}` : '') + (q.value.cooked ?? '')).join('');
     const holes = key.replace(/\{\d+\}/g, '');
-    const text = !ctx.deny && isText(key, ctx.sure && LETTERS.test(holes)) && !/^[\w/.:?=&#%+-]*$/.test(holes);
+    const text = !ctx.deny && isText(key, ctx.sure && LETTERS.test(holes)) && !(ctx.sure ? /^[\w.:?=&#%+-]*[/:?=&#%+_-][\w/.:?=&#%+-]*$/ : /^[\w/.:?=&#%+-]*$/).test(holes);
     if (!text) return node.expressions.forEach((e) => (ctx.sure ? shown(e, inner) : visit(e, inner)));
     add(collapse(key).trim(), node);
     node.expressions.forEach((e) => (shown(e, { ...inner, sure: true })));
@@ -127,7 +142,7 @@ function transform(source, filename) {
     }
     if (ctx.live && !ctx.deny) {
       const name = calleeName(n);
-      if ((n.type === 'Identifier' && (SHOWN_VARIABLES.has(n.name) || formatted.has(n.name) || isConstant(n))) || (isMember(n) && !n.computed && SHOWN.has(name))) {
+      if ((n.type === 'Identifier' && (SHOWN_VARIABLES.has(n.name) || /(Word|Label)$/.test(n.name) || listed.has(n.name) || formatted.has(n.name) || isConstant(n))) || (isMember(n) && (n.computed ? isList(n.object) && !isConstant(n.object) : isShown(name) || listed.has(n.object.name) || ofWords(n)))) {
         visit(n, { ...ctx, sure: false });
         return wrap(n, formatted.has(n.name) ? '__n(' : '__x(', ')');
       }
@@ -136,6 +151,11 @@ function transform(source, filename) {
         if (called && (/^format([A-Z]|$)/.test(called) || (isMember(n.callee) && formatted.has(n.callee.object.name)))) {
           visit(n, { ...ctx, sure: false });
           return wrap(n, '__n(', ')');
+        }
+        // The text itself is looked up, not what is left of it.
+        if (isMember(n.callee) && /^(toLowerCase|toUpperCase|replace|trim)$/.test(called)) {
+          shown(n.callee.object, { ...ctx, member: true });
+          return n.arguments.forEach((a) => visit(a, { ...ctx, sure: false, deny: ctx.deny || /Literal$/.test(a.type) }));
         }
         const joined = called === 'join' && isMember(n.callee) && SHOWN.has(n.callee.object.name ?? calleeName(n.callee.object));
         if (joined || (n.callee.type === 'Identifier' && !/^(use[A-Z]|t$)/.test(called))) {
@@ -230,14 +250,22 @@ function transform(source, filename) {
         return node.consequent.forEach((s) => visit(s, { ...ctx, sure: false }));
       case 'ObjectProperty':
         if (node.computed) visit(node.key, { ...ctx, sure: false, deny: true });
-        if (!node.computed && /^(id|key|value|name|href|className|testId|kind|type|code|action|mimeType|filename)$/.test(node.key.name ?? node.key.value ?? '') && /Literal$/.test(node.value.type)) return;
+        if (!node.computed && !here.has(node.key.name) && /^(id|key|value|name|href|className|testId|kind|type|code|action|mimeType|filename)$/.test(node.key.name ?? node.key.value ?? '') && /Literal$/.test(node.value.type)) return;
         if (ctx.live && !node.shorthand && SHOWN.has(node.key.name)) return shown(node.value, { ...ctx, sure: true });
-        return visit(node.value, { ...ctx, sure: false });
+        return visit(node.value, { ...ctx, sure: ctx.labels === true });
       case 'CallExpression':
       case 'OptionalCallExpression':
       case 'NewExpression': {
         visit(node.callee, { ...ctx, sure: false });
         const name = calleeName(node.callee);
+        if (ctx.live && /^(map|flatMap)$/.test(name) && isMember(node.callee) && isList(node.callee.object)) {
+          const p = node.arguments[0]?.params?.[0];
+          const names = !p ? [] : p.type === 'Identifier' ? [p.name] : p.type === 'ArrayPattern' ? p.elements.map((e) => e?.name) : p.type === 'ObjectPattern' ? p.properties.map((q) => q.value?.name) : [];
+          const added = names.filter((x) => x && !listed.has(x));
+          added.forEach((x) => listed.add(x));
+          node.arguments.forEach((a) => visit(a, { ...ctx, sure: false }));
+          return added.forEach((x) => listed.delete(x));
+        }
         // The name of a country follows the language as well.
         if (name === 'countryName' && ctx.live && node.arguments[0]?.value === 'nl') {
           out.overwrite(node.arguments[0].start, node.arguments[0].end, '__language()');
@@ -258,7 +286,10 @@ function transform(source, filename) {
         return;
       case 'VariableDeclarator':
         if (node.id.type === 'Identifier' && node.init && !/Function/.test(node.init.type) && /^[^=]*\bformat(Euro|DateNl)\(/.test(source.slice(node.init.start, node.init.end))) formatted.add(node.id.name);
-        return visit(node.init, { ...ctx, sure: false, member: false });
+        // `const w = WORDS[kind]`: what it holds are texts.
+        if (node.id.type === 'Identifier' && node.init && isMember(unwrap(node.init)) && unwrap(node.init).computed && isConstant(unwrap(node.init).object)) listed.add(node.id.name);
+        // The labels of the choices of a screen: a single word counts too.
+        return visit(node.init, { ...ctx, sure: false, member: false, labels: /(^|_)(LABELS|NAMES|WORDS)$/.test(node.id.name ?? '') && unwrap(node.init ?? node.id).type === 'ObjectExpression' });
       case 'AssignmentExpression':
         return visit(node.right, { ...ctx, sure: false });
       case 'FunctionDeclaration':
@@ -266,8 +297,8 @@ function transform(source, filename) {
       case 'ArrowFunctionExpression':
       case 'ObjectMethod':
       case 'ClassMethod':
-        node.params.forEach((p) => visit(p, { ...ctx, live: screen, sure: false, member: false }));
-        return visit(node.body, { ...ctx, live: screen, member: false });
+        node.params.forEach((p) => visit(p, { ...ctx, live: screen, sure: false, member: false, labels: false }));
+        return visit(node.body, { ...ctx, live: screen, member: false, labels: false });
       case 'ExportNamedDeclaration': {
         const d = node.declaration?.declarations?.[0];
         // The title of the browser tab: asked per request, not once at the start.

@@ -8,6 +8,8 @@ describe('notation', () => {
     expect(notation('en', 'EUR -1.234.567,89')).toBe('EUR -1,234,567.89');
     expect(notation('en', '33,33%')).toBe('33.33%');
     expect(notation('fr', '31-12-2026')).toBe('31/12/2026');
+    expect(notation('fr', 'Augustus')).toBe('Août');
+    expect(notation('en', 'Januari 2')).toBe('Januari 2');
     expect(notation('fr', '1 januari 2027')).toBe('1er janvier 2027');
     expect(notation('en', '3 maart 2026 om 14:05')).toBe('3 March 2026 at 14:05');
   });
@@ -43,6 +45,12 @@ describe('Translator', () => {
   it('recognises a message that was put together elsewhere, with its values in the notation of the language', () => {
     expect(t.message('Er staat nog EUR 1.234,56 open bij Jansen & Zn.')).toBe('At Jansen & Zn EUR 1,234.56 is still open.');
     expect(t.message('Nog 3 facturen te gaan')).toBe('3 invoices to go');
+  });
+
+  it('recognises a message with a part that is only there sometimes', () => {
+    const t = new Translator('en', { 'De kosten{0} tellen dubbel.': 'The costs{0} count twice.', 'en de btw': 'and the VAT' });
+    expect(t.message('De kosten tellen dubbel.')).toBe('The costs count twice.');
+    expect(t.message('De kosten en de btw tellen dubbel.')).toBe('The costs and the VAT count twice.');
   });
 
   it('translates a row of sentences one by one', () => {

@@ -1507,6 +1507,11 @@ bestanden en rekent met de Belgische aangifte per maand of kwartaal. Een bestand
 jaarcontrole telt een maand mee die je op Bank bijwerken bevestigde. Geen nieuwe Belgische migratie. Niet gebouwd: CODA in een zip, en de stappen per
 Belgische bank.
 
+**De app in het Frans en Engels (30-12-2026, issue #26, BE86, OE46).** Iedereen kiest de taal van de app in het menu onderaan of op de inlogpagina. De
+schermen blijven in het Nederlands geschreven; de vertalingen staan in `src/i18n/catalog.json` en komen er bij het bouwen in. Een test vindt teksten
+zonder vertaling en `pnpm i18n` zet ze klaar. Geen migratie en geen nieuwe tool: via MCP blijft alles zoals het was. Niet vertaald: het
+rekeningschema, de btw-codes, omschrijvingen van boekingen en exports.
+
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 
 Opgesteld op 24-12-2026. Aanleiding: de app is openbaar en mensen hosten hem zelf, dus ook op internet. Er is vraag naar
