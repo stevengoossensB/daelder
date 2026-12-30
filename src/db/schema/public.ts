@@ -1795,3 +1795,53 @@ export const ledgerImports = pgTable(
     foreignKey({ name: 'ledger_imports_document_fk', columns: [t.administrationId, t.documentId], foreignColumns: [documents.administrationId, documents.id] }),
   ],
 );
+
+/** A SEPA payment file for purchase invoices, for both countries (BE92). Books nothing; it can only be withdrawn. */
+export const paymentFiles = pgTable(
+  'payment_files',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    bankAccountId: uuid('bank_account_id').notNull(),
+    messageId: text('message_id').notNull(),
+    executionDate: date('execution_date').notNull(),
+    totalCents: money('total_cents').notNull(),
+    xml: text('xml').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+    withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+    withdrawnByUserId: text('withdrawn_by_user_id'),
+  },
+  (t) => [unique('payment_files_administration_id_id_key').on(t.administrationId, t.id), unique('payment_files_message_key').on(t.administrationId, t.messageId)],
+);
+
+export const paymentFilePayments = pgTable(
+  'payment_file_payments',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    paymentFileId: uuid('payment_file_id').notNull(),
+    position: integer('position').notNull(),
+    contactId: uuid('contact_id'),
+    name: text('name').notNull(),
+    iban: text('iban').notNull(),
+    amountCents: money('amount_cents').notNull(),
+    referenceKind: text('reference_kind').$type<'ogm' | 'rf' | 'text'>().notNull(),
+    reference: text('reference').notNull(),
+  },
+  (t) => [unique('payment_file_payments_administration_id_id_key').on(t.administrationId, t.id), unique('payment_file_payments_position_key').on(t.administrationId, t.paymentFileId, t.position)],
+);
+
+/** What a payment settles; a credit note is negative. `openCents` is what the books said when the file was made. */
+export const paymentFileDocuments = pgTable(
+  'payment_file_documents',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    paymentId: uuid('payment_id').notNull(),
+    purchaseDocumentId: uuid('purchase_document_id').notNull(),
+    amountCents: money('amount_cents').notNull(),
+    openCents: money('open_cents').notNull(),
+  },
+  (t) => [unique('payment_file_documents_administration_id_id_key').on(t.administrationId, t.id), unique('payment_file_documents_document_key').on(t.administrationId, t.paymentId, t.purchaseDocumentId), index('payment_file_documents_purchase_idx').on(t.administrationId, t.purchaseDocumentId)],
+);

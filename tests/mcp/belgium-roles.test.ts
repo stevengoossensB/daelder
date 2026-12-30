@@ -76,6 +76,8 @@ const READ_ARGS: Partial<Record<Belgian, Record<string, unknown>>> = {
   list_purchase_mails: {},
   list_recurring_invoices: {},
   list_payment_reminders: {},
+  list_payable_invoices: {},
+  list_payment_files: {},
   list_booking_rule_suggestions: {},
   get_purchase_reading_batch: {},
   preview_past_sales_invoices: { files: [{ filename: 'facturen.csv', content_base64: b64('geen tabel') }] },

@@ -7,7 +7,7 @@ import { createContact } from '../../src/services/contacts';
 import { type Ctx } from '../../src/services/context';
 import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
 import { accountId, createTenant, vatCodeId } from './db';
-import { ublBytes } from './ubl';
+import { type UblOptions, ublBytes } from './ubl';
 
 /**
  * A Belgian administration with the standard schema. A sole proprietorship with quarterly returns
@@ -42,8 +42,8 @@ export function belgianAnswer(overrides: Partial<BelgianExtractionAnswer> = {}):
 }
 
 /** A booked purchase invoice with one line, without AI: an e-invoice whose line gets this account and VAT code. */
-export async function bookedPurchase(ctx: Ctx, o: { number: string; date: string; accountCode: string; amountCents: number; vatCode?: string; description?: string }) {
-  const doc = await uploadPurchaseDocument(ctx, { filename: 'factuur.xml', bytes: ublBytes({ id: o.number, issueDate: o.date, buyer: { vatId: null } }) });
+export async function bookedPurchase(ctx: Ctx, o: { number: string; date: string; accountCode: string; amountCents: number; vatCode?: string; description?: string; ubl?: UblOptions }) {
+  const doc = await uploadPurchaseDocument(ctx, { filename: 'factuur.xml', bytes: ublBytes({ id: o.number, issueDate: o.date, buyer: { vatId: null }, ...o.ubl }) });
   await updatePurchaseDocumentDraft(ctx, {
     id: doc.id,
     ...(doc.contactId ? {} : { newSupplier: { companyName: 'Drukkerij Voorbeeld BV', vatId: 'BE0876543270', enterpriseNumber: '0876543270', countryCode: 'BE' } }),
@@ -57,5 +57,5 @@ export async function bookedPurchase(ctx: Ctx, o: { number: string; date: string
 /** The tables that only a Belgian administration uses (src/db/migrations-belgium). */
 export const BELGIAN_TABLES = [
   'accruals', 'ai_settings', 'car_costs', 'cars', 'currency_accounts', 'currency_movements', 'dismissed_rule_suggestions', 'document_review_items', 'document_reviews', 'fee_beneficiaries', 'filed_accounts',
-  'fixed_asset_bookings', 'fixed_assets', 'mail_accounts', 'mail_receipt_documents', 'mail_receipts', 'mail_settings', 'payment_documents', 'peppol_deliveries', 'peppol_receipts', 'peppol_settings', 'pleo_receipts', 'recurring_invoice_lines', 'recurring_invoice_periods', 'recurring_invoices', 'reminder_settings', 'reminder_texts', 'sales_invoice_imports', 'stripe_payout_entries', 'tax_advices', 'vat_id_checks', 'year_check_explanations', 'year_inputs',
+  'fixed_asset_bookings', 'fixed_assets', 'mail_accounts', 'mail_receipt_documents', 'mail_receipts', 'mail_settings', 'payment_documents', 'payment_file_documents', 'payment_file_payments', 'payment_files', 'peppol_deliveries', 'peppol_receipts', 'peppol_settings', 'pleo_receipts', 'recurring_invoice_lines', 'recurring_invoice_periods', 'recurring_invoices', 'reminder_settings', 'reminder_texts', 'sales_invoice_imports', 'stripe_payout_entries', 'tax_advices', 'vat_id_checks', 'year_check_explanations', 'year_inputs',
 ];

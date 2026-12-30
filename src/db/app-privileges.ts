@@ -97,6 +97,10 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   // Belgium: reminders for invoices, for both countries (BE78)
   reminder_settings: NO_DELETE,
   reminder_texts: FULL,
+  // SEPA payment files: only withdrawn afterwards, which a trigger guards (BE92)
+  payment_files: NO_DELETE,
+  payment_file_payments: ['INSERT', 'SELECT'],
+  payment_file_documents: ['INSERT', 'SELECT'],
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

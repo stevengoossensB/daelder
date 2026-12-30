@@ -7,7 +7,7 @@ const MAX_CENTS = 99_999_999_999;
 const MAX_BYTES = 331;
 
 /** Outside the EEA the standard also asks for the BIC. */
-const inEea = (iban: string) => EU_COUNTRIES.has(iban.slice(0, 2)) || ['IS', 'LI', 'NO'].includes(iban.slice(0, 2));
+export const inEea = (iban: string) => EU_COUNTRIES.has(iban.slice(0, 2)) || ['IS', 'LI', 'NO'].includes(iban.slice(0, 2));
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 

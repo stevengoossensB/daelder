@@ -29,7 +29,7 @@ export default async function InkoopPage({ searchParams }: { searchParams: Promi
   const batch = canUpload && (await getBookkeepingCountry(ctx)) === 'BE' ? await getReadingBatch(ctx) : null;
   return (
     <div className="flex max-w-5xl flex-col gap-6">
-      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een of meer stukken, controleer elk voorstel en boek.' : 'Bonnen en inkoopfacturen.'} actions={(peppol?.receive || mail) && <>{mail && <Button variant="outline" nativeButton={false} render={<Link href="/inkoop/mail" />}>Uit de mailbox</Button>}{peppol?.receive && <Button variant="outline" nativeButton={false} render={<Link href="/inkoop/peppol" />}>Ontvangen via Peppol</Button>}</>} />
+      <PageHeader title="Inkoop" description={canUpload ? 'Bonnen en inkoopfacturen. Upload een of meer stukken, controleer elk voorstel en boek.' : 'Bonnen en inkoopfacturen.'} actions={<><Button variant="outline" nativeButton={false} render={<Link href="/inkoop/betalen" />}>Betalen</Button>{mail && <Button variant="outline" nativeButton={false} render={<Link href="/inkoop/mail" />}>Uit de mailbox</Button>}{peppol?.receive && <Button variant="outline" nativeButton={false} render={<Link href="/inkoop/peppol" />}>Ontvangen via Peppol</Button>}</>} />
       {canUpload && <UploadArea readLater={batch?.available} />}
       {batch && <BatchPanel batch={batch} />}
       <Table data-testid="purchase-list">
