@@ -176,6 +176,26 @@ describe('interest on the current account (BE93)', () => {
   });
 });
 
+describe('dividend (BE95)', () => {
+  it('shows the test, refuses a dividend that fails it and prepares the division', async () => {
+    const client = await connect(A, 'read write');
+    const v = await call<{ availableCents: number; roomCents: number; reserves: { id: string; label: string }[]; tests: object }>(client, 'get_dividend', { year: 2027, date: '2027-12-31', legal_form: 'nv' });
+    expect(v.tests).toEqual({ netAssets: true, liquidity: false });
+    const reserve = v.reserves.find((r) => r.label.startsWith('133'))!;
+    const args = { year: 2025, date: '2025-12-31', dividend_cents: 1_000_000_000, idempotency_key: 'div-1' };
+    await refusesOthers('create_dividend_draft', args);
+    expect(await toolError(client, 'create_dividend_draft', args)).toContain('validation');
+    expect(await toolError(client, 'create_dividend_draft', { year: 2025, date: '2025-12-31', reserves: [{ ledger_account_id: reserve.id, amount_cents: -1 }], idempotency_key: 'div-2' })).toContain('validation');
+    const grant = { year: 2025, id: reserve.id, granted_on: '2026-06-01', parts: [{ kind: 'liquidation_reserve', cents: 100, reserve_year: 2020 }], idempotency_key: 'div-3' };
+    await refusesOthers('create_dividend_grant_draft', grant);
+    expect(await toolError(client, 'create_dividend_grant_draft', grant)).toContain('not_found');
+    const texts = { year: 2025, id: reserve.id, minutes: 'Tekst', idempotency_key: 'div-4' };
+    await refusesOthers('save_dividend_documents', texts);
+    expect(await toolError(client, 'save_dividend_documents', texts)).toContain('not_found');
+    await client.close();
+  });
+});
+
 describe('loans (BE94)', () => {
   it('registers a loan, gives it a new schedule and prepares the end of the year', async () => {
     const client = await connect(A, 'read write');

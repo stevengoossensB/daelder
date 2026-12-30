@@ -21,6 +21,7 @@ import * as filed from '../../../src/services/belgium/filed-accounts';
 import * as assets from '../../../src/services/belgium/fixed-assets';
 import { attachPleoReceipts, createStripeDrafts } from '../../../src/services/belgium/payment-services';
 import { createInterestDraft } from '../../../src/services/belgium/current-account-interest';
+import * as dividend from '../../../src/services/belgium/dividend';
 import * as loans from '../../../src/services/belgium/loans';
 import * as payroll from '../../../src/services/belgium/payroll';
 import { fetchPeppolInbox } from '../../../src/services/belgium/peppol-receive';
@@ -100,6 +101,9 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'fixed_asset.create_disposal_draft': (ctx) => assets.createAssetDisposalDraft(ctx, { id: id(), kind: 'scrapping', date: '2025-06-01' }),
   'fixed_asset.delete': (ctx) => assets.deleteFixedAsset(ctx, { id: id() }),
   'current_account.interest_draft': (ctx) => createInterestDraft(ctx, { year: 2024, debitRateBps: 0 }),
+  'dividend.create_draft': (ctx) => dividend.createDividendDraft(ctx, { year: 2025, date: '2025-12-31' }),
+  'dividend.create_grant_draft': (ctx) => dividend.createDividendGrantDraft(ctx, { year: 2025, id: id(), grantedOn: '2026-06-01', parts: [{ kind: 'ordinary', cents: 100 }] }),
+  'dividend.save_documents': (ctx) => dividend.saveDividendDocuments(ctx, { year: 2025, id: id(), minutes: 'x' }),
   'loan.create': (ctx) => loans.createLoan(ctx, { name: 'Lening', lender: 'Bank', startOn: '2025-01-01', principalCents: 1000, method: 'own', instalments: [] }),
   'loan.delete': (ctx) => loans.deleteLoan(ctx, { id: id() }),
   'loan.reschedule': (ctx) => loans.rescheduleLoan(ctx, { id: id(), fromOn: '2025-01-01', method: 'own', instalments: [] }),
