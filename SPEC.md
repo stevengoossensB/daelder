@@ -168,6 +168,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Btw-aangifte per kwartaal of per maand, tot op de cent.
 - Intracommunautaire opgave en jaarlijkse klantenlisting.
 - XML-bestanden voor Intervat (aangifte, opgave en klantenlisting). De gebruiker laadt ze zelf op.
+- De app zelf in het Nederlands, Frans of Engels, gekozen per browser (BE86). Nederlands is de standaard. Wat je zelf intikt, boekingen, exports en MCP
+  worden niet vertaald.
 - Verkoopfacturen met de Belgische vermeldingen en een gestructureerde mededeling, die de bankimport herkent.
 - Lezen via MCP: Belgisch btw-overzicht, btw-periode, intracommunautaire opgave en klantenlisting.
 - Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29).
