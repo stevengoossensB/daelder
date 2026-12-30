@@ -45,6 +45,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Last year's annual accounts**: reads the XBRL file filed with the National Bank and prepares the opening balance.
 - **Annual accounts for Belgium**: the micro and abridged models with last year's figures, a list of what is still missing, the
   XBRL file for the National Bank and a readable PDF. You file them yourself.
+- **Full model of the annual accounts in Belgium**: every heading and the notes, filled in from the books where they can be and by you where they cannot. The social balance sheet, the annual report and the auditor's report are not in it.
 - **Peppol for Belgium**: send a final invoice as an e-invoice and see whether it was delivered, and receive the e-invoices of suppliers as drafts, with an account of your own at Peppyrus. Not yet tried with the real service.
 - **VAT numbers in VIES**: check the number of a contact, and before an invoice without VAT to another EU country; the answer is kept with its date. Not yet tried with the real service.
 - **Suggested booking rules**: a counterparty that was booked the same way three times or more gets a suggestion for a rule; nothing is booked by itself.
@@ -127,7 +128,7 @@ The first setup asks for the country of your books. The Netherlands is the defau
 - invoices with the enterprise number and a structured payment reference, which the bank import recognises
 
 Not supported for Belgium: importing or exporting an audit file, Peppol, CODA, the annual accounts for the NBB and the small businesses
-exemption scheme. The XML files were checked against the Intervat schema, not on Intervat itself. The choices, sources and open questions are in
+exemption scheme. (The annual accounts can now be made as a file, as described above; you file them yourself.) The XML files were checked against the Intervat schema, not on Intervat itself. The choices, sources and open questions are in
 [docs/beslissingen-belgie.md](docs/beslissingen-belgie.md) (BE and OE numbers, Dutch).
 
 Daelder is not affiliated with or endorsed by the FOD Financiën.

@@ -1342,6 +1342,15 @@ is de eerste Belgische schrijftool; ze maakt alleen een concept. `tests/mcp/belg
 Nog niet (CODA is er intussen, zie hierboven): Peppol/UBL, CODA, resultaatverwerking en jaarrekening voor de NBB, gebroken boekjaar. De XML-bestanden zijn
 gecontroleerd met het schema van Intervat (0.7, sinds BE26 met 0.9), niet op Intervat zelf (OE9).
 
+**Volledig model van de jaarrekening (30-12-2026, BE111 tot BE114, issue 87).** `src/core/belgium/nbb-full.ts` heeft de rubrieken, de
+toelichting, de tabellen, de teksten en de controles, een keer overgenomen uit de taxonomie van de Nationale Bank;
+`annual-accounts-full.ts` vult de toelichting uit de boeken en doet de controles. Geen migratie: de invoer staat in `year_inputs`, de
+toelichting van een ingelezen jaar bij de cijfers in `filed_accounts`. MCP: `get_annual_accounts` kreeg `form` en
+`set_annual_accounts_details` kreeg `full`. Anders dan bedoeld: ook het micro- en het verkort bestand zijn veranderd, want de eerste
+controle met Arelle vond er fouten in (BE112). De controle met Arelle zit niet in de testreeks, omdat het pakket van de Nationale Bank en
+Arelle niet in de repository horen: haal het taxonomiepakket van nbb.be en draai
+`arelleCmdLine --packages <zip> --validate --formula run -f <bestand>`.
+
 **Inkoop lezen zonder AI (26-12-2026, BE47).** `src/core/document-reader.ts` leest een factuur of bon uit woorden met hun plaats,
 `src/lib/ocr.ts` haalt die met Tesseract en Poppler uit een scan of foto. AI wordt alleen nog gevraagd als er een sleutel is en
 de eigen lezing iets mist. Er is geen migratie: vraagt de app AI, dan krijgt dat antwoord een eigen rij in `extractions`.

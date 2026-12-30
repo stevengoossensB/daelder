@@ -208,6 +208,9 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Jaarrekening (vennootschap): de cijfers in het micro- of verkort model, een lijst van wat nog ontbreekt, het XBRL-bestand voor de
   Nationale Bank en een leesbare pdf (BE34). De gegevens die de boekhouding niet weet, vult de gebruiker in, via de UI of via MCP.
   Neerleggen gebeurt niet door de app.
+- Volledig model van de jaarrekening (vennootschap): dezelfde uitvoer, met alle rubrieken en de toelichting (BE111 tot BE114). Wat uit
+  de boekingen volgt, is ingevuld; de gebruiker vult de rest in of past aan, via de UI of via MCP. Een vorige jaarrekening in het
+  volledig model kan ook ingelezen worden. Wat er niet in zit, staat in OE71.
 - Wagenregister (vennootschap): auto's met brandstof, CO2 en besteldatum, hun kosten en het aftrekbare en verworpen deel per jaar (BE35).
   Via de UI en via MCP. Er wordt niets geboekt.
 - Vennootschapsbelasting (vennootschap): van het resultaat naar de belasting, per code van de aangifte en van 275U, met een lijst van wat
