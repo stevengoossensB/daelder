@@ -50,7 +50,7 @@ export async function run<T extends object>(fn: () => Promise<T>) {
  * (a vof or maatschap) a private booking also asks for `partner_id`; elsewhere the tools do not know the field.
  */
 export function createMcpServer(ctx: Ctx, profile: LegalFormProfile): McpServer {
-  const server = new McpServer({ name: 'daelder', version: '0.6.1' });
+  const server = new McpServer({ name: 'daelder', version: '0.6.2' });
 
   server.registerTool(
     'get_administration',

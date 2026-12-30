@@ -44,6 +44,7 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'purchase_document.reverse_private_payment': 'Privébetaling teruggedraaid',
   'purchase_document.reverse': 'Bon tegengeboekt',
   'bank_file.import': 'Bankbestand geïmporteerd',
+  'bank_account.confirm_through': 'Bevestigd dat de bank is bijgewerkt',
   'bank_transaction.book': 'Banktransactie geboekt',
   'bank_transaction.reverse': 'Banktransactie tegengeboekt',
   'bank_transaction.confirm_proposals': 'Voorstellen van regels bevestigd',

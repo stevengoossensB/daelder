@@ -65,7 +65,10 @@ async function bankFacts(tx: Tx, ctx: Ctx, y: number): Promise<BankFacts[]> {
              where exists (select 1 from bank_transactions t where t.administration_id = b.administration_id and t.bank_account_id = b.id
                             and t.booking_date >= make_date(${y}, m, 1) and t.booking_date < make_date(${y}, m, 1) + interval '1 month')
                 or exists (select 1 from bank_imports i where i.administration_id = b.administration_id and i.bank_account_id = b.id
-                            and i.period_start <= (make_date(${y}, m, 1) + interval '1 month' - interval '1 day')::date and i.period_end >= make_date(${y}, m, 1))), '{}') as months
+                            and i.period_start <= (make_date(${y}, m, 1) + interval '1 month' - interval '1 day')::date and i.period_end >= make_date(${y}, m, 1))
+                -- The user confirmed that nothing happened after the last file (B219).
+                or (b.confirmed_through >= (make_date(${y}, m, 1) + interval '1 month' - interval '1 day')::date
+                    and make_date(${y}, m, 1) > (select max(i.period_end) from bank_imports i where i.administration_id = b.administration_id and i.bank_account_id = b.id))), '{}') as months
       from bank_accounts b where b.administration_id = ${ctx.administrationId} order by b.name`);
   // One import per start date: the same statement can be imported twice.
   const imports = await tx.execute<{ account: string; start: string; opening: string; stored: string }>(sql`

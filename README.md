@@ -32,9 +32,12 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 
 ## What it does
 
-- **Sales**: contacts and products with optional numbers, invoices with gapless numbering per administration, credit notes, PDF with an optional SEPA QR code, texts that fill in the month or quarter, and invoices in Dutch or English.
+- **Sales**: contacts and products with optional numbers, invoices with gapless numbering per administration, credit notes, PDF
+  with an optional SEPA QR code or your own payment link, and texts that fill in the month or quarter. In Dutch, English, German
+  or French, and mailed to the customer when you say so.
 - **Purchases**: upload a PDF or photo; a language model proposes supplier, date, amounts and VAT. You confirm.
-- **Bank**: import CAMT.053 and ING CSV files. Importing the same file twice adds nothing. Matching suggestions and
+- **Bank**: import CAMT.053 (also the zip your bank gives) and ING CSV files. Importing the same file twice adds nothing. One
+  screen shows until which day you are up to date, the steps at your bank and what is missing. Matching suggestions and
   booking rules, always confirmed by you. For Belgian banks also CODA, the CSV of KBC/CBC and Belfius, the Excel
   export of Argenta and the PDF statement of a Belfius credit card.
 - **Reports**: VAT return per box (*rubriek*) with drill-down, profit and loss, balance sheet, trial balance, open items.
@@ -174,7 +177,7 @@ Run these in the folder `daelder`:
 | To | Run |
 |---|---|
 | Update | `docker compose pull && docker compose up -d` |
-| Stay on one version | Set `DAELDER_VERSION=0.6.1` in `.env` |
+| Stay on one version | Set `DAELDER_VERSION=0.6.2` in `.env` |
 | Make a backup now | `docker compose exec backup daelder backup` |
 | Read photos and scans with AI | Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `.env`, then `docker compose up -d` |
 | Sign in with a password too, recover access and invite people by mail | Set `SMTP_URL` and `MAIL_FROM` in `.env` ([how](docs/deploy.md#mail-instellen), Dutch) |

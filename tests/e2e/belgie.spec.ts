@@ -137,11 +137,19 @@ test('a Belgian company from the first setup to a closed month and its file for 
   const transactions = [{ date: `${YEAR}-02-05`, amountCents: 12_100, name: 'KLANT ALFA', iban: OTHER_IBAN }];
   const day = { number: 1, date: `${YEAR}-02-05`, previousDate: `${YEAR}-02-04`, openingCents: 100_000, transactions };
   await page.getByTestId('import-input').setInputFiles({ name: 'afschrift.cod', mimeType: 'application/octet-stream', buffer: Buffer.from(codaFile(day, { ...day, iban: OTHER_IBAN })) });
-  await expect(page.getByTestId('import-account')).toHaveCount(2, { timeout: 20_000 });
+  await expect(page.getByTestId('import-result')).toHaveCount(2, { timeout: 20_000 });
   await expect(page.getByTestId('count-new')).toHaveText(['1', '1']);
   await expect(page.getByTestId('bank-accounts')).toContainText(KBC_IBAN.slice(-4));
   await page.getByTestId('import-input').setInputFiles({ name: 'export.csv', mimeType: 'text/csv', buffer: Buffer.from(kbcCsv([{ openingCents: 100_000, transactions }])) });
   await expect(page.getByTestId('count-duplicate')).toHaveText(['1'], { timeout: 20_000 });
+  // The round names the Belgian files, not the Dutch banks (BE85).
+  await page.goto('/bank/bijwerken');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('import-area')).toContainText('CODA');
+  await page.getByRole('button', { name: 'Hoe download ik dit?' }).first().click();
+  await expect(page.getByTestId('bank-guide').first()).toContainText('Kies CODA of CAMT.053');
+  await page.goto('/bank');
+  await page.waitForLoadState('networkidle');
   // The card statement runs from the year before the bookkeeping starts: that part is skipped.
   await page.getByTestId('import-input').setInputFiles({ name: 'uitgavenstaat.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdfOf(CARD_LINES.map((l) => l.replace(/\/(202[56])/g, (_, y: string) => `/${Number(y) - 2026 + YEAR}`)))) });
   await expect(page.getByTestId('bank-accounts')).toContainText('Kredietkaart Belfius 1234', { timeout: 20_000 });

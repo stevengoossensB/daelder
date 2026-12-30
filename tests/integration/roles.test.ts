@@ -11,6 +11,7 @@ import { createRecurringInvoice, prepareRecurringInvoices } from '../../src/serv
 import { collectPurchaseMail } from '../../src/services/mail-collect';
 import * as admin from '../../src/services/administration';
 import * as bank from '../../src/services/bank';
+import { confirmBankUpToDate } from '../../src/services/bank-round';
 import * as closing from '../../src/services/closing';
 import * as contacts from '../../src/services/contacts';
 import { dismissRuleSuggestion } from '../../src/services/rule-suggestions';
@@ -105,6 +106,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'purchase_document.extract': ({ ctx }) => purchases.extractPurchaseDocument(ctx, { id: id() }),
   'purchase_document.update': ({ ctx }) => purchases.updatePurchaseDocumentDraft(ctx, { id: id(), description: 'x' }),
   'purchase_document.delete': ({ ctx }) => purchases.deletePurchaseDocumentDraft(ctx, { id: id() }),
+  'bank_account.confirm_through': ({ ctx }) => confirmBankUpToDate(ctx, { bankAccountId: id() }),
   'bank_file.import': ({ ctx }) => bank.importBankFile(ctx, { filename: 'x.csv', bytes: new TextEncoder().encode('geen bankbestand') }),
   'purchase_mail.collect': ({ ctx }) => collectPurchaseMail(ctx),
   'recurring_invoice.save': ({ ctx }) => createRecurringInvoice(ctx, { invoiceId: id(), intervalMonths: 1, nextDate: '2099-01-01' }),

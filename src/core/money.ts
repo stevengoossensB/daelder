@@ -64,6 +64,13 @@ export function formatEuro(cents: Cents): string {
   return `EUR ${negative ? '-' : ''}${euros},${rest}`;
 }
 
+/** 1234.56, for a computer to read. */
+export function centsAsDecimal(cents: Cents): string {
+  assertCents(cents);
+  const digits = String(Math.abs(cents)).padStart(3, '0');
+  return `${cents < 0 ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
+}
+
 /**
  * Splits `total` over `weights` proportionally, so that the parts add up to exactly `total`.
  * Remainder cents go to the largest fractional parts (ties: earliest index).

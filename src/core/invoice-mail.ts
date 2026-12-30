@@ -23,6 +23,8 @@ export interface InvoiceMailValues extends InvoiceTextValues {
   openCents: number;
   /** As on the invoice. */
   iban: string | null;
+  /** As on the invoice; null when that has none (B223). */
+  paymentLink: string | null;
   companyName: string;
 }
 
@@ -30,10 +32,11 @@ const EXTRA = new Map<string, (v: InvoiceMailValues) => string | null>([
   ['totaal', (v) => formatInvoiceAmount(v.language, v.totalCents)],
   ['openstaand', (v) => formatInvoiceAmount(v.language, v.openCents)],
   ['iban', (v) => v.iban && v.iban.replace(/(.{4})(?=.)/g, '$1 ')],
+  ['betaallink', (v) => v.paymentLink],
   ['bedrijfsnaam', (v) => v.companyName],
 ]);
 
-/** With their braces: what an invoice text knows and the four above. */
+/** With their braces: what an invoice text knows and the five above. */
 export const MAIL_PLACEHOLDER_NAMES: readonly string[] = [...PLACEHOLDER_NAMES, ...[...EXTRA.keys()].map((name) => `{${name}}`)];
 
 /** On one line: a line break in a name must never become a line of its own in the head of a mail. */
@@ -170,6 +173,7 @@ export const EXAMPLE_VALUES: Omit<InvoiceMailValues, 'language'> = {
   totalCents: 121000,
   openCents: 121000,
   iban: 'NL91ABNA0417164300',
+  paymentLink: 'https://betalen.voorbeeld.nl/2026-0042',
   companyName: 'Mijn Bedrijf',
 };
 

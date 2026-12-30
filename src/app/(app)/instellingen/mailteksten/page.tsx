@@ -45,7 +45,7 @@ export default async function MailtekstenPage({ searchParams }: { searchParams: 
       <SettingsSection title="Invulvelden" description="Daelder vult deze in als je een mail opent. Rechts staat een voorbeeld.">
         <ul className="border-t border-rule" data-testid="placeholders">
           {MAIL_PLACEHOLDER_NAMES.map((name) => (
-            <li key={name} className="grid grid-cols-2 gap-x-4 border-b py-1.5 text-sm"><span>{name}</span><span className="text-muted-foreground">{example(name)}</span></li>
+            <li key={name} className="grid grid-cols-2 gap-x-4 border-b py-1.5 text-sm"><span>{name}</span><span className="min-w-0 text-muted-foreground wrap-anywhere">{example(name)}</span></li>
           ))}
         </ul>
       </SettingsSection>

@@ -200,7 +200,8 @@ function parseStatement(stmt: XmlElement): ParsedStatement {
   return { format: 'camt053', accountIban: iban, currency: 'EUR', periodStart, periodEnd, openingBalanceCents: bal.opening, closingBalanceCents: bal.closing, transactions };
 }
 
-export function parseCamt053(text: string): ParsedStatement {
+/** Every statement of a file, as it is in there: possibly of several accounts, or several of one account. */
+export function camt053Statements(text: string): ParsedStatement[] {
   let root: XmlElement;
   try {
     root = parseXml(text);
@@ -215,25 +216,83 @@ export function parseCamt053(text: string): ParsedStatement {
   }
   const statements = children(body, 'Stmt').map(parseStatement);
   if (statements.length === 0) throw new BankFileError('Het bestand bevat geen afschrift.');
-  const first = statements[0]!;
-  if (statements.some((s) => s.accountIban !== first.accountIban)) throw new BankFileError('Het bestand bevat afschriften van meer dan één rekening. Importeer per rekening.');
+  return statements;
+}
+
+/**
+ * Makes one statement of several of the same account, in any order. The same statement twice counts once: a file
+ * that was downloaded twice. Each opening balance must be the closing balance before it, or a statement is missing.
+ */
+export function joinStatements(all: readonly ParsedStatement[]): ParsedStatement {
+  const statements = all.length === 1 ? all : [...new Map(all.map((s) => [JSON.stringify(s), s])).values()];
+  if (statements.length === 1) return statements[0]!;
   // Reversed first when the newest is on top, so statements of the same day also end up oldest first.
-  const ordered = first.periodStart > statements.at(-1)!.periodStart ? statements.reverse() : statements;
+  const ordered = statements[0]!.periodStart > statements.at(-1)!.periodStart ? [...statements].reverse() : [...statements];
   ordered.sort((a, b) => (a.periodStart < b.periodStart ? -1 : a.periodStart > b.periodStart ? 1 : 0));
+  orderWithinDays(ordered);
   for (let i = 1; i < ordered.length; i++) {
-    const prev = ordered[i - 1]!;
     const s = ordered[i]!;
-    if (s.openingBalanceCents !== prev.closingBalanceCents) {
-      throw new BankFileError(`Het afschrift van ${s.periodStart} sluit niet aan op het vorige afschrift in het bestand.`);
+    if (s.openingBalanceCents !== ordered[i - 1]!.closingBalanceCents) {
+      const nl = `${s.periodStart.slice(8, 10)}-${s.periodStart.slice(5, 7)}-${s.periodStart.slice(0, 4)}`;
+      throw new BankFileError(`Rekening ${s.accountIban}: het afschrift van ${nl} sluit niet aan op het vorige afschrift in het bestand.`);
     }
   }
-  if (ordered.length === 1) return first;
   return {
-    ...first,
-    periodStart: ordered[0]!.periodStart,
-    periodEnd: ordered.at(-1)!.periodEnd,
-    openingBalanceCents: ordered[0]!.openingBalanceCents,
+    ...ordered[0]!,
+    periodEnd: ordered.reduce((d, s) => (s.periodEnd > d ? s.periodEnd : d), ordered[0]!.periodEnd),
     closingBalanceCents: ordered.at(-1)!.closingBalanceCents,
     transactions: ordered.flatMap((s) => s.transactions),
   };
+}
+
+/** Files of the same day come in any order: puts them in the order in which their balances connect, when there is one. */
+function orderWithinDays(ordered: ParsedStatement[]): void {
+  for (let from = 0; from < ordered.length; ) {
+    let to = from + 1;
+    while (to < ordered.length && ordered[to]!.periodStart === ordered[from]!.periodStart) to++;
+    if (to - from > 1) {
+      const day = ordered.slice(from, to);
+      const chain = chainOf(day, from > 0 ? ordered[from - 1]!.closingBalanceCents : undefined);
+      if (chain) ordered.splice(from, day.length, ...chain);
+    }
+    from = to;
+  }
+}
+
+/**
+ * The statements of one day as a chain of balances, or null when there is none. Every statement leads from one balance
+ * to another and is used once, so this is an Eulerian path (Hierholzer): a balance may come back during the day.
+ */
+function chainOf(day: readonly ParsedStatement[], before: number | null | undefined): ParsedStatement[] | null {
+  const connects = (list: readonly ParsedStatement[]) => list.every((s, i) => (i === 0 ? before === undefined || s.openingBalanceCents === before : s.openingBalanceCents === list[i - 1]!.closingBalanceCents));
+  if (connects(day)) return [...day];
+  const leaving = new Map<number | null, ParsedStatement[]>();
+  const surplus = new Map<number | null, number>();
+  for (const s of day) {
+    const list = leaving.get(s.openingBalanceCents);
+    if (list) list.push(s);
+    else leaving.set(s.openingBalanceCents, [s]);
+    surplus.set(s.openingBalanceCents, (surplus.get(s.openingBalanceCents) ?? 0) + 1);
+    surplus.set(s.closingBalanceCents, (surplus.get(s.closingBalanceCents) ?? 0) - 1);
+  }
+  // Without a balance before the day it starts at the balance that more statements leave than reach.
+  const start = before !== undefined ? before : (day.find((s) => surplus.get(s.openingBalanceCents)! > 0) ?? day[0]!).openingBalanceCents;
+  const stack: { balance: number | null; by: ParsedStatement | null }[] = [{ balance: start, by: null }];
+  const chain: ParsedStatement[] = [];
+  while (stack.length > 0) {
+    const next = leaving.get(stack.at(-1)!.balance)?.pop();
+    if (next) stack.push({ balance: next.closingBalanceCents, by: next });
+    else {
+      const { by } = stack.pop()!;
+      if (by) chain.push(by);
+    }
+  }
+  chain.reverse();
+  return chain.length === day.length && connects(chain) ? chain : null;
+}
+
+export function parseCamt053(text: string): ParsedStatement {
+  const statements = camt053Statements(text);
+  if (statements.some((s) => s.accountIban !== statements[0]!.accountIban)) throw new BankFileError('Het bestand bevat afschriften van meer dan één rekening. Importeer per rekening.');
+  return joinStatements(statements);
 }

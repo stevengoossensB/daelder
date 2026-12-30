@@ -3,6 +3,7 @@ import { Money } from '@/components/money';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { paymentLinkHost } from '@/core/payment-link';
 import { formatDateNl, formatQuantity, signedAmount } from '@/core/sales-invoice';
 import { allLedgerAccounts } from '@/lib/lookups';
 import { sessionCan } from '@/lib/session';
@@ -79,6 +80,9 @@ export async function FinalView({ ctx, invoice }: { ctx: Ctx; invoice: SalesInvo
         <div><dt className="text-muted-foreground">Vervaldatum</dt><dd className={overdue ? 'text-destructive' : undefined}>{invoice.dueDate ? formatDateNl(invoice.dueDate) : '-'}</dd></div>
         <div><dt className="text-muted-foreground">Referentie</dt><dd>{invoice.reference ?? '-'}</dd></div>
         {invoice.language !== 'nl' && <div><dt className="text-muted-foreground">Taal</dt><dd>{LANGUAGE_NAMES[invoice.language]}</dd></div>}
+        {invoice.paymentLink && (
+          <div className="min-w-0"><dt className="text-muted-foreground">Betaallink</dt><dd className="wrap-anywhere"><a className="underline underline-offset-4" href={invoice.paymentLink} target="_blank" rel="noreferrer">{paymentLinkHost(invoice.paymentLink)}</a></dd></div>
+        )}
         {invoice.notes && <div className="col-span-2 @2xl/main:col-span-4"><dt className="text-muted-foreground">Notities</dt><dd className="whitespace-pre-line">{invoice.notes}</dd></div>}
       </dl>
 

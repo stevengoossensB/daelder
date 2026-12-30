@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MoneyError, allocate, divRoundHalfAwayFromZero, formatEuro, parseEuro, sumCents } from './money';
+import { MoneyError, allocate, centsAsDecimal, divRoundHalfAwayFromZero, formatEuro, parseEuro, sumCents } from './money';
 
 describe('parseEuro', () => {
   it.each([
@@ -47,6 +47,17 @@ describe('formatEuro', () => {
     for (const c of [0, 1, 99, 100, 123456, -98765, 9007199254740991]) {
       expect(parseEuro(formatEuro(c))).toBe(c);
     }
+  });
+});
+
+describe('centsAsDecimal', () => {
+  it.each([
+    [0, '0.00'],
+    [7, '0.07'],
+    [-1050, '-10.50'],
+    [123456789, '1234567.89'],
+  ])('%i is %s', (cents, text) => {
+    expect(centsAsDecimal(cents)).toBe(text);
   });
 });
 

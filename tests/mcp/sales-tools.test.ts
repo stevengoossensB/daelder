@@ -105,6 +105,27 @@ describe('scopes', () => {
   });
 });
 
+describe('a payment link via MCP (B223)', () => {
+  it('is put on a draft, read back, refused when it is wrong and taken away', async () => {
+    const client = await connect(A);
+    const contact = (await dutchCustomer(A.ctx, { companyName: 'Linkklant BV' })).id;
+    const link = 'https://verzoek.example/r/1?bedrag={bedrag}';
+    const draft = await call<{ id: string; paymentLink: string }>(client, 'create_sales_invoice_draft', { contact_id: contact, payment_link: link, lines: [{ description: 'Werk', unit_price_cents: 10000 }], idempotency_key: 'link-1' });
+    expect(draft.paymentLink).toBe(link);
+    expect(await callError(client, 'update_sales_invoice_draft', { id: draft.id, payment_link: 'http://verzoek.example/', idempotency_key: 'link-2' })).toMatch(/https/);
+    expect(await call(client, 'update_sales_invoice_draft', { id: draft.id, notes: 'x', idempotency_key: 'link-3' })).toMatchObject({ paymentLink: link });
+    expect(await call(client, 'update_sales_invoice_draft', { id: draft.id, payment_link: null, idempotency_key: 'link-4' })).toMatchObject({ paymentLink: null });
+
+    // The fixed link is a setting: to be read, not changed.
+    await updateAdministration(A.ctx, { paymentLink: link });
+    expect(await call(client, 'get_administration', {})).toMatchObject({ paymentLink: link });
+    const final = await finalInvoice(A.ctx, contact);
+    expect(await call(client, 'get_sales_invoice', { id: final.id })).toMatchObject({ paymentLink: 'https://verzoek.example/r/1?bedrag=121.00' });
+    await updateAdministration(A.ctx, { paymentLink: null });
+    await client.close();
+  });
+});
+
 describe('sales flow via MCP', () => {
   it('contact, product, draft, update, read, credit note draft and document', async () => {
     const client = await connect(A);

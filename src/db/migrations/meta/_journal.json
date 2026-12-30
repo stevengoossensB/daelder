@@ -239,6 +239,20 @@
       "when": 1798484400000,
       "tag": "0031_opening_balance",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798488000000,
+      "tag": "0034_bank_round",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798491600000,
+      "tag": "0035_payment_link",
+      "breakpoints": true
     }
   ]
 }

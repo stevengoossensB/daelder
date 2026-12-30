@@ -68,6 +68,9 @@ export const TOOL_MANIFEST = {
   // Phase 14
   list_partners: { phase: 14, access: 'read' },
   get_partner_capital: { phase: 14, access: 'read' },
+  // Phase 23
+  get_bank_round: { phase: 23, access: 'read' },
+  confirm_bank_up_to_date: { phase: 23, access: 'write' },
   // For both countries, after the comparison with Komptine: also outside the numbered phases
   get_year_check: { phase: 0, access: 'read' },
   get_vat_check: { phase: 0, access: 'read' },

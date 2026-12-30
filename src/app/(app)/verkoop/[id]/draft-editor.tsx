@@ -20,6 +20,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { type InvoiceLanguage, LANGUAGE_NAMES } from '@/core/invoice-language';
 import { draftNumber, fillInvoiceText, PLACEHOLDER_NAMES, unknownPlaceholders } from '@/core/invoice-text';
 import { formatEuro, parseEuro, sumCents } from '@/core/money';
+import { hasPaymentAmount, normalizePaymentLink, paymentLinkErrors, paymentLinkHost } from '@/core/payment-link';
 import { addDays, formatQuantity, invoiceTotals, isIsoDate, lineTotalCents, parseQuantityMilli, signedAmount } from '@/core/sales-invoice';
 import { vatCodeMap } from '@/core/vat';
 import type { ErrorDetail } from '@/lib/action';
@@ -66,7 +67,7 @@ function Filled({ text, typed, id }: { text: string; typed: string; id: string }
   return <p id={id} className="px-3 pb-2 text-xs wrap-anywhere whitespace-pre-line text-muted-foreground"><span className="sr-only">Op de factuur: </span>{text}</p>;
 }
 
-export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat, accounts, products, revenueWord, sellerDetails, missingIban }: { textSource: TextSource; /** To choose from; with one there is nothing to choose. */ languages: InvoiceLanguage[]; invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[]; revenueWord: string; sellerDetails?: SellerDetailsProps; missingIban?: MissingIban }) {
+export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat, accounts, products, revenueWord, sellerDetails, missingIban, fixedPaymentLink }: { textSource: TextSource; /** To choose from; with one there is nothing to choose. */ languages: InvoiceLanguage[]; invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[]; revenueWord: string; sellerDetails?: SellerDetailsProps; missingIban?: MissingIban; /** From the settings; used when nothing is pasted here. */ fixedPaymentLink: string | null }) {
   const router = useRouter();
   const may = useCan();
   const canEdit = may('sales_invoice.update_draft');
@@ -78,6 +79,7 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
   const [reference, setReference] = useState(invoice.reference ?? '');
   const [language, setLanguage] = useState(invoice.language);
   const [notes, setNotes] = useState(invoice.notes ?? '');
+  const [paymentLink, setPaymentLink] = useState(invoice.paymentLink ?? '');
   const [lines, setLines] = useState<LineValues[]>(
     invoice.lines.map((l) => ({
       productId: l.productId ?? '',
@@ -140,7 +142,21 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
   };
   const unknown = unknownPlaceholders([reference, notes, textSource.footer[language], ...lines.map((l) => l.description)]);
 
-  const values = (): DraftValues => ({ invoiceDate, deliveryDate, reference, notes, language, lines });
+  const pasted = invoice.kind === 'invoice' ? normalizePaymentLink(paymentLink) : '';
+  const pastedError = pasted ? paymentLinkErrors(pasted)[0] : undefined;
+  const fixedHost = fixedPaymentLink ? paymentLinkHost(fixedPaymentLink) : null;
+  const total = totals && totals.totalCents > 0 ? formatEuro(totals.totalCents) : null;
+  // What ends up on the invoice; a wrong address or amount cannot be repaired after that.
+  const usedLink = pasted || fixedPaymentLink;
+  const linkHost = invoice.kind === 'invoice' && total && usedLink && !pastedError ? paymentLinkHost(usedLink) : null;
+  const checkAmount = pasted !== '' && !hasPaymentAmount(pasted);
+  const linkHint = pasted
+    ? (pastedError ?? `Gaat naar ${paymentLinkHost(pasted)}.`)
+    : fixedHost
+      ? `Leeg: de vaste link naar ${fixedHost}.`
+      : `Plak bijvoorbeeld een betaalverzoek${total ? ` over ${total}` : ''}. Zo'n verzoek kan verlopen.`;
+
+  const values = (): DraftValues => ({ invoiceDate, deliveryDate, reference, notes, language, paymentLink: invoice.kind === 'invoice' ? paymentLink : undefined, lines });
   const setLine = (i: number, patch: Partial<LineValues>) => setLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   function pickProduct(i: number, productId: string) {
@@ -326,6 +342,13 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
         )}
       </section>
 
+      {kind === 'invoice' && (
+        <Field label="Betaallink" htmlFor="paymentLink">
+          <Input id="paymentLink" inputMode="url" placeholder="https://" value={paymentLink} onChange={(e) => setPaymentLink(e.target.value)} aria-invalid={pastedError ? true : undefined} aria-describedby="paymentLink-hint" />
+          <p id="paymentLink-hint" data-testid="payment-link-hint" className={`px-3 pb-2 text-xs wrap-anywhere ${pastedError ? 'text-destructive' : 'text-muted-foreground'}`}>{linkHint}</p>
+        </Field>
+      )}
+
       {unknown.length > 0 && (
         <Alert data-testid="unknown-placeholders">
           <AlertDescription>Dit herkent Daelder niet, dus het komt letterlijk zo op de factuur: {unknown.join(', ')}</AlertDescription>
@@ -342,6 +365,7 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
         <Alert data-testid="confirm-finalize">
           <AlertDescription className="flex flex-col gap-3">
             <p>Na definitief maken krijgt de factuur een nummer, wordt de journaalpost geboekt en kan de factuur niet meer worden gewijzigd. Wijzigingen worden eerst opgeslagen.</p>
+            {linkHost && <p className="wrap-anywhere">Online betalen gaat via <strong>{linkHost}</strong>.{checkAmount && ` Controleer of het verzoek over ${total} gaat.`}</p>}
             {missingIban && <p className="font-semibold">Er staat geen IBAN op deze factuur, dus je klant ziet niet waar het geld heen moet. Wil je het erop? {ADD_IBAN[missingIban]}</p>}
             <div className="flex flex-wrap gap-2.5">
               <Button type="button" onClick={() => finalize()} disabled={pending}>Ja, definitief maken</Button>

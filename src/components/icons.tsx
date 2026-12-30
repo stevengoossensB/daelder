@@ -46,6 +46,7 @@ export const CloseIcon = icon('CloseIcon', <path d="M4 4l12 12M16 4 4 16" />);
 export const PlusIcon = icon('PlusIcon', <path d="M10 3.5v13M3.5 10h13" />);
 export const RemoveIcon = icon('RemoveIcon', <path d="M3.5 5.5h13M8 5.5V3.25h4V5.5M5 5.5l.75 11.25h8.5L15 5.5M8.25 8.5v5.25M11.75 8.5v5.25" />);
 export const DocumentIcon = icon('DocumentIcon', <path d="M4.75 2.75h7l3.5 3.5v11h-10.5zM11.5 2.75v3.75h3.75M7.25 10h5.5M7.25 13h5.5" />);
+export const BellIcon = icon('BellIcon', <path d="M4.75 14.25V8.5a5.25 5.25 0 0 1 10.5 0v5.75M2.75 14.25h14.5M8 17.25h4" />);
 export const CheckIcon = icon('CheckIcon', <path d="M4.5 10.5 8.25 14.25 15.5 6" />);
 export const ChevronDownIcon = icon('ChevronDownIcon', <path d="M4.5 7.25 10 12.75l5.5-5.5" />);
 export const ChevronRightIcon = icon('ChevronRightIcon', <path d="M7.25 4.5 12.75 10l-5.5 5.5" />);

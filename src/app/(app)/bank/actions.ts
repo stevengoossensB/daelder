@@ -15,36 +15,61 @@ import {
   createBookingRule,
   deleteBookingRule,
   getBankTransaction,
-  importBankFile,
+  importBankAccounts,
   listBankTransactions,
   reverseBankBooking,
   updateBankAccount,
   updateBookingRule,
 } from '@/services/bank';
+import { confirmBankUpToDate } from '@/services/bank-round';
+import type { UpdateReminder } from '@/core/bank-round';
 import { type RuleSuggestion, dismissRuleSuggestion } from '@/services/rule-suggestions';
 import { ServiceError } from '@/services/context';
 
 export interface ImportOutcome {
   filename: string;
+  /** Only set when the file holds more than one account. */
+  iban?: string;
   result: BankImportResult | null;
   error: string | null;
 }
 
-/** Imports one bank file. A broken file is reported per file, so a batch can go on with the others. */
-export async function importFile(formData: FormData): Promise<ImportOutcome> {
+/**
+ * Imports one bank file, with an outcome per account in it. A broken file is reported per file, so a batch can go on
+ * with the others.
+ */
+export async function importFile(formData: FormData): Promise<ImportOutcome[]> {
   const ctx = await requireActionCtx();
   const file = formData.get('file');
   const filename = file instanceof File ? file.name || 'bankbestand' : 'bankbestand';
   const r = await runAction(async () => {
     if (!(file instanceof File) || file.size === 0) throw new ServiceError('validation', 'Kies een bestand om te importeren.');
     if (file.size > MAX_BANK_FILE_BYTES) throw new ServiceError('validation', 'Het bestand is groter dan 10 MB.');
-    return importBankFile(ctx, { filename, bytes: new Uint8Array(await file.arrayBuffer()) });
+    return importBankAccounts(ctx, { filename, bytes: new Uint8Array(await file.arrayBuffer()) });
   });
-  if (r.ok) {
-    revalidatePath('/bank');
-    return { filename, result: r.data, error: null };
-  }
-  return { filename, result: null, error: r.error };
+  if (!r.ok) return [{ filename, result: null, error: r.error }];
+  revalidatePath('/bank');
+  revalidatePath('/bank/bijwerken');
+  return r.data.map(({ iban, result, error }) => ({ filename, iban: r.data.length > 1 ? iban : undefined, result, error }));
+}
+
+/** "Nothing happened after the last file" (B219). */
+export async function confirmUpToDate(bankAccountId: string): Promise<ActionResult<void>> {
+  const ctx = await requireActionCtx();
+  const r = await runAction(async () => {
+    await confirmBankUpToDate(ctx, { bankAccountId });
+  });
+  if (r.ok) revalidatePath('/bank/bijwerken');
+  return r;
+}
+
+export async function saveUpdateReminder(id: string, updateReminder: UpdateReminder): Promise<ActionResult<void>> {
+  const ctx = await requireActionCtx();
+  const r = await runAction(async () => {
+    await updateBankAccount(ctx, { id, updateReminder });
+  });
+  if (r.ok) revalidatePath('/bank/bijwerken');
+  return r;
 }
 
 export interface ConfirmAllOutcome {

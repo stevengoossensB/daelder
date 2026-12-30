@@ -1,5 +1,6 @@
 import { INVOICE_LANGUAGES } from '@/core/invoice-language';
 import { PLACEHOLDER_NAMES } from '@/core/invoice-text';
+import { PAYMENT_LINK_FIELDS } from '@/core/payment-link';
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { type Ctx, ServiceError } from '@/services/context';
@@ -89,6 +90,8 @@ function contactToService(a: ContactArgs) {
 }
 
 const PLACEHOLDERS = `Invulvelden worden bij definitief maken ingevuld op basis van de factuurdatum: ${PLACEHOLDER_NAMES.join(' ')}. {maand} en {kwartaal} hebben het jaar er al bij.`;
+
+const PAYMENT_LINK = `Link waarmee de klant online betaalt, bijvoorbeeld een betaalverzoek van de bank over het totaal van deze factuur. Komt met een QR-code op de factuur, in plaats van de vaste link uit de instellingen. Alleen https. Mag ${PAYMENT_LINK_FIELDS.join(', ')} bevatten. null haalt hem weg.`;
 
 const lineInput = z
   .object({
@@ -327,6 +330,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
           reference: z.string().max(200).nullable().optional().describe('Invulvelden mogen, zie description van een regel.'),
           notes: z.string().max(2000).nullable().optional().describe('Invulvelden mogen, zie description van een regel.'),
           language: z.enum(INVOICE_LANGUAGES).optional().describe('Taal van de pdf: nl, en, de of fr. Een andere taal dan nl moet de eigenaar eerst aanzetten bij Instellingen. Standaard de taal van de klant, of Nederlands als die taal uitstaat. Eigen teksten worden niet vertaald.'),
+          payment_link: z.string().max(1000).nullable().optional().describe(PAYMENT_LINK),
           lines: z.array(lineInput).max(200).default([]),
           idempotency_key: idempotencyKey,
         })
@@ -344,6 +348,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
           reference: a.reference,
           notes: a.notes,
           language: a.language,
+          paymentLink: a.payment_link,
           lines: linesToService(a.lines),
           idempotencyKey: a.idempotency_key,
         });
@@ -464,6 +469,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
           reference: z.string().max(200).nullable().optional().describe('Invulvelden mogen, zie description van een regel.'),
           notes: z.string().max(2000).nullable().optional().describe('Invulvelden mogen, zie description van een regel.'),
           language: z.enum(INVOICE_LANGUAGES).optional().describe('Taal van de pdf: nl, en, de of fr. Een andere taal dan nl moet de eigenaar eerst aanzetten bij Instellingen. Standaard de taal van de klant, of Nederlands als die taal uitstaat. Eigen teksten worden niet vertaald.'),
+          payment_link: z.string().max(1000).nullable().optional().describe(PAYMENT_LINK),
           lines: z.array(lineInput).max(200).optional(),
           expected_version: z.string().max(50).optional().describe('version uit get_sales_invoice: weigert als het concept daarna is gewijzigd.'),
           idempotency_key: idempotencyKey,
@@ -484,6 +490,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
           reference: a.reference,
           notes: a.notes,
           language: a.language,
+          paymentLink: a.payment_link,
           lines: linesToService(a.lines),
           idempotencyKey: a.idempotency_key,
         });

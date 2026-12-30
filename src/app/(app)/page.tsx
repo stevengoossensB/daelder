@@ -5,11 +5,13 @@ import { Money } from '@/components/money';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { vatPeriodName } from '@/core/belgium/periods';
+import { longDate } from '@/core/bank-guides';
 import { formatEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getBookkeepingCountry } from '@/services/country';
 import { systemNotices } from '@/lib/system-notices';
+import { dueBankAccounts } from '@/services/bank-round';
 import { recurringWaiting } from '@/services/recurring-invoices';
 import { getDashboardView, listOpenItems, type OpenItemView } from '@/services/reports';
 
@@ -42,6 +44,9 @@ export default async function DashboardPage() {
   const belgian = country === 'BE';
   const invoices = [...receivables.items].sort(byDueDate).slice(0, MAX_ROWS);
   const canBook = await sessionCan('bank_transaction.book');
+  const due = (await sessionCan('bank_file.import')) ? await dueBankAccounts(ctx) : [];
+  // All accounts wait for the return of the same quarter.
+  const waiting = due.find((a) => a.due.vatReturn)?.due.vatReturn;
   // Both are null in an administration without VAT returns.
   const vat = d.vat;
   const prev = d.previousQuarterVat;
@@ -102,6 +107,27 @@ export default async function DashboardPage() {
             </Alert>
           ))}
         </div>
+      )}
+
+      {due.length > 0 && (
+        <Alert className="mb-6" data-testid="bank-round-due">
+          <AlertTitle>Tijd om je bank bij te werken</AlertTitle>
+          <AlertDescription className="min-w-0 wrap-anywhere">
+            {due.map((a) => (
+              <span key={a.id} className="block">
+                {a.name}: bij t/m {longDate(a.updatedThrough)}
+              </span>
+            ))}
+            {waiting && (
+              <span className="block">
+                Nodig voor je btw-aangifte over {waiting.period ?? `kwartaal ${waiting.quarter}`} (uiterlijk {formatDateNl(waiting.dueDate)}).
+              </span>
+            )}
+            <Link href="/bank/bijwerken" className="inline-flex min-h-10 items-center font-semibold">
+              Bank bijwerken
+            </Link>
+          </AlertDescription>
+        </Alert>
       )}
 
       {vat && (
