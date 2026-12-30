@@ -65,6 +65,8 @@ export interface YearFacts {
   hasVatReturns: boolean;
   /** Only Belgium: turnover in the books that the VAT returns do not explain, and the other way round (BE91). */
   unexplainedTurnover?: { cents: Cents; fingerprint: string };
+  /** Only a Belgian company: the director owed it money and no interest was booked for that (BE93). */
+  debitWithoutInterest?: { days: number; highestCents: Cents };
   /** Only Belgium: the register of fixed assets and the amounts over two years. */
   missingDepreciationCents: Cents;
   assetDifferences: { account: string; differenceCents: Cents }[];
@@ -121,6 +123,10 @@ export function findingsOf(f: YearFacts): Finding[] {
   if (over && f.missingDepreciationCents > 0) add('year_end', 'todo', 'depreciation', `Er is ${formatEuro(f.missingDepreciationCents)} afschrijving nog niet geboekt.`, f.missingDepreciationCents, `/rapporten/jaareinde/activa?jaar=${f.year}`);
   if (f.assetDifferences.length > 0) {
     add('year_end', 'check', 'asset_register', `Het activaregister en het grootboek verschillen op ${f.assetDifferences.map((d) => d.account.split(' ')[0]).join(', ')}.`, f.assetDifferences.map((d) => `${d.account.split(' ')[0]}:${d.differenceCents}`).join(','), `/rapporten/jaareinde/activa?jaar=${f.year}`);
+  }
+  if (over && f.debitWithoutInterest) {
+    const { days, highestCents } = f.debitWithoutInterest;
+    add('year_end', 'check', 'current_account_interest', `De bestuurder was de vennootschap ${count(days, 'dag', 'dagen')} geld schuldig, tot ${formatEuro(highestCents)}, en daar is geen rente voor geboekt.`, `${days}:${highestCents}`, `/rapporten/jaareinde/rekening-courant?jaar=${f.year}`);
   }
 
   const periods = `/rapporten/periodes?jaar=${f.year}`;

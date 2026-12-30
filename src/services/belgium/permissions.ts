@@ -13,6 +13,7 @@ export const BELGIAN_PERMISSIONS = {
   'purchase_batch.read': 'preparer',
   'fixed_asset.create_depreciation_draft': 'preparer',
   'fixed_asset.create_disposal_draft': 'preparer',
+  'current_account.interest_draft': 'preparer',
   'payroll.save': 'preparer',
   'pleo_receipt.attach': 'preparer',
   'stripe_payout.create_drafts': 'preparer',
