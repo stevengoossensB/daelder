@@ -1535,6 +1535,10 @@ regels staan in `src/core/belgium/dividend.ts`, de use-cases in `src/services/be
 `create_dividend_draft`, `create_dividend_grant_draft` en `save_dividend_documents`. Niet gebouwd: het aanleggen van een liquidatiereserve, een
 interimdividend uit de winst van het lopende jaar en de alarmbelprocedure.
 
+**Vergelijking met vorig jaar (30-12-2026, issue 83 deel 1, BE96), voor beide landen.** Winst en verlies en de balans tonen dezelfde periode of dag een
+jaar eerder, met het verschil. Geen migratie. De regels staan in `src/core/report-comparison.ts`. Via MCP met `compare_with_last_year` bij
+`get_profit_and_loss` en `get_balance_sheet`.
+
 **Betalen met een SEPA-bestand (30-12-2026, issue 78, BE92, OE52), voor beide landen.** `/inkoop/betalen` toont open inkoopfacturen en maakt er een
 pain.001.001.09 van. Migratie `0031_payment_files`: `payment_files`, `payment_file_payments` en `payment_file_documents`. De regels staan in
 `src/core/payment-file.ts`, de use-cases in `src/services/payment-files.ts`. De lezers bewaren voortaan de gestructureerde mededeling van een factuur.

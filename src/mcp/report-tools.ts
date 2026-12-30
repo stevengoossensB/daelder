@@ -44,6 +44,7 @@ const periodArgs = {
   quarter: z.number().int().min(1).max(4).optional().describe('Kwartaal 1-4, samen met year.'),
   month: z.number().int().min(1).max(12).optional().describe('Maand 1-12, samen met year; niet samen met quarter.'),
 };
+const compare_with_last_year = z.boolean().optional().describe('true: geeft in comparison ook dezelfde periode of dag een jaar eerder, met het verschil per rekening.');
 const limit = (max = 100, def = 100) => z.number().int().min(1).max(max).default(def).describe(`Maximaal aantal resultaten (1-${max}).`);
 const cursor = z.string().max(100).optional().describe('nextCursor van de vorige pagina.');
 
@@ -103,11 +104,11 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     {
       title: words.result.statement,
       description: words.result.mcp,
-      inputSchema: z.object(periodArgs).strict(),
+      inputSchema: z.object({ ...periodArgs, compare_with_last_year }).strict(),
       outputSchema: advancesAccount ? incomeAndCostsSchema : profitAndLossSchema,
       annotations: readOnly,
     },
-    (a) => run(() => getProfitAndLoss(ctx, a)),
+    ({ compare_with_last_year: compare, ...a }) => run(() => getProfitAndLoss(ctx, { ...a, compare })),
   );
 
   server.registerTool(
@@ -116,11 +117,11 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
       title: 'Balans',
       description:
         `Balans per datum (inclusief): activa (debet positief), schulden en ${words.equityInline} (credit positief) en het resultaat dat nog niet is afgesloten ("Resultaat lopend boekjaar"). balances geeft het saldo per rekeningcode, debet positief.`,
-      inputSchema: z.object({ date: date.describe('Peildatum (JJJJ-MM-DD).') }).strict(),
+      inputSchema: z.object({ date: date.describe('Peildatum (JJJJ-MM-DD).'), compare_with_last_year }).strict(),
       outputSchema: balanceSheetSchema.extend({ equity: balanceSheetSchema.shape.equity.describe(words.mcp.equityAccounts) }),
       annotations: readOnly,
     },
-    (a) => run(() => getBalanceSheet(ctx, a)),
+    ({ date: on, compare_with_last_year: compare }) => run(() => getBalanceSheet(ctx, { date: on, compare })),
   );
 
   server.registerTool(

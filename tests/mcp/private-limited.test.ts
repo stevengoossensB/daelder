@@ -84,6 +84,14 @@ describe.each([
     expect(await result()).toMatchObject(figures);
   }, 120_000);
 
+  it('shows a year next to the one before (BE96)', async () => {
+    const pl = await callTool<ProfitAndLoss & { comparison: Record<string, unknown> }>(client, 'get_profit_and_loss', { year: 2025, compare_with_last_year: true });
+    const { resultCents, resultBeforeTaxCents, corporateIncomeTaxCents, revenueTotalCents } = expected['2024'];
+    expect(pl.comparison).toMatchObject({ period: { from: '2024-01-01', to: '2024-12-31' }, complete: true, resultCents, resultBeforeTaxCents, corporateIncomeTaxCents, revenueTotalCents });
+    const b = await callTool<{ comparison: Record<string, unknown> }>(client, 'get_balance_sheet', { date: '2025-12-31', compare_with_last_year: true });
+    expect(b.comparison).toMatchObject({ date: '2024-12-31', assetsCents: expected['2024'].assetsCents });
+  });
+
   it('appropriates the result of 2025 in 2026', async () => {
     const e = expected.afterLastAppropriation;
     const args = await decisionArgs(ctx, spec, 2025);
