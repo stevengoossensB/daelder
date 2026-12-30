@@ -4972,7 +4972,6 @@
   "transactie {0} in dagboek {1}": ["transaction {0} dans le journal {1}", "transaction {0} in journal {1}"],
   "transacties": ["transactions", "transactions"],
   "transacties zijn": ["transactions restent", "transactions"],
-  "true: ook dezelfde periode of dag een jaar eerder, met het verschil.": ["", ""],
   "tussen {0} en {1}": ["entre {0} et {1}", "between {0} and {1}"],
   "twee beginsaldi in één afschrift": ["deux soldes d'ouverture dans un extrait", "two opening balances in one statement"],
   "twee eindsaldi in één afschrift": ["deux soldes finals dans un extrait", "two closing balances in one statement"],

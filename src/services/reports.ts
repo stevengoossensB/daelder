@@ -197,7 +197,6 @@ export type BalanceSheetReport = z.infer<typeof balanceSheetSchema>;
 const accountAmountSchema = z.object({ accountId: z.uuid(), code: z.string(), name: z.string(), amountCents: z.number().int() });
 
 const comparedSchema = accountAmountSchema.extend({ previousCents: z.number().int().describe('Een jaar eerder.'), differenceCents: z.number().int().describe('Dit jaar min het jaar ervoor.') });
-const COMPARE = 'true: ook dezelfde periode of dag een jaar eerder, met het verschil.';
 const completeSchema = z.boolean().describe('false: de boekhouding begon pas tijdens die periode.');
 
 export const profitAndLossSchema = z.object({
@@ -234,7 +233,7 @@ export const profitAndLossSchema = z.object({
     .optional()
     .describe('Een jaar eerder, als erom gevraagd is; de totalen zijn die van toen. null: er is geen boekhouding van een jaar eerder.'),
 });
-export const profitAndLossInput = periodInput.extend({ compare: z.boolean().optional().describe(COMPARE) }).strict();
+export const profitAndLossInput = periodInput.extend({ compare: z.boolean().optional().describe('true: ook dezelfde periode of dag een jaar eerder, met het verschil.') }).strict();
 
 /** Winst-en-verliesrekening over a period, by entry date (the year-end closing entry left out). */
 export async function getProfitAndLoss(ctx: Ctx, input: z.input<typeof profitAndLossInput>): Promise<ProfitAndLossReport> {
@@ -265,7 +264,7 @@ export async function getProfitAndLoss(ctx: Ctx, input: z.input<typeof profitAnd
 
 // ===== Balance sheet =====
 
-export const balanceSheetInput = z.object({ date: isoDate, compare: z.boolean().optional().describe(COMPARE) }).strict();
+export const balanceSheetInput = z.object({ date: isoDate, compare: z.boolean().optional().describe('true: ook dezelfde periode of dag een jaar eerder, met het verschil.') }).strict();
 
 export const balanceSheetSchema = z.object({
   date: z.string(),
