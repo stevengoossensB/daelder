@@ -132,10 +132,10 @@ export function incomeRubrics(accounts: readonly AccountBalance[]): { income: Ru
   r['630'] = cost('630');
   r['631/4'] = cost('631', '632', '633', '634');
   r['635/8'] = cost('635', '636', '637', '638');
-  r['649'] = revenue('649');
+  r['649'] = cost('649');
   r['640/8'] = sum((c) => c.startsWith('64') && !c.startsWith('649'));
   r['66A'] = sum((c) => c.startsWith('66') && !starts(c, FINANCIAL_66));
-  r['9901'] = r['9900'] - r['62'] - r['630'] - r['631/4'] - r['635/8'] - r['640/8'] + r['649'] - r['66A'];
+  r['9901'] = r['9900'] - r['62'] - r['630'] - r['631/4'] - r['635/8'] - r['640/8'] - r['649'] - r['66A'];
   r['75'] = revenue('75');
   r['753'] = revenue('753');
   r['76B'] = 0 - sum((c) => starts(c, FINANCIAL_76));
@@ -377,8 +377,8 @@ export function missingForFiling(a: AnnualAccounts, unmapped: readonly AccountBa
   if (!input.valuationRules.trim()) out.push('Vul de waarderingsregels in; die zijn verplicht in de toelichting.');
   if (!input.firstYear && !a.prior) out.push(`De cijfers van ${a.year - 1} ontbreken. Lees de neergelegde jaarrekening van ${a.year - 1} in, of duid aan dat dit het eerste boekjaar is.`);
   const long = a.current.liabilities['17'] ?? 0;
-  if (long > 0 && input.debtOverFiveYearsCents === null) out.push('Vul in welk deel van de schulden op meer dan één jaar pas na vijf jaar vervalt (0 als dat er niet is).');
-  if ((input.debtOverFiveYearsCents ?? 0) > long) out.push('De schulden die na vijf jaar vervallen, zijn hoger dan de schulden op meer dan één jaar in de boekhouding.');
+  if (input.modelSize !== 'micro' && long > 0 && input.debtOverFiveYearsCents === null) out.push('Vul in welk deel van de schulden op meer dan één jaar pas na vijf jaar vervalt (0 als dat er niet is).');
+  if (input.modelSize !== 'micro' && (input.debtOverFiveYearsCents ?? 0) > long) out.push('De schulden die na vijf jaar vervallen, zijn hoger dan de schulden op meer dan één jaar in de boekhouding.');
   for (const u of unmapped) {
     out.push(
       a.capital === 'no_capital' && u.code.startsWith('10')
@@ -388,7 +388,10 @@ export function missingForFiling(a: AnnualAccounts, unmapped: readonly AccountBa
   }
   const { current } = a;
   for (const section of SECTION_NAMES)
-    for (const r of shownRubrics(a, section)) if (!r.signed && (r.currentCents < 0 || r.priorCents < 0)) out.push(`${r.label} (${r.code}) is negatief. Dat kan niet in het model: boek het bedrag naar de rubriek aan de andere kant.`);
+    for (const r of shownRubrics(a, section)) {
+      if (r.negative && (r.currentCents > 0 || r.priorCents > 0)) out.push(`${r.label} (${r.code}) kan alleen een creditsaldo hebben. Kijk de boekingen na.`);
+      if (!r.signed && !r.negative && (r.currentCents < 0 || r.priorCents < 0)) out.push(`${r.label} (${r.code}) is negatief. Dat kan niet in het model: boek het bedrag naar de rubriek aan de andere kant.`);
+    }
   if ((current.appropriation['694'] ?? 0) < 0) out.push('De uitkering aan bestuurders, werknemers en anderen is samen hoger dan de uitgekeerde winst.');
   if ((current.assets['20/58'] ?? 0) !== (current.liabilities['10/49'] ?? 0)) out.push('Het totaal van de activa is niet gelijk aan het totaal van de passiva.');
   if (carriedForward(current.appropriation) !== (current.liabilities['14'] ?? 0)) out.push('De overgedragen winst (14) volgt niet uit het resultaat en de resultaatverwerking. Kijk de boekingen op rekening 14 na.');

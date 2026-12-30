@@ -25,6 +25,8 @@ export interface RubricDef {
   only?: CapitalModel;
   /** The heading can be negative (met:am2); the others cannot (met:am1). */
   signed?: boolean;
+  /** The heading is never above zero (met:am3): costs that were moved to the balance sheet. */
+  negative?: boolean;
 }
 
 const r = (code: string, label: string, dims: string, rest: Omit<RubricDef, 'code' | 'label' | 'dims'> = {}): RubricDef => ({ code, label, dims, ...rest });
@@ -71,9 +73,12 @@ export const LIABILITY_RUBRICS: readonly RubricDef[] = [
   r('1109/19', 'Andere inbreng buiten kapitaal', 'bas:m40 ntr:m4 typ:m2', { accounts: ['1109', '1119'], only: 'capital' }),
   r('12', 'Herwaarderingsmeerwaarden', 'bas:m42 ntr:m4', { accounts: ['12'] }),
   r('13', 'Reserves', 'bas:m43 ntr:m4', { parts: ['130/1', '132', '133'] }),
-  r('130/1', 'Onbeschikbare reserves', 'bas:m43 ntr:m4 sts:m5', { parts: ['130', '1311', '1312', '1313', '1319'] }),
-  r('130', 'Wettelijke reserve', 'bas:m43 ntr:m4 rsn:m1 sts:m5', { accounts: ['130'] }),
-  r('1311', 'Statutair onbeschikbare reserves', 'bas:m43 ntr:m4 rsn:m2 sts:m5', { accounts: ['1311'] }),
+  r('130/1', 'Onbeschikbare reserves', 'bas:m43 ntr:m4 sts:m5', { parts: ['130', '1311', '1312', '1313', '1319'], only: 'capital' }),
+  r('130/1', 'Onbeschikbare reserves', 'bas:m43 ntr:m4 sts:m5', { parts: ['1311', '1312', '1313', '1319'], only: 'no_capital' }),
+  r('130', 'Wettelijke reserve', 'bas:m43 ntr:m4 rsn:m1 sts:m5', { accounts: ['130'], only: 'capital' }),
+  r('1311', 'Statutair onbeschikbare reserves', 'bas:m43 ntr:m4 rsn:m2 sts:m5', { accounts: ['1311'], only: 'capital' }),
+  // Without capital there is no legal reserve any more: what was one became unavailable by the articles (BE112).
+  r('1311', 'Statutair onbeschikbare reserves', 'bas:m43 ntr:m4 rsn:m2 sts:m5', { accounts: ['1311', '130'], only: 'no_capital' }),
   r('1312', 'Reserve voor de inkoop van eigen aandelen', 'bas:m43 ntr:m4 rsn:m3 sts:m5', { accounts: ['1312'] }),
   r('1313', 'Reserve voor financiële steunverlening', 'bas:m43 ntr:m4 rsn:m4 sts:m5', { accounts: ['1313'] }),
   r('1319', 'Overige onbeschikbare reserves', 'bas:m43 ntr:m4 spec:m1 sts:m5', { accounts: ['1310', '1314', '1315', '1316', '1317', '1318', '1319'] }),
@@ -125,7 +130,7 @@ export const INCOME_RUBRICS: readonly RubricDef[] = [
   r('631/4', 'Waardeverminderingen op voorraden, bestellingen in uitvoering en handelsvorderingen: toevoegingen (terugnemingen)', 'bas:m1 bkd:m2 mdp:m2 ntr:m6 spec:m10', { signed: true }),
   r('635/8', 'Voorzieningen voor risico’s en kosten: toevoegingen (bestedingen en terugnemingen)', 'bas:m48 typ:m4', { signed: true }),
   r('640/8', 'Andere bedrijfskosten', 'bas:m1 ntr:m6 typ:m2'),
-  r('649', 'Als herstructureringskosten geactiveerde bedrijfskosten', 'bas:m1 mdp:m3 ntr:m6 spec:m11'),
+  r('649', 'Als herstructureringskosten geactiveerde bedrijfskosten', 'bas:m1 mdp:m3 ntr:m6 spec:m11', { negative: true }),
   r('66A', 'Niet-recurrente bedrijfskosten', 'bas:m1 ntr:m6 typ:m7', { signed: true }),
   r('9901', 'Bedrijfswinst (bedrijfsverlies)', 'bas:m44 ntr:m6', { signed: true }),
   r('75/76B', 'Financiële opbrengsten', 'bas:m52 ntr:m3'),
@@ -136,8 +141,8 @@ export const INCOME_RUBRICS: readonly RubricDef[] = [
   r('65', 'Recurrente financiële kosten', 'bas:m1 ntr:m3 typ:m8', { signed: true }),
   r('66B', 'Niet-recurrente financiële kosten', 'bas:m1 ntr:m3 typ:m7', { signed: true }),
   r('9903', 'Winst (verlies) van het boekjaar vóór belasting', 'bas:m59 spec:m16', { signed: true }),
-  r('780', 'Onttrekking aan de uitgestelde belastingen', 'bas:m49 mdp:m4 sts:m9', { signed: true }),
-  r('680', 'Overboeking naar de uitgestelde belastingen', 'bas:m49 mdp:m5 sts:m9', { signed: true }),
+  r('780', 'Onttrekking aan de uitgestelde belastingen', 'bas:m49 mdp:m4 sts:m9'),
+  r('680', 'Overboeking naar de uitgestelde belastingen', 'bas:m49 mdp:m5 sts:m9'),
   r('67/77', 'Belastingen op het resultaat', 'bas:m49 spec:m17', { signed: true }),
   r('9904', 'Winst (verlies) van het boekjaar', 'bas:m59', { signed: true }),
   r('789', 'Onttrekking aan de belastingvrije reserves', 'bas:m43 mdp:m4 sts:m6'),

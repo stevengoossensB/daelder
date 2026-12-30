@@ -5,6 +5,7 @@ import {
 } from './annual-accounts';
 import { annualAccountsXbrl } from './annual-accounts-xbrl';
 import { parseFiledAccounts } from './filed-accounts';
+import { balanceRubrics } from './nbb-rubrics';
 
 const acc = (o: Record<string, number>) => Object.entries(o).map(([code, balanceCents]) => ({ code, balanceCents }));
 
@@ -16,6 +17,18 @@ describe('income statement', () => {
     expect(income).toMatchObject({ '70': 100_000_00, '60/61': 30_000_00, '76A': 300_00, '9900': 70_800_00, '9901': 44_250_00, '75/76B': 50_00, '65/66B': 900_00, '9903': 43_400_00, '67/77': 8_000_00, '9904': 35_400_00, '9905': 35_400_00 });
     expect(unmapped).toEqual([]);
   });
+});
+
+it('shows costs that were moved to the balance sheet below zero, as the taxonomy asks', () => {
+  const { income } = incomeRubrics(acc({ '640000': 400_00, '649000': -300_00 }));
+  expect(income).toMatchObject({ '640/8': 400_00, '649': -300_00, '9901': -100_00 });
+});
+
+it('puts an old legal reserve under the reserves by the articles when there is no capital', () => {
+  const books = acc({ '550000': 1_860_00, '130000': -1_860_00 });
+  expect(balanceRubrics(books, 'no_capital').liabilities).toMatchObject({ '1311': 1_860_00, '130/1': 1_860_00 });
+  expect(balanceRubrics(books, 'no_capital').liabilities['130']).toBeUndefined();
+  expect(balanceRubrics(books, 'capital').liabilities).toMatchObject({ '130': 1_860_00, '130/1': 1_860_00 });
 });
 
 describe('division of the result', () => {
@@ -103,11 +116,13 @@ describe('the file', () => {
     expect(back.current.income['70']).toBeUndefined();
     expect(back.current.appropriation).toEqual({ '9906': 9_100_00, '14P': 1_000_00 });
     expect(back.prior.income).toEqual({ '9900': 5_00 });
-    expect(back.otherAmounts).toBe(6);
+    expect(back.otherAmounts).toBe(4);
+    expect(xml).not.toContain('PURE');
     expect(xml).toContain('fws/26.0/mod/m87/m87-a.xsd');
     expect(xml).toContain('<open:str>Voorbeeld &amp; Co</open:str>');
     expect(xml).toContain('Afschrijving &lt;lineair&gt;.\n\nVorderingen');
-    expect(xml).toMatch(/<pcd-enum:list1 [^>]*>pcd:m9000</);
+    expect(xml).not.toContain('pcd');
+    expect(xml.match(/<met:str2 [^>]*>9000</g)).toHaveLength(2);
   });
 
   it('declares every prefix it uses and refers only to contexts that exist', () => {
@@ -126,7 +141,7 @@ describe('the file', () => {
 
 describe('what is missing', () => {
   it('names every gap', () => {
-    const a = accounts({ prior: null, enterpriseNumber: '', input: { ...DEFAULT_INPUT } });
+    const a = accounts({ prior: null, enterpriseNumber: '', input: { ...DEFAULT_INPUT, modelSize: 'abridged' } });
     const text = missingForFiling(a, [{ code: '499000', balanceCents: 12_34 }, { code: '100000', balanceCents: -5 }]).join('\n');
     for (const part of ['ondernemingsnummer', 'straat, huisnummer, postcode, gemeente', 'ondernemingsrechtbank', 'recentste stuk', 'algemene vergadering', 'bestuurder', 'waarderingsregels', 'cijfers van 2024', 'vijf jaar', '499000 heeft een saldo van 12,34', 'geen kapitaal']) expect(text).toContain(part);
   });

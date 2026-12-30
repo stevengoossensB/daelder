@@ -10,7 +10,7 @@ import { SECTION_NAMES, rubricDims } from './nbb-rubrics';
 
 const ROOT = 'http://www.nbb.be/be/fr/cbso';
 const MODELS = { micro: { capital: 'm07', no_capital: 'm87' }, abridged: { capital: 'm01', no_capital: 'm81' } } as const;
-const ENUMS = ['atc', 'cty', 'lgf', 'pcd'];
+const ENUMS = ['atc', 'cty', 'lgf'];
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 /** A token: no line breaks or double spaces. */
@@ -40,7 +40,7 @@ export function annualAccountsXbrl(a: AnnualAccounts): string {
   const fact = (name: string, dims: string, value: string, typed?: Record<string, string>, attributes = '') => {
     if (value !== '') facts.push(`<${name} contextRef="${context(dims, typed)}" id="f${facts.length + 1}"${attributes}>${esc(value)}</${name}>`);
   };
-  const amount = (dims: string, cents: Cents, signed = false) => cents !== 0 && fact(`met:am${signed ? 2 : 1}`, dims, decimal(cents), undefined, ' decimals="2" unitRef="EUR"');
+  const amount = (dims: string, cents: Cents, kind: { signed?: boolean; negative?: boolean } = {}) => cents !== 0 && fact(`met:am${kind.negative ? 3 : kind.signed ? 2 : 1}`, dims, decimal(cents), undefined, ' decimals="INF" unitRef="EUR"');
 
   // Who files, for which year
   const me = 'part:m2 psn:m1';
@@ -73,8 +73,8 @@ export function annualAccountsXbrl(a: AnnualAccounts): string {
     fact('atc-enum:list1', `${at} dcl:m7`, 'atc:m001', typed);
     fact('met:str2', `${at} ctc:m1`, token(d.street), typed);
     fact('met:str2', `${at} ctc:m2`, token(d.number), typed);
-    if (d.country === 'BE') fact('pcd-enum:list1', `${at} ctc:m4`, `pcd:m${d.postalCode.trim()}`, typed);
-    else fact('met:str2', `${at} ctc:m4`, token(d.postalCode), typed);
+    // As text, with the municipality: a code from the list of postcodes would forbid the municipality beside it.
+    fact('met:str2', `${at} ctc:m4`, token(d.postalCode), typed);
     fact('met:str2', `${at} ctc:m5`, token(d.city), typed);
     fact('cty-enum:list1', `${at} ctc:m6`, `cty:m${d.country}`, typed);
   }
@@ -82,23 +82,23 @@ export function annualAccountsXbrl(a: AnnualAccounts): string {
   // Balance sheet, income statement and the division of the result
   for (const section of SECTION_NAMES)
     for (const r of shownRubrics(a, section)) {
-      amount(rubricDims(section, r, 'current').join(' '), r.currentCents, r.signed);
-      amount(rubricDims(section, r, 'prior').join(' '), r.priorCents, r.signed);
+      amount(rubricDims(section, r, 'current').join(' '), r.currentCents, r);
+      amount(rubricDims(section, r, 'prior').join(' '), r.priorCents, r);
     }
 
   // Notes
   for (const n of a.notes) for (const r of n.rubrics) amount(r.dims, r.cents);
-  const long = a.current.liabilities['17'] ?? 0;
-  const late = input.debtOverFiveYearsCents ?? 0;
-  amount('bas:m50 rst:m7 part:m6 prd:m1', long - late);
-  amount('bas:m50 rst:m8 part:m6 prd:m1', late);
+  // The micro model has no place for when the debts fall due.
   if (input.modelSize === 'abridged') {
-    if (input.employees) fact('met:int3', 'bas:m73 wkr:m1 mmt:m2 part:m6 prd:m1', String(input.employees), undefined, ' decimals="0" unitRef="PURE"');
+    const late = input.debtOverFiveYearsCents ?? 0;
+    amount('bas:m50 rst:m7 part:m6 prd:m1', (a.current.liabilities['17'] ?? 0) - late);
+    amount('bas:m50 rst:m8 part:m6 prd:m1', late);
+    if (input.employees) fact('met:int3', 'bas:m73 wkr:m1 mmt:m2 part:m6 prd:m1', String(input.employees), undefined, ' decimals="INF" unitRef="PURE"');
     for (const [figures, prd] of [[a.current, 'm1'], [a.prior, 'm2']] as const) {
       if (!figures) continue;
       const i = figures.income;
       amount(`bas:m72 part:m6 prd:${prd}`, (i['76A'] ?? 0) + (i['76B'] ?? 0));
-      amount(`bas:m1 typ:m7 part:m6 prd:${prd}`, (i['66A'] ?? 0) + (i['66B'] ?? 0), true);
+      amount(`bas:m1 typ:m7 part:m6 prd:${prd}`, (i['66A'] ?? 0) + (i['66B'] ?? 0), { signed: true });
     }
   }
   fact('met:str1', 'bas:m107 part:m6', input.valuationRules.trim());
@@ -113,8 +113,7 @@ export function annualAccountsXbrl(a: AnnualAccounts): string {
 <xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:met="${ROOT}/dict/met" xmlns:dim="${ROOT}/dict/dim" xmlns:open="${ROOT}/dict/dom/open" ${ns} xml:lang="nl">
 <link:schemaRef xlink:type="simple" xlink:href="${ROOT}/fws/${version}/mod/${model}/${model}-a.xsd"/>
 ${[...contexts.values()].join('\n')}
-<unit id="EUR"><measure>iso4217:EUR</measure></unit>
-<unit id="PURE"><measure>xbrli:pure</measure></unit>
+<unit id="EUR"><measure>iso4217:EUR</measure></unit>${facts.some((f) => f.includes('unitRef="PURE"')) ? '\n<unit id="PURE"><measure>xbrli:pure</measure></unit>' : ''}
 ${facts.join('\n')}
 </xbrl>
 `;
