@@ -1,3 +1,4 @@
+import { centsAsDecimal } from './money';
 import { EU_COUNTRIES } from './purchase';
 import { isValidIban } from './xaf';
 
@@ -22,7 +23,6 @@ export function paymentQrText(p: { name: string; iban: string | null; amountCent
   if (!isValidIban(iban) || !inEea(iban)) return null;
   if (!Number.isSafeInteger(p.amountCents) || p.amountCents < 1 || p.amountCents > MAX_CENTS) return null;
   if (name === '' || [...name].length > 70 || [...description].length > 140) return null;
-  const cents = String(p.amountCents).padStart(3, '0');
   const text = [
     'BCD',
     '002',
@@ -31,7 +31,7 @@ export function paymentQrText(p: { name: string; iban: string | null; amountCent
     '', // BIC, not needed within the EEA
     name,
     iban,
-    `EUR${cents.slice(0, -2)}.${cents.slice(-2)}`,
+    `EUR${centsAsDecimal(p.amountCents)}`,
     '', // Purpose
     p.belgianCommunication ?? '', // Structured reference; only this or the description may be filled in
     p.belgianCommunication ? '' : description,

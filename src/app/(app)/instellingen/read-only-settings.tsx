@@ -25,6 +25,7 @@ export function ReadOnlySettings({ administration: a, hasLogo, nextNumber, recor
     ['Factuurvoettekst', a.invoiceFooter],
     ...(a.invoiceLanguages.length > 0 ? [['Talen voor facturen', languageChoices(a.invoiceLanguages).map((l) => LANGUAGE_NAMES[l]).join(', ')] satisfies [string, string]] : []),
     ...a.invoiceLanguages.map((l): [string, string | null] => [`${LANGUAGE_NAMES[l]}: voettekst`, a.invoiceFooters[l] ?? null]),
+    ['Betaallink', a.paymentLink],
     ['QR-code op facturen', a.paymentQr ? 'Aan' : 'Uit'],
     ['Klantnummer op facturen', a.customerNumberOnInvoice ? 'Aan' : 'Uit'],
     ['Volgend factuurnummer', nextNumber],

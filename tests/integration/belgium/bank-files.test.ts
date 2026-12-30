@@ -1,6 +1,6 @@
 import '../../helpers/storage';
 import { describe, expect, it } from 'vitest';
-import { bookBankTransaction, getBankTransaction, importBankFile, listBankAccounts, listBankTransactions } from '../../../src/services/bank';
+import { bookBankTransaction, getBankTransaction, importBankAccounts, importBankFile, listBankAccounts, listBankTransactions } from '../../../src/services/bank';
 import { readDocument } from '../../../src/services/documents';
 import { CARD_LINES, KBC_IBAN, OTHER_IBAN, argentaXlsx, belfiusCsv, codaFile, kbcCsv, pdfOf } from '../../helpers/belgian-bank';
 import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
@@ -23,7 +23,6 @@ describe('import of Belgian bank files', () => {
     const T = await createBelgianTenant('CODA per dag');
     const second = await importBankFile(T.ctx, { filename: 'dag2.cod', bytes: codaFile(coda2) });
     expect(second).toMatchObject({ format: 'coda', bankAccountCreated: true, insertedCount: 2, warnings: [] });
-    expect(second).not.toHaveProperty('otherAccounts');
     expect(await importBankFile(T.ctx, { filename: 'dag1.cod', bytes: codaFile(coda1) })).toMatchObject({ insertedCount: 1, warnings: [] });
     expect(Buffer.from((await readDocument(T.ctx, second.documentId)).bytes)).toEqual(Buffer.from(codaFile(coda2)));
   });
@@ -39,15 +38,18 @@ describe('import of Belgian bank files', () => {
     }
   });
 
-  it('a file with two accounts imports both or nothing', async () => {
+  it('a file with two accounts imports each on its own (BE85)', async () => {
     const T = await createBelgianTenant('CODA twee rekeningen');
-    const r = await importBankFile(T.ctx, { filename: 'twee.cod', bytes: codaFile(coda1, { ...coda2, iban: OTHER_IBAN }) });
-    expect(r).toMatchObject({ insertedCount: 1, otherAccounts: [{ accountIban: OTHER_IBAN, insertedCount: 2, bankAccountCreated: true }] });
+    const two = { filename: 'twee.cod', bytes: codaFile(coda1, { ...coda2, iban: OTHER_IBAN }) };
+    expect((await importBankAccounts(T.ctx, two)).map((r) => [r.iban, r.result?.insertedCount, r.result?.bankAccountCreated, r.error])).toEqual([[KBC_IBAN, 1, true, null], [OTHER_IBAN, 2, true, null]]);
     expect((await listBankAccounts(T.ctx)).items.map((x) => [x.iban, x.ledgerAccountCode, x.transactionCount])).toEqual([[KBC_IBAN, '550000', 1], [OTHER_IBAN, '550100', 2]]);
     const U = await createBelgianTenant('CODA twee via MCP');
     await importBankFile(U.ctx, { filename: 'een.cod', bytes: codaFile(coda1) });
-    await expect(importBankFile({ ...U.ctx, source: 'mcp' }, { filename: 'twee.cod', bytes: codaFile({ ...coda2, openingCents: 112_100 }, { ...coda2, iban: OTHER_IBAN }) })).rejects.toThrow(/Voeg de rekening eerst toe/);
+    const both = { filename: 'twee.cod', bytes: codaFile({ ...coda2, openingCents: 112_100 }, { ...coda2, iban: OTHER_IBAN }) };
+    await expect(importBankFile({ ...U.ctx, source: 'mcp' }, both)).rejects.toThrow(/2 rekeningen/);
     expect(await count('bank_transactions', U.administrationId)).toBe(1);
+    const [known] = (await listBankAccounts(U.ctx)).items;
+    expect(await importBankFile({ ...U.ctx, source: 'mcp' }, { ...both, bankAccountId: known!.id })).toMatchObject({ insertedCount: 2 });
   });
 
   it('Belfius csv and Argenta Excel; Argenta says that it has no balance', async () => {

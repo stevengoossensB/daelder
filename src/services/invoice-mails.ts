@@ -174,6 +174,7 @@ async function loadMailable(tx: Tx, ctx: Ctx, id: string, reminder = false): Pro
       totalCents: invoice.totalCents!,
       openCents: Math.abs(open),
       iban: seller?.iban ?? row.iban,
+      paymentLink: invoice.paymentLink,
       companyName: seller?.name ?? row.companyName,
     },
   };

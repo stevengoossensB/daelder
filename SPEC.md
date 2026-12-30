@@ -56,7 +56,9 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
 4. Contacten (klanten en leveranciers) en producten/diensten, naar keuze met een eigen nummer.
 5. Verkoopfacturen: concept > definitief > betaald. Nummer pas bij definitief maken,
    doorlopend zonder gaten. Voldoet aan de Nederlandse factuureisen. Pdf-generatie.
-   Creditfacturen. Naar keuze met een SEPA-QR-code om te betalen. Invulvelden in de teksten (maand, kwartaal,
+   Creditfacturen. Naar keuze met een SEPA-QR-code om te betalen, of met een eigen link om online te betalen: een vaste
+   link met invulvelden, of een betaalverzoek dat je op het concept plakt. De app opent die link niet en ziet niet of hij is
+   gebruikt. Invulvelden in de teksten (maand, kwartaal,
    factuurnummer) volgen de factuurdatum. De pdf is
    in het Nederlands; de eigenaar kan Engels, Duits en Frans toevoegen en kiest dan per klant en per factuur.
    Is mail ingesteld, dan kun je een definitieve factuur of creditfactuur ook mailen, met de pdf erbij en eigen teksten.
@@ -68,8 +70,9 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
    blijft een veld leeg. Gebruiker bevestigt en kiest de kostencategorie; de app
    onthoudt de categorie per leverancier. Een factuurnummer dat bij die leverancier al is
    geboekt, vraagt om bevestiging.
-7. Bank: import van CAMT.053 (xml) en CSV (ING-formaat, begin met de bestanden
-   in fixtures/). Idempotent: hetzelfde of een overlappend bestand opnieuw importeren
+7. Bank: import van CAMT.053 (xml, ook in de zip die een bank geeft) en CSV (ING-formaat, begin met
+   de bestanden in fixtures/). Een vast scherm helpt bij het bijwerken: tot welke dag de bank bij is, hoe je
+   het bestand bij je eigen bank downloadt, en of het saldo aansluit. De app herinnert eraan. Idempotent: hetzelfde of een overlappend bestand opnieuw importeren
    geeft geen dubbele transacties. Per transactie: koppelen aan een openstaande
    factuur of bon (suggesties op bedrag, naam, factuurnummer in omschrijving),
    direct boeken op een grootboekrekening, of markeren als prive (bij een vof of maatschap:
@@ -144,7 +147,7 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
 PSD2-bankkoppeling, btw-aangifte indienen via Digipoort, e-facturen versturen of via Peppol
 ontvangen, offertes, periodieke facturen, herinneringen, urenregistratie, activa/afschrijvingen,
 ICP-opgave, publieke aanmelding, abonnementen en billing (ook niet via de beheerkoppeling: die kent geen
-prijzen of betalingen), online betalen.
+prijzen of betalingen), betalingen ophalen bij een betaaldienst.
 Voor de bv: salarisadministratie, aangiften vennootschapsbelasting, dividendbelasting en
 loonheffingen, de jaarrekening opstellen en deponeren, consolidatie, een fiscale eenheid en
 een boekjaar dat geen kalenderjaar is.

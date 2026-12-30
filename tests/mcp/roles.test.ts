@@ -43,6 +43,7 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   reverse_private_payment: ['purchase_document.reverse_private_payment', () => ({ id: id(), date: '2026-06-01' })],
   reverse_purchase_document: ['purchase_document.reverse', () => ({ id: id(), date: '2026-06-01' })],
   import_bank_file: ['bank_file.import', () => ({ filename: 'x.csv', content_base64: b64('geen bankbestand') })],
+  confirm_bank_up_to_date: ['bank_account.confirm_through', () => ({ bank_account_id: id() })],
   book_bank_transaction: ['bank_transaction.book', () => ({ id: id(), booking: { type: 'private' } })],
   reverse_bank_booking: ['bank_transaction.reverse', () => ({ id: id() })],
   create_booking_rule: ['booking_rule.create', () => ({ name: 'Regel', match_field: 'description', match_operator: 'contains', match_value: id(), action: 'private' })],

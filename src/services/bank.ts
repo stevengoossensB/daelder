@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { BankBookingError, type BankBookingSpec, type DifferenceHandling, allocatePayment, bankBookingWarnings, buildBankBookingEntry } from '@/core/bank-booking';
-import { isPdf, isZip, parseBankStatements } from '@/core/bank-file';
+import { isPdf, parseBankFiles, parseBankStatements } from '@/core/bank-file';
 import { type OpenItem, matcher, suggestMatches } from '@/core/bank-matching';
 import {
   BANK_FORMATS,
@@ -20,6 +20,7 @@ import {
   storedPeriodWarning,
   withoutTransactionsBefore,
 } from '@/core/bank-statement';
+import { UPDATE_REMINDERS } from '@/core/bank-round';
 import { isWorkbookPart } from '@/core/belgium/xlsx';
 import { type BookingRuleDef, ruleFinder, sortRules, validateBookingRule } from '@/core/booking-rules';
 import { type LegalFormProfile, hasPrivateBooking } from '@/core/legal-form-profiles';
@@ -47,8 +48,9 @@ import {
 import { type Tx } from '@/db/types';
 import { pdfTexts } from '@/lib/pdf-words';
 import { unzipText } from '@/lib/unzip';
+import { ZipError, isZip, readZip } from '@/lib/zip';
 import { type Person, advancesAccount, loadPerson, owedTo } from './advances';
-import { type Ctx, type ResolvedCtx, ServiceError, notFound } from './context';
+import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { storeDocument } from './documents';
 import { loadProfile, missingAccount } from './legal-form';
@@ -87,7 +89,7 @@ export type BankAccount = z.infer<typeof bankAccountSchema>;
 
 const warningSchema = z.object({ code: z.string(), message: z.string() });
 
-const accountImportResultSchema = z.object({
+export const bankImportResultSchema = z.object({
   importId: z.uuid(),
   bankAccountId: z.uuid(),
   bankAccountCreated: z.boolean(),
@@ -100,12 +102,6 @@ const accountImportResultSchema = z.object({
   duplicateCount: z.number().int(),
   skippedCount: z.number().int(),
   warnings: z.array(warningSchema),
-});
-type AccountImportResult = z.infer<typeof accountImportResultSchema>;
-
-/** The result of the first account in the file. Only Belgian files may hold more: those are in `otherAccounts`. */
-export const bankImportResultSchema = accountImportResultSchema.extend({
-  otherAccounts: z.array(accountImportResultSchema.extend({ accountIban: z.string() })).optional(),
 });
 export type BankImportResult = z.infer<typeof bankImportResultSchema>;
 
@@ -557,10 +553,10 @@ export async function createBankAccount(ctx: Ctx, input: z.input<typeof createBa
 }
 
 export const updateBankAccountInput = z
-  .object({ id: uuid, name: z.string().trim().min(1).max(100).optional(), importStartDate: z.iso.date().nullable().optional(), archived: z.boolean().optional() })
+  .object({ id: uuid, name: z.string().trim().min(1).max(100).optional(), importStartDate: z.iso.date().nullable().optional(), updateReminder: z.enum(UPDATE_REMINDERS).optional(), archived: z.boolean().optional() })
   .strict();
 
-/** Name, import start date and archiving (settings: UI only, SPEC.md 12). An archived account imports nothing. */
+/** Name, import start date, reminder and archiving (settings: UI only, SPEC.md 12). An archived account imports nothing. */
 export async function updateBankAccount(ctx: Ctx, input: z.input<typeof updateBankAccountInput>): Promise<BankAccount> {
   const { id, archived, ...rest } = parseInput(updateBankAccountInput, input);
   const data = { ...rest, ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }) };
@@ -599,40 +595,93 @@ export const importBankFileInput = z
   .strict();
 
 /**
- * Imports a CAMT.053 or ING CSV file, or a file of a Belgian bank (BE19). A broken file imports
- * nothing. Transactions are inserted with
- * ON CONFLICT DO NOTHING on (account, dedupe key, sequence): the same file, an overlapping file or
- * the same period in the other format adds no duplicates. In the UI an unknown IBAN creates the bank
- * account; via MCP it is refused (adding an account is a setting). A file with several accounts is one
- * change: every account is imported, or none.
+ * Imports a CAMT.053 or ING CSV file, or the zip a bank gives (B217), or a file of a Belgian bank (BE19).
+ * A broken file imports nothing. Transactions
+ * are inserted with ON CONFLICT DO NOTHING on (account, dedupe key, sequence): the same file, an overlapping file or
+ * the same period in the other format adds no duplicates. In the UI an unknown IBAN creates the bank account; via MCP
+ * it is refused (adding an account is a setting). With several accounts in the file, `bankAccountId` says which one.
  */
 export async function importBankFile(ctx: Ctx, input: z.input<typeof importBankFileInput>): Promise<BankImportResult> {
   const { idempotencyKey: key, ...data } = parseInput(importBankFileInput, input);
   limitUploads(ctx);
-  return inUploadTurn(ctx, () => storeBankFile(ctx, data, key));
+  return inUploadTurn(ctx, async () => {
+    await requirePermission(ctx, 'bank_file.import');
+    const statements = await statementsIn(data.bytes);
+    if (statements.length > 1 && !data.bankAccountId) {
+      throw new ServiceError('validation', `Het bestand bevat afschriften van ${statements.length} rekeningen: ${statements.map((s) => s.accountIban).join(', ')}. Importeer per rekening en geef daarbij de rekening op (bank_account_id).`);
+    }
+    return storeStatement(ctx, data, statements, key);
+  });
 }
 
-async function storeBankFile(ctx: Ctx, data: Omit<z.output<typeof importBankFileInput>, 'idempotencyKey'>, key: string | undefined): Promise<BankImportResult> {
-  await requirePermission(ctx, 'bank_file.import');
-  let statements: ParsedStatement[];
+export interface AccountImport {
+  iban: string;
+  result: BankImportResult | null;
+  error: string | null;
+}
+
+/** For the screens: imports every account in the file, each on its own (B218). What is wrong with one does not stop the others. */
+export async function importBankAccounts(ctx: Ctx, input: { filename: string; bytes: Uint8Array }): Promise<AccountImport[]> {
+  const data = parseInput(importBankFileInput.pick({ filename: true, bytes: true }), input);
+  limitUploads(ctx);
+  return inUploadTurn(ctx, async () => {
+    await requirePermission(ctx, 'bank_file.import');
+    const statements = await statementsIn(data.bytes);
+    const items: AccountImport[] = [];
+    for (const s of statements) {
+      try {
+        items.push({ iban: s.accountIban, result: await storeStatement(ctx, data, [s], undefined), error: null });
+      } catch (e) {
+        if (!(e instanceof ServiceError)) throw e;
+        items.push({ iban: s.accountIban, result: null, error: e.message });
+      }
+    }
+    return items;
+  });
+}
+
+const ZIP_LIMITS = { maxFiles: 5000, maxBytes: 50 * 1024 * 1024 };
+/** Not the hidden files a Mac puts in a zip. */
+const isBankFileName = (name: string) => /\.(xml|csv)$/i.test(name) && !/(^|\/)(\.|__MACOSX\/)/.test(name);
+
+async function statementsIn(bytes: Uint8Array): Promise<ParsedStatement[]> {
   try {
-    statements = parseBankStatements(data.bytes, {
-      pdfTexts: isPdf(data.bytes) ? await pdfTexts(data.bytes) : [],
-      workbook: isZip(data.bytes) ? unzipText(data.bytes, isWorkbookPart) : undefined,
-    });
+    if (!isZip(bytes)) return parseBankStatements(bytes, { pdfTexts: isPdf(bytes) ? await pdfTexts(bytes) : [] });
+    // An Excel workbook is a zip too (BE19).
+    const workbook = unzipText(bytes, isWorkbookPart);
+    if (workbook.size > 0) return parseBankStatements(bytes, { workbook });
+    let zipInZip = false;
+    const wanted = (name: string) => {
+      zipInZip ||= /\.zip$/i.test(name);
+      return isBankFileName(name);
+    };
+    const files = readZip(bytes, { ...ZIP_LIMITS, wanted });
+    if (zipInZip) throw new ZipError('In de zip zit nog een zip. Pak het bestand uit en kies de bestanden die erin zitten.');
+    return parseBankFiles(files.map((f) => ({ name: f.name.split('/').at(-1)!.slice(0, 100), bytes: f.data })));
   } catch (e) {
-    if (e instanceof BankFileError) throw new ServiceError('validation', e.message);
+    if (e instanceof BankFileError || e instanceof ZipError) throw new ServiceError('validation', e.message);
     throw e;
   }
+}
+
+/** Stores the statement of one account: the only one, or the one of `bankAccountId`. */
+async function storeStatement(ctx: Ctx, data: Omit<z.output<typeof importBankFileInput>, 'idempotencyKey'>, statements: readonly ParsedStatement[], key: string | undefined): Promise<BankImportResult> {
   const sha256 = createHash('sha256').update(data.bytes).digest('hex');
-  const importStatement = async (tx: Tx, rctx: ResolvedCtx, statement: ParsedStatement): Promise<AccountImportResult> => {
+  return mutate(ctx, { action: 'bank_file.import', entityType: 'bank_import', input: { filename: data.filename, sha256, bankAccountId: data.bankAccountId }, idempotencyKey: key }, async (tx, rctx) => {
+    // The shared period guard first, as for every booking: no transaction lands in a period while it is
+    // being closed (B40).
+    await takePeriodGuard(tx, ctx);
     // ----- The account -----
     let account: typeof bankAccounts.$inferSelect | undefined;
     let created = false;
+    let statement = statements[0]!;
     if (data.bankAccountId) {
       [account] = await tx.select().from(bankAccounts).where(and(eq(bankAccounts.administrationId, ctx.administrationId), eq(bankAccounts.id, data.bankAccountId))).for('update');
       if (!account) throw notFound('Bankrekening');
-      if (account.iban !== statement.accountIban) throw new ServiceError('validation', `Dit bestand hoort bij rekening ${statement.accountIban}, niet bij ${account.iban}.`);
+      const { iban } = account;
+      const own = statements.find((s) => s.accountIban === iban);
+      if (!own) throw new ServiceError('validation', `Dit bestand hoort bij rekening ${statements.map((s) => s.accountIban).join(', ')}, niet bij ${iban}.`);
+      statement = own;
     } else {
       [account] = await tx.select().from(bankAccounts).where(and(eq(bankAccounts.administrationId, ctx.administrationId), eq(bankAccounts.iban, statement.accountIban))).for('update');
       if (!account && ctx.source === 'mcp') {
@@ -789,10 +838,10 @@ async function storeBankFile(ctx: Ctx, data: Omit<z.output<typeof importBankFile
     const document = await storeDocument(tx, ctx, {
       kind: 'bank_file',
       filename: data.filename,
-      mimeType: isZip(data.bytes) ? MIME_TYPES.argenta_xlsx : MIME_TYPES[s.format],
+      mimeType: !isZip(data.bytes) ? MIME_TYPES[s.format] : s.format === 'camt053' || s.format === 'ing_csv' ? 'application/zip' : MIME_TYPES.argenta_xlsx,
       bytes: data.bytes,
     });
-    const result: AccountImportResult = {
+    const result: BankImportResult = {
       importId,
       bankAccountId: account.id,
       bankAccountCreated: created,
@@ -824,19 +873,7 @@ async function storeBankFile(ctx: Ctx, data: Omit<z.output<typeof importBankFile
       createdByUserId: ctx.userId,
       createdVia: ctx.source,
     });
-    return result;
-  };
-  return mutate(ctx, { action: 'bank_file.import', entityType: 'bank_import', input: { filename: data.filename, sha256, bankAccountId: data.bankAccountId }, idempotencyKey: key }, async (tx, rctx) => {
-    // The shared period guard first, as for every booking: no transaction lands in a period while it is
-    // being closed (B40).
-    await takePeriodGuard(tx, ctx);
-    const results: AccountImportResult[] = [];
-    for (const statement of statements) results.push(await importStatement(tx, rctx, statement));
-    const [first, ...others] = results as [AccountImportResult, ...AccountImportResult[]];
-    const result: BankImportResult = others.length === 0 ? first : { ...first, otherAccounts: others.map((o, i) => ({ ...o, accountIban: statements[i + 1]!.accountIban })) };
-    const total = (field: 'insertedCount' | 'duplicateCount' | 'skippedCount') => results.reduce((a, r) => a + r[field], 0);
-    const warnings = results.reduce((a, r) => a + r.warnings.length, 0);
-    return { result, entityId: first.importId, summary: { format: first.format, inserted: total('insertedCount'), duplicates: total('duplicateCount'), skipped: total('skippedCount'), warnings, ...(others.length ? { accounts: results.length } : {}) } };
+    return { result, entityId: importId, summary: { format: s.format, inserted, duplicates: result.duplicateCount, skipped: result.skippedCount, warnings: warnings.length } };
   });
 }
 
@@ -1142,6 +1179,35 @@ function breather(): () => Promise<void> {
   };
 }
 
+/** Above this many unprocessed transactions nobody waits for a count. */
+const MAX_COUNTED = 2000;
+
+/**
+ * How many unprocessed transactions have a proposal: a booking rule, or an open invoice or purchase document that
+ * fits. Per bank account; null when there are too many to look at.
+ */
+export async function countProposals(ctx: Ctx): Promise<Map<string, number> | null> {
+  const loaded = await read(ctx, async (tx) => {
+    const rows = await tx
+      .select()
+      .from(bankTransactions)
+      .where(and(eq(bankTransactions.administrationId, ctx.administrationId), isNull(bankTransactions.journalEntryId)))
+      .limit(MAX_COUNTED + 1);
+    if (rows.length === 0 || rows.length > MAX_COUNTED) return { rows };
+    return { rows, ruleOf: await activeRules(tx, ctx.administrationId), items: await openItems(tx, ctx.administrationId), ibans: await contactIbanMap(tx, ctx.administrationId) };
+  });
+  if (loaded.rows.length > MAX_COUNTED) return null;
+  const counts = new Map<string, number>();
+  if (!loaded.ruleOf) return counts;
+  const breathe = breather();
+  const match = matcher(loaded.items, loaded.ibans);
+  for (const t of loaded.rows) {
+    if (proposalFor(t, loaded.ruleOf) || match(t, 1).length > 0) counts.set(t.bankAccountId, (counts.get(t.bankAccountId) ?? 0) + 1);
+    await breathe();
+  }
+  return counts;
+}
+
 /** Why the bulk action leaves a transaction that fits these open items to the user. */
 function openItemMessage(t: TxRow, items: readonly OpenItem[]): string {
   const nl = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
@@ -1374,7 +1440,7 @@ export async function deleteBookingRule(ctx: Ctx, input: { id: string }): Promis
 }
 
 /** The last day of the last fully closed year or imported period (null: none). */
-async function lockedThroughDate(tx: Tx, ctx: Ctx): Promise<string | null> {
+export async function lockedThroughDate(tx: Tx, ctx: Ctx): Promise<string | null> {
   const r = await tx.execute<{ d: string | null }>(sql`
     select greatest((select max(end_date) from period_locks where administration_id = ${ctx.administrationId} and kind = 'full' and released_at is null),
                     (select max(period_end) from ledger_imports where administration_id = ${ctx.administrationId}))::text as d`);

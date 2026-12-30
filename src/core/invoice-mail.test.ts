@@ -25,6 +25,7 @@ const values: InvoiceMailValues = {
   totalCents: 121050,
   openCents: 21050,
   iban: 'NL91ABNA0417164300',
+  paymentLink: null,
   companyName: 'Mijn Bedrijf',
 };
 const body = (text: string, over: Partial<InvoiceMailValues> = {}) => fillMailText({ subject: 'x', body: text }, { ...values, ...over }).body;
@@ -41,6 +42,11 @@ describe('fillMailText', () => {
 
   it('leaves a field without a value as typed, so that nobody gets a sentence with a hole in it', () => {
     expect(body('Naar {iban}.', { iban: null })).toBe('Naar {iban}.');
+  });
+
+  it('fills in the payment link, and leaves the field when the invoice has none', () => {
+    expect(body('Betaal via {betaallink}.', { paymentLink: 'https://pay.example/a?b=%20c' })).toBe('Betaal via https://pay.example/a?b=%20c.');
+    expect(placeholdersLeft({ subject: 'x', body: body('Betaal via {betaallink}.') })).toEqual(['{betaallink}']);
   });
 
   it('never fills in what a value itself says', () => {
@@ -96,8 +102,8 @@ describe('what may be saved or sent', () => {
   });
 
   it('knows a value for every field it names', () => {
-    expect(MAIL_PLACEHOLDER_NAMES).toHaveLength(17);
-    for (const p of MAIL_PLACEHOLDER_NAMES) expect(body(p), p).not.toContain('{');
+    expect(MAIL_PLACEHOLDER_NAMES).toHaveLength(18);
+    for (const p of MAIL_PLACEHOLDER_NAMES) expect(body(p, { paymentLink: EXAMPLE_VALUES.paymentLink }), p).not.toContain('{');
   });
 });
 

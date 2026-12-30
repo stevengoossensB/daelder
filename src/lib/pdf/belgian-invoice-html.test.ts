@@ -39,4 +39,9 @@ describe('a Belgian invoice', () => {
   it('asks for the invoice number on a draft', () => {
     expect(renderInvoiceHtml(view({ status: 'draft', number: null }))).toContain('met als mededeling <strong>het factuurnummer</strong>');
   });
+
+  it('has the payment link next to the Belgian payment line (BE85)', () => {
+    const html = renderInvoiceHtml({ ...view({ language: 'fr' }), paymentLink: 'https://betalen.example/1' });
+    expect(html).toMatch(/class="qr".*avec la communication <strong>\+\+\+.*<a href="https:\/\/betalen\.example\/1">Payer en ligne sur betalen\.example/s);
+  });
 });

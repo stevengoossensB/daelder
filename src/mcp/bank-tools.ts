@@ -20,11 +20,12 @@ import {
   updateBookingRule,
 } from '@/services/bank';
 import { dismissRuleSuggestion, listRuleSuggestions, ruleSuggestionSchema } from '@/services/rule-suggestions';
+import { bankRoundSchema, confirmBankUpToDate, confirmBankUpToDateSchema, getBankRound } from '@/services/bank-round';
 import { type Ctx, ServiceError } from '@/services/context';
 import { page, readOnly, run } from './server';
 
 /**
- * Phase 5 tools (PLAN.md 8): bank accounts, importing statements, processing transactions and
+ * Phase 5 and 23 tools (PLAN.md 8): bank accounts, importing statements, processing transactions and
  * booking rules. Suggestions and rule proposals are proposals; only book_bank_transaction and
  * confirm_booking_proposals book. Deleting a rule and bank account settings are UI only.
  */
@@ -154,18 +155,48 @@ export function registerBankTools(server: McpServer, ctx: Ctx, profile: LegalFor
     () => run(() => listRuleSuggestions(ctx)),
   );
 
+  server.registerTool(
+    'get_bank_round',
+    {
+      title: 'Bank bijwerken',
+      description:
+        'Per bankrekening: tot en met welke dag de bank is bijgewerkt, of het tijd is om bij te werken, of alles aansluit op de saldi van de bank, hoeveel onverwerkte transacties een voorstel hebben, en de stappen om het bestand bij die bank te downloaden. De gebruiker downloadt zelf; daarna lees je het bestand in met import_bank_file.',
+      inputSchema: z.object({}).strict(),
+      outputSchema: bankRoundSchema,
+      annotations: readOnly,
+    },
+    () => run(() => getBankRound(ctx)),
+  );
+
   // ===== Write =====
+  server.registerTool(
+    'confirm_bank_up_to_date',
+    {
+      title: 'Geen transacties meer na het laatste bestand',
+      description:
+        'Legt vast dat er na het laatste ingelezen bestand niets meer op de rekening is gebeurd, tot en met een dag (standaard en hooguit gisteren). Alleen gebruiken als de gebruiker dat zegt: uit het bestand blijkt het niet. Verandert niets in de boekhouding.',
+      inputSchema: z.object({ bank_account_id: uuid, through: z.iso.date().optional(), idempotency_key: idempotencyKey }).strict(),
+      outputSchema: confirmBankUpToDateSchema,
+      annotations: write,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return confirmBankUpToDate(ctx, { bankAccountId: a.bank_account_id, through: a.through, idempotencyKey: a.idempotency_key });
+      }),
+  );
+
   server.registerTool(
     'import_bank_file',
     {
       title: 'Bankbestand importeren',
       description:
-        'Importeert een CAMT.053-afschrift (xml) of een CSV-export van ING (base64, tot 5 MB). Van Belgische banken ook: CODA, de CSV-export van KBC/CBC of Belfius, de Excel-export van Argenta, de export van Pleo (csv of Excel) en de uitgavenstaat (pdf) van een kredietkaart van Belfius; staan daar meer rekeningen in, dan staan de volgende in otherAccounts. Dubbele transacties worden overgeslagen, ook uit een overlappend bestand of hetzelfde tijdvak in het andere formaat. Het IBAN moet een bestaande bankrekening zijn (toevoegen kan alleen in de app). Saldoverschillen komen als warnings terug. Er wordt niets geboekt.',
+        'Importeert een CAMT.053-afschrift (xml), een CSV-export van ING, of de zip met afschriften die een bank geeft (base64, tot 5 MB). Een zip hoef je niet uit te pakken. Van Belgische banken ook: CODA, de CSV-export van KBC/CBC of Belfius, de Excel-export van Argenta, de export van Pleo (csv of Excel) en de uitgavenstaat (pdf) van een kredietkaart van Belfius, elk los en niet in een zip. Dubbele transacties worden overgeslagen, ook uit een overlappend bestand of hetzelfde tijdvak in het andere formaat. Het IBAN moet een bestaande bankrekening zijn (toevoegen kan alleen in de app). Zitten er meer rekeningen in het bestand, roep de tool dan per rekening aan met bank_account_id. Saldoverschillen komen als warnings terug. Er wordt niets geboekt.',
       inputSchema: z
         .object({
           filename: z.string().min(1).max(255),
           content_base64: z.string().min(4).max(MAX_INLINE_BASE64).describe('De bytes van het bestand als base64.'),
-          bank_account_id: uuid.optional().describe('Optioneel: de rekening waar het bestand bij hoort; het IBAN in het bestand moet kloppen.'),
+          bank_account_id: uuid.optional().describe('De rekening waar het bestand bij hoort; het IBAN in het bestand moet kloppen. Verplicht als er meer rekeningen in het bestand zitten.'),
           idempotency_key: idempotencyKey,
         })
         .strict(),

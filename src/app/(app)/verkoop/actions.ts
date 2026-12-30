@@ -27,6 +27,8 @@ export interface DraftValues {
   reference: string;
   notes: string;
   language: InvoiceLanguage;
+  /** Not sent for a credit note, which has none. Empty removes the pasted link. */
+  paymentLink?: string;
   lines: LineValues[];
 }
 
@@ -86,6 +88,7 @@ export async function saveDraft(id: string, v: DraftValues, version: string): Pr
       reference: v.reference,
       notes: v.notes,
       language: v.language,
+      paymentLink: v.paymentLink,
       lines: toLines(v.lines, (await getVatPeriod(ctx)) !== 'none'),
     });
     return { version: inv.version };

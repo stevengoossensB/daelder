@@ -80,6 +80,8 @@ export const administrations = pgTable(
     customerNumberOnInvoice: boolean('customer_number_on_invoice').notNull().default(false),
     /** Print a SEPA QR code on final invoices (B193). */
     paymentQr: boolean('payment_qr').notNull().default(false),
+    /** The fixed link to pay online, with fields that are filled in per invoice (B223). */
+    paymentLink: text('payment_link'),
     vatPeriod: text('vat_period').$type<VatPeriod>().notNull().default('quarter'),
     korEnabled: boolean('kor_enabled').notNull().default(false),
     bookkeepingStartDate: date('bookkeeping_start_date'),
@@ -102,6 +104,7 @@ export const administrations = pgTable(
     check('administrations_payment_term_check', sql`${t.defaultPaymentTermDays} between 0 and 365`),
     check('administrations_invoice_languages_check', sql`array_to_string(${t.invoiceLanguages}, ',', '?') ~ '^([a-z]{2}(,[a-z]{2})*)?$' and not ('nl' = any(${t.invoiceLanguages}))`),
     check('administrations_invoice_footers_check', sql`jsonb_typeof(${t.invoiceFooters}) = 'object'`),
+    check('administrations_payment_link_check', sql`${t.paymentLink} ~* '^https://' and length(${t.paymentLink}) <= 1000`),
     check('administrations_country_check', sql`${t.countryCode} ~ '^[A-Z]{2}$'`),
   ],
 );
@@ -685,6 +688,8 @@ export const salesInvoices = pgTable(
     reference: text('reference'),
     notes: text('notes'),
     language: text('language').$type<InvoiceLanguage>().notNull().default('nl'),
+    /** Draft: the link that was pasted. Final: the link as it is printed (B223). */
+    paymentLink: text('payment_link'),
     subtotalCents: money('subtotal_cents'),
     vatCents: money('vat_cents'),
     totalCents: money('total_cents'),
@@ -709,6 +714,7 @@ export const salesInvoices = pgTable(
     foreignKey({ name: 'sales_invoices_contact_fk', columns: [t.administrationId, t.contactId], foreignColumns: [contacts.administrationId, contacts.id] }),
     foreignKey({ name: 'sales_invoices_credited_fk', columns: [t.administrationId, t.creditedInvoiceId], foreignColumns: [t.administrationId, t.id] }),
     check('sales_invoices_language_check', sql`${t.language} ~ '^[a-z]{2}$'`),
+    check('sales_invoices_payment_link_check', sql`${t.paymentLink} is null or (${t.kind} = 'invoice' and ${t.paymentLink} ~* '^https://' and length(${t.paymentLink}) <= 1000)`),
     check('sales_invoices_kind_check', sql`${t.kind} in ('invoice', 'credit_note')`),
     check('sales_invoices_status_check', sql`${t.status} in ('draft', 'final')`),
     check(
@@ -858,6 +864,10 @@ export const bankAccounts = pgTable(
     importStartDate: date('import_start_date'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: createdAt(),
+    /** The user confirmed that nothing happened after the last file, up to and including this day (B219). */
+    confirmedThrough: date('confirmed_through'),
+    /** monthly, quarterly or off (B221). */
+    updateReminder: text('update_reminder').notNull().default('monthly'),
   },
   (t) => [
     unique('bank_accounts_administration_id_id_key').on(t.administrationId, t.id),

@@ -4,6 +4,7 @@ import { belgianInvoiceLabels, belgianVatNote, invoiceLabelsFor } from '@/core/b
 import { type BookkeepingCountry } from '@/core/countries';
 import { type InvoiceLanguage, countryName, formatInvoiceAmount, formatInvoiceDate, formatInvoiceQuantity, formatInvoiceRate, isReverseCharged, vatCodeLabel, vatNote } from '@/core/invoice-language';
 import { type LegalForm } from '@/core/legal-forms';
+import { PAYMENT_LINK_QR_VERSION, paymentLinkHost, paymentLinkQrText } from '@/core/payment-link';
 import { paymentQrText } from '@/core/payment-qr';
 import { signedAmount } from '@/core/sales-invoice';
 
@@ -18,6 +19,8 @@ export interface InvoiceView {
   dueDate: string | null;
   reference: string | null;
   notes: string | null;
+  /** Final invoices only (B223). */
+  paymentLink?: string | null;
   seller: SellerSnapshot;
   buyer: BuyerSnapshot;
   lines: { description: string; quantityMilli: number; unit: string | null; unitPriceCents: number; lineTotalCents: number; vatRateBps: number; vatCode: string }[];
@@ -104,6 +107,15 @@ function qrReference(v: InvoiceView, number: string): { description: string; bel
   return description !== number && v.buyer.countryCode === 'BE' ? { description: '', belgianCommunication: description } : { description };
 }
 
+/** The link to pay online with its QR code next to the payment line. It takes the place of the SEPA QR code: two codes would only raise the question which one to scan. */
+function paymentLink(v: InvoiceView, payLine: string): string {
+  if (!v.paymentLink || v.kind !== 'invoice' || v.status !== 'final') return '';
+  const t = invoiceLabelsFor(v.seller.bookkeepingCountry, v.language);
+  const text = paymentLinkQrText(v.paymentLink);
+  const svg = text ? renderSVG(text, { ecc: 'M', maxVersion: PAYMENT_LINK_QR_VERSION, border: 4 }) : '';
+  return `<div class="qr">${svg}<p>${payLine}<br><a href="${esc(v.paymentLink)}">${esc(t.payOnline(paymentLinkHost(v.paymentLink) ?? ''))}</a>${svg ? `<br>${esc(t.payOnlineQr)}` : ''}</p></div>`;
+}
+
 /** The SEPA QR code next to the payment line, or nothing: only a final invoice has a number to pay under, and a credit note asks for no payment. */
 function paymentQr(v: InvoiceView, payLine: string): string {
   if (!v.seller.paymentQr || v.kind !== 'invoice' || v.status !== 'final' || !v.number) return '';
@@ -153,7 +165,7 @@ export function renderInvoiceHtml(v: InvoiceView): string {
   const under = payUnder(v) ?? t.yourNumber;
   const payText = v.kind === 'invoice' && v.dueDate ? esc(t.pay({ amount: plainMoney(v.totalCents), date: date(v.dueDate), iban: s.iban, name: s.name, number: under })) : '';
   const payLine = belgian ? payText.replace(esc(under), (found) => `<strong>${found}</strong>`) : payText;
-  const qr = paymentQr(v, payLine);
+  const qr = paymentLink(v, payLine) || paymentQr(v, payLine);
   return `<!doctype html>
 <html lang="${v.language}"><head><meta charset="utf-8"><title>${esc(title)} ${esc(v.number ?? t.draft)}</title>
 <style>
@@ -180,6 +192,7 @@ export function renderInvoiceHtml(v: InvoiceView): string {
   .qr { display: flex; align-items: center; gap: 4mm; margin-top: 8mm; break-inside: avoid; }
   .qr svg { width: 34mm; height: 34mm; flex: none; }
   .qr p { margin: 0; color: #555; font-size: 9pt; line-height: 1.5; }
+  .qr a { color: #1a1a1a; font-weight: 600; }
   .qr + footer { margin-top: 4mm; }
   footer { margin-top: 12mm; color: #555; font-size: 9pt; line-height: 1.5; }
 </style></head>

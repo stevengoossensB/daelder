@@ -72,12 +72,12 @@ export async function saveCompany(values: CompanyValues): Promise<ActionResult> 
 }
 
 /** What is printed on an invoice next to the company details. */
-export async function saveInvoiceSettings(values: { bic: string; bankName: string; paymentQr: boolean; customerNumberOnInvoice: boolean }): Promise<ActionResult> {
+export async function saveInvoiceSettings(values: { bic: string; bankName: string; paymentLink: string; paymentQr: boolean; customerNumberOnInvoice: boolean }): Promise<ActionResult> {
   const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     const parsed = parseBic(values.bic);
     if (!parsed.ok) throw new ServiceError('validation', parsed.error);
-    await updateAdministration(ctx, { bic: parsed.bic, bankName: blank(values.bankName), paymentQr: values.paymentQr, customerNumberOnInvoice: values.customerNumberOnInvoice });
+    await updateAdministration(ctx, { bic: parsed.bic, bankName: blank(values.bankName), paymentLink: blank(values.paymentLink), paymentQr: values.paymentQr, customerNumberOnInvoice: values.customerNumberOnInvoice });
     return undefined;
   });
   if (result.ok) revalidatePath('/', 'layout');
