@@ -36,6 +36,7 @@ const NOT_SHOWN = {
   'src/core/belgium/filed-accounts.ts': /\.$|: \{0\}$/,
   'src/core/belgium/ubl.ts': / |^(geen|\(geen\))$/,
   'src/core/belgium/ubl-invoice.ts': / |^Uitvoer$/,
+  'src/core/belgium/nbb-full.ts': /^(?!prior )/,
   'src/core/belgium/peppol.ts': /^(?!Invoice$|Party$)/,
   'src/core/camt053.ts': / /,
   'src/core/ubl.ts': / |^regels?$/,

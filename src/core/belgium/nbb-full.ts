@@ -602,7 +602,7 @@ export const FULL_NOTE_SECTIONS: readonly NoteSection[] = [
     n('9011', 'Door Belgische overheidsinstellingen gewaarborgde schulden', 'Vooruitbetalingen op bestellingen', 'bas:m20 gtd:m1 part:m6 spec:m5', 'am1', 'c'),
     n('9021', 'Door Belgische overheidsinstellingen gewaarborgde schulden', 'Schulden met betrekking tot bezoldigingen en sociale lasten', 'bas:m50 gtd:m1 part:m6 spec:m8', 'am1', 'c'),
     n('9051', 'Door Belgische overheidsinstellingen gewaarborgde schulden', 'Overige schulden', 'bas:m50 gtd:m1 part:m6 typ:m1', 'am1', 'c'),
-    n('9061', 'GEWAARBORGDE SCHULDEN (begrepen in de posten 17 en 42/48 van de passiva)', 'Totaal van de door Belgische overheidsinstellingen gewaarborgde schulden', 'bas:m50 gtd:m1 part:m6', 'am1', 'c'),
+    n('9061', 'Gewaarborgde schulden (begrepen in de posten 17 en 42/48 van de passiva)', 'Totaal van de door Belgische overheidsinstellingen gewaarborgde schulden', 'bas:m50 gtd:m1 part:m6', 'am1', 'c'),
     n('8922', 'Schulden gewaarborgd door zakelijke zekerheden gesteld of onherroepelijk beloofd op activa van de vennootschap', 'Financiële schulden', 'bas:m50 gtd:m2 ntr:m3 part:m6', 'am1', 'c'),
     n('8932', 'Schulden gewaarborgd door zakelijke zekerheden gesteld of onherroepelijk beloofd op activa van de vennootschap', 'Achtergestelde leningen', 'bas:m51 gtd:m2 ntr:m3 part:m6 sts:m10', 'am1', 'c'),
     n('8942', 'Schulden gewaarborgd door zakelijke zekerheden gesteld of onherroepelijk beloofd op activa van de vennootschap', 'Niet-achtergestelde obligatieleningen', 'bas:m50 gtd:m2 ntr:m3 part:m6 typ:m5', 'am1', 'c'),
@@ -617,7 +617,7 @@ export const FULL_NOTE_SECTIONS: readonly NoteSection[] = [
     n('9032', 'Schulden gewaarborgd door zakelijke zekerheden gesteld of onherroepelijk beloofd op activa van de vennootschap', 'Belastingen', 'bas:m50 gtd:m2 part:m6 spec:m7', 'am1', 'c'),
     n('9042', 'Schulden gewaarborgd door zakelijke zekerheden gesteld of onherroepelijk beloofd op activa van de vennootschap', 'Bezoldigingen en sociale lasten', 'bas:m50 gtd:m2 part:m6 spec:m8', 'am1', 'c'),
     n('9052', 'Schulden gewaarborgd door zakelijke zekerheden gesteld of onherroepelijk beloofd op activa van de vennootschap', 'Overige schulden', 'bas:m50 gtd:m2 part:m6 typ:m1', 'am1', 'c'),
-    n('9062', 'GEWAARBORGDE SCHULDEN (begrepen in de posten 17 en 42/48 van de passiva)', 'Totaal der schulden gewaarborgd door zakelijke zekerheden gesteld of onherroepelijk beloofd op activa van de vennootschap', 'bas:m50 gtd:m2 part:m6', 'am1', 'c'),
+    n('9062', 'Gewaarborgde schulden (begrepen in de posten 17 en 42/48 van de passiva)', 'Totaal der schulden gewaarborgd door zakelijke zekerheden gesteld of onherroepelijk beloofd op activa van de vennootschap', 'bas:m50 gtd:m2 part:m6', 'am1', 'c'),
     n('9072', 'Belastingen (posten 450/3 en 179 van de passiva)', 'Vervallen belastingschulden', 'bas:m50 part:m6 spec:m7 sts:m13', 'am1', 'c'),
     n('9073', 'Belastingen (posten 450/3 en 179 van de passiva)', 'Niet-vervallen belastingschulden', 'bas:m50 part:m6 spec:m7 sts:m14', 'am1', 'c'),
     n('450', 'Belastingen (posten 450/3 en 179 van de passiva)', 'Geraamde belastingschulden', 'bas:m50 part:m6 spec:m7 sts:m15', 'am1', 'c'),
@@ -859,7 +859,7 @@ export const FULL_TEXTS: readonly TextNote[] = [
   { id: '6.14-t3', section: '6.14', label: 'Basis en wijze waarop dit bedrag wordt berekend', dims: 'bas:m95 dcl:m16 part:m6 spec:m73' },
   { id: '6.16-t1', section: '6.16', label: 'Voornaamste voorwaarden betreffende de vorderingen, interestvoet, looptijd, eventueel afgeloste of afgeschreven bedragen of bedragen waarvan werd afgezien', dims: 'bas:m9 dcl:m18 part:m6 psn:m5 spec:m74' },
   { id: '6.16-t2', section: '6.16', label: 'Vermeldingen in toepassing van het artikel 3:64, §2 en §4 van het Wetboek van vennootschappen en verenigingen', dims: 'bas:m28 dcl:m19 part:m6' },
-  { id: '6.18.2-t1', section: '6.18.2', label: 'Vermeldingen in toepassing van het artikel 3:64, §2 et §4 van het Wetboek van vennootschappen en verenigingen', dims: 'bas:m28 dcl:m19 part:m6 prd:m1' },
+  { id: '6.18.2-t1', section: '6.18.2', label: 'Vermeldingen in toepassing van het artikel 3:64, §2 en §4 van het Wetboek van vennootschappen en verenigingen', dims: 'bas:m28 dcl:m19 part:m6 prd:m1' },
 ];
 
 /**
