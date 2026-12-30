@@ -41,7 +41,7 @@ const fullShape = {
     .array(
       z
         .object({
-          name: word(200), enterpriseNumber: word(20).refine((n) => n === '' || normalizeEnterpriseNumber(n) !== null, 'Dit is geen geldig ondernemingsnummer.').transform((n) => (n === '' ? '' : normalizeEnterpriseNumber(n)!)), ...address, country, kind: word(200),
+          name: word(200), enterpriseNumber: word(20).refine((n) => n === '' || normalizeEnterpriseNumber(n) !== null, 'Dit is geen geldig ondernemingsnummer.'), ...address, country, kind: word(200),
           shares: z.number().int().min(0).max(99_999_999_999), directBps: z.number().int().min(0).max(10_000), subsidiariesBps: z.number().int().min(0).max(10_000),
           accountsOn: z.iso.date().nullable(), currency: z.string().regex(/^[A-Z]{3}$/, 'Geef de munt als code van drie letters, zoals EUR.'), equityCents: signed, resultCents: signed,
         })
@@ -344,9 +344,11 @@ export async function getAnnualAccounts(ctx: Ctx, input: z.input<typeof getAnnua
 export const saveAnnualAccountsInput = yearInput.extend({ details: annualAccountsPatchSchema, idempotencyKey: z.string().min(1).max(200).optional() }).strict();
 
 const without = (now: NoteValues, patch: Record<string, number | null> = {}): NoteValues => Object.fromEntries(Object.entries({ ...now, ...patch }).filter((e): e is [string, number] => e[1] !== null));
-const mergeFull = (now: FullInput, { values, priorValues, lines, texts, ...rest }: z.output<typeof fullPatch>): FullInput => ({
+const mergeFull = (now: FullInput, { values, priorValues, lines, texts, participations, ...rest }: z.output<typeof fullPatch>): FullInput => ({
   ...now,
   ...(rest as Partial<FullInput>),
+  // The number is written one way, whatever way it was typed; an MCP schema cannot do that.
+  participations: participations?.map((p) => ({ ...p, enterpriseNumber: normalizeEnterpriseNumber(p.enterpriseNumber) ?? '' })) ?? now.participations,
   values: without(now.values, values),
   priorValues: without(now.priorValues, priorValues),
   lines: Object.fromEntries(Object.entries({ ...now.lines, ...lines }).filter(([, l]) => l.length > 0)) as Record<string, FullLine[]>,

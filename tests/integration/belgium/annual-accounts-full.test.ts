@@ -80,6 +80,12 @@ describe('the full model', () => {
     for (const full of [{ values: { '99999': 1 } }, { values: { '8842': 1 } }, { lines: { '9.9': [] } }, { texts: { x: 'y' } }, { participations: [{ name: 'X' }] }]) await expect(saveAnnualAccounts(A.ctx, { year: 2025, details: { full: full as never } })).rejects.toMatchObject({ code: 'validation' });
   });
 
+  it('writes the number of a participation one way', async () => {
+    const p = { name: 'Dochter', enterpriseNumber: 'BE 0999.999.922', street: 'Dorp', number: '1', postalCode: '9000', city: 'Gent', country: 'BE', kind: 'Aandelen', shares: 10, directBps: 5_000, subsidiariesBps: 0, accountsOn: null, currency: 'EUR', equityCents: 0, resultCents: 0 };
+    expect((await saveAnnualAccounts(A.ctx, { year: 2025, details: { full: { participations: [p] } } })).input.full.participations[0]!.enterpriseNumber).toBe('0999999922');
+    expect((await saveAnnualAccounts(A.ctx, { year: 2025, details: { full: { participations: [] } } })).input.full.participations).toEqual([]);
+  });
+
   it('refuses the file while a control of the National Bank fails', async () => {
     const v = await saveAnnualAccounts(A.ctx, { year: 2025, details: { full: { values: { '8163': 100_000 } } } });
     expect(v.missing.join('\n')).toContain('Toelichting 6.3.3: 24 = 8193 + 8253 - 8323 klopt niet');
