@@ -48,6 +48,8 @@ export const PERMISSIONS = {
   // Recurring invoices only make drafts (BE74)
   'recurring_invoice.save': 'preparer',
   'recurring_invoice.prepare': 'preparer',
+  // A plan, never a booking (BE97)
+  'budget.save': 'preparer',
   // "Nothing happened after the last file": says something about the files, books nothing (B219)
   'bank_account.confirm_through': 'preparer',
 

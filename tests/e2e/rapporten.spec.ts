@@ -62,6 +62,20 @@ test('reports, drill-down, exports and dashboard', async ({ page }) => {
   await expect(page.getByTestId('pl-revenue-before')).toHaveText('EUR 200,00');
   await expect(page.getByTestId('pl-comparison')).toContainText(`31-12-${YEAR}`);
 
+  // A budget for the year after, started from this one
+  await page.goto(`/rapporten/budget?jaar=${YEAR + 1}&maand=12`);
+  await page.getByLabel('Meer of minder (%)').fill('10');
+  await page.getByRole('button', { name: 'Budget invullen' }).click();
+  await expect(page.getByTestId('budget-revenue-yearCents')).toHaveText('EUR 220,00');
+  await expect(page.getByTestId('budget-revenue-lastYearCents')).toHaveText('EUR 200,00');
+  await page.getByTestId('budget-row').getByRole('link').click();
+  await expect(page.getByRole('heading', { name: `Budget ${YEAR + 1}, 8000 Omzet` })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Bedrag').fill('1.200,00');
+  await page.getByRole('button', { name: 'Verdelen en bewaren' }).click();
+  await expect(page).toHaveURL(new RegExp(`/rapporten/budget\\?jaar=${YEAR + 1}$`));
+  await expect(page.getByTestId('budget-result-yearCents')).toHaveText('EUR 1.200,00');
+
   // Open items, trial balance, journal and ledger card
   await page.goto('/rapporten/openstaande-posten');
   await expect(page.getByTestId('open-receivables')).toHaveText('EUR 242,00');
