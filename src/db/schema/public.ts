@@ -1953,3 +1953,17 @@ export const paymentFileDocuments = pgTable(
   },
   (t) => [unique('payment_file_documents_administration_id_id_key').on(t.administrationId, t.id), unique('payment_file_documents_document_key').on(t.administrationId, t.paymentId, t.purchaseDocumentId), index('payment_file_documents_purchase_idx').on(t.administrationId, t.purchaseDocumentId)],
 );
+
+/** A budget per account per year, spread over the months (BE97, for both countries). A plan, never a booking. */
+export const budgetMonths = pgTable(
+  'budget_months',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    year: integer('year').notNull(),
+    ledgerAccountId: uuid('ledger_account_id').notNull(),
+    month: integer('month').notNull(),
+    amountCents: money('amount_cents').notNull(),
+  },
+  (t) => [unique('budget_months_administration_id_id_key').on(t.administrationId, t.id), unique('budget_months_month_key').on(t.administrationId, t.year, t.ledgerAccountId, t.month), index('budget_months_account_idx').on(t.administrationId, t.ledgerAccountId)],
+);

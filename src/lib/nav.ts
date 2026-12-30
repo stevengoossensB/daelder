@@ -36,6 +36,7 @@ export const SETTINGS_ITEM: NavItem = { href: '/instellingen', title: 'Instellin
 export const REPORT_LINKS = [
   { href: '/rapporten/btw', title: 'Btw-overzicht', text: 'Per kwartaal of jaar, per rubriek van de aangifte, met drill-down naar de boekingsregels en de ICP-lijst.' },
   { href: '/rapporten/winst-verlies', title: 'Winst en verlies', text: 'Omzet en kosten per rekening over een periode.' },
+  { href: '/rapporten/budget', title: 'Budget', text: 'Je plan per rekening en per maand, naast wat er geboekt is.' },
   { href: '/rapporten/balans', title: 'Balans', text: 'Activa, schulden en eigen vermogen op een datum.' },
   { href: '/rapporten/openstaande-posten', title: 'Openstaande posten', text: 'Debiteuren en crediteuren met het aantal dagen te laat.' },
   { href: '/rapporten/grootboekkaart', title: 'Grootboekkaart', text: 'Alle boekingen op een rekening met lopend saldo.' },

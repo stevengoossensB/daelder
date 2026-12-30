@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { closePools } from '../../src/db/pools';
 import { removeAiSettings, saveAiSettings } from '../../src/services/ai-settings';
 import { connectGmail, disconnectMailAccount, saveSender } from '../../src/services/mail-accounts';
+import { saveBudget } from '../../src/services/budget';
 import { attachPaymentDocument, detachPaymentDocument } from '../../src/services/payment-documents';
 import { createPaymentFile, withdrawPaymentFile } from '../../src/services/payment-files';
 import { createRecurringInvoice, prepareRecurringInvoices } from '../../src/services/recurring-invoices';
@@ -110,6 +111,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'bank_account.confirm_through': ({ ctx }) => confirmBankUpToDate(ctx, { bankAccountId: id() }),
   'bank_file.import': ({ ctx }) => bank.importBankFile(ctx, { filename: 'x.csv', bytes: new TextEncoder().encode('geen bankbestand') }),
   'purchase_mail.collect': ({ ctx }) => collectPurchaseMail(ctx),
+  'budget.save': ({ ctx }) => saveBudget(ctx, { year: 2026, lines: [{ ledgerAccountId: id(), yearCents: 1200 }] }),
   'recurring_invoice.save': ({ ctx }) => createRecurringInvoice(ctx, { invoiceId: id(), intervalMonths: 1, nextDate: '2099-01-01' }),
   'recurring_invoice.prepare': ({ ctx }) => prepareRecurringInvoices(ctx),
   'payment_file.create': ({ ctx }) => createPaymentFile(ctx, { bankAccountId: id(), executionDate: '2099-01-01', items: [{ documentId: id(), amountCents: 1 }] }),
