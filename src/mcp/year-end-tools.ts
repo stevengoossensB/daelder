@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { ACCRUAL_DIRECTIONS } from '@/core/belgium/accruals';
 import { CAR_FUELS } from '@/core/belgium/cars';
 import { FEE_BOXES, FEE_CHOICES, FEE_KINDS } from '@/core/belgium/fee-slips';
+import { COMPANY_FORM_CODES, type CompanyForm } from '@/core/belgium/annual-accounts';
+import { DIVIDEND_KINDS } from '@/core/belgium/dividend';
 import { LOAN_METHODS } from '@/core/belgium/loans';
 import { PAYROLL_KEYS } from '@/core/belgium/payroll';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
@@ -11,6 +13,7 @@ import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } fro
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
 import { feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
 import { createInterestDraft, currentAccountInterestSchema, getCurrentAccountInterest } from '@/services/belgium/current-account-interest';
+import { createDividendDraft, createDividendGrantDraft, dividendItemSchema, dividendSchema, getDividend, saveDividendDocuments } from '@/services/belgium/dividend';
 import { createLoan, createLoanYearEndDrafts, listLoans, loanSchema, loansSchema, rescheduleLoan } from '@/services/belgium/loans';
 import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
@@ -390,6 +393,83 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => setFeeAccounts(ctx, { year: a.year, accounts: a.accounts, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Dividend (BE95) =====
+
+  const dividendChoices = {
+    legal_form: z.enum(COMPANY_FORM_CODES as [CompanyForm, ...CompanyForm[]]).optional().describe('Standaard de vorm uit de gegevens van de jaarrekening, anders bv.'),
+    unavailable_cents: cents('Eigen vermogen dat na de verdeling niet uitgekeerd mag worden, volgens de wet of de statuten; weglaten neemt het uit de boeken').nullable().optional(),
+  };
+  server.registerTool(
+    'get_dividend',
+    {
+      title: 'Dividend (België)',
+      description:
+        'Alleen voor een Belgische vennootschap: wat er te verdelen is, de nettoactieftest, cijfers voor de liquiditeitstest en de uitkeringen die al zijn voorbereid, met de roerende voorheffing, de gegevens voor de aangifte 273A en de ontwerpteksten. Het bestuursorgaan oordeelt zelf over de liquiditeit. Boekt niets.',
+      inputSchema: z.object({ year, date: date.optional().describe('31 december voor het resultaat van een jaar, of de dag van de beslissing voor een uitkering tijdens het jaar.'), ...dividendChoices }).strict(),
+      outputSchema: dividendSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getDividend(ctx, { year: a.year, date: a.date, legalForm: a.legal_form, unavailableCents: a.unavailable_cents })),
+  );
+
+  server.registerTool(
+    'create_dividend_draft',
+    {
+      title: 'Resultaat verdelen (concept, België)',
+      description: `Alleen voor een Belgische vennootschap: maakt een memoriaalconcept dat het resultaat verdeelt over reserves en dividend, en ontwerpen van het verslag en de notulen. Weigert een dividend dat niet door de nettoactieftest komt. Doe dit voor 31 december na alle andere boekingen en voor het afsluiten. ${DRAFT}`,
+      inputSchema: z
+        .object({
+          year,
+          date: date.describe('31 december van het jaar, of de dag van de beslissing voor een uitkering tijdens het jaar.'),
+          ...dividendChoices,
+          dividend_cents: cents('Bruto dividend').optional(),
+          reserves: z.array(z.object({ ledger_account_id: z.uuid().describe('Een reserverekening (13), zie reserves in get_dividend.'), amount_cents: z.number().int().min(-1e13).max(1e13).describe('Positief: naar de reserve. Negatief: uit de reserve.') }).strict()).max(20).optional(),
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: dividendSchema,
+      annotations: write,
+    },
+    (a) => change(() => createDividendDraft(ctx, { year: a.year, date: a.date, legalForm: a.legal_form, unavailableCents: a.unavailable_cents, dividendCents: a.dividend_cents, reserves: a.reserves?.map((r) => ({ ledgerAccountId: r.ledger_account_id, amountCents: r.amount_cents })), idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'create_dividend_grant_draft',
+    {
+      title: 'Dividend toekennen (concept, België)',
+      description: `Alleen voor een Belgische vennootschap: berekent de roerende voorheffing op de dag van toekenning en maakt er een memoriaalconcept van. De boeking van de verdeling moet al definitief zijn. Vraag de gebruiker welk deel onder welk tarief valt; de app controleert de voorwaarden niet. Bij een bv of cv is statement verplicht: neem letterlijk over wat het bestuursorgaan vaststelde, en verzin het niet. ${DRAFT}`,
+      inputSchema: z
+        .object({
+          year: year.describe('Het jaar van de uitkering in get_dividend.'),
+          id: z.uuid().describe('De uitkering (items in get_dividend).'),
+          granted_on: date.describe('De dag waarop het dividend is toegekend of betaalbaar gesteld.'),
+          parts: z
+            .array(z.object({ kind: z.enum(DIVIDEND_KINDS).describe('ordinary: gewoon. reduced: VVPRbis vanaf het derde boekjaar. reduced_second_year: VVPRbis in het tweede boekjaar. liquidation_reserve: uit de liquidatiereserve. exempt: vrijgesteld, aan een moedervennootschap.'), cents: z.number().int().min(1).max(1e13), reserve_year: z.number().int().min(2012).max(2999).optional().describe('Bij liquidation_reserve: het boekjaar waarover ze is aangelegd.') }).strict())
+            .min(1)
+            .max(20)
+            .describe('Samen het hele bruto dividend.'),
+          statement: z.object({ name: z.string().min(2).max(200), on: date, text: z.string().min(10).max(5000) }).strict().optional().describe('De vaststelling van het bestuursorgaan over de liquiditeitstest.'),
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: dividendItemSchema,
+      annotations: write,
+    },
+    (a) => change(() => createDividendGrantDraft(ctx, { year: a.year, id: a.id, grantedOn: a.granted_on, parts: a.parts.map((p) => ({ kind: p.kind, cents: p.cents, reserveYear: p.reserve_year ?? null })), statement: a.statement ?? null, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'save_dividend_documents',
+    {
+      title: 'Teksten bij een dividend (België)',
+      description: 'Alleen voor een Belgische vennootschap: bewaart het verslag of de notulen zoals de gebruiker ze wil. Het blijven ontwerpen; een accountant of advocaat kijkt ze na. Laat die melding staan.',
+      inputSchema: z.object({ year, id: z.uuid(), report: z.string().max(50_000).optional(), minutes: z.string().max(50_000).optional(), idempotency_key }).strict(),
+      outputSchema: dividendItemSchema,
+      annotations: write,
+    },
+    (a) => change(() => saveDividendDocuments(ctx, { year: a.year, id: a.id, report: a.report, minutes: a.minutes, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Loans (BE94) =====

@@ -193,6 +193,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   via MCP. Een verschil uitleggen kan alleen in de app, bij Jaarcontrole.
 - Rente op de rekening-courant van de bestuurder: uit het dagsaldo, met rentevoeten die de gebruiker kiest (BE93). Via de UI en via MCP als
   memoriaalconcept.
+- Dividend van een vennootschap: de verdeling van het resultaat, de uitkeringstesten, de roerende voorheffing en ontwerpen van verslag en notulen
+  (BE95). Via de UI en via MCP als memoriaalconcept; definitief maken gebeurt in de app.
 - Leningenregister: het aflossingsplan, de splitsing van een aflossing in kapitaal en rente, en de boekingen op het einde van het jaar
   (BE94). Via de UI en via MCP; een lening verwijderen kan alleen in de app.
 - Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
