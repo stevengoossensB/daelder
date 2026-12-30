@@ -95,6 +95,8 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'payment_document.attach': 'Bon toegevoegd bij een betaling',
   'payment_document.detach': 'Bon losgekoppeld van een betaling',
   'budget.save': 'Budget gewijzigd',
+  'expected_payment.save': 'Verwacht bedrag bewaard',
+  'expected_payment.delete': 'Verwacht bedrag verwijderd',
   'recurring_invoice.save': 'Terugkerende factuur gewijzigd',
   'recurring_invoice.prepare': 'Terugkerende factuur als concept klaargezet',
   'member.invite': 'Iemand uitgenodigd',
