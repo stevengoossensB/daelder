@@ -16,6 +16,7 @@ import { type Ctx, ServiceError } from '../context';
 import { mutate, parseInput, read } from '../run';
 import { requireBelgianCompany } from './company';
 import { loadFiledFigures } from './filed-accounts';
+import { debtOverFiveYears } from './loans';
 import { loadEarlierYearInput, loadYearInput, saveYearInput } from './year-inputs';
 
 /**
@@ -125,6 +126,7 @@ export const annualAccountsViewSchema = z.object({
   saved: z.boolean(),
   input: annualAccountsInputSchema,
   /** Where the comparatives come from. */
+  loansOverFiveYearsCents: z.number().int().nullable().describe('Volgens het leningenregister: wat na meer dan vijf jaar vervalt. Een voorstel voor debtOverFiveYearsCents; null zonder leningen in het register.'),
   prior: z.enum(['filing', 'books']).nullable(),
   rubrics: z.array(rubric),
   notes: z.array(z.object({ title: z.string(), rubrics: z.array(z.object({ code: z.string(), label: z.string(), cents: z.number().int() })) })),
@@ -300,6 +302,7 @@ async function load(tx: Tx, ctx: Ctx, year: number, form = false): Promise<{ vie
       closed,
       saved,
       input,
+      loansOverFiveYearsCents: await debtOverFiveYears(tx, ctx, year),
       prior: priorSource,
       rubrics: SECTION_NAMES.flatMap((section) => shownRubrics(accounts, section).map((r) => ({ section, code: r.code, label: r.label, currentCents: r.currentCents, priorCents: r.priorCents }))),
       notes: full ? [] : accounts.notes.filter((n) => n.rubrics.some((r) => r.cents !== 0)).map((n) => ({ title: n.title, rubrics: n.rubrics.map(({ code, label, cents }) => ({ code, label, cents })) })),

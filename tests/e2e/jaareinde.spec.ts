@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type Page, expect, test } from '@playwright/test';
+import { ingCsv } from '../helpers/bank';
 import { ublBytes } from '../helpers/ubl';
 import { addVirtualAuthenticator, createUserWithAdministration } from './helpers';
 
@@ -109,6 +110,73 @@ test('an asset, an invoice over two years and the yearly check', async ({ page }
   await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: 'Boeking klaarzetten' }).click();
   await expect(page.getByTestId('interest-entry')).toContainText('als concept', { timeout: 20_000 });
+
+  // The profit of the year over a dividend: the test first, then the draft with its documents.
+  await page.goto('/memoriaal/nieuw');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Datum', { exact: true }).fill(`${YEAR}-07-02`);
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Omzet van het jaar');
+  await page.getByLabel('Rekening regel 1').selectOption({ label: '570000 - Kas' });
+  await page.getByLabel('Debet regel 1').fill('50.000,00');
+  await page.getByLabel('Rekening regel 2').selectOption({ label: '700000 - Omzet' });
+  await page.getByLabel('Credit regel 2').fill('50.000,00');
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page).toHaveURL(/\/memoriaal\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await page.goto(`/rapporten/jaareinde/dividend?jaar=${YEAR}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Dividend, bruto').fill('900.000,00');
+  await page.getByRole('button', { name: 'Boeking klaarzetten' }).click();
+  await expect(page.getByTestId('dividend-form')).toContainText('overgedragen winst', { timeout: 20_000 });
+  await page.getByLabel('Dividend, bruto').fill('10.000,00');
+  await page.getByRole('button', { name: 'Boeking klaarzetten' }).click();
+  await expect(page.getByTestId('dividend-item')).toContainText('als concept klaar', { timeout: 20_000 });
+  await page.getByTestId('dividend-item').getByRole('link', { name: 'als concept klaar bij Memoriaal' }).click();
+  await expect(page).toHaveURL(/\/memoriaal\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page.getByRole('button', { name: 'Definitief maken' })).toHaveCount(0, { timeout: 20_000 });
+  await page.goto(`/rapporten/jaareinde/dividend?jaar=${YEAR}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('dividend-item')).toContainText('definitief in de boeken');
+  await page.getByText('Dividend toekennen en roerende voorheffing berekenen').click();
+  await page.getByLabel('Toegekend of betaalbaar gesteld op').fill('2026-07-01');
+  await page.getByLabel('Gewoon dividend').fill('10.000,00');
+  await page.getByLabel('Vaststelling van het bestuursorgaan').fill('Genoeg geld voor de volgende twaalf maanden.');
+  await page.getByLabel('Vastgesteld door').fill('Voorbeeld Bestuurder');
+  await page.getByLabel('Vastgesteld op').fill('2026-06-30');
+  await page.getByTestId('grant-form').getByRole('button', { name: 'Boeking klaarzetten' }).click();
+  await expect(page.getByTestId('dividend-273a')).toContainText('3.000,00', { timeout: 20_000 });
+  await expect(page.getByTestId('dividend-273a')).toContainText('16-07-2026');
+  await page.getByText('Verslag en notulen (ontwerp)').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Verslag downloaden' }).click()]);
+  expect(download.suggestedFilename()).toBe(`verslag-${YEAR}-12-31.txt`);
+
+  // A loan with the schedule of the bank, one repayment from the bank and the drafts at the end of the year.
+  await page.goto('/rapporten/jaareinde/leningen/nieuw');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Naam', { exact: true }).fill('Bestelwagen');
+  await page.getByLabel('Geleend van').fill('Voorbeeldbank');
+  await page.getByLabel('Vanaf', { exact: true }).fill(`${YEAR}-01-01`);
+  await page.getByLabel('Bedrag', { exact: true }).fill('3.000,00');
+  await page.getByLabel('Aflossing', { exact: true }).selectOption('own');
+  await page.getByLabel('Aflossingsplan van de bank', { exact: true }).fill(`30/06/${YEAR};1.000,00;45,50\n30/06/${YEAR + 1};1.000,00;30,00\n30/06/${YEAR + 2};1.000,00;15,00`);
+  await page.getByRole('button', { name: 'Toevoegen', exact: true }).click();
+  await expect(page).toHaveURL(/jaareinde\/leningen$/, { timeout: 20_000 });
+  await expect(page.getByTestId('loan')).toContainText('Bestelwagen');
+  await page.goto('/bank');
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('import-input').setInputFiles({ name: 'ing.csv', mimeType: 'text/csv', buffer: Buffer.from(ingCsv('NL61TEST0001234567', [{ date: `${YEAR}-06-30`, amountCents: -104_550, name: 'Voorbeeldbank' }])) });
+  await expect(page.getByTestId('count-new')).toHaveText('1', { timeout: 20_000 });
+  await page.goto('/bank/verwerken');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('loan-option')).toContainText('45,50', { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Boek als aflossing' }).click();
+  await expect(page.getByTestId('loan-option')).toHaveCount(0, { timeout: 20_000 });
+  await page.goto(`/rapporten/jaareinde/leningen?jaar=${YEAR}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('loan')).toContainText('2.000,00');
+  await page.getByRole('button', { name: `Concepten voor ${YEAR} maken` }).click();
+  await expect(page.getByTestId('loan-year-end')).toContainText('concepten klaar', { timeout: 20_000 });
 });
 
 /** The tax rates are known for this year; the mocked reading of a document has a date in it. */
@@ -131,6 +199,8 @@ test('the tax of a company, the pages around it, a second reading and an advice'
     ['eigen-ondernemingen', 'Tussen eigen ondernemingen'],
     ['jaarrekening', 'Jaarrekening'],
     ['omzet-btw', 'Omzet en btw-aangiften'],
+    ['dividend', 'Dividend'],
+    ['leningen', 'Leningen'],
     ['rekening-courant', 'Rente op de rekening-courant'],
     ['vorige-jaarrekening', 'Vorige jaarrekening'],
   ] as const) await open(`/rapporten/jaareinde/${path}`, heading);

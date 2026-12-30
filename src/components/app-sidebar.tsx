@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { ChevronDownIcon, CloseIcon, HeronMark, MenuIcon, SwitchIcon } from '@/components/icons';
+import { LanguageMenu } from '@/components/language-choice';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -113,6 +114,8 @@ function AccountMenu({ administrationName, userName, role }: { administrationNam
           <DropdownMenuRadioItem value="dark"><MoonIcon /> Donker</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="system"><MonitorIcon /> Systeem</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <LanguageMenu />
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void signOut()}><LogOutIcon /> Uitloggen{userName ? ` (${userName})` : ''}</DropdownMenuItem>
       </DropdownMenuContent>

@@ -19,6 +19,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 > **Nederlands:** Daelder is een boekhoudapp voor Nederlandse bedrijven met btw-aangifte per kwartaal, nu voor de
 > eenmanszaak, de vof, de maatschap, de bv (ook als holding), de stichting en de vereniging. Je draait hem zelf, op je eigen
 > computer. De app en de boekhoudkundige documentatie zijn in het Nederlands; deze README en de regels voor bijdragen zijn in het Engels.
+> De app zelf kun je ook in het Frans of Engels gebruiken.
 > Beginnen: [docs/deploy.md](docs/deploy.md). Waarom iets zo geboekt wordt, met bron:
 > [docs/beslissingen.md](docs/beslissingen.md).
 
@@ -53,6 +54,8 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Books as Excel in Belgium**: trial balance, ledger, journal, customers and suppliers of a year in one workbook for your accountant. There is no SAF-T file.
 - **Turnover beside the VAT returns in Belgium**: the year's turnover in the books next to the returns, with the reason for every difference.
 - **Interest on the director's current account in Belgium**: from the balance of every day, with the benefit in kind, the withholding tax and a draft entry. You choose the rates; published rates are shown.
+- **Loan register in Belgium**: the repayment schedule of a loan, calculated or taken over from your bank. A repayment from the bank is split into capital and interest, and the entries for the end of the year are prepared as drafts.
+- **Dividend of a Belgian company**: divide the result over reserves and dividend. The app shows the net asset test, keeps the statement about the liquidity test, calculates the withholding tax with the figures for return 273A, and drafts the report and the minutes for your accountant or lawyer to check.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
 - **A limit on AI costs in Belgium**: upload many purchase documents at once, see what reading them costs, and set the most it may cost. What does not fit keeps waiting.
@@ -109,6 +112,7 @@ invoices and payroll. [SPEC.md](SPEC.md) has the full scope and
 The first setup asks for the country of your books. The Netherlands is the default; choose Belgium for a Belgian company or
 *eenmanszaak*. The choice is fixed after the first booking. A Belgian administration has:
 
+- the choice between Dutch, French and English for the app itself, per browser (Dutch administrations have it too)
 - the Belgian chart of accounts (MAR) and VAT codes for 21%, 12%, 6%, *medecontractant*, EU and import
 - a VAT return per grid (*rooster*) with drill-down, per quarter or per month
 - the intra-Community listing and the annual client listing

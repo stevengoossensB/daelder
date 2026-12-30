@@ -1,3 +1,4 @@
+import { LoanError, loanPaymentLines } from './belgium/loans';
 import { belgianDifferenceWarnings } from './belgium/bank-warnings';
 import { type BookkeepingCountry } from './countries';
 import { type JournalLineDraft, assertValidJournalLines, mergeLines } from './journal';
@@ -85,6 +86,8 @@ export type BankBookingSpec =
   | { type: 'private' }
   /** Paying back what a person paid in advance (B147); openCents is what is still owed from the day of the payment on, positive. */
   | { type: 'repay_advance'; accountId: string; openCents: Cents }
+  /** Belgium: capital and interest of a loan (BE94). */
+  | { type: 'loan_payment'; longAccountId: string; shortAccountId: string; interestAccountId: string; interestCents: Cents; shortBalanceCents: Cents }
   | { type: 'transfer' }
   | { type: 'vat_payment' };
 
@@ -131,6 +134,13 @@ export function buildBankBookingEntry(input: {
       if (-amountCents > booking.openCents) throw new BankBookingError(`Dit is meer dan er aan deze persoon nog terug te betalen is (${formatEuro(booking.openCents)}).`);
       return buildSettlementEntry({ amountCents, bankAccountId, counterAccountId: booking.accountId });
     }
+    case 'loan_payment':
+      try {
+        return loanPaymentLines({ amountCents, interestCents: booking.interestCents, shortBalanceCents: booking.shortBalanceCents, accounts: { bank: bankAccountId, long: booking.longAccountId, short: booking.shortAccountId, interest: booking.interestAccountId } });
+      } catch (e) {
+        if (e instanceof LoanError) throw new BankBookingError('Een aflossing is een betaling, en de rente is niet hoger dan het betaalde bedrag.');
+        throw e;
+      }
     case 'transfer':
       return buildSettlementEntry({ amountCents, bankAccountId, counterAccountId: accounts.transfers });
     case 'vat_payment':

@@ -168,6 +168,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Btw-aangifte per kwartaal of per maand, tot op de cent.
 - Intracommunautaire opgave en jaarlijkse klantenlisting.
 - XML-bestanden voor Intervat (aangifte, opgave en klantenlisting). De gebruiker laadt ze zelf op.
+- De app zelf in het Nederlands, Frans of Engels, gekozen per browser (BE86). Nederlands is de standaard. Wat je zelf intikt, boekingen, exports en MCP
+  worden niet vertaald.
 - Verkoopfacturen met de Belgische vermeldingen en een gestructureerde mededeling, die de bankimport herkent.
 - Lezen via MCP: Belgisch btw-overzicht, btw-periode, intracommunautaire opgave en klantenlisting.
 - Een e-factuur in UBL 2.1 (Peppol) uploaden bij Inkoop of via MCP. De app leest hem zonder AI (BE29).
@@ -191,6 +193,10 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   via MCP. Een verschil uitleggen kan alleen in de app, bij Jaarcontrole.
 - Rente op de rekening-courant van de bestuurder: uit het dagsaldo, met rentevoeten die de gebruiker kiest (BE93). Via de UI en via MCP als
   memoriaalconcept.
+- Dividend van een vennootschap: de verdeling van het resultaat, de uitkeringstesten, de roerende voorheffing en ontwerpen van verslag en notulen
+  (BE95). Via de UI en via MCP als memoriaalconcept; definitief maken gebeurt in de app.
+- Leningenregister: het aflossingsplan, de splitsing van een aflossing in kapitaal en rente, en de boekingen op het einde van het jaar
+  (BE94). Via de UI en via MCP; een lening verwijderen kan alleen in de app.
 - Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
   via MCP als memoriaalconcept.
 - Boekhouding als Excel: kolommenbalans, grootboek, journaal, klanten en leveranciers van een jaar in een werkboek voor de boekhouder (BE82).
