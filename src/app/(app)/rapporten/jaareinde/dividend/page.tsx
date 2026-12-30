@@ -50,7 +50,7 @@ function Item({ i, year }: { i: DividendItem; year: number }) {
       <p>
         De verdeling staat{' '}
         <Link className="underline underline-offset-4" href={`/memoriaal/${i.manualEntryId}`}>{i.status === 'draft' ? 'als concept klaar bij Memoriaal' : 'definitief in de boeken'}</Link>
-        {i.reserves.map((r) => <span key={r.ledgerAccountId}>, <Money cents={Math.abs(r.amountCents)} /> {r.amountCents > 0 ? 'naar' : 'uit'} {r.label}</span>)}.
+        {i.reserves.map((r) => <span key={r.ledgerAccountId}>, <Money cents={Math.abs(r.amountCents)} /> {r.amountCents > 0 ? 'naar' : 'vanuit'} {r.label}</span>)}.
       </p>
       {i.grant && (
         <div className="flex flex-col gap-2" data-testid="dividend-273a">
