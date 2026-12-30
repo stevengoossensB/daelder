@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { invite, invitedPerson, joinWithNewPasskey, newOwner, newPerson } from './access';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 import { shot } from './mail/helpers';
@@ -343,6 +343,9 @@ test('customers and products get a number, also the ones that were there', async
   await page.getByRole('button', { name: 'Zoeken' }).click();
   await expect(page.getByRole('row').filter({ hasText: 'Eerste BV' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Tweede BV' }).click();
+  await expect(page).toHaveURL(/\/contacten\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  // A click before the page is active sends the form the browser's own way.
+  await page.waitForLoadState('networkidle');
   await page.getByLabel('Klantnummer').fill('k0100');
   await page.getByRole('button', { name: 'Contact opslaan' }).click();
   await expect(page.getByTestId('form-error')).toContainText('Dit klantnummer is al in gebruik.');

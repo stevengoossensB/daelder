@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { bookDirect, finishSetup, importAndProcess, selectTransaction, startSetup } from './partnership';
 
 // The stichting and vereniging (phase 15), from the first setup to closing the year. Invented data.

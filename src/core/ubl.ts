@@ -21,6 +21,8 @@ export interface Buyer {
 /** The scheme of a KVK number in a UBL file: from the ISO 6523 ICD list, and as older Dutch files write it. */
 const KVK_SCHEMES = new Set(['0106', 'NL:KVK']);
 const MAX_DESCRIPTION = 80;
+/** Elements and attributes: enough for an invoice of thousands of lines. */
+const MAX_PARTS = 250_000;
 
 function decode(bytes: Uint8Array): string {
   const head = new TextDecoder('latin1').decode(bytes.subarray(0, 200));
@@ -32,7 +34,7 @@ function decode(bytes: Uint8Array): string {
 function invoiceOf(bytes: Uint8Array): XmlElement {
   let root: XmlElement;
   try {
-    root = parseXml(decode(bytes));
+    root = parseXml(decode(bytes), MAX_PARTS);
   } catch (e) {
     if (e instanceof XmlError || e instanceof TypeError) throw new UblError('Het xml-bestand is niet te lezen');
     throw e;

@@ -45,7 +45,7 @@ export const bankRoundAccountSchema = z.object({
     .describe('Of alles aansluit op de saldi van de bank. Bij mismatch is from t/m to de periode die opnieuw gedownload moet worden.'),
   unprocessedCount: z.number().int(),
   proposalCount: z.number().int().nullable().describe('Onverwerkte transacties met een voorstel (boekingsregel of open factuur of bon); null als het er te veel zijn om te tellen.'),
-  guide: z.object({ name: z.string(), steps: z.array(z.string()), note: z.string().nullable(), url: z.string().nullable(), readable: z.boolean() }).describe('Hoe je het bestand bij deze bank downloadt.'),
+  guide: z.object({ name: z.string(), steps: z.array(z.string()), note: z.string().nullable(), url: z.string().nullable() }).describe('Hoe je het bestand bij deze bank downloadt.'),
 });
 export type BankRoundAccount = z.infer<typeof bankRoundAccountSchema>;
 

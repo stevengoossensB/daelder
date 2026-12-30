@@ -1,6 +1,6 @@
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { E2E_EXPERTM_DIR } from '../../playwright.config';
 import pg from 'pg';
 import { exampleDossier } from '../helpers/expertm';

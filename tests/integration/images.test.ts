@@ -1,11 +1,10 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import sharp from 'sharp';
-import { describe, expect, it, vi } from 'vitest';
-import { heicToJpeg, prepareForExtraction } from '../../src/lib/images';
+import { describe, expect, it } from 'vitest';
+import { PhotoError, heicToJpeg, prepareForExtraction } from '../../src/lib/images';
 
-// What is sent to the API: a pdf untouched, a photo upright and at most 2000 px. No HEVC encoder is
-// available to make a HEIC file here, so only the call to the converter is checked.
-const { convert } = vi.hoisted(() => ({ convert: vi.fn() }));
-vi.mock('heic-convert', () => ({ default: convert }));
+// What is sent to the API: a pdf untouched, a photo upright and at most 2000 px.
 
 const photo = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#888' } });
 const size = async (bytes: Uint8Array) => {
@@ -50,9 +49,35 @@ describe('preparing a document for the extraction', () => {
   });
 });
 
-it('a HEIC photo is converted to jpeg', async () => {
-  convert.mockResolvedValue(new Uint8Array([0xff, 0xd8, 0xff]).buffer);
-  const heic = new Uint8Array([1, 2, 3]);
-  expect(await heicToJpeg(heic)).toEqual(new Uint8Array([0xff, 0xd8, 0xff]));
-  expect(convert).toHaveBeenCalledWith(expect.objectContaining({ buffer: heic, format: 'JPEG' }));
+describe('a HEIC photo', () => {
+  // One colour, 64 x 48, made with sips.
+  const heic = () => new Uint8Array(readFileSync(path.resolve(import.meta.dirname, '../fixtures/images/small.heic')));
+  /** The same file, saying that it is another size. */
+  const claiming = (width: number, height: number) => {
+    const bytes = Buffer.from(heic());
+    const at = bytes.indexOf('ispe');
+    bytes.writeUInt32BE(width, at + 8);
+    bytes.writeUInt32BE(height, at + 12);
+    return new Uint8Array(bytes);
+  };
+
+  it('is converted to jpeg', async () => {
+    const jpeg = await heicToJpeg(heic());
+    expect(await size(jpeg)).toMatchObject({ width: 64, height: 48, format: 'jpeg' });
+    const { data } = await sharp(jpeg).raw().toBuffer({ resolveWithObject: true });
+    // #cc8844
+    for (const [i, value] of [0xcc, 0x88, 0x44].entries()) expect(Math.abs(data[i]! - value)).toBeLessThan(6);
+  });
+
+  it('of more than 50 megapixels is refused before anything is decoded', async () => {
+    await expect(heicToJpeg(claiming(11_600, 8_700))).rejects.toThrow(/te groot.*50 megapixel/);
+    await expect(heicToJpeg(claiming(0xffffffff, 0xffffffff))).rejects.toThrow(PhotoError);
+  });
+
+  it('that is damaged, says something wrong about its size or takes too long gives an error for the user', async () => {
+    await expect(heicToJpeg(claiming(8000, 6000))).rejects.toThrow(/niet te lezen/);
+    await expect(heicToJpeg(heic().subarray(0, 520))).rejects.toThrow(/niet te lezen/);
+    await expect(heicToJpeg(new Uint8Array([1, 2, 3]))).rejects.toThrow(/niet te lezen/);
+    await expect(heicToJpeg(heic(), 0)).rejects.toThrow(/niet te lezen/);
+  });
 });

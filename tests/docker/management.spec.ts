@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFile, cp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { tokenInLink } from '../../src/lib/one-time-link';
 import { SoftBrowser, createSoftPasskey } from '../helpers/authenticator';
 import { Installation, NEW, ROOT, exec } from './installation';
 
@@ -51,7 +52,7 @@ test('off by default; turned on it makes, freezes and deletes an administration'
     const start = new URL(made.body.startLink!);
     const browser = new SoftBrowser(start.origin, `http://127.0.0.1:${i.port}`);
     const passkey = createSoftPasskey();
-    expect((await browser.register(passkey, start.searchParams.get('token')!)).status).toBe(200);
+    expect((await browser.register(passkey, tokenInLink(made.body.startLink!))).status).toBe(200);
     expect((await browser.signIn(passkey)).status).toBe(200);
     expect((await ask('GET', url)).body).toMatchObject({ exists: true, startLinkUsed: true, version: expect.stringMatching(/^\d+\.\d+\.\d+$/) });
 

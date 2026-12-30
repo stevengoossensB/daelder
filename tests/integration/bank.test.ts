@@ -21,7 +21,7 @@ import { ServiceError } from '../../src/services/context';
 import { reverseJournalEntry } from '../../src/services/journal';
 import { bookPurchaseDocument, getPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
 import { DirectReceiptError, createCreditNoteDraft, createSalesInvoiceDraft, finalizeSalesInvoice, getSalesInvoice } from '../../src/services/sales-invoices';
-import { CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, csvFixtureRows, ingCsv } from '../helpers/bank';
+import { BUNQ_FIXTURE, CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, csvFixtureRows, ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, inAppTransaction, vatCodeId } from '../helpers/db';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
 import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
@@ -86,6 +86,21 @@ describe('import: every fixture file, deduplication and balance checks', () => {
     const T = await createTenant('Bank CSV eerst');
     expect((await importBankFile(T.ctx, { filename: 'ing.csv', bytes: CSV_FIXTURE })).insertedCount).toBe(66);
     expect((await importBankFile(T.ctx, { filename: 'ing-camt053.xml', bytes: CAMT_FIXTURE })).insertedCount).toBe(0);
+  });
+
+  it('the CSV of bunq imports without a balance; an overlapping export in another form adds only what is new', async () => {
+    const T = await createTenant('Bank bunq');
+    const text = BUNQ_FIXTURE.toString('utf8');
+    const bytes = (s: string) => new TextEncoder().encode(s);
+    const [header, ...rows] = text.trimEnd().split('\n');
+    const first = await importBankFile(T.ctx, { filename: 'bunq.csv', bytes: bytes([header, ...rows.slice(0, 4)].join('\n')) });
+    expect(first).toMatchObject({ format: 'bunq_csv', bankAccountCreated: true, parsedCount: 4, insertedCount: 4, warnings: [], periodStart: '2026-01-02', periodEnd: '2026-01-20' });
+    const second = await importBankFile(T.ctx, { filename: 'bunq (1).csv', bytes: bytes([header, ...rows.slice(1).reverse()].join('\n').replaceAll('","', '";"')) });
+    expect(second).toMatchObject({ parsedCount: 5, insertedCount: 2, duplicateCount: 3, warnings: [] });
+    expect((await importBankFile(T.ctx, { filename: 'bunq.csv', bytes: BUNQ_FIXTURE })).insertedCount).toBe(0);
+    expect((await listBankAccounts(T.ctx)).items).toEqual([expect.objectContaining({ iban: IBAN, transactionCount: 6 })]);
+    const kept = await asOwner<{ mime_type: string }>('select mime_type from documents where administration_id = $1', [T.administrationId]);
+    expect(kept.rows.every((d) => d.mime_type === 'text/csv')).toBe(true);
   });
 
   it('an overlapping file adds only the new transactions, and connects without warning', async () => {

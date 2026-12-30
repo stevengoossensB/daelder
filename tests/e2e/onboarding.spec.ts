@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { addVirtualAuthenticator, createUserWithAdministration } from './helpers';
 
 const YEAR = new Date().getFullYear();

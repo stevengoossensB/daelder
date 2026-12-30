@@ -78,6 +78,8 @@ export interface VatSnapshot {
   credited: { number: string; invoiceDate: string } | null;
   /** The seller files no VAT returns: nothing about VAT is printed (B110). Absent on every other invoice. */
   withoutVat?: true;
+  /** The unit of each line, in line order. Absent on invoices made final before this was stored. */
+  units?: (string | null)[];
 }
 
 const esc = (s: string | null | undefined) =>

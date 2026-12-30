@@ -132,10 +132,9 @@ describe('bank guides', () => {
       expect(g.steps.length).toBeGreaterThan(1);
       expect(g.steps.join(' ')).not.toMatch(/[{}]/);
       if (g.url) expect(g.url).toMatch(/^https:\/\//);
-      if (g.readable) expect(g.steps.join(' '), String(id)).toContain('3 december 2026');
+      expect(g.steps.join(' '), String(id)).toContain('3 december 2026');
       expect(guideFor(id, null).steps.join(' ')).not.toMatch(/[{}]|null/);
     }
-    expect(guideFor('bunq', null).readable).toBe(false);
   });
 });
 

@@ -643,12 +643,13 @@ function describesEquity(description: string, closingCents: Cents): boolean {
   return role !== null && (role !== 'capital' || closingCents < 0);
 }
 
-/** The balance of an account without the year closings, which make every result account zero. */
-function balanceBeforeClosing(file: XafFile, accountId: string): bigint {
-  let sum = 0n;
-  for (const l of file.opening?.lines ?? []) if (l.accountId === accountId) sum += BigInt(l.amountCents);
-  for (const t of file.transactions) if (t.journalId !== OWN_CLOSING_JOURNAL) for (const l of t.lines) if (l.accountId === accountId) sum += BigInt(l.amountCents);
-  return sum;
+/** The balance of every account without the year closings, which make every result account zero. */
+function balancesBeforeClosing(file: XafFile): Map<string, bigint> {
+  const out = new Map<string, bigint>();
+  const add = (l: { accountId: string; amountCents: Cents }) => out.set(l.accountId, (out.get(l.accountId) ?? 0n) + BigInt(l.amountCents));
+  file.opening?.lines.forEach(add);
+  for (const t of file.transactions) if (t.journalId !== OWN_CLOSING_JOURNAL) t.lines.forEach(add);
+  return out;
 }
 
 /**
@@ -682,13 +683,15 @@ export function suggestAccountMapping(file: XafFile, chart: readonly ChartAccoun
   const partnerTargets = chart.flatMap((c): PartnerTarget[] => (c.partner ? [{ code: c.code, position: c.partner.position, partnerName: c.partner.name, role: c.partner.role }] : []));
   const numberedPartners = new Set(file.accounts.filter((a) => used.has(a.id)).map((a) => rgsPartnerPosition(a.rgsCode)).filter((n) => n !== null)).size > 1;
   let bankUsed = false;
+  // Once for all accounts, and only when one asks for it.
+  let beforeClosing: Map<string, bigint> | null = null;
   for (const read of file.accounts) {
     // Without partners here the number of a partner says nothing.
     const a = partnerTargets.length === 0 && (rgsPartnerPosition(read.rgsCode) ?? 1) > 1 ? { ...read, rgsCode: null } : read;
     const nameRules = [...inChart(profile.xafEquity.names), ...otherNames.filter(([, code]) => isResult(code) === (a.kind === 'profit_loss')), ...NAME_RULES];
     if (!used.has(a.id)) continue;
     if (isOwnFile(file)) {
-      const own = ownAccount(a, chart, byCode, () => balanceBeforeClosing(file, a.id));
+      const own = ownAccount(a, chart, byCode, () => (beforeClosing ??= balancesBeforeClosing(file)).get(a.id) ?? 0n);
       if (own) {
         out.set(a.id, own.kind === 'new' ? { ...own, code: newCode(own.code) } : own);
         continue;

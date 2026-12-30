@@ -75,7 +75,6 @@ Per fase: afvinken met een korte notitie over wat afwijkt van dit plan.
 Nog niet gepland en nog geen fase. Eerst een ontwerp, dan pas bouwen.
 
 - [ ] Online betalen: betalingen ophalen bij een provider zoals Mollie (issue 42). De betaallink zelf is er: zie fase 24.
-- [ ] Bankbestanden van bunq lezen. Die bank geeft geen CAMT.053, wel CSV en MT940.
 - [ ] Een bankbestand vanuit je telefoon of computer rechtstreeks met Daelder openen (delen op Android, openen met Chrome of Edge).
 - [ ] Tekst uit scans en foto's halen zonder AI, met OCR op de eigen server (issue 73).
 - [ ] AI-aanbieder, model en sleutel per administratie instellen in de app (issue 74). Hangt samen met een eigen AI-server (issue 34).
@@ -823,8 +822,9 @@ Tests:
 Notitie bij afronding (11-11-2026), afwijkingen van dit plan:
 - **Snapshot:** naast `seller_snapshot` en `buyer_snapshot` heeft `sales_invoices` een kolom
   `vat_snapshot` (btw per code met naam, tarief, mechanisme en factuurtekst, plus de verwijzing
-  naar de gecrediteerde factuur). De factuurtekst van een btw-code mag wijzigen, de pdf van een
-  definitieve factuur niet.
+  naar de gecrediteerde factuur, en de eenheid per regel). De factuurtekst van een btw-code en de
+  eenheid van een product mogen wijzigen, de pdf van een definitieve factuur niet. Een creditfactuur
+  neemt de eenheid van de oorspronkelijke factuur over.
 - **Bedragen:** regels en totalen van een creditfactuur staan positief in de database; `kind`
   geeft het teken. De pdf en de UI tonen ze negatief.
 - **Database:** een trigger maakt een definitieve factuur en haar regels onveranderlijk; bij het
@@ -1506,6 +1506,10 @@ bij Instellingen; geen migratie en geen nieuwe tool.
 bestanden en rekent met de Belgische aangifte per maand of kwartaal. Een bestand met meer rekeningen gaat voortaan per rekening, zoals in B218. De
 jaarcontrole telt een maand mee die je op Bank bijwerken bevestigde. Geen nieuwe Belgische migratie. Niet gebouwd: CODA in een zip, en de stappen per
 Belgische bank.
+
+**Samengevoegd met Daelder 0.6.3 (30-12-2026, BE115).** Een Belgische administratie leest ook de CSV van bunq. De Belgische migratie
+`0035_bank_import_formats` kent de bankbestanden van beide landen; `park.sql` en `restore.sql` bewaren bestaande imports. De e2e-tests van de
+Belgische schermen draaien nu ook op een gebouwde app.
 
 **De app in het Frans en Engels (30-12-2026, issue #26, BE86, OE46).** Iedereen kiest de taal van de app in het menu onderaan of op de inlogpagina. De
 schermen blijven in het Nederlands geschreven; de vertalingen staan in `src/i18n/catalog.json` en komen er bij het bouwen in. Een test vindt teksten
@@ -2362,7 +2366,8 @@ Gebouwd op 29-12-2026. Wat er anders is dan bedacht, of wat de review van `boekh
   De tekens zijn eigen kleurvlakken met de korte naam van de bank. Geen logo's: dat zijn merken, en de code is openbaar. Eigen tekeningen per bank zijn
   geprobeerd en afgevallen: die waren minder herkenbaar.
 - **Geen mail als herinnering** (B221). Een rekening waarvan nog nooit een bestand is ingelezen krijgt ook geen melding.
-- **bunq** levert geen bestand dat de app kan lezen. Het scherm zegt dat; zie "Later".
+- **bunq** geeft geen CAMT.053. Sinds 30-12-2026 leest de app het CSV-bestand van bunq (migratie 0036, B229). Aanleiding was een bijdrage per mail;
+  de code is eigen werk. Tests: core `bunq-csv`, integratie `bank`, MCP `bank-tools`, e2e `bankrondje`.
 
 Tests: core `bank-files` en `bank-round`; integratie `bank-round` (ook isolatie) en `zip`; MCP `bank-round-tools`; e2e `bankrondje`.
 
@@ -2395,6 +2400,10 @@ Gebouwd op 30-12-2026. De keuzes staan in B223 t/m B225. Wat er anders is dan be
   vastlopen, en een onbekend invulveld dat de browser had gecodeerd werd niet geweigerd. Een IP-adres kan nu ook niet meer.
 - **Blijft zo:** de app kan niet zien of een geplakt verzoek over het juiste bedrag gaat. Ze vraagt erom bij het definitief maken. Bij een deels betaalde
   factuur vraagt de link nog het hele bedrag; dat telt pas bij herinneringen (fase 22, deel 2).
+
+- **Na 0.6.2:** bij een geplakte link zegt het definitief maken ook dat hij niet via de vaste link loopt, en vraagt het of hij van jou is (B226).
+- **Na 0.6.2:** de code van een eenmalige link staat achter een `#`, en ook bij het maken van een passkey in geen enkel adres meer (B228). Tests: e2e `passkey` en
+  `uitnodigen` kijken naar elk adres dat de browser opvraagt; integratie `sign-in`.
 
 Tests: core `payment-link`; integratie `payment-link` (ook pdf en mail); MCP `sales-tools`; e2e `betaallink`.
 

@@ -13,6 +13,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A change in only the texts cannot break the app or the image, so the two longest jobs are skipped then.
+  scope:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.files.outputs.app }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: files
+        run: |
+          if ! files=$(git diff --name-only "$RANGE"); then files=unknown; fi
+          if grep -qvE '^(docs/.*|[^/]+\.md|LICENSE)$' <<< "$files"; then app=true; else app=false; fi
+          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}...{1}', github.event.pull_request.base.sha, github.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+
   static:
     name: Typecheck, lint and core tests
     runs-on: ubuntu-latest
@@ -30,9 +49,13 @@ jobs:
       - run: pnpm test --project core
 
   integration:
-    name: Integration and MCP tests
+    name: Integration and MCP tests (${{ matrix.part }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     services: &postgres
       postgres:
         image: postgres:18
@@ -53,16 +76,22 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # Invoices and annual reports are rendered to PDF by Chromium.
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
       # Scans are read with OCR (BE47).
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-nld tesseract-ocr-fra tesseract-ocr-deu
       - run: cp .env.example .env
-      - run: pnpm test --project integration
+      - run: pnpm test --project integration --shard=${{ matrix.part }}/2
 
   e2e:
-    name: End-to-end tests
+    name: End-to-end tests (${{ matrix.part }}/2)
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     services: *postgres
     steps:
       - uses: actions/checkout@v7
@@ -72,21 +101,28 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: cp .env.example .env
       - run: pnpm db:bootstrap && pnpm db:migrate && pnpm db:seed
-      - run: pnpm test:e2e
+      - run: pnpm test:e2e --shard=${{ matrix.part }}/2
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.part }}
           path: test-results
           retention-days: 7
 
   docker:
-    name: Updates of released versions and HTTPS, in Docker
+    name: Updates of released versions and HTTPS, in Docker (${{ matrix.part }}/5)
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # These tests cannot run beside each other on one computer (playwright.docker.config.ts), and every release adds two.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -95,6 +131,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: docker build -t ghcr.io/jelmerijff/daelder:docker-test .
-      - run: pnpm test:docker
+      - run: pnpm test:docker --shard=${{ matrix.part }}/5

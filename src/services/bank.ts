@@ -578,6 +578,7 @@ export async function updateBankAccount(ctx: Ctx, input: z.input<typeof updateBa
 const MIME_TYPES: Record<BankFormat, string> = {
   camt053: 'application/xml',
   ing_csv: 'text/csv',
+  bunq_csv: 'text/csv',
   coda: 'text/plain',
   kbc_csv: 'text/csv',
   belfius_csv: 'text/csv',
@@ -596,7 +597,7 @@ export const importBankFileInput = z
   .strict();
 
 /**
- * Imports a CAMT.053 or ING CSV file, or the zip a bank gives (B217), or a file of a Belgian bank (BE19).
+ * Imports a CAMT.053 file, a CSV of ING or bunq, the zip a bank gives (B217), or a file of a Belgian bank (BE19).
  * A broken file imports nothing. Transactions
  * are inserted with ON CONFLICT DO NOTHING on (account, dedupe key, sequence): the same file, an overlapping file or
  * the same period in the other format adds no duplicates. In the UI an unknown IBAN creates the bank account; via MCP
@@ -839,7 +840,7 @@ async function storeStatement(ctx: Ctx, data: Omit<z.output<typeof importBankFil
     const document = await storeDocument(tx, ctx, {
       kind: 'bank_file',
       filename: data.filename,
-      mimeType: !isZip(data.bytes) ? MIME_TYPES[s.format] : s.format === 'camt053' || s.format === 'ing_csv' ? 'application/zip' : MIME_TYPES.argenta_xlsx,
+      mimeType: !isZip(data.bytes) ? MIME_TYPES[s.format] : s.format === 'camt053' || s.format === 'ing_csv' || s.format === 'bunq_csv' ? 'application/zip' : MIME_TYPES.argenta_xlsx,
       bytes: data.bytes,
     });
     const result: BankImportResult = {

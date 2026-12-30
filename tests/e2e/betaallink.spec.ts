@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { newOwner } from './access';
 import { ownerQuery } from './helpers';
 
@@ -72,7 +72,7 @@ test('a fixed link and a pasted one, from settings to the final invoice', async 
   await expect(confirm).not.toContainText('Online betalen');
   await field.fill(PASTED);
   await expect(hint).toHaveText('Gaat naar verzoek.example.');
-  await expect(confirm).toContainText('Online betalen gaat via verzoek.example. Controleer of het verzoek over EUR 121,00 gaat.');
+  await expect(confirm).toContainText('Online betalen gaat via verzoek.example, niet via je vaste link naar betalen.example. Controleer of deze link van jou is en over EUR 121,00 gaat.');
   await noSidewaysScroll(page);
 
   // Emptying the field removes the pasted link

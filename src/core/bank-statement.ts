@@ -3,12 +3,12 @@ import { addDays, isIsoDate } from './sales-invoice';
 
 /**
  * The shape every bank source delivers (PLAN.md 5.5): a statement of one account with balances and
- * transactions. File parsers (CAMT.053, ING CSV) produce it today; a PSD2 connection later produces
+ * transactions. File parsers (CAMT.053, the CSV of ING and bunq) produce it today; a PSD2 connection later produces
  * the same type, so the import service only knows this.
  */
 
 /** The formats of Belgian banks are in src/core/belgium. */
-export const BANK_FORMATS = ['camt053', 'ing_csv', 'coda', 'kbc_csv', 'belfius_csv', 'argenta_xlsx', 'belfius_card_pdf', 'pleo'] as const;
+export const BANK_FORMATS = ['camt053', 'ing_csv', 'bunq_csv', 'coda', 'kbc_csv', 'belfius_csv', 'argenta_xlsx', 'belfius_card_pdf', 'pleo'] as const;
 export type BankFormat = (typeof BANK_FORMATS)[number];
 
 export interface ParsedTransaction {
@@ -107,12 +107,13 @@ export function decodeBankFile(bytes: Uint8Array): string {
   return text.replace(/^\uFEFF/, '');
 }
 
-export function detectBankFormat(text: string): 'camt053' | 'ing_csv' {
+export function detectBankFormat(text: string): 'camt053' | 'ing_csv' | 'bunq_csv' {
   const head = text.replace(/^\uFEFF/, '').trimStart().slice(0, 2000);
   if (head.startsWith('<')) return 'camt053';
   const firstLine = head.split(/\r?\n/)[0] ?? '';
+  if (/^"(Date|Datum)"[;,]"(Interest Date|Rentedatum)"[;,]/.test(firstLine)) return 'bunq_csv';
   if (/^"?(Date|Datum)"?[;,]/i.test(firstLine)) return 'ing_csv';
-  throw new BankFileError('Onbekend bestand: verwacht een CAMT.053-bestand (xml) of een CSV-export van ING. Van Belgische banken kan ook: CODA, de CSV-export van KBC/CBC of Belfius, de Excel-export van Argenta en de uitgavenstaat (pdf) van een kredietkaart van Belfius.');
+  throw new BankFileError('Onbekend bestand: verwacht een CAMT.053-bestand (xml) of een CSV-export van ING of bunq. Van Belgische banken kan ook: CODA, de CSV-export van KBC/CBC of Belfius, de Excel-export van Argenta en de uitgavenstaat (pdf) van een kredietkaart van Belfius.');
 }
 
 // ===== Checks =====

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { FAKE_OPENAI_PORT } from '../../playwright.config';
 import { startFakeChatGpt } from '../helpers/fake-chatgpt';
 import { newOwner } from './access';

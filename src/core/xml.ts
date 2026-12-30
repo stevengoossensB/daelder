@@ -15,6 +15,11 @@ export interface XmlElement {
 
 export class XmlError extends Error {}
 
+/** Every element and attribute is an object in memory, many times larger than the few characters it can be in the file. */
+export const MAX_XML_PARTS = 1_000_000;
+/** No format that is read here goes past twenty. */
+const MAX_DEPTH = 100;
+
 const NAME = /[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?/y;
 
 function nameAt(input: string, at: number): string | null {
@@ -42,9 +47,13 @@ function decodeEntities(s: string, at: number): string {
 
 const localName = (qname: string) => qname.slice(qname.indexOf(':') + 1);
 
-/** Parses a document and returns its root element. Throws XmlError on anything malformed. */
-export function parseXml(input: string): XmlElement {
+/** Parses a document and returns its root element. Throws XmlError on anything malformed, too large or too deep. */
+export function parseXml(input: string, maxParts = MAX_XML_PARTS): XmlElement {
   let i = 0;
+  let parts = 0;
+  const count = () => {
+    if (++parts > maxParts) throw new XmlError('Het bestand heeft te veel onderdelen');
+  };
   const n = input.length;
   const stack: { qname: string; el: XmlElement }[] = [];
   let root: XmlElement | null = null;
@@ -103,6 +112,7 @@ export function parseXml(input: string): XmlElement {
     const qname = nameAt(input, i);
     if (!qname) throw new XmlError(`Ongeldige tag bij positie ${i}`);
     i += qname.length;
+    count();
     const el: XmlElement = { name: localName(qname), attributes: {}, children: [], text: '' };
     for (;;) {
       skipWs();
@@ -111,6 +121,7 @@ export function parseXml(input: string): XmlElement {
       const attr = nameAt(input, i);
       if (!attr) throw new XmlError(`Ongeldig attribuut bij positie ${i}`);
       i += attr.length;
+      count();
       skipWs();
       if (input[i] !== '=') throw new XmlError(`Attribuut zonder waarde bij positie ${i}`);
       i++;
@@ -129,6 +140,7 @@ export function parseXml(input: string): XmlElement {
       if (stack.length === 0) root = el;
     } else {
       i++;
+      if (stack.length === MAX_DEPTH) throw new XmlError('Het bestand is te diep genest');
       stack.push({ qname, el });
     }
   }

@@ -93,6 +93,12 @@ describe('continueNumbering', () => {
 });
 
 describe('positionInNumbering', () => {
+  it('knows no number for a format that gives none, whatever is in it', () => {
+    const started = performance.now();
+    for (const format of ['(a+)+{nnnn}', '.*{nnnn}', 'F|{nnnn}', '{nnnn}{nnnn}', 'geen teller']) expect(positionInNumbering(format, `${'a'.repeat(60)}!`, 2026), format).toBeNull();
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
   const at = (format: string, number: string) => positionInNumbering(format, number, 2026);
   it('finds the numbers that our own numbering would give once more', () => {
     expect(at('{nnnn}', '0120')).toEqual({ seriesKey: 'all', value: 120 });

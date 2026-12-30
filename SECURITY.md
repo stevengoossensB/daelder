@@ -46,6 +46,8 @@ Signing in with a password, recovery and invitations by mail (PLAN.md, phase 18)
 password. Two findings were rated medium and fixed: an app that a thief had connected could survive a recovery, and a stranger who kept
 guessing could keep out somebody without a passkey.
 
+A user had version 0.6.2 reviewed by two AI reviewers. Nothing was rated high or critical. All seven findings are fixed in 0.6.3.
+
 Known and still open, all rated low:
 
 - Any passkey counts, also one that does not ask for a PIN, fingerprint or face. Requiring that would lock out existing users.

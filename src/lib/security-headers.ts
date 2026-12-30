@@ -35,7 +35,7 @@ export function securityHeaders(opts: { pathname: string; nonce: string; appUrl:
     'content-security-policy': contentSecurityPolicy(opts.pathname, opts.nonce, opts.dev),
     'x-frame-options': FILE.test(opts.pathname) ? 'SAMEORIGIN' : 'DENY',
     'x-content-type-options': 'nosniff',
-    // Registration links and signed download links have their secret in the address.
+    // Signed download links have their secret in the address.
     'referrer-policy': 'no-referrer',
     // Only for this address: other names on the domain are not ours to decide about.
     ...(opts.appUrl.startsWith('https://') ? { 'strict-transport-security': 'max-age=31536000' } : {}),

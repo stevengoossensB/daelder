@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignIn } from './helpers';
 import { ingCsv } from '../helpers/bank';
 

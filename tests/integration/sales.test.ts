@@ -5,7 +5,7 @@ import { closePdfBrowser } from '../../src/lib/pdf/render';
 import { ServiceError } from '../../src/services/context';
 import { getAdministration, updateAdministration } from '../../src/services/administration';
 import { createContact, updateContact } from '../../src/services/contacts';
-import { createProduct } from '../../src/services/products';
+import { createProduct, updateProduct } from '../../src/services/products';
 import { createVatCode } from '../../src/services/vat-codes';
 import { getJournalEntry, reverseJournalEntry } from '../../src/services/journal';
 import {
@@ -386,6 +386,41 @@ describe('PDF', () => {
     expect(t).toContain(`Creditering van factuur ${inv.number} van 15-06-2026`);
     expect(t).toContain('EUR -121,00');
     expect(pdf.filename).toBe(`creditfactuur-${cn.number}.pdf`);
+  });
+
+  it('a final invoice keeps the unit of a product that changes before the PDF is made', async () => {
+    const product = await createProduct(T.ctx, { name: 'Advies', unit: 'uur', unitPriceCents: 10000, vatCodeId: await vatCodeId(T.administrationId, 'V21'), revenueAccountId: await accountId(T.administrationId, '8000') });
+    const customer = await dutchCustomer(T.ctx, { companyName: 'Eenheid BV' });
+    // The second line has no product, so no unit.
+    const create = () => createSalesInvoiceDraft(T.ctx, { contactId: customer.id, invoiceDate: '2026-06-15', lines: [{ productId: product.id, quantityMilli: 10000 }, { description: 'Reiskosten', quantityMilli: 3000, unitPriceCents: 500 }] });
+    const inv = await finalizeSalesInvoice(T.ctx, { id: (await create()).id });
+    const open = await create();
+    await updateProduct(T.ctx, { id: product.id, unit: 'dag' });
+
+    const t = await text((await getSalesInvoicePdf(T.ctx, inv.id)).bytes);
+    expect(t).toContain('10 uur EUR 100,00');
+    expect(t).toContain('Reiskosten 3 EUR 5,00');
+    // A draft still follows the product.
+    expect(await text((await getSalesInvoicePdf(T.ctx, open.id)).bytes)).toContain('10 dag EUR 100,00');
+  });
+
+  it('a credit note has the units of the invoice, not those of the products now', async () => {
+    const product = async (name: string) => createProduct(T.ctx, { name, unit: 'uur', unitPriceCents: 10000, vatCodeId: await vatCodeId(T.administrationId, 'V21'), revenueAccountId: await accountId(T.administrationId, '8000') });
+    const [advice, training] = [await product('Advies'), await product('Training')];
+    const customer = await dutchCustomer(T.ctx, { companyName: 'Creditering BV' });
+    const inv = await finalizeSalesInvoice(T.ctx, { id: (await createSalesInvoiceDraft(T.ctx, { contactId: customer.id, invoiceDate: '2026-06-15', lines: [{ description: 'Reiskosten', quantityMilli: 3000, unitPriceCents: 500 }, { productId: advice.id, quantityMilli: 10000 }] })).id });
+    for (const p of [advice, training]) await updateProduct(T.ctx, { id: p.id, unit: 'dag' });
+
+    const draft = await createCreditNoteDraft(T.ctx, { invoiceId: inv.id, invoiceDate: '2026-06-20' });
+    // Part of the invoice, in another order, and with a product that was not on it.
+    await updateSalesInvoiceDraft(T.ctx, { id: draft.id, lines: [{ productId: advice.id, quantityMilli: 4000 }, { productId: training.id, quantityMilli: 1000 }, { description: 'Reiskosten', quantityMilli: 2000, unitPriceCents: 500 }] });
+    const units = async () => (await text((await getSalesInvoicePdf(T.ctx, draft.id)).bytes)).match(/(?<![\d,.])\d+(?: [a-z]+)?(?= EUR)/g);
+    const preview = await units();
+    await updateProduct(T.ctx, { id: advice.id, unit: 'week' });
+    await finalizeSalesInvoice(T.ctx, { id: draft.id });
+    await updateProduct(T.ctx, { id: training.id, unit: 'week' });
+    expect(preview).toEqual(['4 uur', '1 dag', '2']);
+    expect(await units()).toEqual(preview);
   });
 
   it('a draft renders as a preview and is not stored', async () => {

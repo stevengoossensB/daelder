@@ -4,6 +4,7 @@ import { bookBankTransaction, getBankTransaction, importBankAccounts, importBank
 import { readDocument } from '../../../src/services/documents';
 import { CARD_LINES, KBC_IBAN, OTHER_IBAN, argentaXlsx, belfiusCsv, codaFile, kbcCsv, pdfOf } from '../../helpers/belgian-bank';
 import { belgianCustomer, completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
+import { BUNQ_FIXTURE } from '../../helpers/bank';
 import { asOwner } from '../../helpers/db';
 import { finalInvoice } from '../../helpers/sales';
 
@@ -50,6 +51,15 @@ describe('import of Belgian bank files', () => {
     expect(await count('bank_transactions', U.administrationId)).toBe(1);
     const [known] = (await listBankAccounts(U.ctx)).items;
     expect(await importBankFile({ ...U.ctx, source: 'mcp' }, { ...both, bankAccountId: known!.id })).toMatchObject({ insertedCount: 2 });
+  });
+
+  it('the CSV of bunq, next to a CODA file (BE115)', async () => {
+    const T = await createBelgianTenant('bunq in België');
+    await importBankFile(T.ctx, { filename: 'a.cod', bytes: codaFile(coda1) });
+    const bunq = { filename: 'bunq.csv', bytes: BUNQ_FIXTURE };
+    expect(await importBankFile(T.ctx, bunq)).toMatchObject({ format: 'bunq_csv', bankAccountCreated: true, insertedCount: 6 });
+    expect(await importBankFile(T.ctx, bunq)).toMatchObject({ insertedCount: 0, duplicateCount: 6 });
+    expect((await asOwner<{ format: string }>('select distinct format from bank_imports where administration_id = $1 order by format', [T.administrationId])).rows.map((r) => r.format)).toEqual(['bunq_csv', 'coda']);
   });
 
   it('Belfius csv and Argenta Excel; Argenta says that it has no balance', async () => {

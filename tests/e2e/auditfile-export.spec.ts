@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { expectNoSidewaysScroll } from './access';
 import { bookInvoice, prepareInvoicing } from './bookkeeping';
 import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignIn } from './helpers';

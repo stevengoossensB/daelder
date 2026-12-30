@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { createUserWithAdministration, addVirtualAuthenticator } from './helpers';
 
 // BE55 and BE56 on the screen: a table from an earlier program with its PDF, all invented.

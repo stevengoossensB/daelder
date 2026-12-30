@@ -1,18 +1,14 @@
 import type { BankGuide } from '@/core/bank-guides';
 
-/** How to download the file at one bank. A bank without a readable format gets a message instead of steps. */
+/** How to download the file at one bank. */
 export function GuideSteps({ guide }: { guide: BankGuide }) {
   return (
     <div className="flex flex-col gap-2 text-sm" data-testid="bank-guide">
-      {guide.readable ? (
-        <ol className="flex list-decimal flex-col gap-1 pl-5">
-          {guide.steps.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ol>
-      ) : (
-        guide.steps.map((s) => <p key={s}>{s}</p>)
-      )}
+      <ol className="flex list-decimal flex-col gap-1 pl-5">
+        {guide.steps.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ol>
       {guide.note && <p className="text-muted-foreground">{guide.note}</p>}
       {guide.url && (
         <p>

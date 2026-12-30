@@ -23,10 +23,17 @@ export function createUserWithAdministration({ named = true } = {}): { administr
   const administration = `E2E ${suffix}`;
   const email = `e2e-${suffix}@example.test`;
   const out = execFileSync('pnpm', ['--silent', 'create-user', '--email', email, '--name', 'E2E', ...(named ? ['--administration', administration] : [])], { encoding: 'utf8' });
-  const link = out.match(/https?:\/\/\S+\/registreren\?token=\S+/)?.[0];
+  const link = out.match(/https?:\/\/\S+\/registreren#token=\S+/)?.[0];
   if (!link) throw new Error(`no registration link in: ${out}`);
   const url = new URL(link);
-  return { administration, email, registrationPath: url.pathname + url.search };
+  return { administration, email, registrationPath: url.pathname + url.hash };
+}
+
+/** Every address the page asks the server for, as in the access log of a proxy. A browser leaves out what is behind the `#`. */
+export function requestedAddresses(page: Page): string[] {
+  const seen: string[] = [];
+  page.on('request', (r) => seen.push(r.url().split('#')[0]!));
+  return seen;
 }
 
 /** Adds Chromium's virtual WebAuthn authenticator to the page. */

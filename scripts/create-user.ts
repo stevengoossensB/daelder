@@ -5,6 +5,7 @@ import { ownerDb } from '../src/db/admin';
 import { UNNAMED_ADMINISTRATION } from '../src/core/seed-data';
 import { createAdministration } from '../src/db/seed';
 import { findKnownUser, needsChoice, printable, removeWaysIn, vouchFor } from '../src/lib/known-user';
+import { oneTimeLink } from '../src/lib/one-time-link';
 import { createRegistrationToken } from '../src/lib/registration-tokens';
 import { required } from './env';
 
@@ -59,7 +60,7 @@ try {
     }
   }
   const token = await createRegistrationToken(client, userId);
-  console.log(`Registration link (valid 24 hours, single use):\n${required('APP_URL')}/registreren?token=${token}`);
+  console.log(`Registration link (valid 24 hours, single use):\n${oneTimeLink(required('APP_URL'), '/registreren', token)}`);
 } finally {
   await client.end();
 }

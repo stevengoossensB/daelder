@@ -1,10 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// e2e runs on its own dev server (port 3200, build folder .next-e2e) with a mocked extraction, so it
-// never calls the Claude API and can run next to `pnpm dev` (3000) and the local production app (3100).
-// It never reuses a running server: that could be the production app with real bookkeeping data.
-// A second server (port 3201) has mail on, to a folder, for tests/e2e/mail; the first one has none, as an
-// installation without SMTP_URL.
+// e2e builds the app and runs it on port 3200 (build folder .next-e2e) with a mocked extraction, so it never calls the
+// Claude API and can run next to `pnpm dev` (3000) and the local production app (3100). A built app answers at once,
+// where a dev server first compiles every page it is asked for. It never reuses a running server: that could be the
+// production app with real bookkeeping data.
+// A second server (port 3201) has mail on, to a folder, for tests/e2e/mail; the first one has none, as an installation
+// without SMTP_URL. A built app refuses MAIL_DIR, so that one is a dev server.
 const port = Number(process.env.E2E_PORT ?? 3200);
 /** Nothing listens here, except the stand-in for OpenAI while a test signs in with ChatGPT. Not 3201: that is the server with mail. */
 export const FAKE_OPENAI_PORT = port + 2;
@@ -43,12 +44,12 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `pnpm exec next dev -p ${port}`,
+      command: `pnpm exec next build && pnpm exec next start -p ${port}`,
       url: `${baseURL}/login`,
       // Empty, so that nothing from .env turns mail on here.
-      env: { NEXT_DIST_DIR: '.next-e2e', SMTP_URL: '', MAIL_FROM: '', MAIL_DIR: '', MICROSOFT_CLIENT_ID: '', MICROSOFT_CLIENT_SECRET: '', ...serverEnv(baseURL) },
+      env: { NEXT_DIST_DIR: '.next-e2e', SKIP_BUILD_TYPECHECK: '1', TRUSTED_PROXIES: '127.0.0.1, ::1', SMTP_URL: '', MAIL_FROM: '', MAIL_DIR: '', MICROSOFT_CLIENT_ID: '', MICROSOFT_CLIENT_SECRET: '', ...serverEnv(baseURL) },
       reuseExistingServer: false,
-      timeout: 120_000,
+      timeout: 240_000,
     },
     {
       command: `pnpm exec next dev -p ${mailPort}`,

@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from '../test';
 import { expectNoSidewaysScroll, fillInvitation, invitedPerson, joinWithNewPasskey, newOwner, newPerson } from '../access';
 import { bookInvoice, prepareInvoicing } from '../bookkeeping';
 import { address, mails, ownerQuery, pathIn, shot, waitMail } from './helpers';

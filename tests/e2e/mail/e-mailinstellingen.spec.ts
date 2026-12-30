@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test';
 import { FAKE_MICROSOFT_PORT } from '../../../playwright.config';
 import { startFakeMicrosoft } from '../../helpers/fake-microsoft';
 import { pdfBytes } from '../../helpers/purchases';

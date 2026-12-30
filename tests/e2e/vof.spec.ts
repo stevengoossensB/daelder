@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { invite, invitedPerson, joinWithNewPasskey, newPerson } from './access';
 import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignIn } from './helpers';
 import { bookDirect, fillPartner, finishSetup, importAndProcess, selectTransaction, startSetup } from './partnership';

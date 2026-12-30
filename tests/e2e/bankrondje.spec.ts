@@ -1,4 +1,5 @@
-import { type Page, expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { type Page, expect, test } from './test';
 import { longDate } from '../../src/core/bank-guides';
 import { addDays } from '../../src/core/sales-invoice';
 import { today } from '../../src/core/today';
@@ -49,8 +50,7 @@ test('from no account, with a bank choice and a zip with a file per day, to a ba
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(banks.getByRole('radio', { name: 'bunq' })).toBeChecked();
-  await expect(page.getByTestId('bank-guide')).toContainText('Daelder kan die nog niet lezen');
-  await expect(page.getByTestId('bank-guide').getByRole('listitem')).toHaveCount(0);
+  await expect(page.getByTestId('bank-guide')).toContainText('Kies CSV als formaat');
 
   const zip = createZip(dailyFiles(IBAN, 100_000, [tx(4, 25_000), tx(3, -5_000), tx(2, 1_000), tx(1, -100)]));
   await upload(page, [{ name: 'transacties.zip', mimeType: 'application/zip', buffer: Buffer.from(zip) }]);
@@ -76,6 +76,15 @@ test('from no account, with a bank choice and a zip with a file per day, to a ba
   await expect(page.getByLabel('Herinnering', { exact: true })).toBeHidden();
   await expect(page.getByRole('button', { name: /Geen transacties meer/ })).toHaveCount(0);
   await expectNoSidewaysScroll(page);
+});
+
+test('a file of bunq has no balance: the app says until when, and not that it is right', async ({ page }) => {
+  await signUp(page);
+  await upload(page, [{ name: 'bunq.csv', mimeType: 'text/csv', buffer: readFileSync('tests/fixtures/bank/bunq.csv') }]);
+  await expect(page.getByTestId('count-new')).toHaveText('6');
+  await expect(page.getByTestId('round-standing')).toContainText('Bij t/m 4 februari 2026');
+  await expect(page.getByTestId('round-balance')).toHaveCount(0);
+  await expect(page.getByTestId('round-mismatch')).toHaveCount(0);
 });
 
 test('a missing period is named, and gone after it is downloaded again', async ({ page }) => {

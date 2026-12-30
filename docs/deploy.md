@@ -35,7 +35,7 @@ bewaar het bestand, ook bij je backups, en maak het niet opnieuw. Open de link v
 passkey. De app staat op http://localhost:3100. Een andere poort: `init http://localhost:3200`, of
 `DAELDER_URL=http://localhost:3200` bij het script.
 
-- **Bijwerken:** `docker compose pull && docker compose up -d`. Met `DAELDER_VERSION=0.6.2` in `.env` blijf je op één versie.
+- **Bijwerken:** `docker compose pull && docker compose up -d`. Met `DAELDER_VERSION=0.6.3` in `.env` blijf je op één versie.
 - **Op Linux** moet de map `backups` schrijfbaar zijn voor gebruiker 1000. Maakte Docker de map aan, dan is hij van root en
   meldt `docker compose logs backup` dat; los het op met `sudo chown 1000 backups`.
 - **De rest van deze pagina** geldt ook voor deze manier: lees `docker compose` waar `pnpm prod` staat, `.env` in plaats van

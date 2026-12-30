@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resetEnvForTests } from '../../src/env';
+import { tokenInLink } from '../../src/lib/one-time-link';
 
 export interface SentMail {
   to: string;
@@ -49,4 +50,4 @@ export function mailToFolder() {
 
 export const codeIn = (mail: SentMail) => /code is (\d{6})/.exec(mail.text)![1]!;
 export const linkIn = (mail: SentMail) => new URL(/https?:\/\/\S+/.exec(mail.text)![0]);
-export const tokenIn = (mail: SentMail) => linkIn(mail).searchParams.get('token')!;
+export const tokenIn = (mail: SentMail) => tokenInLink(linkIn(mail).toString());

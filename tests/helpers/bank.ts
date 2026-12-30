@@ -5,6 +5,8 @@ import path from 'node:path';
 const DIR = path.resolve(import.meta.dirname, '../fixtures/bank');
 export const CAMT_FIXTURE = readFileSync(path.join(DIR, 'ing-camt053.xml'));
 export const CSV_FIXTURE = readFileSync(path.join(DIR, 'ing.csv'));
+/** Invented, six transactions of NL13TEST0123456789. */
+export const BUNQ_FIXTURE = readFileSync(path.join(DIR, 'bunq.csv'));
 export const FIXTURE_IBAN = 'NL61TEST0001234567';
 
 const HEADER = '"Date";"Name / Description";"Account";"Counterparty";"Code";"Debit/credit";"Amount (EUR)";"Transaction type";"Notifications";"Resulting balance";"Tag"';

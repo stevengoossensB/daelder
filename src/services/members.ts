@@ -8,6 +8,7 @@ import { type Tx } from '@/db/types';
 import { invitationMail } from '@/lib/account-mails';
 import { hashInvitationToken, newInvitationToken, tellInviter } from '@/lib/invitations';
 import { mailEnabled, sendMail } from '@/lib/mail';
+import { oneTimeLink } from '@/lib/one-time-link';
 import { signedInRecently } from '@/lib/recent-sign-in';
 import { type Ctx, RECENT_SIGN_IN_NEEDED, ServiceError, notFound } from './context';
 import { INVITABLE_ROLES, type MembershipRole, ROLES, can, refusal } from './permissions';
@@ -107,11 +108,7 @@ async function makeInvitation(tx: Tx, ctx: Ctx, session: OwnerSession, data: { n
     sql`select id, to_char(expires_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as expires_at from app.create_invitation(${session.token}, ${data.name}, ${data.email}, ${data.role}, ${hashInvitationToken(token)}, ${byMail})`,
   );
   const row = r.rows[0]!;
-  if (!byMail) {
-    const url = new URL('/uitnodiging', env().APP_URL);
-    url.searchParams.set('token', token);
-    return { id: row.id, url: url.toString(), expiresAt: row.expires_at };
-  }
+  if (!byMail) return { id: row.id, url: oneTimeLink(env().APP_URL, '/uitnodiging', token), expiresAt: row.expires_at };
   const [about] = await tx.select({ administrationName: administrations.name, invitedBy: users.name }).from(administrations).innerJoin(users, eq(users.id, ctx.userId)).where(eq(administrations.id, ctx.administrationId));
   try {
     await sendMail(invitationMail(data.email, { administrationName: about!.administrationName, invitedBy: about!.invitedBy, role: data.role, token, expiresOn: DATE.format(new Date(row.expires_at)) }));

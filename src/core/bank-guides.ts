@@ -1,6 +1,6 @@
 /**
  * How to download a bank file at each bank (PLAN.md fase 23), for the screen "Bank bijwerken". The sources are the
- * pages of the banks themselves, read on 29-12-2026; for Knab the explanation of two bookkeeping programs. Banks move
+ * pages of the banks themselves, read on 29-12-2026 (bunq on 30-12-2026); for Knab the explanation of two bookkeeping programs. Banks move
  * their menus, so `url` leads to the explanation of the bank.
  */
 
@@ -14,8 +14,6 @@ interface Guide {
   steps: readonly string[];
   note?: string;
   url?: string;
-  /** False: the bank gives no format that Daelder can read. */
-  readable?: false;
 }
 
 const VOLKSBANK_STEPS = [
@@ -41,9 +39,9 @@ export const BANK_GUIDES: Readonly<Record<BankId, Guide>> = {
   bunq: {
     name: 'bunq',
     code: 'BUNQ',
-    steps: ['bunq geeft afschriften als pdf, CSV en MT940. Daelder kan die nog niet lezen.', 'Bestanden van je andere rekeningen kun je hier wel inlezen.'],
-    url: 'https://help.bunq.com/en/articles/how-do-i-export-a-bank-statement',
-    readable: false,
+    steps: ['Open de bunq-app, tik linksboven op je profiel en kies Boekhouding, "Exporteer bankafschrift".', 'Kies je rekening en de periode {vanaf}.', 'Kies CSV als formaat en tik op "Exporteer bankafschrift".'],
+    note: 'Het kan ook op web.bunq.com: open je rekening en ga naar Instellingen. In dit bestand staat geen saldo, dus Daelder kan niet nagaan of er iets ontbreekt.',
+    url: 'https://help.bunq.com/nl-nl/articles/how-do-i-export-a-bank-statement',
   },
   ing: {
     name: 'ING',
@@ -81,7 +79,7 @@ const OTHER: Omit<Guide, 'code'> = {
     'Kies je rekening en de periode {vanaf}.',
     'Kies CAMT.053 als formaat en download het bestand.',
   ],
-  note: 'De meeste Nederlandse banken geven CAMT.053. Een CSV-bestand leest Daelder alleen van ING.',
+  note: 'De meeste Nederlandse banken geven CAMT.053. Een CSV-bestand leest Daelder alleen van ING en bunq.',
 };
 
 export function bankOfIban(iban: string): BankId | null {
@@ -95,7 +93,6 @@ export interface BankGuide {
   steps: string[];
   note: string | null;
   url: string | null;
-  readable: boolean;
 }
 
 const MONTHS = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
@@ -107,5 +104,5 @@ export const longDate = (d: string) => `${Number(d.slice(8, 10))} ${MONTHS[Numbe
 export function guideFor(bank: BankId | null, from: string | null): BankGuide {
   const g = bank ? BANK_GUIDES[bank] : OTHER;
   const period = from ? `vanaf ${longDate(from)}` : 'vanaf het begin van je boekhouding';
-  return { name: g.name, steps: g.steps.map((s) => s.replace('{vanaf}', period)), note: g.note ?? null, url: g.url ?? null, readable: g.readable ?? true };
+  return { name: g.name, steps: g.steps.map((s) => s.replace('{vanaf}', period)), note: g.note ?? null, url: g.url ?? null };
 }
