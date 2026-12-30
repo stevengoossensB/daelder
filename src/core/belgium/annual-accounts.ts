@@ -1,14 +1,17 @@
 import { type Cents } from '../money';
-import { type AccountBalance, type CapitalModel, type RubricDef, type Rubrics, type Section, SECTION_NAMES, balanceRubrics, sectionRubrics } from './nbb-rubrics';
+import { DEFAULT_FULL, type FullInput, type FullNotes, checkFull, fullIncomeRubrics } from './annual-accounts-full';
+import { type AccountBalance, type CapitalModel, type Detail, type RubricDef, type Rubrics, type Section, SECTION_NAMES, balanceRubrics, sectionRubrics } from './nbb-rubrics';
 
 /**
- * The micro and abridged annual accounts of a company for the National Bank, from the balances of its accounts
- * (docs/beslissingen-belgie.md BE34). Everything here follows from journal entries; what the books do not tell (directors,
+ * The annual accounts of a company for the National Bank, from the balances of its accounts
+ * (docs/beslissingen-belgie.md BE34, and BE111 for the full model). Everything here follows from journal entries; what the books do not tell (directors,
  * valuation rules, dates) comes in as `AnnualAccountsInput`. The formulas are those of the official models.
  */
 
-export const MODEL_SIZES = ['micro', 'abridged'] as const;
+export const MODEL_SIZES = ['micro', 'abridged', 'full'] as const;
 export type ModelSize = (typeof MODEL_SIZES)[number];
+export const MODEL_LABELS: Record<ModelSize, string> = { micro: 'Micromodel', abridged: 'Verkort model', full: 'Volledig model' };
+export const detailOf = (size: ModelSize): Detail => (size === 'full' ? 'full' : 'small');
 
 /** Legal forms with a member in the taxonomy (lgf); only an nv and a se have capital. */
 export const COMPANY_FORMS = {
@@ -65,7 +68,7 @@ export interface AnnualAccountsInput {
   accountantVerified: boolean;
   /** Of the debts of more than one year: the part due after more than five years. Null: not answered. */
   debtOverFiveYearsCents: Cents | null;
-  /** Average number of employees in full-time equivalents; only in the abridged model. */
+  /** Average number of employees in full-time equivalents; not in the micro model. */
   employees: number | null;
   /** Of the profit paid out, what goes to others than the shareholders. */
   toDirectorsCents: Cents;
@@ -74,6 +77,8 @@ export interface AnnualAccountsInput {
   directors: Director[];
   valuationRules: string;
   otherInformation: string;
+  /** The rest of the notes of the full model. */
+  full: FullInput;
 }
 
 export const DEFAULT_INPUT: AnnualAccountsInput = {
@@ -95,6 +100,7 @@ export const DEFAULT_INPUT: AnnualAccountsInput = {
   directors: [],
   valuationRules: '',
   otherInformation: '',
+  full: DEFAULT_FULL,
 };
 
 /** The address in Settings is one line; the filing wants street and number apart. */
@@ -185,7 +191,7 @@ export interface AppropriationFacts {
  * the company.
  */
 export function appropriationRubrics(f: AppropriationFacts): Rubrics {
-  const r: Rubrics = { '691': 0, '6920': 0, '6921': 0, '694/7': 0, '791/2': 0, '794': 0 };
+  const r: Rubrics = { '691': 0, '6920': 0, '6921': 0, '694/7': 0, '791': 0, '792': 0, '794': 0 };
   const add = (code: string, amount: Cents) => (r[code] = (r[code] ?? 0) + amount);
   // An entry that names the destination on 69 or 79 is counted there; 693 and 793 only carry the rest to 14.
   const named = new Set(f.movements.filter((l) => starts(l.code, APPROPRIATION_ACCOUNTS) && !starts(l.code, ['693', '793'])).map((l) => l.entryId));
@@ -193,7 +199,7 @@ export function appropriationRubrics(f: AppropriationFacts): Rubrics {
     if (named.has(l.entryId)) continue;
     if (l.code.startsWith(CARRIED) || starts(l.code, ['6', '7'])) continue;
     const out = -l.amountCents; // credit on the other side: 14 gave it away
-    if (starts(l.code, ['10', '11', '12', '13'])) add(out < 0 ? '791/2' : l.code.startsWith('130') ? '6920' : starts(l.code, ['10', '11']) ? '691' : '6921', Math.abs(out));
+    if (starts(l.code, ['10', '11', '12', '13'])) add(out < 0 ? (starts(l.code, ['10', '11']) ? '791' : '792') : l.code.startsWith('130') ? '6920' : starts(l.code, ['10', '11']) ? '691' : '6921', Math.abs(out));
     else add(out < 0 ? '794' : '694/7', Math.abs(out));
   }
   const split = { '695': f.toDirectorsCents, '696': f.toEmployeesCents, '697': f.toOthersCents };
@@ -205,11 +211,12 @@ export function appropriationRubrics(f: AppropriationFacts): Rubrics {
       add('694/7', a.balanceCents);
       const kind = a.code.slice(0, 3);
       if (kind !== '694' && split[kind as keyof typeof split] === 0) split[kind as keyof typeof split] = a.balanceCents;
-    } else if (starts(a.code, ['791', '792'])) add('791/2', -a.balanceCents);
+    } else if (starts(a.code, ['791', '792'])) add(a.code.slice(0, 3), -a.balanceCents);
     else if (a.code.startsWith('794')) add('794', -a.balanceCents);
   }
   Object.assign(r, split);
   r['694'] = r['694/7']! - split['695'] - split['696'] - split['697'];
+  r['791/2'] = r['791']! + r['792']!;
   r['691/2'] = r['691']! + r['6920']! + r['6921']!;
   r['14P'] = f.carriedInCents;
   r['9906'] = f.toDivideCents + f.carriedInCents;
@@ -253,7 +260,8 @@ const NOTE_LABELS = [
   'Afschrijvingen en waardeverminderingen per einde van het boekjaar',
 ];
 
-const isWrittenDown = (code: string) => code.endsWith('9');
+// The chart also has written down shares and loans on 2809, 2819 up to 2859.
+const isWrittenDown = (code: string) => code.endsWith('9') || /^28[0-5]9/.test(code);
 
 export interface AssetNote {
   title: string;
@@ -321,11 +329,21 @@ export interface YearBooks {
 }
 
 /** The figures of one year from the books. */
-export function bookFigures(books: YearBooks, capital: CapitalModel, split: Pick<AnnualAccountsInput, 'toDirectorsCents' | 'toEmployeesCents' | 'toOthersCents'>): BookFigures {
-  const { assets, liabilities, unmapped } = balanceRubrics(books.balance, capital);
-  const income = incomeRubrics(books.result);
+export function bookFigures(books: YearBooks, capital: CapitalModel, split: Pick<AnnualAccountsInput, 'toDirectorsCents' | 'toEmployeesCents' | 'toOthersCents'>, detail: Detail = 'small'): BookFigures {
+  const { assets, liabilities, unmapped } = balanceRubrics(books.balance, capital, detail);
+  const income = detail === 'full' ? fullIncomeRubrics(books.result) : incomeRubrics(books.result);
   const appropriation = appropriationRubrics({ toDivideCents: income.income['9905']!, carriedInCents: books.carriedInCents, movements: books.movements, accounts: books.result.filter((a) => starts(a.code, APPROPRIATION_ACCOUNTS)), ...split });
   return { figures: { assets, liabilities, income: income.income, appropriation }, unmapped: [...unmapped, ...income.unmapped] };
+}
+
+/** A year that was filed in the full model, in the headings of the smaller ones. */
+export function smallFromFull(f: Figures): Figures {
+  const sum = (section: Section, ...codes: string[]) => codes.reduce((n, c) => (c.startsWith('-') ? n - (f[section][c.slice(1)] ?? 0) : n + (f[section][c] ?? 0)), 0);
+  return {
+    ...f,
+    liabilities: { ...f.liabilities, '172/3': sum('liabilities', '172', '173'), '174/0': sum('liabilities', '170', '171', '174') },
+    income: { ...f.income, '60/61': sum('income', '60', '61'), '9900': sum('income', '70/76A', '-60', '-61') },
+  };
 }
 
 export interface AnnualAccounts {
@@ -336,19 +354,34 @@ export interface AnnualAccounts {
   capital: CapitalModel;
   current: Figures;
   prior: Figures | null;
+  /** The movement of the fixed assets, for the micro and abridged models. */
   notes: AssetNote[];
+  /** Every note of the full model. */
+  full: FullNotes | null;
 }
 
 /** The headings of a section that are shown: with an amount, and turnover only when it is disclosed. */
-export function shownRubrics(a: Pick<AnnualAccounts, 'capital' | 'current' | 'prior'> & { input: Pick<AnnualAccountsInput, 'discloseTurnover'> }, section: Section): (RubricDef & { currentCents: Cents; priorCents: Cents })[] {
-  return sectionRubrics(section, a.capital)
-    .filter((r) => section !== 'income' || a.input.discloseTurnover || (r.code !== '70' && r.code !== '60/61'))
+export function shownRubrics(a: Pick<AnnualAccounts, 'capital' | 'current' | 'prior'> & { input: Pick<AnnualAccountsInput, 'discloseTurnover' | 'modelSize'> }, section: Section): (RubricDef & { currentCents: Cents; priorCents: Cents })[] {
+  const detail = detailOf(a.input.modelSize);
+  return sectionRubrics(section, a.capital, detail)
+    .filter((r) => section !== 'income' || detail === 'full' || a.input.discloseTurnover || (r.code !== '70' && r.code !== '60/61'))
     .map((r) => ({ ...r, currentCents: a.current[section][r.code] ?? 0, priorCents: a.prior?.[section][r.code] ?? 0 }))
     .filter((r) => r.currentCents !== 0 || r.priorCents !== 0);
 }
 
 const isDate = (s: string | null): s is string => s !== null && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const euro = (c: Cents) => `${c < 0 ? '-' : ''}${Math.trunc(Math.abs(c) / 100)},${String(Math.abs(c) % 100).padStart(2, '0')}`;
+
+function participationGaps(f: FullInput, own: string): string[] {
+  const names = f.participations.map((p) => p.name.trim().toLowerCase());
+  return [
+    ...f.participations.filter((p) => ![p.name, p.street, p.number, p.postalCode, p.city].every((x) => x.trim()) || (p.country === 'BE' && !p.enterpriseNumber)).map((p) => `Deelneming ${p.name || 'zonder naam'}: vul naam, volledig adres en, voor een Belgische onderneming, het ondernemingsnummer in.`),
+    ...f.participations.filter((p) => p.enterpriseNumber !== '' && p.enterpriseNumber === own).map((p) => `Deelneming ${p.name}: dit is het ondernemingsnummer van de vennootschap zelf.`),
+    ...(new Set(names).size === names.length ? [] : ['Een deelneming staat twee keer in de lijst.']),
+  ];
+}
+
+const fullChecks = (a: AnnualAccounts, notes: FullNotes) => checkFull({ capital: a.capital, current: a.current, prior: a.prior, notes, input: a.input.full, debtOverFiveYearsCents: a.input.debtOverFiveYearsCents });
 
 /** Everything that keeps the file from being made, in Dutch, as the user reads it. */
 export function missingForFiling(a: AnnualAccounts, unmapped: readonly AccountBalance[]): string[] {
@@ -396,7 +429,9 @@ export function missingForFiling(a: AnnualAccounts, unmapped: readonly AccountBa
   if ((current.assets['20/58'] ?? 0) !== (current.liabilities['10/49'] ?? 0)) out.push('Het totaal van de activa is niet gelijk aan het totaal van de passiva.');
   if (carriedForward(current.appropriation) !== (current.liabilities['14'] ?? 0)) out.push('De overgedragen winst (14) volgt niet uit het resultaat en de resultaatverwerking. Kijk de boekingen op rekening 14 na.');
   const noteTotal = (i: number) => a.notes[i]!.netCents;
-  if (noteTotal(0) !== (current.assets['21'] ?? 0) || noteTotal(1) !== (current.assets['22/27'] ?? 0) || noteTotal(2) !== (current.assets['28'] ?? 0)) out.push('De toelichting van de vaste activa sluit niet aan op de balans.');
+  if (a.full) out.push(...fullChecks(a, a.full).missing);
+  else if (noteTotal(0) !== (current.assets['21'] ?? 0) || noteTotal(1) !== (current.assets['22/27'] ?? 0) || noteTotal(2) !== (current.assets['28'] ?? 0)) out.push('De toelichting van de vaste activa sluit niet aan op de balans.');
+  if (a.input.modelSize === 'full') out.push(...participationGaps(input.full, a.enterpriseNumber));
   if (a.input.modelSize === 'abridged' && input.employees === null) out.push('Vul het gemiddelde aantal werknemers in (0 als er geen zijn).');
   return out;
 }
@@ -405,9 +440,15 @@ export function missingForFiling(a: AnnualAccounts, unmapped: readonly AccountBa
 export function filingWarnings(a: AnnualAccounts, facts: { priorFromFiling: boolean; newerTaxonomy: boolean }): string[] {
   const out: string[] = [];
   if ((a.current.income['62'] ?? 0) !== 0 || (a.input.employees ?? 0) > 0) out.push('Er zijn personeelskosten. Voeg de sociale balans toe in de toepassing van de Nationale Bank; ze zit niet in dit bestand.');
-  if ((a.current.assets['28'] ?? 0) !== 0) out.push('Er zijn financiële vaste activa. Vul in de toepassing de deelnemingen in, als het om aandelen gaat.');
-  if ((a.current.liabilities['12'] ?? 0) !== 0) out.push('Er zijn herwaarderingsmeerwaarden. Vul die aan in de toelichting van de vaste activa.');
-  if ((a.current.liabilities['17/49'] ?? 0) !== 0) out.push('Zijn er schulden met een waarborg, of borgstellingen die niet op de balans staan? Vul ze aan in de toepassing; het bestand vermeldt ze niet.');
+  if (a.full) {
+    out.push(...fullChecks(a, a.full).warnings);
+    if (((a.current.assets['280'] ?? 0) !== 0 || (a.current.assets['282'] ?? 0) !== 0) && a.input.full.participations.length === 0) out.push('Er zijn deelnemingen. Vul ze in bij de deelnemingen (toelichting 6.5.1).');
+    out.push('Het bestand heeft geen jaarverslag, geen verslag van de commissaris en geen gegevens over afgeleide financiële instrumenten, een moedervennootschap of ondernemingen waarvoor je onbeperkt aansprakelijk bent. Voeg toe wat van toepassing is in de toepassing van de Nationale Bank.');
+    if ((a.current.income['750'] ?? 0) !== 0 && (a.current.assets['28'] ?? 0) === 0) out.push('Er staan opbrengsten uit financiële vaste activa (750), maar er zijn geen financiële vaste activa. Rente op een bankrekening hoort op 751.');
+  }
+  if (!a.full && (a.current.assets['28'] ?? 0) !== 0) out.push('Er zijn financiële vaste activa. Vul in de toepassing de deelnemingen in, als het om aandelen gaat.');
+  if (!a.full && (a.current.liabilities['12'] ?? 0) !== 0) out.push('Er zijn herwaarderingsmeerwaarden. Vul die aan in de toelichting van de vaste activa.');
+  if (!a.full && (a.current.liabilities['17/49'] ?? 0) !== 0) out.push('Zijn er schulden met een waarborg, of borgstellingen die niet op de balans staan? Vul ze aan in de toepassing; het bestand vermeldt ze niet.');
   if (facts.priorFromFiling && a.notes.some((n) => n.rubrics[0]!.cents !== 0 || n.rubrics[4]!.cents !== 0))
     out.push('Vergelijk de beginwaarden in de toelichting van de vaste activa met de vorige neerlegging. De beginbalans uit een neergelegde jaarrekening heeft alleen de boekwaarde.');
   if (facts.newerTaxonomy) out.push(`Het bestand gebruikt versie ${TAXONOMY_LATEST} van de taxonomie. Kijk na of de Nationale Bank voor dit boekjaar al een nieuwere vraagt.`);
@@ -430,6 +471,7 @@ export interface SizeFacts {
 
 /** Criteria that are exceeded: at most one may be, two years in a row, to keep a model (from 2024). */
 export function sizeLimitsExceeded(size: ModelSize, year: number, f: SizeFacts): number {
+  if (size === 'full') return 0; // nothing above it
   const euros = size === 'micro' ? (year >= 2024 ? [900_000, 450_000, 10] : [700_000, 350_000, 10]) : year >= 2024 ? [11_250_000, 6_000_000, 50] : [9_000_000, 4_500_000, 50];
   return [f.turnoverCents > euros[0]! * 100, f.totalCents > euros[1]! * 100, f.employees > euros[2]!].filter(Boolean).length;
 }

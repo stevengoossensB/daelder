@@ -99,6 +99,7 @@ function accounts(over: Partial<AnnualAccounts> = {}): AnnualAccounts {
   return {
     year: 2025, enterpriseNumber: '0999999922', name: 'Voorbeeld Advies', input, capital: 'no_capital', current: figures, prior: { ...figures, income: { '9900': 5_00 }, appropriation: {} },
     notes: assetNotes(acc({}), [{ entryId: 'a', code: '240100', amountCents: 3_000_00, purchase: true }, { entryId: 'b', code: '240109', amountCents: -1_000_00, purchase: false }]),
+    full: null,
     ...over,
   };
 }

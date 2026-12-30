@@ -8,13 +8,14 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { type AnnualAccountsInput, COMPANY_FORMS, COMPANY_FORM_CODES, COURTS } from '@/core/belgium/annual-accounts';
+import { type AnnualAccountsInput, COMPANY_FORMS, COMPANY_FORM_CODES, COURTS, MODEL_LABELS, MODEL_SIZES } from '@/core/belgium/annual-accounts';
 import { formatEuro } from '@/core/money';
 import { requireSessionCtx } from '@/lib/session';
 import { getAdministration } from '@/services/administration';
 import { type AnnualAccountsView, getAnnualAccounts } from '@/services/belgium/annual-accounts';
 import { FilterForm, Money, ReportHeader, YearSelect, currentYear, parseYear } from '../../shared';
 import { saveAnnualAccountsAction } from './actions';
+import { FullNotesFields } from './full-notes';
 
 export const metadata: Metadata = { title: 'Jaarrekening' };
 
@@ -70,15 +71,15 @@ function Details({ v }: { v: AnnualAccountsView }) {
   const plain = (name: 'street' | 'number' | 'postalCode' | 'city', label: string) => <Field label={label} htmlFor={`aa-${name}`}><Input id={`aa-${name}`} name={name} defaultValue={input.address[name]} /></Field>;
   const money = (name: string, label: string, cents: number | null, hint?: string) => <Field label={label} htmlFor={`aa-${name}`} hint={hint}><Input id={`aa-${name}`} name={name} inputMode="decimal" defaultValue={euro(cents)} className="text-right" /></Field>;
   return (
-    // The key brings in a new empty row once a director is saved.
-    <ActionForm key={`${v.year}-${rows}`} action={saveAnnualAccountsAction} needs="annual_accounts.save" submit="Bewaren" testId="annual-accounts-form" keepValues className="mt-10 flex max-w-3xl flex-col gap-6 text-sm">
+    // The key brings in a new empty row once a director or a line is saved, and the notes once the full model is chosen.
+    <ActionForm key={`${v.year}-${rows}-${input.modelSize}-${input.legalForm}-${input.full.participations.length}-${Object.values(input.full.lines).flat().length}`} action={saveAnnualAccountsAction} needs="annual_accounts.save" submit="Bewaren" testId="annual-accounts-form" keepValues className="mt-10 flex max-w-3xl flex-col gap-6 text-sm">
       <h2 className="text-lg">Wat de boekhouding niet weet</h2>
       <input type="hidden" name="year" value={v.year} />
       <input type="hidden" name="directorRows" value={rows} />
       <div className={GROUP}>
         <div className={PAIR}>
-          <Field label="Model" htmlFor="aa-model" hint="Micro: hoogstens één van 10 werknemers, 900.000 euro omzet en 450.000 euro balanstotaal overschreden, en geen moeder- of dochtervennootschap.">
-            <NativeSelect id="aa-model" name="modelSize" defaultValue={input.modelSize}><option value="micro">Micromodel</option><option value="abridged">Verkort model</option></NativeSelect>
+          <Field label="Model" htmlFor="aa-model" hint="Micro: hoogstens één van 10 werknemers, 900.000 euro omzet en 450.000 euro balanstotaal overschreden, en geen moeder- of dochtervennootschap. Volledig: verplicht boven de grenzen van het verkort model, voor wie genoteerd is, en vrij te kiezen voor de anderen.">
+            <NativeSelect id="aa-model" name="modelSize" defaultValue={input.modelSize}>{MODEL_SIZES.map((m) => <option key={m} value={m}>{MODEL_LABELS[m]}</option>)}</NativeSelect>
           </Field>
           <Field label="Rechtsvorm" htmlFor="aa-form">
             <NativeSelect id="aa-form" name="legalForm" defaultValue={input.legalForm}>{COMPANY_FORM_CODES.map((c) => <option key={c} value={c}>{COMPANY_FORMS[c].label}</option>)}</NativeSelect>
@@ -92,14 +93,14 @@ function Details({ v }: { v: AnnualAccountsView }) {
         </div>
         <Check name="firstYear" checked={input.firstYear}>Dit is het eerste boekjaar van de vennootschap</Check>
         <Check name="priorIdentical" checked={input.priorIdentical}>De cijfers van vorig jaar zijn dezelfde als in de vorige neerlegging</Check>
-        <Check name="discloseTurnover" checked={input.discloseTurnover}>Toon de omzet en de aankopen, niet alleen de brutomarge</Check>
+        {input.modelSize === 'full' ? input.discloseTurnover && <input type="hidden" name="discloseTurnover" value="on" /> : <Check name="discloseTurnover" checked={input.discloseTurnover}>Toon de omzet en de aankopen, niet alleen de brutomarge</Check>}
         <Check name="accountantVerified" checked={input.accountantVerified}>Een externe accountant of revisor heeft de jaarrekening nagekeken of verbeterd</Check>
       </div>
       <div className={GROUP}>
         <h3 className="font-medium">Cijfers voor de toelichting</h3>
         <div className={PAIR}>
           {money('debtOverFiveYears', 'Schulden die na meer dan vijf jaar vervallen', input.debtOverFiveYearsCents, 'Een deel van de schulden op meer dan één jaar. Vul 0 in als er geen zijn.')}
-          <Field label="Gemiddeld aantal werknemers" htmlFor="aa-employees" hint="In voltijdse equivalenten. Verplicht bij het verkort model."><Input id="aa-employees" name="employees" inputMode="numeric" defaultValue={input.employees ?? ''} className="text-right" /></Field>
+          <Field label="Gemiddeld aantal werknemers" htmlFor="aa-employees" hint="In voltijdse equivalenten. Verplicht bij het verkort model. Bij het volledig model kun je in toelichting 6.10 een cijfer na de komma geven."><Input id="aa-employees" name="employees" inputMode="numeric" defaultValue={input.employees ?? ''} className="text-right" /></Field>
         </div>
         <p className="text-muted-foreground">Uitgekeerde winst gaat naar de aandeelhouders, tenzij je hier iets anders invult.</p>
         <div className="grid gap-5 @2xl/main:grid-cols-3">{money('toDirectors', 'Aan bestuurders', input.toDirectorsCents)}{money('toEmployees', 'Aan werknemers', input.toEmployeesCents)}{money('toOthers', 'Aan anderen', input.toOthersCents)}</div>
@@ -109,6 +110,7 @@ function Details({ v }: { v: AnnualAccountsView }) {
         <p className="text-muted-foreground">Deze adressen worden openbaar met de jaarrekening. Een bestuurder mag het adres van de vennootschap gebruiken. Een rij zonder naam telt niet mee.</p>
         {Array.from({ length: rows }, (_, i) => <DirectorFields key={i} i={i} d={input.directors[i]} />)}
       </div>
+      {v.full && <FullNotesFields v={v} full={v.full} />}
       <div className={GROUP}>
         <Field label="Waarderingsregels" htmlFor="aa-rules" hint="Hoe je afschrijft en hoe je vorderingen, voorraden en schulden waardeert. Volgend jaar staat deze tekst er al."><Textarea id="aa-rules" name="valuationRules" rows={8} defaultValue={input.valuationRules} /></Field>
         <Field label="Andere inlichtingen (optioneel)" htmlFor="aa-other"><Textarea id="aa-other" name="otherInformation" rows={4} defaultValue={input.otherInformation} /></Field>
@@ -124,7 +126,7 @@ export default async function JaarrekeningPage({ searchParams }: { searchParams:
   if (administration.bookkeepingCountry !== 'BE') notFound();
   if (administration.legalForm !== 'company') return <ReportHeader title="Jaarrekening" description="Alleen een vennootschap legt een jaarrekening neer bij de Nationale Bank." />;
   const year = Math.max(parseYear(await searchParams, currentYear() - 1), 2022);
-  const v = await getAnnualAccounts(ctx, { year });
+  const v = await getAnnualAccounts(ctx, { year, form: true });
   return (
     <div className="max-w-4xl">
       <ReportHeader title={`Jaarrekening ${year}`} description="Voor de Balanscentrale van de Nationale Bank. Neerleggen doe je zelf, binnen 30 dagen na de goedkeuring en ten laatste zeven maanden na het einde van het boekjaar.">
