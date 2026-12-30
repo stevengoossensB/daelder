@@ -39,6 +39,7 @@ export const REPORT_LINKS = [
   { href: '/rapporten/budget', title: 'Budget', text: 'Je plan per rekening en per maand, naast wat er geboekt is.' },
   { href: '/rapporten/balans', title: 'Balans', text: 'Activa, schulden en eigen vermogen op een datum.' },
   { href: '/rapporten/openstaande-posten', title: 'Openstaande posten', text: 'Debiteuren en crediteuren met het aantal dagen te laat.' },
+  { href: '/rapporten/kasprognose', title: 'Kasprognose', text: 'Wat er de komende weken op de bank komt en eraf gaat, voor zover bekend.' },
   { href: '/rapporten/grootboekkaart', title: 'Grootboekkaart', text: 'Alle boekingen op een rekening met lopend saldo.' },
   { href: '/rapporten/journaal', title: 'Journaal', text: 'Doorzoekbaar overzicht van alle journaalposten met hun regels.' },
   { href: '/rapporten/kolommenbalans', title: 'Kolommenbalans', text: 'Beginsaldo, debet, credit en eindsaldo per rekening.' },

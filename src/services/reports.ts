@@ -556,7 +556,7 @@ export const openItemsSchema = z.object({
 export const openItemsWithAdvancesSchema = openItemsSchema.extend({ advances: advancesSchema });
 export type OpenItemsView = z.infer<typeof openItemsSchema> & { advances?: AdvancesView };
 
-async function openItemViews(tx: Tx, ctx: Ctx, books: Books, asOf: string | undefined) {
+export async function openItemViews(tx: Tx, ctx: Ctx, books: Books, asOf: string | undefined) {
   const lines = await loadLines(tx, ctx.administrationId, { dateTo: asOf, accountIds: accountIdsWithRole(books, ['debtors', 'creditors']) });
   const open = openItems(books.accounts, lines, asOf);
   const salesIds = open.receivables.items.map((i) => i.documentId);

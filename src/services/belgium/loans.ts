@@ -434,6 +434,18 @@ export async function listLoanPaymentOptions(ctx: Ctx): Promise<LoanPaymentOptio
   });
 }
 
+/** The instalments up to and including a day that are not paid, for the cash forecast (BE98). Empty for a Dutch administration. */
+export async function listLoanInstalmentsDue(ctx: Ctx, until: string): Promise<{ loanId: string; name: string; dueOn: string; amountCents: number }[]> {
+  return read(ctx, async (tx) => {
+    if ((await countryOf(tx, ctx.administrationId)) !== 'BE') return [];
+    return (await loadLoans(tx, ctx)).flatMap((l) =>
+      instalmentsOn(l, FAR)
+        .filter((i) => !i.paid && i.dueOn <= until)
+        .map((i) => ({ loanId: l.row.id, name: l.row.name, dueOn: i.dueOn, amountCents: i.principalCents + i.interestCents })),
+    );
+  });
+}
+
 /** What the bank booking of a repayment needs, and how it is kept once the entry is there. */
 export async function prepareLoanPayment(tx: Tx, ctx: Ctx, p: { loanId: string; instalmentId: string | null; interestCents?: number; amountCents: number; date: string }) {
   await requireCountry(tx, ctx, 'BE', ONLY);

@@ -50,6 +50,9 @@ export const PERMISSIONS = {
   'recurring_invoice.prepare': 'preparer',
   // A plan, never a booking (BE97)
   'budget.save': 'preparer',
+  // For the cash forecast, never a booking (BE98)
+  'expected_payment.save': 'preparer',
+  'expected_payment.delete': 'preparer',
   // "Nothing happened after the last file": says something about the files, books nothing (B219)
   'bank_account.confirm_through': 'preparer',
 

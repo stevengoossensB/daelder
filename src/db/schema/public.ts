@@ -1967,3 +1967,22 @@ export const budgetMonths = pgTable(
   },
   (t) => [unique('budget_months_administration_id_id_key').on(t.administrationId, t.id), unique('budget_months_month_key').on(t.administrationId, t.year, t.ledgerAccountId, t.month), index('budget_months_account_idx').on(t.administrationId, t.ledgerAccountId)],
 );
+
+/** An amount the user expects on the bank account, for the cash forecast (BE98, for both countries). Never a booking. */
+export const expectedPayments = pgTable(
+  'expected_payments',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    description: text('description').notNull(),
+    /** Positive comes in, negative goes out. */
+    amountCents: money('amount_cents').notNull(),
+    firstOn: date('first_on').notNull(),
+    /** Null for once. */
+    intervalMonths: integer('interval_months'),
+    endOn: date('end_on'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('expected_payments_administration_id_id_key').on(t.administrationId, t.id)],
+);
