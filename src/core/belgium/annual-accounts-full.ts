@@ -77,7 +77,6 @@ const RUBRIC_CODES = new Set((['capital', 'no_capital'] as const).flatMap((c) =>
 export const isFullRubric = (code: string): boolean => RUBRIC_CODES.has(code);
 export const isLineTable = (id: string): boolean => FULL_LINE_TABLES.some((t) => t.id === id);
 export const isTextNote = (id: string): boolean => FULL_TEXTS.some((t) => t.id === id);
-const isAmount = (type: NoteDef['type']) => type.startsWith('am');
 
 // ===== Rules such as `22 = 8191 + 8251 - 8321` =====
 

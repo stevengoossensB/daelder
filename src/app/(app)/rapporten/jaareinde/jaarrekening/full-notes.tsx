@@ -87,8 +87,9 @@ function ParticipationFields({ p, i }: { p?: Participation; i: number }) {
   );
 }
 
-const Section = ({ title, id, children }: { title: string; id: string; children: React.ReactNode }) => (
-  <details className="border-t border-rule pt-4" data-testid={`note-section-${id}`}>
+/** Open once something is typed in it, so that a line stays in sight after saving. */
+const Section = ({ title, id, open, children }: { title: string; id: string; open: boolean; children: React.ReactNode }) => (
+  <details open={open} className="border-t border-rule pt-4" data-testid={`note-section-${id}`}>
     <summary className="cursor-pointer">{title}</summary>
     <div className="mt-4 flex flex-col gap-6">{children}</div>
   </details>
@@ -98,8 +99,25 @@ const Section = ({ title, id, children }: { title: string; id: string; children:
 export function FullNotesFields({ v, full }: { v: AnnualAccountsView; full: Full }) {
   const { input } = v;
   const titles = new Map(full.notes.map((n) => [n.section, n.title]));
-  const ids = [...new Set([...full.notes, ...full.lineTables, ...full.texts].map((x) => x.section))].sort((a, b) => a.localeCompare(b, 'nl', { numeric: true }));
+  const ids = [...new Set([...full.notes, ...full.lineTables, ...full.texts].map((x) => x.section)), '6.5.1', '6.18.1'].sort((a, b) => a.localeCompare(b, 'nl', { numeric: true }));
+  const { values, priorValues, lines, texts } = input.full;
+  const typed = (id: string) =>
+    full.notes.some((n) => n.section === id && (n.code in values || n.code in priorValues)) || full.lineTables.some((t) => t.section === id && lines[t.id]?.length) || full.texts.some((t) => t.section === id && texts[t.id]);
   const partRows = Math.min(input.full.participations.length + 1, 200);
+  const held = (
+      <Section key="6.5.1" id="6.5.1" open={input.full.participations.length > 0} title="6.5.1 Deelnemingen">
+        <p className="text-muted-foreground">Ondernemingen waarin de vennootschap een deelneming heeft, of minstens 10% van de aandelen. Een rij zonder naam telt niet mee.</p>
+        <input type="hidden" name="participationRows" value={partRows} />
+        {Array.from({ length: partRows }, (_, i) => <ParticipationFields key={i} i={i} p={input.full.participations[i]} />)}
+      </Section>
+  );
+  const group = (
+      <Section key="6.18.1" id="6.18.1" open={input.full.consolidation !== 'none'} title="6.18.1 Geconsolideerde jaarrekening">
+        <Field label="Geconsolideerde jaarrekening" htmlFor="aa-consolidation" hint="Is de vennootschap vrijgesteld omdat haar moeder consolideert? Vul dat aan in de toepassing van de Nationale Bank.">
+          <NativeSelect id="aa-consolidation" name="consolidation" defaultValue={input.full.consolidation}>{CONSOLIDATION_CODES.map((c) => <option key={c} value={c}>{CONSOLIDATION[c].label}</option>)}</NativeSelect>
+        </Field>
+      </Section>
+  );
   return (
     <div className="flex flex-col gap-4" data-testid="full-notes">
       <div className="border-t border-rule pt-4">
@@ -108,7 +126,7 @@ export function FullNotesFields({ v, full }: { v: AnnualAccountsView; full: Full
       </div>
       <input type="hidden" name="fullForm" value="1" />
       {full.priorHeadings.length > 0 && (
-        <Section id="prior" title={`Cijfers van ${v.year - 1} die de vorige neerlegging niet had`}>
+        <Section id="prior" open={full.priorHeadings.some((h) => h.code in input.full.priorValues)} title={`Cijfers van ${v.year - 1} die de vorige neerlegging niet had`}>
           <p className="text-muted-foreground">De vorige jaarrekening had een kleiner model. Vul de bedragen van {v.year - 1} in die er niet in staan.</p>
           <div className={PAIR}>
             {full.priorHeadings.map((h) => {
@@ -118,23 +136,13 @@ export function FullNotesFields({ v, full }: { v: AnnualAccountsView; full: Full
           </div>
         </Section>
       )}
-      {ids.map((id) => (
-        <Section key={id} id={id} title={`${id} ${titles.get(id) ?? 'Voorzieningen voor overige risico’s en kosten'}`}>
+      {ids.map((id) => id === '6.5.1' ? held : id === '6.18.1' ? group : (
+        <Section key={id} id={id} open={typed(id)} title={`${id} ${titles.get(id) ?? 'Voorzieningen voor overige risico’s en kosten'}`}>
           {full.notes.some((n) => n.section === id) && <Notes notes={full.notes.filter((n) => n.section === id)} v={v} />}
           {full.lineTables.filter((t) => t.section === id).map((t) => <Lines key={t.id} table={t} v={v} />)}
           {full.texts.filter((t) => t.section === id).map((t) => <Field key={t.id} label={t.label} htmlFor={`text-${t.id}`}><Textarea id={`text-${t.id}`} name={`t.${t.id}`} rows={3} defaultValue={input.full.texts[t.id] ?? ''} /></Field>)}
         </Section>
       ))}
-      <Section id="6.5.1" title="6.5.1 Deelnemingen">
-        <p className="text-muted-foreground">Ondernemingen waarin de vennootschap een deelneming heeft, of minstens 10% van de aandelen. Een rij zonder naam telt niet mee.</p>
-        <input type="hidden" name="participationRows" value={partRows} />
-        {Array.from({ length: partRows }, (_, i) => <ParticipationFields key={i} i={i} p={input.full.participations[i]} />)}
-      </Section>
-      <Section id="6.18.1" title="6.18.1 Geconsolideerde jaarrekening">
-        <Field label="Geconsolideerde jaarrekening" htmlFor="aa-consolidation" hint="Is de vennootschap vrijgesteld omdat haar moeder consolideert? Vul dat aan in de toepassing van de Nationale Bank.">
-          <NativeSelect id="aa-consolidation" name="consolidation" defaultValue={input.full.consolidation}>{CONSOLIDATION_CODES.map((c) => <option key={c} value={c}>{CONSOLIDATION[c].label}</option>)}</NativeSelect>
-        </Field>
-      </Section>
     </div>
   );
 }

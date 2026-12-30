@@ -9,7 +9,7 @@ import {
 import { annualAccountsXbrl } from '@/core/belgium/annual-accounts-xbrl';
 import { normalizeEnterpriseNumber } from '@/core/belgium/identifiers';
 import { FULL_NOTE_SECTIONS, FULL_TEXTS } from '@/core/belgium/nbb-full';
-import { type AccountBalance, SECTION_NAMES, balanceRubrics, sectionRubrics } from '@/core/belgium/nbb-rubrics';
+import { type AccountBalance, SECTION_NAMES, balanceRubrics } from '@/core/belgium/nbb-rubrics';
 import { fiscalYearClosings } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { type Ctx, ServiceError } from '../context';
