@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { ageSessions, expectNoSidewaysScroll, fillInvitation, invite, invitedPerson, joinWithNewPasskey, newOwner, newPerson, shownLink } from './access';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 
@@ -138,7 +138,7 @@ test('somebody with an administration of their own accepts an invitation and swi
   await ageSessions(second.email);
   await accept.click();
   await expect(other.getByText('Bevestig eerst met je passkey')).toBeVisible({ timeout: 20_000 });
-  await expect(other).toHaveURL(/\/uitnodiging\?token=/);
+  await expect(other).toHaveURL(/\/uitnodiging#token=/);
   await other.getByRole('button', { name: 'Bevestig met je passkey' }).click();
   await expect(other.getByTestId('administration-name')).toHaveText(first.administration, { timeout: 20_000 });
   await expect(other.getByTestId('my-role')).toHaveText('Klaarzetten');

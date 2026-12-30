@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignIn } from './helpers';
 
 // The app itself in French and English (BE86): the choice before and after signing in, the notation of

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
+import { type APIRequestContext, type Page, expect, test } from './test';
 import { decodeJwt } from 'jose';
 import { addVirtualAuthenticator, createUserWithAdministration, finishOnboarding, ownerQuery, registerAndSignIn } from './helpers';
 

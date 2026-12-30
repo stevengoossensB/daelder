@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { bookInvoice, prepareInvoicing } from './bookkeeping';
 import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignIn } from './helpers';
 
@@ -7,6 +7,8 @@ import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignI
 const YEAR = new Date().getFullYear() - 1;
 
 test('reports, drill-down, exports and dashboard', async ({ page }) => {
+  // Many screens, and the development server builds each of them on the first visit.
+  test.setTimeout(90_000);
   const { administration, registrationPath } = createUserWithAdministration();
   await addVirtualAuthenticator(page);
   await registerAndSignIn(page, registrationPath, administration);

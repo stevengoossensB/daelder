@@ -309,6 +309,26 @@ async function loadCreditedBefore(tx: Tx, administrationId: string, creditedInvo
   return rows.flatMap((r) => (r.vatSnapshot as VatSnapshot).perCode.map((c) => ({ vatCode: c.code, rateBps: c.rateBps, baseCents: c.baseCents, vatCents: c.vatCents })));
 }
 
+/** The unit of each line, from its product. A credit note takes the unit that is on its invoice: the product can have another one since. */
+async function loadUnits(tx: Tx, ctx: Ctx, inv: { creditedInvoiceId: string | null }, lines: { productId: string | null }[]): Promise<(string | null)[]> {
+  const ids = lines.flatMap((l) => l.productId ?? []);
+  if (ids.length === 0) return lines.map(() => null);
+  const units = new Map((await tx.select({ id: products.id, unit: products.unit }).from(products).where(and(eq(products.administrationId, ctx.administrationId), inArray(products.id, ids)))).map((p) => [p.id, p.unit]));
+  if (inv.creditedInvoiceId) {
+    const invoiced = await tx
+      .select({ productId: salesInvoiceLines.productId, vatSnapshot: salesInvoices.vatSnapshot })
+      .from(salesInvoiceLines)
+      .innerJoin(salesInvoices, and(eq(salesInvoices.administrationId, salesInvoiceLines.administrationId), eq(salesInvoices.id, salesInvoiceLines.invoiceId)))
+      .where(and(eq(salesInvoiceLines.administrationId, ctx.administrationId), eq(salesInvoiceLines.invoiceId, inv.creditedInvoiceId)))
+      .orderBy(asc(salesInvoiceLines.position));
+    invoiced.forEach(({ productId, vatSnapshot }, i) => {
+      const stored = (vatSnapshot as VatSnapshot).units;
+      if (productId && stored) units.set(productId, stored[i] ?? null);
+    });
+  }
+  return lines.map((l) => (l.productId ? (units.get(l.productId) ?? null) : null));
+}
+
 /** The base per VAT code of a final invoice. An imported open item may not have its lines: null. */
 function invoicedPerCode(inv: { isImported: boolean; vatSnapshot: unknown }): { vatCode: string; baseCents: number }[] | null {
   const { perCode } = inv.vatSnapshot as VatSnapshot;
@@ -734,6 +754,8 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       }),
       credited: creditedRef,
       ...(adm.vatPeriod === 'none' ? { withoutVat: true as const } : {}),
+      // The PDF is made when somebody first opens or mails it, and the unit of a product can change before that.
+      units: await loadUnits(tx, ctx, inv, lineRows),
     };
     const format = adm.invoiceNumberFormat;
     const value = await nextNumber(tx, ctx.administrationId, 'sales_invoice', invoiceSeriesKey(format, inv.invoiceDate));
@@ -876,16 +898,17 @@ export async function invoiceView(tx: Tx, ctx: Ctx, id: string): Promise<Invoice
   const [inv] = await tx.select().from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, id)));
   if (!inv) throw notFound('Factuur');
   const lineRows = await tx
-    .select({ l: salesInvoiceLines, code: vatCodes, unit: products.unit })
+    .select({ l: salesInvoiceLines, code: vatCodes })
     .from(salesInvoiceLines)
     .innerJoin(vatCodes, and(eq(vatCodes.administrationId, salesInvoiceLines.administrationId), eq(vatCodes.id, salesInvoiceLines.vatCodeId)))
-    .leftJoin(products, and(eq(products.administrationId, salesInvoiceLines.administrationId), eq(products.id, salesInvoiceLines.productId)))
     .where(and(eq(salesInvoiceLines.administrationId, ctx.administrationId), eq(salesInvoiceLines.invoiceId, id)))
     .orderBy(asc(salesInvoiceLines.position));
-  const lines = lineRows.map(({ l, code, unit }) => ({
+  const stored = inv.status === 'final' ? (inv.vatSnapshot as VatSnapshot).units : undefined;
+  const units = stored ?? (await loadUnits(tx, ctx, inv, lineRows.map((r) => r.l)));
+  const lines = lineRows.map(({ l, code }, i) => ({
     description: l.description,
     quantityMilli: l.quantityMilli,
-    unit,
+    unit: units[i] ?? null,
     unitPriceCents: l.unitPriceCents,
     lineTotalCents: l.lineTotalCents,
     vatRateBps: l.vatRateBps,

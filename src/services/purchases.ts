@@ -30,9 +30,10 @@ import { type VatCodeDef, vatCodeMap } from '@/core/vat';
 import type { VatPeriod } from '@/core/vat-period';
 import { insertJournalEntry } from '@/db/journal-store';
 import { administrations, contacts, documents, extractions, journalEntries, journalLines, ledgerAccounts, purchaseDocumentLines, purchaseDocuments, vatCodes } from '@/db/schema/public';
+import { BusyError, inTurn } from '@/db/turns';
 import { type Tx } from '@/db/types';
 import { type Extractor, type ExtractorInput, type ExtractorOutput, extractionConfigured, getExtractor, localReadingFirst } from '@/lib/extraction';
-import { heicToJpeg, prepareForExtraction } from '@/lib/images';
+import { PhotoError, heicToJpeg, prepareForExtraction } from '@/lib/images';
 import { readLocally as readOnThisComputer } from '@/lib/local-reader';
 import { signUploadUrl } from '@/lib/upload-url';
 import { type PersonInput, advancesAccount, checkAdvanceLines, newPersonNameField, refusePerson, requirePerson } from './advances';
@@ -600,6 +601,17 @@ export async function uploadPurchaseDocument(ctx: Ctx, input: z.input<typeof upl
   return { ...(await getPurchaseDocument(ctx, out.id)), duplicate: out.duplicate };
 }
 
+/** One at a time for everybody, because of the memory it takes. */
+async function convertPhoto(bytes: Uint8Array): Promise<Uint8Array> {
+  try {
+    return await inTurn('convert-photo', 1, () => heicToJpeg(bytes), 20);
+  } catch (e) {
+    if (e instanceof PhotoError) throw new ServiceError('validation', e.message);
+    if (e instanceof BusyError) throw new ServiceError('rate_limited', e.message);
+    throw e;
+  }
+}
+
 /** What the app read by itself: an e-invoice or the text of a pdf (fase 17), or a scan or photo with OCR (BE49). */
 type OwnReading = Reading | StoredLocal;
 
@@ -621,7 +633,7 @@ async function storePurchaseFile(ctx: Ctx, data: { filename: string; bytes: Uint
   if (ubl) return storeUbl(ctx, data, key, ubl);
   const type = detectUploadType(data.bytes);
   if (!type) throw new ServiceError('validation', 'Upload een pdf, een foto (jpeg, png, webp of heic) of een e-factuur (UBL, xml).');
-  const jpeg = type === 'image/heic' ? await heicToJpeg(data.bytes) : null;
+  const jpeg = type === 'image/heic' ? await convertPhoto(data.bytes) : null;
   const country = await getBookkeepingCountry(ctx);
   // A Belgian document is read after it is stored: here first, and by AI for what is missing (BE47).
   const belgian = country === 'BE' && localReadingFirst();

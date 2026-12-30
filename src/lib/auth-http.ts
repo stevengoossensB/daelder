@@ -1,6 +1,7 @@
 import { getAuth } from '@/lib/auth';
 import { currentIp } from '@/lib/client-ip';
 import { mailEnabled } from '@/lib/mail';
+import { LINK_HEADER } from '@/lib/one-time-link';
 import { consumeForAddress, tooManyRequests } from '@/lib/rate-limit';
 import { tooLarge, withLimitedBody } from '@/lib/read-body';
 
@@ -67,5 +68,8 @@ export async function handleAuthRequest(request: Request): Promise<Response> {
   const ip = currentIp();
   if (ip) headers.set('x-forwarded-for', ip);
   else headers.delete('x-forwarded-for');
-  return getAuth().handler(new Request(limited, { headers }));
+  const url = new URL(limited.url);
+  const token = headers.get(LINK_HEADER);
+  if (token !== null) url.searchParams.set('context', token);
+  return getAuth().handler(new Request(new Request(url, limited), { headers }));
 }

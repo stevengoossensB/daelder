@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test';
 import { createUserWithAdministration } from '../helpers';
 import { codeField, enterCode, fillSignIn, ownerQuery, registerWithPassword, shot, signOut } from './helpers';
 

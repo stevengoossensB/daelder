@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { CARD_LINES, KBC_IBAN, OTHER_IBAN, codaFile, kbcCsv, pdfOf } from '../helpers/belgian-bank';
 import { textPdf } from '../helpers/scans';
 import { ublBytes } from '../helpers/ubl';

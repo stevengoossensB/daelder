@@ -1,6 +1,6 @@
 {
   "name": "daelder",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "description": "Self-hosted double-entry bookkeeping for Dutch businesses, with an MCP server",
   "license": "AGPL-3.0-only",

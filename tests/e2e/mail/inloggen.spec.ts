@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test';
 import { expectNoSidewaysScroll, newPerson } from '../access';
 import { addVirtualAuthenticator, createUserWithAdministration, finishOnboarding, registerAndSignIn } from '../helpers';
 import { codeIn } from '../../helpers/mail';

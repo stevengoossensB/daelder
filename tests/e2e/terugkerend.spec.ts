@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignIn } from './helpers';
 
 // An invoice that comes back: made from a draft, prepared on its date, seen on the dashboard, paused and stopped (BE74).

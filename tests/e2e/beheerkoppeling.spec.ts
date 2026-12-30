@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { newOwner } from './access';
 import { bookInvoice, prepareInvoicing } from './bookkeeping';
 import { addVirtualAuthenticator, ownerQuery } from './helpers';
@@ -16,7 +16,7 @@ test.afterAll(() => link?.stop());
 
 const pathOf = (startLink: unknown) => {
   const url = new URL(startLink as string);
-  return url.pathname + url.search;
+  return url.pathname + url.hash;
 };
 
 test('start link, first setup, booking, read-only, exporting, released and booking again', async ({ page, browser }) => {

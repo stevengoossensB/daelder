@@ -253,6 +253,44 @@ describe('an update with legal forms that only one of the two series knows (BE46
     expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
   }, 120_000);
 
+  it('keeps a CODA import when Daelder gets the CSV of bunq (BE115)', async () => {
+    // Both series as in the fork before 0.6.3.
+    const all = readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, 'migrations') });
+    const bunq = all.findIndex((m) => m.sql.join().includes('bunq_csv'));
+    const formats = readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, 'migrations-belgium') }).findIndex((m) => m.sql.join().includes('bunq_csv'));
+    for (const [folder, table, from, to] of [['migrations', '__drizzle_migrations', 18, bunq], ['migrations-belgium', '__belgium_migrations', 0, formats]] as const) {
+      await client.query(`create table if not exists drizzle.${table} (id serial primary key, hash text not null, created_at bigint)`);
+      for (const m of readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, folder) }).slice(from, to)) {
+        await client.query('begin');
+        for (const statement of m.sql) await client.query(statement);
+        await client.query(`insert into drizzle.${table} (hash, created_at) values ($1, $2)`, [m.hash, m.folderMillis]);
+        await client.query('commit');
+      }
+    }
+    await client.query('begin');
+    const tables = ['administrations', 'ledger_accounts', 'documents', 'bank_accounts', 'bank_imports'];
+    for (const t of tables) await client.query(`alter table ${t} disable trigger user`);
+    await client.query(`insert into administrations (id, name, country_code, bookkeeping_country, legal_form, vat_period, onboarded_at) values ($1, 'Vennootschap', 'BE', 'BE', 'company', 'month', now())`, [COMPANY]);
+    await client.query(`insert into ledger_accounts (administration_id, code, name, type, closes_at_year_end) values ($1, '550000', 'Bank', 'asset', false)`, [COMPANY]);
+    await client.query(`insert into documents (administration_id, storage_key, original_filename, mime_type, size_bytes, sha256, kind, uploaded_via) values ($1::uuid, 'adm/' || $1::text || '/x', 'bank.cod', 'text/plain', 1, repeat('a', 64), 'bank_file', 'ui')`, [COMPANY]);
+    await client.query(`insert into bank_accounts (administration_id, name, iban, ledger_account_id) select administration_id, 'Zichtrekening', 'BE68539007547034', id from ledger_accounts where administration_id = $1`, [COMPANY]);
+    for (const format of ['coda', 'pleo', 'camt053']) {
+      await client.query(`insert into bank_imports (administration_id, bank_account_id, document_id, format, period_start, period_end, parsed_count, inserted_count, duplicate_count, skipped_count, created_by_user_id, created_via)
+        select b.administration_id, b.id, d.id, $2, '2026-01-01', '2026-01-31', 0, 0, 0, 0, 'someone', 'ui' from bank_accounts b join documents d on d.administration_id = b.administration_id where b.administration_id = $1`, [COMPANY, format]);
+    }
+    for (const t of tables) await client.query(`alter table ${t} enable trigger user`);
+    await client.query('commit');
+    const imports = () => rows('select to_jsonb(i) as row from bank_imports i order by id');
+    const before = await imports();
+    expect(before.length).toBeGreaterThanOrEqual(3);
+
+    await runMigrations(urls.ownerUrl);
+    expect(await pendingMigrations(urls.ownerUrl)).toBeNull();
+    expect(await imports()).toEqual(before);
+    expect(await rows(`select to_regclass('app.parked_bank_imports')::text as t`)).toEqual([{ t: null }]);
+    expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
+  }, 120_000);
+
   it('keeps a vof of an installation without the Belgian migrations', async () => {
     // Another folder than that of the app: Daelder's own series alone.
     await cp(path.join(MIGRATIONS, 'migrations'), path.join(work, 'migrations'), { recursive: true });

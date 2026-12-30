@@ -33,7 +33,8 @@ async function install(i: Installation, version: string, settings: Record<string
   return { https, output: stdout };
 }
 
-const token = (output: string) => /\/registreren\?token=(\S+)/.exec(output)?.[1] ?? '';
+/** Up to 0.6.2 the code stood behind a `?`. */
+const token = (output: string) => /\/registreren[#?]token=(\S+)/.exec(output)?.[1] ?? '';
 
 /** Consent on the screen, then the token. */
 async function connect(page: Page, target: string, clientId: string): Promise<string> {
@@ -75,7 +76,7 @@ test('install.sh on a domain: register, sign in, upload and an MCP connection ov
       if (/content security policy/i.test(m.text())) refused.push(m.text());
     });
     await addVirtualAuthenticator(page);
-    await page.goto(`/registreren?token=${token(output)}`);
+    await page.goto(`/registreren#token=${token(output)}`);
     await page.getByRole('button', { name: /passkey/i }).click();
     await expect(page).toHaveURL(/\/login/, { timeout: 20_000 });
     await page.getByRole('button', { name: /passkey|inloggen/i }).click();
@@ -93,6 +94,11 @@ test('install.sh on a domain: register, sign in, upload and an MCP connection ov
     // Without a key the app reads the text itself, with what is in the image.
     await expect(page.getByLabel('Factuurnummer')).toHaveValue('IMG-1');
     await expect(page.getByTestId('total-total')).toHaveText('EUR 121,00');
+
+    // A photo from an iPhone is converted in a thread of its own, with a package that the image must have.
+    await page.goto('/inkoop');
+    await page.getByTestId('upload-input').setInputFiles('tests/fixtures/images/small.heic');
+    await expect(page).toHaveURL(/\/inkoop\/[0-9a-f-]{36}$/, { timeout: 30_000 });
 
     const clientId = `https://client.example.test/${randomUUID()}.json`;
     await i.sql(clientSql(clientId, 'https://localhost/mcp'));

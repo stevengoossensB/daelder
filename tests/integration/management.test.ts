@@ -219,7 +219,7 @@ describe('making an administration', () => {
   it('gives the same one as create-user, without an owner, and a link for 24 hours', async () => {
     const who = person();
     const made = await create({ ...who, email: ` ${who.email.toUpperCase()} ` });
-    expect(made).toEqual({ status: 200, body: { administrationId: expect.any(String), startLink: expect.stringContaining(`${process.env.APP_URL}/uitnodiging?token=`), startLinkExpiresAt: expect.any(String) } });
+    expect(made).toEqual({ status: 200, body: { administrationId: expect.any(String), startLink: expect.stringContaining(`${process.env.APP_URL}/uitnodiging#token=`), startLinkExpiresAt: expect.any(String) } });
     const id = made.body.administrationId as string;
     const hours = (Date.parse(made.body.startLinkExpiresAt as string) - Date.now()) / 3_600_000;
     expect(hours).toBeGreaterThan(23.9);

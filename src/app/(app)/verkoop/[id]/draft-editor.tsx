@@ -146,7 +146,8 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
   const pastedError = pasted ? paymentLinkErrors(pasted)[0] : undefined;
   const fixedHost = fixedPaymentLink ? paymentLinkHost(fixedPaymentLink) : null;
   const total = totals && totals.totalCents > 0 ? formatEuro(totals.totalCents) : null;
-  // What ends up on the invoice; a wrong address or amount cannot be repaired after that.
+  // What ends up on the invoice; a wrong address or amount cannot be repaired after that. A pasted link can come from
+  // somebody who may only prepare drafts, or from an assistant (B226).
   const usedLink = pasted || fixedPaymentLink;
   const linkHost = invoice.kind === 'invoice' && total && usedLink && !pastedError ? paymentLinkHost(usedLink) : null;
   const checkAmount = pasted !== '' && !hasPaymentAmount(pasted);
@@ -365,7 +366,12 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
         <Alert data-testid="confirm-finalize">
           <AlertDescription className="flex flex-col gap-3">
             <p>Na definitief maken krijgt de factuur een nummer, wordt de journaalpost geboekt en kan de factuur niet meer worden gewijzigd. Wijzigingen worden eerst opgeslagen.</p>
-            {linkHost && <p className="wrap-anywhere">Online betalen gaat via <strong>{linkHost}</strong>.{checkAmount && ` Controleer of het verzoek over ${total} gaat.`}</p>}
+            {linkHost && (
+              <p className="wrap-anywhere" data-testid="confirm-payment-link">
+                Online betalen gaat via <strong>{linkHost}</strong>{pasted && fixedHost && fixedHost !== linkHost && <>, niet via je vaste link naar {fixedHost}</>}.
+                {pasted && ` Controleer of deze link van jou is${checkAmount ? ` en over ${total} gaat` : ''}.`}
+              </p>
+            )}
             {missingIban && <p className="font-semibold">Er staat geen IBAN op deze factuur, dus je klant ziet niet waar het geld heen moet. Wil je het erop? {ADD_IBAN[missingIban]}</p>}
             <div className="flex flex-wrap gap-2.5">
               <Button type="button" onClick={() => finalize()} disabled={pending}>Ja, definitief maken</Button>

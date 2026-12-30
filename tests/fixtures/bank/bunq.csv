@@ -1,0 +1,7 @@
+"Date","Interest Date","Amount","Account","Counterparty","Name","Description"
+"2026-01-02","2026-01-02","2.420,00","NL13TEST0123456789","NL90XBNK0000001001","Klant Alfa B.V.","Factuur 2026-0001"
+"2026-01-05","2026-01-04","-3,75","NL13TEST0123456789","","Koffiehuis "De Hoek"","Pinbetaling ""De Hoek"", Utrecht"
+"2026-01-05","2026-01-04","-3,75","NL13TEST0123456789","","Koffiehuis "De Hoek"","Pinbetaling ""De Hoek"", Utrecht"
+"2026-01-20","2026-02-20","-124,55","NL13TEST0123456789","","HOSTING.EXAMPLE","HOSTING.EXAMPLE DUBLIN, IE 139.00 USD, 1 USD = 0.89604 EUR"
+"2026-02-03","2026-02-03","-1.500,00","NL13TEST0123456789","NL61TEST0001234567","J. Jansen",""
+"2026-02-04","2026-02-04","0,37","NL13TEST0123456789","NL28XBNK0000002002","bunq","Rente"

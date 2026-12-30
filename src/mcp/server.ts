@@ -51,7 +51,7 @@ export async function run<T extends object>(fn: () => Promise<T>) {
  * Only a Belgian administration can book a repayment from the loan register (BE94).
  */
 export function createMcpServer(ctx: Ctx, profile: LegalFormProfile, belgian: boolean): McpServer {
-  const server = new McpServer({ name: 'daelder', version: '0.6.2' });
+  const server = new McpServer({ name: 'daelder', version: '0.6.3' });
 
   server.registerTool(
     'get_administration',

@@ -121,7 +121,6 @@ export const updateAdministrationInput = z
     bankName: optionalText(100),
     email: z.email().nullable().optional(),
     phone: optionalText(40),
-    invoiceNumberFormat: z.string().includes('{nnnn}').max(40).optional(),
     defaultPaymentTermDays: z.number().int().min(0).max(365).optional(),
     invoiceFooter: optionalText(1000),
     /** All that are on. */

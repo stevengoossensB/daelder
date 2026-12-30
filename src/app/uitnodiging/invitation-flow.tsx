@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { ChoosePassword } from '@/components/auth/choose-password';
 import { ConfirmSignIn, type Identity } from '@/components/auth/confirm-sign-in';
+import { useReopenLink } from '@/components/auth/one-time-link';
 import { OrDivider } from '@/components/auth/or-divider';
 import { PasswordSignIn } from '@/components/auth/password-sign-in';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -35,6 +36,7 @@ const endsSessions = (isStart: boolean) => `${isStart ? 'Als je verdergaat' : 'B
 
 export function InvitationFlow({ token, mode, administrationName, invitedBy, email, role, signedInAs, mail, ways }: Props) {
   const router = useRouter();
+  const reopen = useReopenLink();
   // The link of a new administration, for its first owner: nobody in the app made it.
   const isStart = role === 'owner';
   const [pending, setPending] = useState(false);
@@ -79,7 +81,7 @@ export function InvitationFlow({ token, mode, administrationName, invitedBy, ema
       const res = await authClient.signIn.passkey();
       if (res.error) return 'Inloggen met je passkey is niet gelukt. Probeer het opnieuw.';
       // Stays on this link, which now shows the button to accept.
-      router.refresh();
+      await reopen();
       setPending(false);
       return null;
     }, 'Inloggen met je passkey is niet gelukt. Probeer het opnieuw.');
@@ -100,14 +102,14 @@ export function InvitationFlow({ token, mode, administrationName, invitedBy, ema
 
   async function acceptConfirmed() {
     // With somebody else's passkey the page now says whom the invitation is for.
-    router.refresh();
+    void reopen();
     await run(acceptNow, 'Accepteren is niet gelukt. Probeer het opnieuw.');
   }
 
   const signOut = () =>
     run(async () => {
       await authClient.signOut();
-      router.refresh();
+      await reopen();
       setPending(false);
       return null;
     }, 'Uitloggen is niet gelukt. Probeer het opnieuw.');
@@ -180,7 +182,7 @@ export function InvitationFlow({ token, mode, administrationName, invitedBy, ema
             <>
               {!withPassword && <OrDivider>of</OrDivider>}
               {/* Stays on this link, which then shows the button to accept. */}
-              <PasswordSignIn email={email} onCodeStep={setWithPassword} onDone={() => router.refresh()} />
+              <PasswordSignIn email={email} onCodeStep={setWithPassword} onDone={reopen} />
             </>
           )}
           <p className="mt-7 text-base leading-6 text-muted-foreground">

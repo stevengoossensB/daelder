@@ -36,7 +36,7 @@ export async function waitMail(to: string, subject: RegExp, count = 1): Promise<
 /** The path of the link in a mail, to open on the server under test. */
 export const pathIn = (mail: SentMail) => {
   const url = linkIn(mail);
-  return url.pathname + url.search;
+  return url.pathname + url.hash;
 };
 
 /** A screenshot, when SCREENSHOT_DIR says where. */

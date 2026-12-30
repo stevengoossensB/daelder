@@ -1,4 +1,6 @@
 import '../helpers/storage';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { POST as uploadViaUrl } from '../../src/app/api/uploads/route';
 import { type ExtractorInput, setExtractor } from '../../src/lib/extraction';
@@ -67,6 +69,22 @@ async function uploadAndBook(T: Tenant, a = answer(), opts: { account?: string; 
   await updatePurchaseDocumentDraft(T.ctx, { id: doc.id, lines });
   return bookPurchaseDocument(T.ctx, { id: doc.id });
 }
+
+describe('a photo from an iPhone', () => {
+  const heic = () => Buffer.from(readFileSync(path.resolve(import.meta.dirname, '../fixtures/images/small.heic')));
+
+  it('is stored as it is, and one that is too large is refused with a reason', async () => {
+    const T = await createTenant('Heic BV');
+    const doc = await uploadPurchaseDocument(T.ctx, { filename: 'bon.heic', bytes: new Uint8Array(heic()) });
+    expect(doc.id).toBeTruthy();
+    const large = heic();
+    large.writeUInt32BE(20_000, large.indexOf('ispe') + 8);
+    large.writeUInt32BE(20_000, large.indexOf('ispe') + 12);
+    const e = await uploadPurchaseDocument(T.ctx, { filename: 'groot.heic', bytes: new Uint8Array(large) }).then(() => null, (x: unknown) => x);
+    expect(code(e)).toBe('validation');
+    expect((e as Error).message).toMatch(/hooguit 50 megapixel/);
+  });
+});
 
 describe('upload and extraction book nothing', () => {
   let T: Tenant;

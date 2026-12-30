@@ -29,6 +29,9 @@ const readable = (text: string) =>
     .replace(/[^\S\u00a0\u202f]+/g, ' ')
     .replace(/\p{Cc}/gu, '');
 
+/** Never a long run of spaces: the patterns for labels try every way to divide one, and that takes seconds per page. */
+const shortSpaces = (text: string) => text.replace(/\s{2,}/g, ' ');
+
 export function textLines(items: readonly TextItem[]): TextLine[] {
   const rows: { page: number; y: number; items: TextItem[] }[] = [];
   const sorted = items.filter((i) => i.text.trim() !== '').sort((a, b) => a.page - b.page || b.y - a.y);
@@ -50,7 +53,7 @@ export function textLines(items: readonly TextItem[]): TextLine[] {
         last.x1 = Math.max(last.x1, i.x + i.width);
       } else cells.push({ text, x0: i.x, x1: i.x + i.width });
     }
-    const clean = cells.map((c) => ({ ...c, text: c.text.trim().slice(0, MAX_CELL) }));
+    const clean = cells.map((c) => ({ ...c, text: shortSpaces(c.text).trim().slice(0, MAX_CELL) })).filter((c) => c.text !== '');
     return { cells: clean, text: clean.map((c) => c.text).join('   ') };
   });
   const tooMuch = lines.some((l) => l.cells.length > MAX_CELLS) || lines.reduce((n, l) => n + l.text.length, 0) > MAX_TEXT;

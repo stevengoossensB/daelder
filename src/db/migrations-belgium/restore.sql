@@ -11,3 +11,9 @@ UPDATE ledger_imports i SET format = p.format FROM app.parked_ledger_imports p W
 ALTER TABLE ledger_imports ENABLE TRIGGER USER;
 --> statement-breakpoint
 DROP TABLE app.parked_ledger_imports;
+--> statement-breakpoint
+ALTER TABLE bank_imports DISABLE TRIGGER USER;
+UPDATE bank_imports i SET format = p.format FROM app.parked_bank_imports p WHERE p.bank_import_id = i.id;
+ALTER TABLE bank_imports ENABLE TRIGGER USER;
+--> statement-breakpoint
+DROP TABLE app.parked_bank_imports;

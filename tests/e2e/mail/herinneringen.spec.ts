@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test';
 import { expectNoSidewaysScroll, newOwner } from '../access';
 import { bookInvoice, prepareInvoicing } from '../bookkeeping';
 import { address, ownerQuery, shot, waitMail } from './helpers';

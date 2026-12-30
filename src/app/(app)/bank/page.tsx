@@ -26,7 +26,7 @@ export default async function BankPage() {
     sessionCan('bank_transaction.confirm_proposals'),
   ]);
   const suggested = (await sessionCan('booking_rule.create')) ? (await listRuleSuggestions(ctx)).items.length : 0;
-  const formats = belgian ? '(CODA, CAMT.053, csv, Excel of pdf)' : '(CAMT.053 of ING-csv)';
+  const formats = belgian ? '(CODA, CAMT.053, csv, Excel of pdf)' : '(CAMT.053, of csv van ING of bunq)';
   return (
     <div className="flex max-w-4xl flex-col">
       <PageHeader

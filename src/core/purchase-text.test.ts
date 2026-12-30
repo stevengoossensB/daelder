@@ -387,10 +387,25 @@ describe('lines from the items in a pdf', () => {
 
   it('leaves empty items out', () => {
     expect(textLines([item(' ', 0, 0), item('', 0, 0)])).toEqual([]);
+    expect(textLines([item('Totaal', 0, 0), item('\u0001', 200, 0), item('12,10', 400, 0)])[0]!.text).toBe('Totaal   12,10');
+  });
+
+  it('keeps the fixed space in an amount, and makes one space of more', () => {
+    expect(textLines([item('Totaal \u00a0\u00a0 1\u00a0234,56', 0, 0)])[0]!.text).toBe('Totaal 1\u00a0234,56');
   });
 });
 
 describe('limits', () => {
+  it('long runs of spaces do not keep the server busy', () => {
+    const items = (text: string, columns: number, rows: number) => Array.from({ length: columns * rows }, (_, i) => ({ page: 1, x: (i % columns) * 500, y: -20 * Math.floor(i / columns), width: 5, height: 10, text }));
+    const gap = '\u00a0'.repeat(280);
+    const started = performance.now();
+    for (const word of ['Totaal', 'Subtotaal', 'Bezorg', 'Factuur', 'Datum']) readPurchaseText(textLines(items(`${word}${gap}x`, 1, 1000)), ME, []);
+    // Cells of only control characters are nothing on the page either.
+    readPurchaseText(textLines([...items('Totaal', 1, 1), ...items('\u0001', 60, 4000).map((i) => ({ ...i, y: i.y - 20 }))]), ME, []);
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
   it('a pdf full of amounts or labels does not keep the server busy', () => {
     const started = performance.now();
     const many = (line: (i: number) => string) => Array.from({ length: 4000 }, (_, i) => line(i)).join('\n');

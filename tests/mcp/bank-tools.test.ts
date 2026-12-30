@@ -3,7 +3,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { bookBankTransaction, createBankAccount, createBookingRule, importBankFile, listBankTransactions } from '../../src/services/bank';
-import { CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, ingCsv } from '../helpers/bank';
+import { BUNQ_FIXTURE, CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, ingCsv } from '../helpers/bank';
 import { KBC_IBAN, codaFile } from '../helpers/belgian-bank';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
@@ -153,6 +153,15 @@ describe('bank tools with the real MCP client', () => {
     expect(confirmed.booked.map((x) => x.id)).toEqual(proposed.map((t) => t.id));
     expect(confirmed.booked.map((x) => x.warnings.map((w) => w.code))).toEqual([['vat_without_document'], ['vat_without_document']]);
     expect((await call<{ items: Tx[] }>(client, 'list_bank_transactions', { status: 'unprocessed' })).items).toEqual([]);
+    await client.close();
+  });
+
+  it('imports the CSV of bunq', async () => {
+    const T = await createTenant('MCP Bank bunq');
+    const client = await connect(T);
+    await createBankAccount(T.ctx, { iban: 'NL13TEST0123456789', name: 'bunq' });
+    const imp = await call<{ insertedCount: number; format: string }>(client, 'import_bank_file', { filename: 'bunq.csv', content_base64: b64(BUNQ_FIXTURE), idempotency_key: 'imp-bunq' });
+    expect(imp).toMatchObject({ insertedCount: 6, format: 'bunq_csv' });
     await client.close();
   });
 

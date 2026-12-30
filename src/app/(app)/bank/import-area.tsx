@@ -11,7 +11,7 @@ import { type ImportOutcome, importFile } from './actions';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const BELGIAN_FORMATS = 'CODA, CAMT.053 (xml of zip), csv, Excel van Argenta of Pleo, of pdf van je Belfius-kredietkaart';
-const BELGIAN_HINT = 'Sleep je bankbestanden hierheen: CODA, CAMT.053 (xml of zip), csv van KBC/CBC, Belfius of ING, Excel van Argenta, de export van Pleo, of de pdf-uitgavenstaat van je Belfius-kredietkaart (maximaal 10 MB per bestand).';
+const BELGIAN_HINT = 'Sleep je bankbestanden hierheen: CODA, CAMT.053 (xml of zip), csv van KBC/CBC, Belfius, ING of bunq, Excel van Argenta, de export van Pleo, of de pdf-uitgavenstaat van je Belfius-kredietkaart (maximaal 10 MB per bestand).';
 
 /** With more files than this, the round shows one total instead of a block per file. */
 const MAX_LISTED = 5;
@@ -77,10 +77,10 @@ export function ImportArea({ round = false, belgian = false }: { round?: boolean
         ) : round ? (
           <p className="flex flex-col">
             <span>Sleep je bankbestand hierheen</span>
-            <span className="text-xs text-muted-foreground">{belgian ? BELGIAN_FORMATS : 'Zip, xml of ING-csv'}</span>
+            <span className="text-xs text-muted-foreground">{belgian ? BELGIAN_FORMATS : 'Zip, xml, of csv van ING of bunq'}</span>
           </p>
         ) : (
-          <p className="text-sm text-muted-foreground">{belgian ? BELGIAN_HINT : 'Sleep een bankbestand hierheen: CAMT.053 (xml of zip) of ING-csv, maximaal 10 MB.'}</p>
+          <p className="text-sm text-muted-foreground">{belgian ? BELGIAN_HINT : 'Sleep een bankbestand hierheen: CAMT.053 (xml of zip), of csv van ING of bunq, maximaal 10 MB.'}</p>
         )}
         <Button type="button" variant="outline" disabled={pending} onClick={() => input.current?.click()}>Bestand kiezen</Button>
         <input

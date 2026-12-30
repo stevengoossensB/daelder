@@ -204,7 +204,7 @@ describe('a name in a mail to somebody else', () => {
   it('is shown as text, and the only link is to our own page', () => {
     const mail = invitationMail('bo@example.test', { invitedBy: '<b>Eva</b> & www.kwaad.example', administrationName: '"><img src=x>', role: 'viewer', token: 'abc', expiresOn: '3 januari 2027' });
     const html = mailHtml(mail);
-    expect(html.match(/href="[^"]*"/g)).toEqual([`href="${process.env.APP_URL}/uitnodiging?token&#61;abc"`.replace('&#61;', '=')]);
+    expect(html.match(/href="[^"]*"/g)).toEqual([`href="${process.env.APP_URL}/uitnodiging#token=abc"`]);
     expect(html).not.toMatch(/<img|<b>|kwaad\.example/);
     expect(mailText(mail)).not.toMatch(/kwaad\.example/);
     expect(mail.subject).not.toContain('kwaad');

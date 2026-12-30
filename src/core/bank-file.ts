@@ -7,13 +7,17 @@ import { isKbcCsv, parseKbcCsv } from './belgium/kbc-csv';
 import { isPleoCsv, parsePleoCsv, parsePleoRows, pleoSheet } from './belgium/pleo';
 import { readXlsx } from './belgium/xlsx';
 import { camt053Statements, joinStatements, parseCamt053 } from './camt053';
+import { parseBunqCsv } from './bunq-csv';
 import { parseIngCsv } from './ing-csv';
+
+const CSV_PARSERS = { ing_csv: parseIngCsv, bunq_csv: parseBunqCsv };
 
 /** Parses a bank file of any supported format. Throws BankFileError; never returns half a statement. */
 export function parseBankFile(bytes: Uint8Array): ParsedStatement {
   if (bytes.length === 0) throw new BankFileError('Het bestand is leeg.');
   const text = decodeBankFile(bytes);
-  const statement = detectBankFormat(text) === 'camt053' ? parseCamt053(text) : parseIngCsv(text);
+  const format = detectBankFormat(text);
+  const statement = format === 'camt053' ? parseCamt053(text) : CSV_PARSERS[format](text);
   return { ...statement, transactions: statement.transactions.map(withShortText) };
 }
 
@@ -32,14 +36,15 @@ export interface BankFile {
  * be read or when a statement in between is missing; never returns a part.
  */
 export function parseBankFiles(files: readonly BankFile[]): ParsedStatement[] {
-  if (files.length === 0) throw new BankFileError('Er zit geen bankbestand in: verwacht een CAMT.053-bestand (xml) of een CSV-export van ING.');
+  if (files.length === 0) throw new BankFileError('Er zit geen bankbestand in: verwacht een CAMT.053-bestand (xml) of een CSV-export van ING of bunq.');
   const byAccount = new Map<string, ParsedStatement[]>();
   let transactions = 0;
   for (const { name, bytes } of files) {
     try {
       if (bytes.length === 0) throw new BankFileError('Het bestand is leeg.');
       const text = decodeBankFile(bytes);
-      for (const s of detectBankFormat(text) === 'camt053' ? camt053Statements(text) : [parseIngCsv(text)]) {
+      const format = detectBankFormat(text);
+      for (const s of format === 'camt053' ? camt053Statements(text) : [CSV_PARSERS[format](text)]) {
         transactions += s.transactions.length;
         const list = byAccount.get(s.accountIban);
         if (list) list.push(s);

@@ -1,4 +1,5 @@
 import { cn } from 'cn';
+import { BEAK, LARGE, SMALL } from './heron-paths';
 
 /**
  * Our own icon set. One 20x20 grid, lines of 1.5, square ends and corners.
@@ -51,16 +52,15 @@ export const CheckIcon = icon('CheckIcon', <path d="M4.5 10.5 8.25 14.25 15.5 6"
 export const ChevronDownIcon = icon('ChevronDownIcon', <path d="M4.5 7.25 10 12.75l5.5-5.5" />);
 export const ChevronRightIcon = icon('ChevronRightIcon', <path d="M7.25 4.5 12.75 10l-5.5 5.5" />);
 
-/** The logo: a heron with an ochre beak. Its eye is a hole, so it works on every background. */
-export function HeronMark({ className, ...props }: React.ComponentProps<'svg'>) {
+/**
+ * The logo: a heron with an ochre beak, and a neck and body of lines like on a banknote. Its eye and the lines are
+ * holes, so it works on every background. `large` has finer lines, and a body that runs on below the edge.
+ */
+export function HeronMark({ large = false, className, ...props }: React.ComponentProps<'svg'> & { large?: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={cn('shrink-0', className)} {...props}>
-      <path d="M8.8 3.9.8 7l8.2.7z" fill="var(--beak)" />
-      <path
-        fillRule="evenodd"
-        d="M8.7 3.9C10.3 2.7 12.9 2.6 14.6 3.7L22.5 2.5 16.2 6c.7 1.9.2 3.9-1.2 5.9-1.5 2.1-1.5 3.5.2 4.6l6.3 3.9V23H8.5c0-2.7.7-4.7 2.1-6.2-1-2.2-.7-4.3.6-6.2.9-1.3.9-2.3 0-2.9H9zM11.6 4.65a.65.65 0 1 0 0 1.3.65.65 0 1 0 0-1.3z"
-        fill="currentColor"
-      />
+    <svg viewBox={large ? '0 0 24 24' : '-1 0 25 25'} fill="none" aria-hidden className={cn('shrink-0', className)} {...props}>
+      <path d={BEAK} fill="var(--beak)" />
+      <path fillRule="evenodd" d={large ? LARGE : SMALL} fill="currentColor" />
     </svg>
   );
 }

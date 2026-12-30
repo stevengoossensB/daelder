@@ -12,8 +12,7 @@ export function belgianBankGuide(from: string | null): BankGuide {
       `Kies je rekening en de periode ${from ? `vanaf ${longDate(from)}` : 'vanaf het begin van je boekhouding'}.`,
       'Kies CODA of CAMT.053 als je bank dat geeft, en download het bestand.',
     ],
-    note: 'Geeft je bank geen CODA of CAMT.053? Daelder leest ook de csv van KBC/CBC, Belfius en ING, de Excel van Argenta, de export van Pleo en de pdf-uitgavenstaat van een Belfius-kredietkaart.',
+    note: 'Geeft je bank geen CODA of CAMT.053? Daelder leest ook de csv van KBC/CBC, Belfius, ING en bunq, de Excel van Argenta, de export van Pleo en de pdf-uitgavenstaat van een Belfius-kredietkaart.',
     url: null,
-    readable: true,
   };
 }

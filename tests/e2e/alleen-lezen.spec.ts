@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { ingCsv } from '../helpers/bank';
 import { expectNoSidewaysScroll, invite, invitedPerson, joinWithNewPasskey, newOwner, newPerson } from './access';
 import { bookInvoice, draftInvoice, prepareInvoicing } from './bookkeeping';

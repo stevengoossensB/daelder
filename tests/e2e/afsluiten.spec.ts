@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { draftInvoice, bookInvoice, prepareInvoicing } from './bookkeeping';
 import { ownerDb } from '../../src/db/admin';
 import { reopenPeriod } from '../../src/services/reopen';

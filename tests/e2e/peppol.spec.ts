@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { FAKE_PEPPYRUS_PORT } from '../../playwright.config';
 import { PEPPYRUS_KEY, startFakePeppyrus } from '../helpers/fake-peppyrus';
 import { ublBytes } from '../helpers/ubl';

@@ -253,6 +253,13 @@
       "when": 1798491600000,
       "tag": "0035_payment_link",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798495200000,
+      "tag": "0036_bunq_csv",
+      "breakpoints": true
     }
   ]
 }

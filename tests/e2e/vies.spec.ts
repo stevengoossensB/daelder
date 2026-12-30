@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { FAKE_VIES_PORT } from '../../playwright.config';
 import { startFakeVies } from '../helpers/fake-vies';
 import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignIn } from './helpers';

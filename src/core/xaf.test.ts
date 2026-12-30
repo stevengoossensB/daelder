@@ -224,6 +224,31 @@ describe('mapping suggestions', () => {
   });
 });
 
+describe('a large file of our own', () => {
+  /** 5000 accounts that are not in the chart, each with the opposite in a year closing that must not count. */
+  const file = (repeated: number) => {
+    const ids = Array.from({ length: 5000 }, (_, i) => `Z${i}`);
+    const lines = ids.map((accountId, i) => ({ accountId, amountCents: i % 2 ? 100 : -100 }));
+    return {
+      header: { softwareDesc: 'Daelder' },
+      accounts: ids.map((id) => ({ id, description: `Rekening ${id}`, kind: 'balance', rgsCode: null })),
+      opening: { lines },
+      transactions: [
+        ...Array.from({ length: repeated }, () => ({ journalId: 'MEMORIAAL', lines })),
+        ...Array.from({ length: repeated }, () => ({ journalId: 'JAARAFSLUITING', lines: lines.map((l) => ({ ...l, amountCents: -2 * l.amountCents })) })),
+      ],
+    } as unknown as XafFile;
+  };
+
+  it('adds up every account once, without the year closing', () => {
+    const f = file(60);
+    const started = performance.now();
+    const s = suggestAccountMapping(f, STANDARD_CHART);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect([s.get('Z0'), s.get('Z1')]).toMatchObject([{ kind: 'new', type: 'liability' }, { kind: 'new', type: 'asset' }]);
+  });
+});
+
 describe('journal entries and open items from the auditfile', () => {
   const f = parseXaf(xaf40);
   const m = suggestedMapping(f);

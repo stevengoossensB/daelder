@@ -246,6 +246,13 @@
       "when": 1800400000000,
       "tag": "0034_expected_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1800500000000,
+      "tag": "0035_bank_import_formats",
+      "breakpoints": true
     }
   ]
 }

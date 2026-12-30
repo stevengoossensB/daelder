@@ -4,6 +4,7 @@ import { SHARED_CHART } from '@/core/ledger-chart';
 import { STANDARD_VAT_CODES, UNNAMED_ADMINISTRATION } from '@/core/seed-data';
 import type { ErasableStorage } from '@/lib/storage';
 import { hashInvitationToken, newInvitationToken } from '@/lib/invitations';
+import { oneTimeLink } from '@/lib/one-time-link';
 import { eraseFiles } from './delete-administration';
 
 /**
@@ -90,9 +91,7 @@ export function createManagement(opts: { db: Pick<pg.Pool, 'query'>; storage: Er
       const r = await one<{ administration_id: string; link_expires_at: Date | null }>('select administration_id, link_expires_at from app.management_create($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)', [
         id, data.name, data.email, hashInvitationToken(token), data.administrationName ?? UNNAMED_ADMINISTRATION, JSON.stringify(STANDARD_VAT_CODES), JSON.stringify(SHARED_CHART),
       ]);
-      const link = new URL('/uitnodiging', opts.appUrl);
-      link.searchParams.set('token', token);
-      return { administrationId: r.administration_id, startLink: r.link_expires_at ? link.toString() : null, startLinkExpiresAt: iso(r.link_expires_at) };
+      return { administrationId: r.administration_id, startLink: r.link_expires_at ? oneTimeLink(opts.appUrl, '/uitnodiging', token) : null, startLinkExpiresAt: iso(r.link_expires_at) };
     },
 
     async setReadOnly(k, id, input) {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type CDPSession, type Page, expect, test } from '@playwright/test';
+import { type CDPSession, type Page, expect, test } from './test';
 import { createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 
 // "Mijn toegang": a user's own passkeys, signed-in devices and connected apps.

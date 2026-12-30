@@ -66,7 +66,7 @@ export function InviteSection({
   // Sending again is asked for further down the page, so it is confirmed and answered there.
   const resendIdentity = useConfirmIdentity(sessionId, me);
   const [resent, setResent] = useState<Made | null>(null);
-  // Sending again replaces the invitation: until the list has the new one, the old row can do nothing any more.
+  // Sending again makes a new invitation. Until the list has it, the row on screen is one that is gone.
   const [replaced, setReplaced] = useState<string | null>(null);
   const busy = pending || identity.asking || resendIdentity.asking;
 
@@ -243,11 +243,11 @@ export function InviteSection({
                   action={
                     <div className="flex flex-wrap items-center gap-2.5">
                       {mail && mayInvite && (
-                        <Button type="button" variant="outline" size="sm" disabled={busy || i.id === replaced} onClick={() => { identity.cancel(); resendIdentity.cancel(); void resend(i); }}>
+                        <Button type="button" variant="outline" size="sm" disabled={busy || replaced === i.id} onClick={() => { identity.cancel(); resendIdentity.cancel(); void resend(i); }}>
                           Opnieuw versturen
                         </Button>
                       )}
-                      <Button type="button" variant="remove" size="sm" disabled={busy || i.id === replaced} onClick={() => setRevoking(i.id)}>
+                      <Button type="button" variant="remove" size="sm" disabled={busy || replaced === i.id} onClick={() => setRevoking(i.id)}>
                         <RemoveIcon className="size-4.5" /> Intrekken
                       </Button>
                     </div>

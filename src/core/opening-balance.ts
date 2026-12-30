@@ -149,6 +149,8 @@ export function continueNumbering(invoices: readonly { number: string; date: str
  * this number. `startYear` gives the century of {jj}.
  */
 export function positionInNumbering(format: string, number: string, startYear: number): { seriesKey: string; value: number } | null {
+  // Such a format gives no number at all, and other characters could mean something in the pattern below.
+  if (validateNumberFormat(format) !== null) return null;
   const tokens: string[] = [];
   const pattern = format.replace(/\{(jjjj|jj|n+)\}|[^{}]/g, (part: string, token?: string) => {
     if (!token) return part.replace(/[.\-/]/g, '\\$&');

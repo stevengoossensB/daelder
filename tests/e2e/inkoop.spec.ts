@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { invoiceText, textPdf, ublInvoice } from '../helpers/purchases';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 
@@ -40,6 +40,8 @@ async function journalLine(page: Page, account: string): Promise<{ debit: string
 }
 
 test('purchase invoice from upload to booked journal entry, with a remembered supplier and deduplication', async ({ page }) => {
+  // Many screens, and the development server builds each of them on the first visit.
+  test.setTimeout(90_000);
   const { administration, registrationPath } = createUserWithAdministration();
   await addVirtualAuthenticator(page);
   await registerAndSignIn(page, registrationPath, administration);

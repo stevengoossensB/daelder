@@ -40,7 +40,7 @@ export async function fillInvitation(page: Page, person: { name: string; email: 
 /** The link as the owner sees it, once. */
 export async function shownLink(page: Page): Promise<string> {
   const url = new URL(await page.getByLabel('Uitnodigingslink').inputValue({ timeout: 20_000 }));
-  return url.pathname + url.search;
+  return url.pathname + url.hash;
 }
 
 export async function invite(owner: Page, person: { name: string; email: string }, role?: string): Promise<Invited> {

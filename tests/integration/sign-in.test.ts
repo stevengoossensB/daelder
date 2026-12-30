@@ -7,6 +7,7 @@ import { getAuth } from '../../src/lib/auth';
 import { requestStorage } from '../../src/lib/client-ip';
 import { resolveInvitation } from '../../src/lib/invitations';
 import { findKnownUser, needsChoice, removeWaysIn } from '../../src/lib/known-user';
+import { LINK_HEADER } from '../../src/lib/one-time-link';
 import { LIMITS, setRateLimitsForTests } from '../../src/lib/rate-limit';
 import { recover, recoveryContext, resolveRecoveryToken } from '../../src/lib/recovery';
 import { createRegistrationToken } from '../../src/lib/registration-tokens';
@@ -17,7 +18,7 @@ import { SoftBrowser, createSoftPasskey, registrationResponse } from '../helpers
 import { asOwner, createTenant, createUser } from '../helpers/db';
 import { startGuardedServer } from '../helpers/guarded-server';
 import { codeIn, linkIn, mailToFolder, tokenIn } from '../helpers/mail';
-import { createSession, roleOf } from '../helpers/members';
+import { createSession, roleOf, tokenOf } from '../helpers/members';
 
 // PLAN.md fase 18: a password with a code by mail, recovery by mail, and invitations the app mails itself.
 
@@ -52,11 +53,12 @@ const sendCode = (web: SoftBrowser) => web.post('/api/auth/two-factor/send-otp',
 const giveCode = (web: SoftBrowser, code: string, more = {}) => web.post('/api/auth/two-factor/verify-otp', { code, ...more });
 const isIn = async (web: SoftBrowser) => (await web.session()) !== null;
 
-/** Somebody with an account that was made on the server, and a password. */
-async function person(opts: { password?: string | null; verified?: boolean } = {}) {
+/** Somebody with an account that was made on the server, and a password. Not made just now, unless `fresh`. */
+async function person(opts: { password?: string | null; verified?: boolean; fresh?: boolean } = {}) {
   const email = address();
   const id = await createUser('Bo Boekhouder');
   await asOwner('update auth.users set email = $2, email_verified = $3 where id = $1', [id, email, opts.verified ?? true]);
+  if (!opts.fresh) await asOwner(`update auth.users set created_at = created_at - interval '1 day' where id = $1`, [id]);
   if (opts.password !== null) await registerWithPassword({ token: await createRegistrationToken(authPool(), id), password: opts.password ?? PASSWORD }, null);
   return { id, email };
 }
@@ -124,6 +126,21 @@ describe('signing in with a password', () => {
     const q = await person();
     await web.fetch('/api/auth/sign-out', { method: 'POST' });
     expect(await (await signInWith(web, q.email)).json()).toHaveProperty('twoFactorRedirect');
+  });
+
+  it('does not mail about the first sign-in of an account that was just made, but does about the next device', async () => {
+    const p = await person({ fresh: true });
+    await enter(browser(), p.email);
+    // Mails go one after the other, so the notice about the second device is there last.
+    await enter(browser(), p.email);
+    await mail.wait(p.email, /Nieuwe inlog/);
+    expect(await mail.to(p.email, /Nieuwe inlog/)).toHaveLength(1);
+  });
+
+  it('mails about the first sign-in of an account that was waiting for a while', async () => {
+    const p = await person();
+    await enter(browser(), p.email);
+    await mail.wait(p.email, /Nieuwe inlog/);
   });
 
   it('knows after the code that the address is theirs', async () => {
@@ -410,6 +427,18 @@ describe('a registration link', () => {
     await registerWithPassword({ token, password: OTHER }, p.id);
   });
 
+  it('takes the code from a header, so that it is in no address', async () => {
+    const p = await person();
+    const web = browser();
+    const ask = (code: string) => web.fetch('/api/auth/passkey/generate-register-options', { headers: { [LINK_HEADER]: code } });
+    expect((await ask('x'.repeat(43))).status).toBe(400);
+    const options = await ask(await link(p.id));
+    expect(options.status).toBe(200);
+    const response = registrationResponse(createSoftPasskey(), (await options.json()) as never, web.origin);
+    expect((await web.post('/api/auth/passkey/verify-registration', { response, name: 'x' })).status).toBe(200);
+    expect(await passkeysOf(p.id)).toBe(1);
+  });
+
   it('never signs in by itself', async () => {
     const p = await person();
     const web = browser();
@@ -610,7 +639,7 @@ describe('recovery', () => {
     const made = await inviteMember(o.ctx, o.session, { name: 'Echte Persoon', email: address(), role: 'bookkeeper' });
     const { email } = (await listMembers(o.ctx)).invitations[0]!;
     const stranger = { web: browser(), passkey: createSoftPasskey() };
-    expect((await stranger.web.register(stranger.passkey, new URL(made.url!).searchParams.get('token')!)).status).toBe(200);
+    expect((await stranger.web.register(stranger.passkey, tokenOf(made.url))).status).toBe(200);
     await stranger.web.signIn(stranger.passkey);
     const id = (await accessSession(stranger.web)).userId;
     mail.on();

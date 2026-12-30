@@ -100,7 +100,7 @@ describe('the round', () => {
       balance: { status: 'mismatch', from: '2026-10-31', to: '2026-11-30', differenceCents: -300 },
       unprocessedCount: 2,
       proposalCount: 1,
-      guide: { name: 'ABN AMRO', readable: true },
+      guide: { name: 'ABN AMRO' },
     });
     // Something is missing: the steps start there.
     expect(a!.guide.steps.join(' ')).toContain('vanaf 31 oktober 2026');

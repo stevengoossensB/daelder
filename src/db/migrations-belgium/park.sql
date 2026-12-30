@@ -18,3 +18,11 @@ CREATE TABLE app.parked_ledger_imports AS SELECT id AS ledger_import_id, format 
 ALTER TABLE ledger_imports DISABLE TRIGGER USER;
 UPDATE ledger_imports i SET format = 'xaf_4_0' FROM app.parked_ledger_imports p WHERE p.ledger_import_id = i.id AND p.format = 'expertm_1';
 ALTER TABLE ledger_imports ENABLE TRIGGER USER;
+--> statement-breakpoint
+-- The check on the format of a bank file: Daelder's own 0036_bunq_csv.sql does not know the files of Belgian banks, and
+-- the check of 0000_belgium.sql does not know that of bunq (BE115). They stand as CAMT.053 while the migrations run.
+CREATE TABLE app.parked_bank_imports AS SELECT id AS bank_import_id, format FROM bank_imports WHERE format NOT IN ('camt053', 'ing_csv', 'psd2');
+--> statement-breakpoint
+ALTER TABLE bank_imports DISABLE TRIGGER USER;
+UPDATE bank_imports i SET format = 'camt053' FROM app.parked_bank_imports p WHERE p.bank_import_id = i.id;
+ALTER TABLE bank_imports ENABLE TRIGGER USER;

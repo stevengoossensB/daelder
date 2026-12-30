@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, expect, test } from './test';
 import { E2E_BACKUP_DIR } from '../../playwright.config';
 import { ingCsv } from '../helpers/bank';
 import { prepareInvoicing } from './bookkeeping';
