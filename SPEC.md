@@ -193,6 +193,7 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   via MCP. Een verschil uitleggen kan alleen in de app, bij Jaarcontrole.
 - Rente op de rekening-courant van de bestuurder: uit het dagsaldo, met rentevoeten die de gebruiker kiest (BE93). Via de UI en via MCP als
   memoriaalconcept.
+- Kasprognose per week uit het banksaldo, open en terugkerende facturen, btw, leningen en eigen verwachte bedragen, met wat ze niet weet, voor beide landen (BE98). Via de UI en via MCP; een verwacht bedrag verwijderen kan alleen in de app.
 - Budget per rekening per jaar, verdeeld over de maanden, naast wat er geboekt is, voor beide landen (BE97). Nooit een journaalpost. Via de UI en via MCP.
 - Winst en verlies en de balans naast dezelfde periode of dag een jaar eerder, voor beide landen (BE96). Via de UI en via MCP.
 - Dividend van een vennootschap: de verdeling van het resultaat, de uitkeringstesten, de roerende voorheffing en ontwerpen van verslag en notulen

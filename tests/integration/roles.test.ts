@@ -7,6 +7,7 @@ import { closePools } from '../../src/db/pools';
 import { removeAiSettings, saveAiSettings } from '../../src/services/ai-settings';
 import { connectGmail, disconnectMailAccount, saveSender } from '../../src/services/mail-accounts';
 import { saveBudget } from '../../src/services/budget';
+import { deleteExpectedPayment, saveExpectedPayment } from '../../src/services/cash-forecast';
 import { attachPaymentDocument, detachPaymentDocument } from '../../src/services/payment-documents';
 import { createPaymentFile, withdrawPaymentFile } from '../../src/services/payment-files';
 import { createRecurringInvoice, prepareRecurringInvoices } from '../../src/services/recurring-invoices';
@@ -112,6 +113,8 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'bank_file.import': ({ ctx }) => bank.importBankFile(ctx, { filename: 'x.csv', bytes: new TextEncoder().encode('geen bankbestand') }),
   'purchase_mail.collect': ({ ctx }) => collectPurchaseMail(ctx),
   'budget.save': ({ ctx }) => saveBudget(ctx, { year: 2026, lines: [{ ledgerAccountId: id(), yearCents: 1200 }] }),
+  'expected_payment.save': ({ ctx }) => saveExpectedPayment(ctx, { description: 'Huur', amountCents: -1, firstOn: '2099-01-01' }),
+  'expected_payment.delete': ({ ctx }) => deleteExpectedPayment(ctx, { id: id() }),
   'recurring_invoice.save': ({ ctx }) => createRecurringInvoice(ctx, { invoiceId: id(), intervalMonths: 1, nextDate: '2099-01-01' }),
   'recurring_invoice.prepare': ({ ctx }) => prepareRecurringInvoices(ctx),
   'payment_file.create': ({ ctx }) => createPaymentFile(ctx, { bankAccountId: id(), executionDate: '2099-01-01', items: [{ documentId: id(), amountCents: 1 }] }),

@@ -5,6 +5,7 @@ import { RUBRICS } from '@/core/vat';
 import { type Ctx, ServiceError } from '@/services/context';
 import { auditLogItemSchema, listAuditLog } from '@/services/audit-log';
 import { budgetSchema, getBudget, saveBudget, startBudgetFromLastYear } from '@/services/budget';
+import { DEFAULT_WEEKS, cashForecastSchema, getCashForecast, saveExpectedPayment } from '@/services/cash-forecast';
 import { EXPORT_KINDS, exportResultSchema, requestExport } from '@/services/export';
 import {
   SOURCE_TYPES,
@@ -195,6 +196,46 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
       run(() => {
         requireWrite(ctx);
         return startBudgetFromLastYear(ctx, { year: a.year, changeBps: Math.round((a.change_percentage ?? 0) * 100), idempotencyKey: a.idempotency_key });
+      }),
+  );
+
+  // ===== Cash forecast (PLAN.md 8, row 0; BE98) =====
+
+  server.registerTool(
+    'get_cash_forecast',
+    {
+      title: 'Kasprognose',
+      description: 'Het verwachte saldo van de bankrekeningen per week, vanaf het saldo in de boeken: open facturen op hun vervaldatum, terugkerende facturen, te betalen btw, aflossingen van leningen (alleen België) en bedragen die de gebruiker toevoegde. items toont waaruit het is opgebouwd en unknown wat de prognose niet weet: noem dat laatste altijd bij je antwoord. Er wordt niets geboekt.',
+      inputSchema: z.object({ weeks: z.number().int().min(1).max(52).optional().describe(`Aantal weken vanaf vandaag; standaard ${DEFAULT_WEEKS}.`) }).strict(),
+      outputSchema: cashForecastSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getCashForecast(ctx, { weeks: a.weeks })),
+  );
+
+  server.registerTool(
+    'save_expected_payment',
+    {
+      title: 'Verwacht bedrag bewaren',
+      description: 'Voegt een bedrag toe dat de gebruiker op de bank verwacht en waar geen factuur van is, zoals lonen of huur, of vervangt het bedrag met dit id. Alleen voor de kasprognose: er wordt niets geboekt. Verwijderen kan alleen in de app; een bedrag dat terugkeert, stopt met end_on.',
+      inputSchema: z
+        .object({
+          id: z.uuid().optional().describe('Zonder id komt er een nieuw bedrag bij.'),
+          description: z.string().min(1).max(200),
+          amount_cents: budgetCents.describe('Eurocent; positief komt binnen, negatief gaat eruit.'),
+          first_on: date.describe('De eerste of enige dag.'),
+          interval_months: z.number().int().min(1).max(60).nullable().optional().describe('Om de hoeveel maanden het terugkeert; weglaten voor een keer.'),
+          end_on: date.nullable().optional().describe('De laatste dag waarop het nog kan terugkeren.'),
+          idempotency_key: budgetKey,
+        })
+        .strict(),
+      outputSchema: cashForecastSchema.shape.expected.element,
+      annotations: exportAnnotations,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return saveExpectedPayment(ctx, { id: a.id, description: a.description, amountCents: a.amount_cents, firstOn: a.first_on, intervalMonths: a.interval_months, endOn: a.end_on, idempotencyKey: a.idempotency_key });
       }),
   );
 

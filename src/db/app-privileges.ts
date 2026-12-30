@@ -109,6 +109,8 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   payment_file_documents: ['INSERT', 'SELECT'],
   // Budgets: a plan that only changes (BE97)
   budget_months: NO_DELETE,
+  // What the user expects on the bank account (BE98)
+  expected_payments: FULL,
   // Phase 12: written by the functions of 0018_access.sql, which check who asks
   invitations: READ_ONLY,
   // Phase 14: the division of the result is fixed with its year closing

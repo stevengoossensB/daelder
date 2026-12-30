@@ -82,6 +82,8 @@ export const TOOL_MANIFEST = {
   list_payable_invoices: { phase: 0, access: 'read' },
   list_payment_files: { phase: 0, access: 'read' },
   get_budget: { phase: 0, access: 'read' },
+  get_cash_forecast: { phase: 0, access: 'read' },
+  save_expected_payment: { phase: 0, access: 'write' },
   save_budget: { phase: 0, access: 'write' },
   start_budget_from_last_year: { phase: 0, access: 'write' },
   list_payment_reminders: { phase: 0, access: 'read' },
