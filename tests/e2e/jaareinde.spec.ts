@@ -179,6 +179,52 @@ test('an asset, an invoice over two years and the yearly check', async ({ page }
   await expect(page.getByTestId('loan-year-end')).toContainText('concepten klaar', { timeout: 20_000 });
 });
 
+test('the full model of the annual accounts', async ({ page }) => {
+  test.slow();
+  await belgianAdministration(page);
+  await page.goto('/memoriaal/nieuw');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Datum', { exact: true }).fill(`${YEAR}-02-10`);
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Verkoop');
+  await page.getByLabel('Rekening regel 1').selectOption({ label: '570000 - Kas' });
+  await page.getByLabel('Debet regel 1').fill('250,00');
+  await page.getByLabel('Rekening regel 2').selectOption({ label: '700000 - Omzet' });
+  await page.getByLabel('Credit regel 2').fill('250,00');
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page).toHaveURL(/\/memoriaal\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+
+  await page.goto(`/rapporten/jaareinde/jaarrekening?jaar=${YEAR}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('full-notes')).toHaveCount(0);
+  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Volledig model' });
+  await page.getByRole('button', { name: 'Bewaren' }).click();
+  await expect(page.getByTestId('full-notes')).toBeVisible({ timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+
+  // A number with a decimal, a line of a table, a text and a participation stay after saving; a wrong number is refused.
+  const section = (id: string) => page.getByTestId(`note-section-${id}`);
+  await section('6.10').locator('summary').click();
+  await expect(section('6.10')).toContainText('9087');
+  const employees = page.locator('[name="v.9087"]');
+  await employees.fill('2,55');
+  await page.getByRole('button', { name: 'Bewaren' }).click();
+  await expect(page.getByTestId('annual-accounts-form').getByRole('alert')).toContainText('9087', { timeout: 20_000 });
+  await employees.fill('2,5');
+  await section('6.14').locator('summary').click();
+  await page.locator('[name="l.6.14-9.0.title"]').fill('Borg voor de huur');
+  await page.locator('[name="l.6.14-9.0.amount"]').fill('1.250,00');
+  await section('6.5.1').locator('summary').click();
+  await page.locator('[name="part0.name"]').fill('Voorbeeld Dochter');
+  await page.locator('[name="part0.direct"]').fill('60');
+  await page.getByRole('button', { name: 'Bewaren' }).click();
+  await expect(page.locator('[name="part1.name"]')).toHaveCount(1, { timeout: 20_000 });
+  await page.reload();
+  await expect(employees).toHaveValue('2,5');
+  await expect(page.locator('[name="l.6.14-9.0.amount"]')).toHaveValue('1.250,00');
+  await expect(page.locator('[name="part0.direct"]')).toHaveValue('60,00');
+  await expect(page.getByTestId('annual-accounts-missing')).toContainText('Deelneming Voorbeeld Dochter');
+});
+
 /** The tax rates are known for this year; the mocked reading of a document has a date in it. */
 const TAX_YEAR = 2026;
 

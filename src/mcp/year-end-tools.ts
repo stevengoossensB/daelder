@@ -8,7 +8,7 @@ import { DIVIDEND_KINDS } from '@/core/belgium/dividend';
 import { LOAN_METHODS } from '@/core/belgium/loans';
 import { PAYROLL_KEYS } from '@/core/belgium/payroll';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
-import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
+import { annualAccountsPatchSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
 import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } from '@/services/belgium/cars';
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
 import { feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
@@ -225,8 +225,8 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Jaarrekening voor de Nationale Bank (België)',
       description:
-        'Alleen voor een Belgische vennootschap. De jaarrekening van een boekjaar in het micro- of verkort model: de rubrieken met de cijfers van dit jaar en vorig jaar, de toelichting van de vaste activa, wat de gebruiker heeft ingevuld (input), en in missing wat er nog ontbreekt voor het bestand gemaakt kan worden. Het bestand zelf komt van request_export met annual_accounts_xbrl; de gebruiker legt het neer.',
-      inputSchema: z.object({ year }).strict(),
+        'Alleen voor een Belgische vennootschap. De jaarrekening van een boekjaar in het micro-, verkort of volledig model: de rubrieken met de cijfers van dit jaar en vorig jaar, de toelichting van de vaste activa (bij het volledig model de hele toelichting in full), wat de gebruiker heeft ingevuld (input), en in missing wat er nog ontbreekt voor het bestand gemaakt kan worden. Het bestand zelf komt van request_export met annual_accounts_xbrl; de gebruiker legt het neer.',
+      inputSchema: z.object({ year, form: z.boolean().default(false).describe('Volledig model: geef alle codes van de toelichting met de tabellen en teksten, ook zonder bedrag. Zet dit aan om te weten wat je kunt invullen.') }).strict(),
       outputSchema: annualAccountsViewSchema,
       annotations: readOnly,
     },
@@ -238,8 +238,8 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Gegevens voor de jaarrekening (België)',
       description:
-        'Alleen voor een Belgische vennootschap: bewaart wat de boekhouding niet weet, zoals bestuurders, rechtbank, datums en waarderingsregels. Een veld dat je weglaat, blijft zoals het was; directors vervangt de hele lijst. Verzin niets: vraag het aan de gebruiker. Wijzigt geen boeking en dient niets in.',
-      inputSchema: z.object({ year, details: annualAccountsInputSchema.partial(), idempotency_key }).strict(),
+        'Alleen voor een Belgische vennootschap: bewaart wat de boekhouding niet weet, zoals bestuurders, rechtbank, datums en waarderingsregels. Een veld dat je weglaat, blijft zoals het was; directors vervangt de hele lijst. Voor het volledig model staat de toelichting in full: values en priorValues per code van het formulier (bedragen in centen, een getal met één decimaal zoals 9087 in tienden, andere getallen in eenheden; null wist een waarde), lines per tabel, texts per tekst, participations vervangt de hele lijst. Wat uit de boekingen volgt, is al ingevuld. Verzin niets: vraag het aan de gebruiker. Wijzigt geen boeking en dient niets in.',
+      inputSchema: z.object({ year, details: annualAccountsPatchSchema, idempotency_key }).strict(),
       outputSchema: annualAccountsViewSchema,
       annotations: write,
     },

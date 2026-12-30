@@ -1,4 +1,5 @@
 import { type Cents } from '../money';
+import { FULL_APPROPRIATION_RUBRICS, FULL_ASSET_RUBRICS, FULL_INCOME_RUBRICS, FULL_LIABILITY_RUBRICS } from './nbb-full';
 
 /**
  * The headings of the micro and abridged annual accounts of the National Bank (docs/beslissingen-belgie.md BE33): their
@@ -10,6 +11,8 @@ import { type Cents } from '../money';
 
 /** With capital (nv) or without it (bv, cv): the equity differs, the rest is the same. */
 export type CapitalModel = 'capital' | 'no_capital';
+/** The micro and abridged models share one form; the full model goes further into detail (BE111). */
+export type Detail = 'small' | 'full';
 export type Section = 'assets' | 'liabilities' | 'income' | 'appropriation';
 export type Rubrics = Record<string, Cents>;
 
@@ -25,6 +28,8 @@ export interface RubricDef {
   only?: CapitalModel;
   /** The heading can be negative (met:am2); the others cannot (met:am1). */
   signed?: boolean;
+  /** The heading is never above zero (met:am3): costs that were moved to the balance sheet. */
+  negative?: boolean;
 }
 
 const r = (code: string, label: string, dims: string, rest: Omit<RubricDef, 'code' | 'label' | 'dims'> = {}): RubricDef => ({ code, label, dims, ...rest });
@@ -71,9 +76,12 @@ export const LIABILITY_RUBRICS: readonly RubricDef[] = [
   r('1109/19', 'Andere inbreng buiten kapitaal', 'bas:m40 ntr:m4 typ:m2', { accounts: ['1109', '1119'], only: 'capital' }),
   r('12', 'Herwaarderingsmeerwaarden', 'bas:m42 ntr:m4', { accounts: ['12'] }),
   r('13', 'Reserves', 'bas:m43 ntr:m4', { parts: ['130/1', '132', '133'] }),
-  r('130/1', 'Onbeschikbare reserves', 'bas:m43 ntr:m4 sts:m5', { parts: ['130', '1311', '1312', '1313', '1319'] }),
-  r('130', 'Wettelijke reserve', 'bas:m43 ntr:m4 rsn:m1 sts:m5', { accounts: ['130'] }),
-  r('1311', 'Statutair onbeschikbare reserves', 'bas:m43 ntr:m4 rsn:m2 sts:m5', { accounts: ['1311'] }),
+  r('130/1', 'Onbeschikbare reserves', 'bas:m43 ntr:m4 sts:m5', { parts: ['130', '1311', '1312', '1313', '1319'], only: 'capital' }),
+  r('130/1', 'Onbeschikbare reserves', 'bas:m43 ntr:m4 sts:m5', { parts: ['1311', '1312', '1313', '1319'], only: 'no_capital' }),
+  r('130', 'Wettelijke reserve', 'bas:m43 ntr:m4 rsn:m1 sts:m5', { accounts: ['130'], only: 'capital' }),
+  r('1311', 'Statutair onbeschikbare reserves', 'bas:m43 ntr:m4 rsn:m2 sts:m5', { accounts: ['1311'], only: 'capital' }),
+  // Without capital there is no legal reserve any more: what was one became unavailable by the articles (BE112).
+  r('1311', 'Statutair onbeschikbare reserves', 'bas:m43 ntr:m4 rsn:m2 sts:m5', { accounts: ['1311', '130'], only: 'no_capital' }),
   r('1312', 'Reserve voor de inkoop van eigen aandelen', 'bas:m43 ntr:m4 rsn:m3 sts:m5', { accounts: ['1312'] }),
   r('1313', 'Reserve voor financiële steunverlening', 'bas:m43 ntr:m4 rsn:m4 sts:m5', { accounts: ['1313'] }),
   r('1319', 'Overige onbeschikbare reserves', 'bas:m43 ntr:m4 spec:m1 sts:m5', { accounts: ['1310', '1314', '1315', '1316', '1317', '1318', '1319'] }),
@@ -125,7 +133,7 @@ export const INCOME_RUBRICS: readonly RubricDef[] = [
   r('631/4', 'Waardeverminderingen op voorraden, bestellingen in uitvoering en handelsvorderingen: toevoegingen (terugnemingen)', 'bas:m1 bkd:m2 mdp:m2 ntr:m6 spec:m10', { signed: true }),
   r('635/8', 'Voorzieningen voor risico’s en kosten: toevoegingen (bestedingen en terugnemingen)', 'bas:m48 typ:m4', { signed: true }),
   r('640/8', 'Andere bedrijfskosten', 'bas:m1 ntr:m6 typ:m2'),
-  r('649', 'Als herstructureringskosten geactiveerde bedrijfskosten', 'bas:m1 mdp:m3 ntr:m6 spec:m11'),
+  r('649', 'Als herstructureringskosten geactiveerde bedrijfskosten', 'bas:m1 mdp:m3 ntr:m6 spec:m11', { negative: true }),
   r('66A', 'Niet-recurrente bedrijfskosten', 'bas:m1 ntr:m6 typ:m7', { signed: true }),
   r('9901', 'Bedrijfswinst (bedrijfsverlies)', 'bas:m44 ntr:m6', { signed: true }),
   r('75/76B', 'Financiële opbrengsten', 'bas:m52 ntr:m3'),
@@ -136,8 +144,8 @@ export const INCOME_RUBRICS: readonly RubricDef[] = [
   r('65', 'Recurrente financiële kosten', 'bas:m1 ntr:m3 typ:m8', { signed: true }),
   r('66B', 'Niet-recurrente financiële kosten', 'bas:m1 ntr:m3 typ:m7', { signed: true }),
   r('9903', 'Winst (verlies) van het boekjaar vóór belasting', 'bas:m59 spec:m16', { signed: true }),
-  r('780', 'Onttrekking aan de uitgestelde belastingen', 'bas:m49 mdp:m4 sts:m9', { signed: true }),
-  r('680', 'Overboeking naar de uitgestelde belastingen', 'bas:m49 mdp:m5 sts:m9', { signed: true }),
+  r('780', 'Onttrekking aan de uitgestelde belastingen', 'bas:m49 mdp:m4 sts:m9'),
+  r('680', 'Overboeking naar de uitgestelde belastingen', 'bas:m49 mdp:m5 sts:m9'),
   r('67/77', 'Belastingen op het resultaat', 'bas:m49 spec:m17', { signed: true }),
   r('9904', 'Winst (verlies) van het boekjaar', 'bas:m59', { signed: true }),
   r('789', 'Onttrekking aan de belastingvrije reserves', 'bas:m43 mdp:m4 sts:m6'),
@@ -161,16 +169,16 @@ export const APPROPRIATION_RUBRICS: readonly RubricDef[] = [
   r('697', 'Andere rechthebbenden', 'bas:m63 bnf:m4 sts:m12'),
 ];
 
-const SECTIONS: Record<Section, { rubrics: readonly RubricDef[]; part: string }> = {
-  assets: { rubrics: ASSET_RUBRICS, part: 'm1' },
-  liabilities: { rubrics: LIABILITY_RUBRICS, part: 'm3' },
-  income: { rubrics: INCOME_RUBRICS, part: 'm4' },
-  appropriation: { rubrics: APPROPRIATION_RUBRICS, part: 'm5' },
+const SECTIONS: Record<Section, Record<Detail, readonly RubricDef[]> & { part: string }> = {
+  assets: { small: ASSET_RUBRICS, full: FULL_ASSET_RUBRICS, part: 'm1' },
+  liabilities: { small: LIABILITY_RUBRICS, full: FULL_LIABILITY_RUBRICS, part: 'm3' },
+  income: { small: INCOME_RUBRICS, full: FULL_INCOME_RUBRICS, part: 'm4' },
+  appropriation: { small: APPROPRIATION_RUBRICS, full: FULL_APPROPRIATION_RUBRICS, part: 'm5' },
 };
 export const SECTION_NAMES = Object.keys(SECTIONS) as Section[];
 
 /** The headings of one section of a model, in the order of the form. */
-export const sectionRubrics = (section: Section, model: CapitalModel): RubricDef[] => SECTIONS[section].rubrics.filter((x) => !x.only || x.only === model);
+export const sectionRubrics = (section: Section, model: CapitalModel, detail: Detail = 'small'): RubricDef[] => SECTIONS[section][detail].filter((x) => !x.only || x.only === model);
 
 /** Dimension members in one fixed order, so two spellings of the same combination compare equal. */
 export const dimsKey = (members: readonly string[]): string => [...members].sort().join(' ');
@@ -178,7 +186,6 @@ export const dimsKey = (members: readonly string[]): string => [...members].sort
 /** The full coordinates of a heading for the year itself (`m1`) or the year before it (`m2`). */
 export const rubricDims = (section: Section, rubric: RubricDef, column: 'current' | 'prior'): string[] => [...rubric.dims.split(' '), `part:${SECTIONS[section].part}`, `prd:${column === 'current' ? 'm1' : 'm2'}`];
 
-const byCode = (section: Section, model: CapitalModel) => new Map(sectionRubrics(section, model).map((x) => [x.code, x]));
 
 export interface AccountBalance {
   code: string;
@@ -196,15 +203,33 @@ export interface BalanceRubrics {
 /** A tax or social debt with a debit balance, such as VAT to get back, is a receivable. */
 const asReceivable = (a: AccountBalance) => a.code.startsWith('45') && a.balanceCents > 0;
 
+/** The heading an account belongs to; of two prefixes the longest wins. */
+export function rubricOf(defs: readonly RubricDef[], code: string): RubricDef | undefined {
+  let best: { def: RubricDef; length: number } | undefined;
+  for (const def of defs) for (const p of def.accounts ?? []) if (code.startsWith(p) && p.length > (best?.length ?? 0)) best = { def, length: p.length };
+  return best?.def;
+}
+
+/** Fills in every heading that adds up from others; what has accounts of its own must be there already. */
+export function addParts(defs: readonly RubricDef[], values: Rubrics): Rubrics {
+  const map = new Map(defs.map((x) => [x.code, x]));
+  const total = (code: string): Cents => {
+    const parts = map.get(code)?.parts;
+    if (!parts) return values[code] ?? 0;
+    return (values[code] = parts.reduce((n, p) => (p.startsWith('-') ? n - total(p.slice(1)) : n + total(p)), 0));
+  };
+  for (const def of defs) if (def.parts) total(def.code);
+  return values;
+}
+
 /** Adds balance sheet accounts up to the headings. Amounts are positive on their own side of the balance sheet. */
-export function balanceRubrics(accounts: readonly AccountBalance[], model: CapitalModel): BalanceRubrics {
+export function balanceRubrics(accounts: readonly AccountBalance[], model: CapitalModel, detail: Detail = 'small'): BalanceRubrics {
   const out: BalanceRubrics = { assets: {}, liabilities: {}, unmapped: [] };
-  const defs = { assets: byCode('assets', model), liabilities: byCode('liabilities', model) };
-  const find = (side: 'assets' | 'liabilities', code: string) => [...defs[side].values()].find((x) => x.accounts?.some((p) => code.startsWith(p)));
+  const defs = { assets: sectionRubrics('assets', model, detail), liabilities: sectionRubrics('liabilities', model, detail) };
   for (const a of accounts) {
     if (a.balanceCents === 0) continue;
-    const asset = asReceivable(a) ? defs.assets.get('41') : find('assets', a.code);
-    const rubric = asset ?? find('liabilities', a.code);
+    const asset = asReceivable(a) ? defs.assets.find((x) => x.code === '41') : rubricOf(defs.assets, a.code);
+    const rubric = asset ?? rubricOf(defs.liabilities, a.code);
     if (!rubric) {
       out.unmapped.push(a);
       continue;
@@ -214,13 +239,6 @@ export function balanceRubrics(accounts: readonly AccountBalance[], model: Capit
     const amount = side === 'assets' || rubric.code === '101' || rubric.code === '19' ? a.balanceCents : -a.balanceCents;
     out[side][rubric.code] = (out[side][rubric.code] ?? 0) + amount;
   }
-  for (const side of ['assets', 'liabilities'] as const) {
-    const total = (code: string): Cents => {
-      const def = defs[side].get(code);
-      if (!def?.parts) return out[side][code] ?? 0;
-      return (out[side][code] = def.parts.reduce((n, p) => (p.startsWith('-') ? n - total(p.slice(1)) : n + total(p)), 0));
-    };
-    total(side === 'assets' ? '20/58' : '10/49');
-  }
+  for (const side of ['assets', 'liabilities'] as const) addParts(defs[side], out[side]);
   return out;
 }

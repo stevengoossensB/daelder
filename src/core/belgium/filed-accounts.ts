@@ -1,7 +1,8 @@
 import { type Cents, assertCents } from '../money';
 import { type XmlElement, XmlError, children, parseXml, textAt } from '../xml';
+import { type NoteValues, fullNotes } from './annual-accounts-full';
 import { normalizeEnterpriseNumber } from './identifiers';
-import { type CapitalModel, type RubricDef, type Rubrics, type Section, SECTION_NAMES, balanceRubrics, dimsKey, rubricDims, sectionRubrics } from './nbb-rubrics';
+import { type CapitalModel, type Detail, type RubricDef, type Rubrics, type Section, SECTION_NAMES, balanceRubrics, dimsKey, rubricDims, sectionRubrics } from './nbb-rubrics';
 
 /**
  * Reads annual accounts filed with the National Bank in XBRL, and prepares the opening balance of the next year from them
@@ -12,7 +13,7 @@ import { type CapitalModel, type RubricDef, type Rubrics, type Section, SECTION_
 export class FiledAccountsError extends Error {}
 
 /** Entry points of the CBSO taxonomy for companies. */
-const MODELS: Record<string, { size: 'micro' | 'abridged' | 'full'; capital: CapitalModel }> = {
+const MODELS: Record<string, { size: FiledSize; capital: CapitalModel }> = {
   m07: { size: 'micro', capital: 'capital' },
   m87: { size: 'micro', capital: 'no_capital' },
   m01: { size: 'abridged', capital: 'capital' },
@@ -24,16 +25,21 @@ const MAX_FACTS = 100_000;
 
 export type FiledFigures = Record<Section, Rubrics>;
 
+export type FiledSize = 'micro' | 'abridged' | 'full';
+const detail = (size: FiledSize | undefined): Detail => (size === 'full' ? 'full' : 'small');
+
 export interface FiledAccounts {
   enterpriseNumber: string;
   name: string | null;
   /** Last day of the financial year. */
   periodEnd: string;
-  size: 'micro' | 'abridged' | 'full';
+  size: FiledSize;
   capital: CapitalModel;
   current: FiledFigures;
   prior: FiledFigures;
-  /** Amounts in the file that no known heading claims: notes, the social balance sheet, details of the full model. */
+  /** The notes of the full model by code: amounts in cents, a number with one decimal in tenths (BE113). */
+  notes: { current: NoteValues; prior: NoteValues };
+  /** Amounts in the file that no known heading claims: notes of the smaller models, tables with free lines, the social balance sheet. */
   otherAmounts: number;
 }
 
@@ -85,9 +91,21 @@ export function parseFiledAccounts(xml: string): FiledAccounts {
 
   const index = new Map<string, { section: Section; column: 'current' | 'prior'; code: string }>();
   for (const section of SECTION_NAMES)
-    for (const rubric of sectionRubrics(section, model.capital))
-      for (const column of ['current', 'prior'] as const) index.set(dimsKey(rubricDims(section, rubric, column)), { section, column, code: rubric.code });
+    for (const rubric of sectionRubrics(section, model.capital, detail(model.size)))
+      for (const column of ['current', 'prior'] as const) {
+        const [dims, place] = [dimsKey(rubricDims(section, rubric, column)), { section, column, code: rubric.code }];
+        // Two headings may share their place and differ in the kind of amount only: 67/77 can be negative, 670/3 cannot.
+        index.set(`am${rubric.negative ? 3 : rubric.signed ? 2 : 1} ${dims}`, place);
+        if (!index.has(dims)) index.set(dims, place);
+      }
+  const noteIndex = new Map<string, { column: 'current' | 'prior'; code: string; tenths: boolean }>();
+  if (model.size === 'full')
+    for (const d of fullNotes(model.capital))
+      for (const [column, prd, there] of [['current', 'prd:m1', d.columns.includes('c')], ['prior', 'prd:m2', d.columns.includes('p')]] as const)
+        // The value at the start of the year stands in the column of the year before, but is part of this year's notes.
+        if (there) noteIndex.set(`${d.type} ${dimsKey([...d.dims.split(' '), prd])}`, { column: d.code.endsWith('P') ? 'current' : column, code: d.code, tenths: d.type === 'dec1' });
 
+  const notes: FiledAccounts['notes'] = { current: {}, prior: {} };
   const figures = { current: empty(), prior: empty() };
   let otherAmounts = 0;
   let name: string | null = null;
@@ -98,9 +116,22 @@ export function parseFiledAccounts(xml: string): FiledAccounts {
     const dims = contexts.get(ref);
     if (dims === undefined) throw new FiledAccountsError('Het bestand is niet volledig: een bedrag verwijst naar een context die er niet is.');
     if (/^str\d$/.test(f.name) && dims === nameKey) name = f.text.trim() || null;
-    if (!/^am\d$/.test(f.name) || f.attributes.nil === 'true') continue;
-    if (!euro.has(f.attributes.unitRef ?? '')) throw new FiledAccountsError('Alleen een jaarrekening in euro kan worden ingelezen.');
-    const place = index.get(dims);
+    if (f.attributes.nil === 'true') continue;
+    const isAmount = /^am\d$/.test(f.name);
+    const note = noteIndex.get(`${f.name} ${dims}`);
+    if (note && !isAmount && /^(int|dec)\d$/.test(f.name)) {
+      const m = /^(-?\d{1,11})(?:\.(\d)0*)?$/.exec(f.text.trim());
+      if (m) notes[note.column][note.code] = note.tenths ? Number(m[1]) * 10 + Number(m[2] ?? 0) : Number(m[1]);
+      continue;
+    }
+    if (!isAmount) continue;
+    const place = index.get(`${f.name} ${dims}`) ?? (note ? undefined : index.get(dims));
+    // The equity of a foreign participation may be in its own currency.
+    if ((place || note) && !euro.has(f.attributes.unitRef ?? '')) throw new FiledAccountsError('Alleen een jaarrekening in euro kan worden ingelezen.');
+    if (note) {
+      notes[note.column][note.code] = amount(f.text);
+      continue;
+    }
     if (!place) {
       otherAmounts++;
       continue;
@@ -112,7 +143,7 @@ export function parseFiledAccounts(xml: string): FiledAccounts {
   }
   const { assets, liabilities } = figures.current;
   if (assets['20/58'] === undefined || assets['20/58'] !== liabilities['10/49']) throw new FiledAccountsError('De balans in het bestand is niet volledig: totaal activa (20/58) en totaal passiva (10/49) ontbreken of verschillen.');
-  return { enterpriseNumber: [...numbers][0]!, name, periodEnd: [...instants][0]!, ...model, ...figures, otherAmounts };
+  return { enterpriseNumber: [...numbers][0]!, name, periodEnd: [...instants][0]!, ...model, ...figures, notes, otherAmounts };
 }
 
 // ===== The opening balance =====
@@ -145,16 +176,33 @@ const DEFAULT_ACCOUNTS: Record<string, DefaultAccount> = {
   '26': a('260000', 'Overige materiële vaste activa'),
   '27': a('270000', 'Activa in aanbouw en vooruitbetalingen'),
   '28': a('288000', 'Borgtochten betaald in contanten', 'Kijk na of het om deelnemingen (280 tot 285) of borgtochten (288) gaat.'),
+  '280/1': a('280000', 'Deelnemingen in verbonden ondernemingen'),
+  '280': a('280000', 'Deelnemingen in verbonden ondernemingen'),
+  '281': a('281000', 'Vorderingen op verbonden ondernemingen'),
+  '282/3': a('282000', 'Deelnemingen in ondernemingen met deelnemingsverhouding'),
+  '282': a('282000', 'Deelnemingen in ondernemingen met deelnemingsverhouding'),
+  '283': a('283000', 'Vorderingen op ondernemingen met deelnemingsverhouding'),
+  '284/8': a('288000', 'Borgtochten betaald in contanten', 'Kijk na of het om aandelen (284), vorderingen (285) of borgtochten (288) gaat.'),
+  '284': a('284000', 'Andere aandelen'),
+  '285/8': a('288000', 'Borgtochten betaald in contanten', 'Kijk na of het om vorderingen (285) of borgtochten (288) gaat.'),
   '29': a('291000', 'Overige vorderingen op meer dan een jaar', 'Kijk na of het handelsvorderingen (290) zijn.'),
   '290': a('290000', 'Handelsvorderingen op meer dan een jaar'),
   '291': a('291000', 'Overige vorderingen op meer dan een jaar'),
   '3': STOCK,
   '30/36': STOCK,
+  '30/31': a('300000', 'Grondstoffen', 'Splits op: grondstoffen (30) en hulpstoffen (31).'),
+  '32': a('320000', 'Goederen in bewerking'),
+  '33': a('330000', 'Gereed product'),
+  '34': a('340000', 'Handelsgoederen'),
+  '35': a('350000', 'Onroerende goederen bestemd voor verkoop'),
+  '36': a('360000', 'Vooruitbetalingen op voorraden'),
   '37': a('370000', 'Bestellingen in uitvoering'),
   '40/41': a('400900', 'Handelsdebiteuren uit de vorige boekhouding', TRADE),
   '40': a('400900', 'Handelsdebiteuren uit de vorige boekhouding', TRADE),
   '41': a('416000', 'Diverse vorderingen', 'Splits op: btw terug te krijgen (451200), voorafbetaalde belasting (412) en andere vorderingen.'),
   '50/53': a('530000', 'Termijndeposito’s', 'Kijk na of het aandelen (51), obligaties (52) of termijndeposito’s (53) zijn.'),
+  '50': a('500000', 'Eigen aandelen'),
+  '51/53': a('530000', 'Termijndeposito’s', 'Kijk na of het aandelen (51), obligaties (52) of termijndeposito’s (53) zijn.'),
   '54/58': a('550000', 'Bank', 'Verdeel het bedrag over de bankrekeningen, volgens het saldo op de uittreksels van de eerste dag.'),
   '490/1': a('490000', 'Over te dragen kosten', 'Splits op: over te dragen kosten (490) en verkregen opbrengsten (491).'),
   '10/11': a('111000', 'Inbreng buiten kapitaal', 'Kijk in de statuten welk deel beschikbaar (110) en onbeschikbaar (111) is.'),
@@ -191,6 +239,13 @@ const DEFAULT_ACCOUNTS: Record<string, DefaultAccount> = {
   '170/4': BANK_LOAN,
   '172/3': BANK_LOAN,
   '174/0': a('174000', 'Overige leningen op meer dan een jaar'),
+  '170': a('170000', 'Achtergestelde leningen'),
+  '171': a('171000', 'Niet-achtergestelde obligatieleningen'),
+  '172': a('172000', 'Leasingschulden op meer dan een jaar'),
+  '173': a('173000', 'Leningen bij kredietinstellingen op meer dan een jaar'),
+  '174': a('174000', 'Overige leningen op meer dan een jaar'),
+  '1750': a('175000', 'Handelsschulden op meer dan een jaar'),
+  '1751': a('175100', 'Te betalen wissels op meer dan een jaar'),
   '175': a('175000', 'Handelsschulden op meer dan een jaar'),
   '176': a('176000', 'Ontvangen vooruitbetalingen op meer dan een jaar'),
   '178/9': a('179000', 'Diverse schulden op meer dan een jaar'),
@@ -238,10 +293,10 @@ function details(defs: ReadonlyMap<string, RubricDef>, values: Rubrics, code: st
 }
 
 /** A balanced opening entry on the first day of the next year that gives back every heading of the filed balance sheet. */
-export function openingBalance(filed: Pick<FiledAccounts, 'periodEnd' | 'capital'> & { current: Pick<FiledFigures, 'assets' | 'liabilities'> }): OpeningBalance {
+export function openingBalance(filed: Pick<FiledAccounts, 'periodEnd' | 'capital'> & { size?: FiledSize } & { current: Pick<FiledFigures, 'assets' | 'liabilities'> }): OpeningBalance {
   const lines = new Map<string, OpeningLine>();
   for (const side of ['assets', 'liabilities'] as const) {
-    const defs = new Map(sectionRubrics(side, filed.capital).map((x) => [x.code, x]));
+    const defs = new Map(sectionRubrics(side, filed.capital, detail(filed.size)).map((x) => [x.code, x]));
     for (const { def, cents } of details(defs, filed.current[side], side === 'assets' ? '20/58' : '10/49')) {
       const target = DEFAULT_ACCOUNTS[def.code];
       if (!target) throw new FiledAccountsError(`Voor rubriek ${def.code} is er geen rekening. Boek de beginbalans met de hand.`);
@@ -266,10 +321,10 @@ export interface RubricDifference {
 }
 
 /** Where an opening entry, after the user moved amounts, no longer gives the headings of the filing. */
-export function openingDifferences(filed: Pick<FiledAccounts, 'capital'> & { current: Pick<FiledFigures, 'assets' | 'liabilities'> }, accounts: readonly { code: string; balanceCents: Cents }[]): RubricDifference[] {
-  const booked = balanceRubrics(accounts, filed.capital);
+export function openingDifferences(filed: Pick<FiledAccounts, 'capital'> & { size?: FiledSize } & { current: Pick<FiledFigures, 'assets' | 'liabilities'> }, accounts: readonly { code: string; balanceCents: Cents }[]): RubricDifference[] {
+  const booked = balanceRubrics(accounts, filed.capital, detail(filed.size));
   return (['assets', 'liabilities'] as const).flatMap((side) =>
-    sectionRubrics(side, filed.capital).flatMap((x) => {
+    sectionRubrics(side, filed.capital, detail(filed.size)).flatMap((x) => {
       // A micro or abridged filing may leave details out; only what it states is compared.
       const filedCents = filed.current[side][x.code];
       const bookedCents = booked[side][x.code] ?? 0;
