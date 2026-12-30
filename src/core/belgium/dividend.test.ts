@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DividendError, appropriation, dividendDocuments, dividendTests, netAssets, returnDeadline, withholding, withholdingRateBps } from './dividend';
+import { DividendError, appropriation, dividendTests, netAssets, returnDeadline, withholding, withholdingRateBps } from './dividend';
+import { dividendDocuments } from './dividend-documents';
 
 const books = [
   { code: '200000', balanceCents: 5_000 }, { code: '210000', balanceCents: 15_000 }, { code: '240000', balanceCents: 100_000 }, { code: '550000', balanceCents: 200_000 }, { code: '400000', balanceCents: 30_000 },
