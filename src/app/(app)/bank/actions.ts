@@ -124,8 +124,8 @@ export async function bookTransaction(id: string, booking: BankBookingInput): Pr
   const ctx = await requireActionCtx();
   const r = await runAction(() => bookBankTransaction(ctx, { id, booking }));
   if (r.ok) revalidatePath('/bank');
-  // What is still owed to a person, shown on the processing page, changed.
-  if (r.ok && booking.type === 'repay_advance') revalidatePath('/bank/verwerken');
+  // What is still owed to a person or on a loan, shown on the processing page, changed.
+  if (r.ok && (booking.type === 'repay_advance' || booking.type === 'loan_payment')) revalidatePath('/bank/verwerken');
   return r;
 }
 

@@ -53,6 +53,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Books as Excel in Belgium**: trial balance, ledger, journal, customers and suppliers of a year in one workbook for your accountant. There is no SAF-T file.
 - **Turnover beside the VAT returns in Belgium**: the year's turnover in the books next to the returns, with the reason for every difference.
 - **Interest on the director's current account in Belgium**: from the balance of every day, with the benefit in kind, the withholding tax and a draft entry. You choose the rates; published rates are shown.
+- **Loan register in Belgium**: the repayment schedule of a loan, calculated or taken over from your bank. A repayment from the bank is split into capital and interest, and the entries for the end of the year are prepared as drafts.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
 - **A limit on AI costs in Belgium**: upload many purchase documents at once, see what reading them costs, and set the most it may cost. What does not fit keeps waiting.

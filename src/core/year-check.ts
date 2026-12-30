@@ -67,6 +67,9 @@ export interface YearFacts {
   unexplainedTurnover?: { cents: Cents; fingerprint: string };
   /** Only a Belgian company: the director owed it money and no interest was booked for that (BE93). */
   debitWithoutInterest?: { days: number; highestCents: Cents };
+  /** Only Belgium: loans whose entries for the year are missing, and the register of loans against the ledger (BE94). */
+  loansOpen?: string[];
+  loanDifferences?: { account: string; differenceCents: number }[];
   /** Only Belgium: the register of fixed assets and the amounts over two years. */
   missingDepreciationCents: Cents;
   assetDifferences: { account: string; differenceCents: Cents }[];
@@ -123,6 +126,11 @@ export function findingsOf(f: YearFacts): Finding[] {
   if (over && f.missingDepreciationCents > 0) add('year_end', 'todo', 'depreciation', `Er is ${formatEuro(f.missingDepreciationCents)} afschrijving nog niet geboekt.`, f.missingDepreciationCents, `/rapporten/jaareinde/activa?jaar=${f.year}`);
   if (f.assetDifferences.length > 0) {
     add('year_end', 'check', 'asset_register', `Het activaregister en het grootboek verschillen op ${f.assetDifferences.map((d) => d.account.split(' ')[0]).join(', ')}.`, f.assetDifferences.map((d) => `${d.account.split(' ')[0]}:${d.differenceCents}`).join(','), `/rapporten/jaareinde/activa?jaar=${f.year}`);
+  }
+  const loans = `/rapporten/jaareinde/leningen?jaar=${f.year}`;
+  if (over && f.loansOpen && f.loansOpen.length > 0) add('year_end', 'check', 'loans', `Voor ${f.loansOpen.length === 1 ? 'deze lening is' : 'deze leningen is'} het einde van het jaar nog niet geboekt: ${f.loansOpen.join(', ')}.`, f.loansOpen.join(','), loans);
+  if (f.loanDifferences && f.loanDifferences.length > 0) {
+    add('year_end', 'check', 'loan_register', `Het leningenregister en het grootboek verschillen op ${f.loanDifferences.map((d) => d.account.split(' ')[0]).join(', ')}.`, f.loanDifferences.map((d) => `${d.account.split(' ')[0]}:${d.differenceCents}`).join(','), loans);
   }
   if (over && f.debitWithoutInterest) {
     const { days, highestCents } = f.debitWithoutInterest;

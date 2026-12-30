@@ -176,6 +176,28 @@ describe('interest on the current account (BE93)', () => {
   });
 });
 
+describe('loans (BE94)', () => {
+  it('registers a loan, gives it a new schedule and prepares the end of the year', async () => {
+    const client = await connect(A, 'read write');
+    const args = { name: 'Machine', lender: 'Voorbeeldbank', start_on: '2026-01-31', principal_cents: 1_200_000, method: 'equal_instalments', rate_milli: 3_125, count: 60, first_due_on: '2026-02-28', idempotency_key: 'loan-1' };
+    await refusesOthers('create_loan', args);
+    const made = await call<{ id: string; instalments: { dueOn: string; balanceCents: number }[] }>(client, 'create_loan', args);
+    expect(made.instalments.at(-1)).toMatchObject({ dueOn: '2031-01-28', balanceCents: 0 });
+    const again = { id: made.id, from_on: '2026-02-01', method: 'own', instalments: [{ due_on: '2032-06-30', principal_cents: 1_200_000, interest_cents: 100 }], idempotency_key: 'loan-2' };
+    await refusesOthers('reschedule_loan', again);
+    await call(client, 'reschedule_loan', again);
+    const v = await call<{ items: { id: string; schedules: object[] }[]; overFiveYearsCents: number }>(client, 'list_loans', { year: 2026 });
+    expect(v.items.find((l) => l.id === made.id)!.schedules).toHaveLength(2);
+    expect(v.overFiveYearsCents).toBe(1_200_000);
+    await refusesOthers('create_loan_year_end_drafts', { year: 2026, idempotency_key: 'loan-3' });
+    expect((await call<{ manualEntryIds: string[] }>(client, 'create_loan_year_end_drafts', { year: 2026, idempotency_key: 'loan-3' })).manualEntryIds).toHaveLength(2);
+    // The booking type of the bank is there; the transaction is not.
+    const booking = { type: 'loan_payment', loan_id: made.id, instalment_id: null };
+    expect(await toolError(client, 'book_bank_transaction', { id: made.id, booking, idempotency_key: 'loan-4' })).toContain('not_found');
+    await client.close();
+  });
+});
+
 describe('payroll (BE38)', () => {
   it('prepares the entry and keeps an explanation', async () => {
     const none = { year: 2030, no_wages: true, idempotency_key: 'pay-0' };

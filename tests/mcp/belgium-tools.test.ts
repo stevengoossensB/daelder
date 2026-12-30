@@ -45,6 +45,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_corporate_tax: { year: 2025 },
   list_fee_slips: { year: 2025 },
   get_payroll: { year: 2025 },
+  list_loans: { year: 2025 },
   get_current_account_interest: { year: 2025 },
   list_currency_accounts: { year: 2025 },
   get_payment_services: { year: 2025 },

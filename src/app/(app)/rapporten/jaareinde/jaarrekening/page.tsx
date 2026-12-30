@@ -98,7 +98,7 @@ function Details({ v }: { v: AnnualAccountsView }) {
       <div className={GROUP}>
         <h3 className="font-medium">Cijfers voor de toelichting</h3>
         <div className={PAIR}>
-          {money('debtOverFiveYears', 'Schulden die na meer dan vijf jaar vervallen', input.debtOverFiveYearsCents, 'Een deel van de schulden op meer dan één jaar. Vul 0 in als er geen zijn.')}
+          {money('debtOverFiveYears', 'Schulden die na meer dan vijf jaar vervallen', input.debtOverFiveYearsCents ?? v.loansOverFiveYearsCents, `Een deel van de schulden op meer dan één jaar. Vul 0 in als er geen zijn.${v.loansOverFiveYearsCents === null ? '' : ` Volgens het leningenregister: ${euro(v.loansOverFiveYearsCents)}.`}`)}
           <Field label="Gemiddeld aantal werknemers" htmlFor="aa-employees" hint="In voltijdse equivalenten. Verplicht bij het verkort model."><Input id="aa-employees" name="employees" inputMode="numeric" defaultValue={input.employees ?? ''} className="text-right" /></Field>
         </div>
         <p className="text-muted-foreground">Uitgekeerde winst gaat naar de aandeelhouders, tenzij je hier iets anders invult.</p>

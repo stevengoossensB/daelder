@@ -50,6 +50,7 @@ import { pdfTexts } from '@/lib/pdf-words';
 import { unzipText } from '@/lib/unzip';
 import { ZipError, isZip, readZip } from '@/lib/zip';
 import { type Person, advancesAccount, loadPerson, owedTo } from './advances';
+import { prepareLoanPayment } from './belgium/loans';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { storeDocument } from './documents';
@@ -947,6 +948,8 @@ export const bankBookingInput = z.discriminatedUnion('type', [
   z.object({ type: z.literal('private'), partnerId: uuid.optional() }).strict(),
   /** Only in a stichting or vereniging: paying back what this person paid in advance (B147). */
   z.object({ type: z.literal('repay_advance'), contactId: uuid }).strict(),
+  /** Belgium: a repayment of a loan in the register (BE94). Without an instalment it is an extra repayment; without interest that of the instalment. */
+  z.object({ type: z.literal('loan_payment'), loanId: uuid, instalmentId: uuid.nullable(), interestCents: z.number().int().min(0).optional() }).strict(),
   z.object({ type: z.literal('transfer') }).strict(),
   z.object({ type: z.literal('vat_payment') }).strict(),
 ]);
@@ -979,6 +982,7 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
   const itemRefs = new Map<string, { kind: OpenItem['kind']; id: string; contactId: string | null }>();
   let matchedContacts = new Set<string>();
   let person: Person | null = null;
+  let loan: Awaited<ReturnType<typeof prepareLoanPayment>> | null = null;
 
   if (booking.type === 'match') {
     const salesIds = booking.items.filter((i) => i.kind === 'sales_invoice').map((i) => i.id).sort();
@@ -1041,6 +1045,9 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
     person = await loadPerson(tx, ctx, booking.contactId);
     spec = { type: 'repay_advance', accountId, openCents: await owedTo(tx, ctx.administrationId, accountId, person.id, t.bookingDate) };
     matchedContacts = new Set([person.id]);
+  } else if (booking.type === 'loan_payment') {
+    loan = await prepareLoanPayment(tx, ctx, { ...booking, amountCents: t.amountCents, date: t.bookingDate });
+    spec = { type: 'loan_payment', ...loan.spec };
   } else {
     if (booking.type === 'vat_payment' && books.vatPeriod === 'none') {
       throw new ServiceError('validation', 'Deze administratie doet geen btw-aangifte. Betaal je btw op een losse aangifte, boek die dan direct op de kostenrekening van de inkoop waar ze bij hoort.');
@@ -1080,6 +1087,7 @@ async function bookInTx(tx: Tx, ctx: Ctx, id: string, booking: z.output<typeof b
     }),
   });
   await tx.update(bankTransactions).set({ journalEntryId: entry.id }).where(and(eq(bankTransactions.administrationId, ctx.administrationId), eq(bankTransactions.id, t.id)));
+  if (loan) await loan.record(entry.id);
   // Remember the IBAN for the contact, for later suggestions (contact_ibans, PLAN.md 5.4).
   const iban = normalizeIban(t.counterpartyIban);
   if (iban && matchedContacts.size === 1) {

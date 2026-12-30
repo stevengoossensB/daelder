@@ -8,6 +8,7 @@ import { hasMcpConsent } from '@/lib/auth-memberships';
 import { consume, consumeForAddress, tooManyRequests } from '@/lib/rate-limit';
 import { tooLarge, withLimitedBody } from '@/lib/read-body';
 import { type Ctx, ServiceError, newRequestId } from '@/services/context';
+import { getBookkeepingCountry } from '@/services/country';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { WRITE_TOOLS } from './tool-manifest';
 import { createMcpServer } from './server';
@@ -18,11 +19,11 @@ export const MAX_MCP_BODY_BYTES = 10 * 1024 * 1024;
 const rpcError = (code: number, message: string) => ({ jsonrpc: '2.0', error: { code, message }, id: null });
 
 /** For the descriptions of the tools and whether they know partners. Without access the default will do: every tool then refuses by itself. */
-async function toolProfile(ctx: Ctx): Promise<LegalFormProfile> {
+async function toolProfile(ctx: Ctx): Promise<{ profile: LegalFormProfile; belgian: boolean }> {
   try {
-    return await getLegalFormProfile(ctx);
+    return { profile: await getLegalFormProfile(ctx), belgian: (await getBookkeepingCountry(ctx)) === 'BE' };
   } catch (e) {
-    if (e instanceof ServiceError) return legalFormProfile(DEFAULT_LEGAL_FORM);
+    if (e instanceof ServiceError) return { profile: legalFormProfile(DEFAULT_LEGAL_FORM), belgian: false };
     throw e;
   }
 }
@@ -43,7 +44,8 @@ function mcpHandler(): McpHttpHandler {
         scopes: authInfo?.scopes ?? [],
         requestId: extra.requestId ?? newRequestId(),
       };
-      return createMcpServer(ctx, await toolProfile(ctx));
+      const { profile, belgian } = await toolProfile(ctx);
+      return createMcpServer(ctx, profile, belgian);
     },
     { legacy: 'stateless', responseMode: 'json', maxRequestBodySize: MAX_MCP_BODY_BYTES },
   );

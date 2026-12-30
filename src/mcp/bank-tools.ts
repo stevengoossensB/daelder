@@ -47,7 +47,18 @@ const personBooking = (profile: LegalFormProfile) =>
     ? z.object({ type: z.literal('private'), ...(profile.hasPartners ? { partner_id: uuid.describe('De vennoot (list_partners).') } : {}) }).strict().describe(profile.words.mcp.privateBooking)
     : z.object({ type: z.literal('repay_advance'), contact_id: uuid.describe('Aan wie (advances in list_open_items).') }).strict().describe('Terugbetaling van wat een bestuurslid of vrijwilliger voorschoot; niet meer dan er nog open staat.');
 
-const bookingInput = (profile: LegalFormProfile) => z
+/** Only in the schema of a Belgian administration. */
+const LOAN_PAYMENT = z
+  .object({
+    type: z.literal('loan_payment'),
+    loan_id: uuid.describe('De lening (list_loans).'),
+    instalment_id: uuid.nullable().describe('De termijn die ermee betaald is; null voor een extra aflossing buiten het aflossingsplan.'),
+    interest_cents: z.number().int().min(0).optional().describe('De rente in het bedrag; weglaten neemt de rente van de termijn, of 0 bij een extra aflossing.'),
+  })
+  .strict()
+  .describe('Aflossing van een lening uit het leningenregister: het bedrag wordt gesplitst in kapitaal en rente.');
+
+const bookingInput = (profile: LegalFormProfile, belgian: boolean) => z
   .discriminatedUnion('type', [
     z
       .object({
@@ -78,10 +89,11 @@ const bookingInput = (profile: LegalFormProfile) => z
     personBooking(profile),
     z.object({ type: z.literal('transfer') }).strict().describe('Overboeking tussen eigen rekeningen, via Kruisposten.'),
     z.object({ type: z.literal('vat_payment') }).strict().describe('Betaling of teruggaaf van btw, op Btw-afdracht. Niet in een administratie zonder btw-aangifte.'),
+    ...(belgian ? [LOAN_PAYMENT] : []),
   ])
   .describe('Hoe de transactie wordt geboekt.');
 
-export function registerBankTools(server: McpServer, ctx: Ctx, profile: LegalFormProfile): void {
+export function registerBankTools(server: McpServer, ctx: Ctx, profile: LegalFormProfile, belgian: boolean): void {
   const { words, hasPartners } = profile;
   const withPrivate = hasPrivateBooking(profile);
   // ===== Read =====
@@ -216,8 +228,8 @@ export function registerBankTools(server: McpServer, ctx: Ctx, profile: LegalFor
     {
       title: 'Banktransactie boeken',
       description:
-        `Boekt een onverwerkte transactie: koppelen aan facturen of bonnen (match), direct op een rekening met btw-code (direct), ${withPrivate ? words.privateInline : 'terugbetaling van een voorgeschoten bedrag (repay_advance)'}, tussen eigen rekeningen (transfer) of als btw-betaling (vat_payment). Geeft de transactie met journaalpost en eventuele waarschuwingen terug.`,
-      inputSchema: z.object({ id: uuid, booking: bookingInput(profile), idempotency_key: idempotencyKey }).strict(),
+        `Boekt een onverwerkte transactie: koppelen aan facturen of bonnen (match), direct op een rekening met btw-code (direct), ${withPrivate ? words.privateInline : 'terugbetaling van een voorgeschoten bedrag (repay_advance)'}, tussen eigen rekeningen (transfer) of als btw-betaling (vat_payment).${belgian ? ' Een aflossing van een lening uit het register boek je met loan_payment.' : ''} Geeft de transactie met journaalpost en eventuele waarschuwingen terug.`,
+      inputSchema: z.object({ id: uuid, booking: bookingInput(profile, belgian), idempotency_key: idempotencyKey }).strict(),
       outputSchema: bankTransactionSchema,
       annotations: write,
     },
@@ -234,7 +246,9 @@ export function registerBankTools(server: McpServer, ctx: Ctx, profile: LegalFor
                 ? { type: 'private' as const, partnerId: (b as { partner_id?: string }).partner_id }
                 : b.type === 'repay_advance'
                   ? { type: 'repay_advance' as const, contactId: b.contact_id }
-                  : { type: b.type };
+                  : b.type === 'loan_payment'
+                    ? { type: 'loan_payment' as const, loanId: b.loan_id, instalmentId: b.instalment_id, interestCents: b.interest_cents }
+                    : { type: b.type };
         return bookBankTransaction(ctx, { id: a.id, booking: mapped, idempotencyKey: a.idempotency_key });
       }),
   );
