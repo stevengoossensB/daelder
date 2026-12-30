@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ACCRUAL_DIRECTIONS } from '@/core/belgium/accruals';
 import { CAR_FUELS } from '@/core/belgium/cars';
 import { FEE_BOXES, FEE_CHOICES, FEE_KINDS } from '@/core/belgium/fee-slips';
+import { LOAN_METHODS } from '@/core/belgium/loans';
 import { PAYROLL_KEYS } from '@/core/belgium/payroll';
 import { accrualSchema, accrualsSchema, createAccrualDraft, listAccruals } from '@/services/belgium/accruals';
 import { annualAccountsInputSchema, annualAccountsViewSchema, getAnnualAccounts, saveAnnualAccounts } from '@/services/belgium/annual-accounts';
@@ -10,6 +11,7 @@ import { assignCarCosts, carYearSchema, getCarYear, saveCar, setCarBenefit } fro
 import { getCorporateTax, saveCorporateTax, taxInputSchema, taxViewSchema } from '@/services/belgium/corporate-tax';
 import { feeYearSchema, listFeeSlips, saveFeeDecision, saveFeeIdentity, setFeeAccounts } from '@/services/belgium/fee-slips';
 import { createInterestDraft, currentAccountInterestSchema, getCurrentAccountInterest } from '@/services/belgium/current-account-interest';
+import { createLoan, createLoanYearEndDrafts, listLoans, loanSchema, loansSchema, rescheduleLoan } from '@/services/belgium/loans';
 import { explainPayrollDifference, getPayroll, payrollYearSchema, savePayrollStatement, setNoWages } from '@/services/belgium/payroll';
 import { createCurrencyAccount, createCurrencyMovement, createCurrencyValuation, currencyYearSchema, listCurrencyAccounts, setCurrencyStatement } from '@/services/belgium/currency';
 import { attachPleoReceipts, createStripeDrafts, getPaymentServices, paymentServicesSchema, receiptsResultSchema, stripeResultSchema } from '@/services/belgium/payment-services';
@@ -388,6 +390,87 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => setFeeAccounts(ctx, { year: a.year, accounts: a.accounts, idempotencyKey: a.idempotency_key })),
+  );
+
+  // ===== Loans (BE94) =====
+
+  const loanTerms = {
+    method: z.enum(LOAN_METHODS).describe('equal_instalments: elke termijn hetzelfde bedrag. equal_capital: elke termijn hetzelfde kapitaal. at_end: enkel rente, het kapitaal op het einde. own: het aflossingsplan van de bank in instalments.'),
+    rate_milli: z.number().int().min(0).max(100_000).optional().describe('Rente per jaar in duizendsten van een procent: 3,125% is 3125. Niet bij own.'),
+    count: z.number().int().min(1).max(600).optional().describe('Aantal termijnen. Niet bij own.'),
+    months_per: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]).optional().describe('Maanden tussen twee termijnen; standaard 1.'),
+    first_due_on: date.optional().describe('Vervaldag van de eerste termijn. Niet bij own.'),
+    instalments: z.array(z.object({ due_on: date, principal_cents: cents('Kapitaal'), interest_cents: cents('Rente') }).strict()).max(600).optional().describe('Alleen bij own: elke termijn zoals de bank ze geeft.'),
+  };
+  const termsOf = (a: { method: (typeof LOAN_METHODS)[number]; rate_milli?: number; count?: number; months_per?: 1 | 3 | 6 | 12; first_due_on?: string; instalments?: { due_on: string; principal_cents: number; interest_cents: number }[] }) => ({
+    method: a.method,
+    rateMilli: a.rate_milli,
+    count: a.count,
+    monthsPer: a.months_per,
+    firstDueOn: a.first_due_on,
+    instalments: a.instalments?.map((i) => ({ dueOn: i.due_on, principalCents: i.principal_cents, interestCents: i.interest_cents })),
+  });
+
+  server.registerTool(
+    'list_loans',
+    {
+      title: 'Leningen (België)',
+      description:
+        'Alleen voor een Belgische administratie: het leningenregister met per lening het aflossingsplan, de betaalde termijnen, wat er nog open staat en wat er op 31 december binnen het jaar en na meer dan vijf jaar vervalt. comparison zet het register naast het grootboek.',
+      inputSchema: z.object({ year }).strict(),
+      outputSchema: loansSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => listLoans(ctx, a)),
+  );
+
+  server.registerTool(
+    'create_loan',
+    {
+      title: 'Lening toevoegen (België)',
+      description:
+        'Alleen voor een Belgische administratie: zet een lening in het register. Boekt niets. Voor een lening van voor de boekhouding neem je de begindatum van de boekhouding en wat er toen nog af te lossen was. Heeft de gebruiker een aflossingsplan van de bank, neem dat dan over (own).',
+      inputSchema: z
+        .object({
+          name: z.string().min(2).max(200),
+          lender: z.string().min(2).max(200).describe('Wie het geld leende.'),
+          start_on: date.describe('Vanaf wanneer het register de lening volgt.'),
+          principal_cents: z.number().int().min(1).max(1e13).describe('Wat er op die dag af te lossen was, in eurocent.'),
+          opening_short_cents: cents('Deel dat al op de rekening voor schulden binnen het jaar staat').optional(),
+          long_account_id: z.uuid().optional().describe('Standaard 173000.'),
+          short_account_id: z.uuid().optional().describe('Standaard 423000.'),
+          ...loanTerms,
+          idempotency_key,
+        })
+        .strict(),
+      outputSchema: loanSchema,
+      annotations: write,
+    },
+    (a) => change(() => createLoan(ctx, { name: a.name, lender: a.lender, startOn: a.start_on, principalCents: a.principal_cents, openingShortCents: a.opening_short_cents, longAccountId: a.long_account_id, shortAccountId: a.short_account_id, ...termsOf(a), idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'reschedule_loan',
+    {
+      title: 'Nieuw aflossingsplan (België)',
+      description: 'Alleen voor een Belgische administratie: een nieuw aflossingsplan vanaf een datum, na een vervroegde aflossing of een andere rentevoet. Wat geboekt is en de termijnen van voor die datum blijven staan.',
+      inputSchema: z.object({ id: z.uuid(), from_on: date, principal_cents: z.number().int().min(1).max(1e13).optional().describe('Weglaten: wat er volgens de boekingen nog af te lossen is.'), ...loanTerms, idempotency_key }).strict(),
+      outputSchema: loanSchema,
+      annotations: write,
+    },
+    (a) => change(() => rescheduleLoan(ctx, { id: a.id, fromOn: a.from_on, principalCents: a.principal_cents, ...termsOf(a), idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'create_loan_year_end_drafts',
+    {
+      title: 'Leningen op het einde van het jaar (concept, België)',
+      description: `Alleen voor een Belgische administratie: maakt voor alle leningen samen een concept op 31 december met wat binnen het jaar vervalt en de rente die bij het jaar hoort, en een op 1 januari dat die rente terugneemt. ${DRAFT}`,
+      inputSchema: z.object({ year, idempotency_key }).strict(),
+      outputSchema: z.object({ manualEntryIds: z.array(z.uuid()) }),
+      annotations: write,
+    },
+    (a) => change(() => createLoanYearEndDrafts(ctx, { year: a.year, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Interest on the current account of the director (BE93) =====

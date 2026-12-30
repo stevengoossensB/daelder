@@ -25,14 +25,14 @@ const LINES: Record<string, Action[]> = {
   'Grootboekschema en btw-codes': ['ledger_account.create', 'ledger_account.update', 'ledger_account.delete', 'vat_code.create', 'vat_code.update', 'bank_account.create', 'bank_account.update'],
   'België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45)': [
     'accrual.create_draft', 'accrual.delete_draft', 'currency.movement', 'currency.valuation', 'document_review.start', 'document_review.result',
-    'fixed_asset.create_depreciation_draft', 'fixed_asset.create_disposal_draft', 'current_account.interest_draft', 'payroll.save', 'peppol.receive', 'pleo_receipt.attach', 'stripe_payout.create_drafts',
+    'fixed_asset.create_depreciation_draft', 'fixed_asset.create_disposal_draft', 'current_account.interest_draft', 'loan.year_end', 'payroll.save', 'peppol.receive', 'pleo_receipt.attach', 'stripe_payout.create_drafts',
     'purchase_batch.read',
     'tax_advice.save', 'vat_correction.create_draft',
   ],
   'België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45)': [
     'accrual.post', 'accrual.reverse', 'vat_period.close', 'annual_accounts.save', 'car.assign_costs', 'car.save', 'car.set_benefit', 'corporate_tax.save',
     'currency.create_account', 'currency.statement', 'expertm.import', 'expertm.list_paid', 'expertm.upload', 'fee_slips.accounts', 'fee_slips.decide', 'fee_slips.identity', 'fee_slips.identity_delete',
-    'filed_accounts.delete', 'filed_accounts.import', 'fixed_asset.create', 'fixed_asset.delete', 'payroll.explain', 'payroll.no_wages', 'sales_invoice.import', 'sales_invoice.send_peppol',
+    'filed_accounts.delete', 'filed_accounts.import', 'fixed_asset.create', 'fixed_asset.delete', 'loan.create', 'loan.delete', 'loan.reschedule', 'payroll.explain', 'payroll.no_wages', 'sales_invoice.import', 'sales_invoice.send_peppol',
     'year_check.explain', 'year_check.withdraw', 'vat_check.explain', 'vat_check.withdraw',
     'listed_states.add_country', 'listed_states.confirm', 'listed_states.remove_country',
   ],

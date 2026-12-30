@@ -191,6 +191,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   via MCP. Een verschil uitleggen kan alleen in de app, bij Jaarcontrole.
 - Rente op de rekening-courant van de bestuurder: uit het dagsaldo, met rentevoeten die de gebruiker kiest (BE93). Via de UI en via MCP als
   memoriaalconcept.
+- Leningenregister: het aflossingsplan, de splitsing van een aflossing in kapitaal en rente, en de boekingen op het einde van het jaar
+  (BE94). Via de UI en via MCP; een lening verwijderen kan alleen in de app.
 - Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
   via MCP als memoriaalconcept.
 - Boekhouding als Excel: kolommenbalans, grootboek, journaal, klanten en leveranciers van een jaar in een werkboek voor de boekhouder (BE82).

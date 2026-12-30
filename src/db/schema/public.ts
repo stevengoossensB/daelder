@@ -17,6 +17,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { AccrualDirection } from '../../core/belgium/accruals';
 import type { CarFuel } from '../../core/belgium/cars';
+import type { LoanMethod } from '../../core/belgium/loans';
 import type { CapitalModel } from '../../core/belgium/nbb-rubrics';
 import type { PeppolEnvironment, PeppolStatus } from '../../core/belgium/peppol';
 import type { FirstYearRule } from '../../core/belgium/fixed-assets';
@@ -1130,6 +1131,113 @@ export const fixedAssetBookings = pgTable(
     unique('fixed_asset_bookings_entry_key').on(t.administrationId, t.fixedAssetId, t.manualEntryId),
     foreignKey({ name: 'fixed_asset_bookings_asset_fk', columns: [t.administrationId, t.fixedAssetId], foreignColumns: [fixedAssets.administrationId, fixedAssets.id] }),
     foreignKey({ name: 'fixed_asset_bookings_manual_entry_fk', columns: [t.administrationId, t.manualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }).onDelete('cascade'),
+  ],
+);
+
+/** The register of loans (Belgium, BE94): the schedules live in `loanSchedules`, never changed once made. */
+export const loans = pgTable(
+  'loans',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    name: text('name').notNull(),
+    lender: text('lender').notNull(),
+    /** From here the register follows the loan: its start, or later with what was left then. */
+    startOn: date('start_on').notNull(),
+    principalCents: money('principal_cents').notNull(),
+    openingShortCents: money('opening_short_cents').notNull().default(0),
+    longAccountId: uuid('long_account_id').notNull(),
+    shortAccountId: uuid('short_account_id').notNull(),
+    interestAccountId: uuid('interest_account_id').notNull(),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdVia: text('created_via').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('loans_administration_id_id_key').on(t.administrationId, t.id),
+    foreignKey({ name: 'loans_long_account_fk', columns: [t.administrationId, t.longAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    foreignKey({ name: 'loans_short_account_fk', columns: [t.administrationId, t.shortAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+    foreignKey({ name: 'loans_interest_account_fk', columns: [t.administrationId, t.interestAccountId], foreignColumns: [ledgerAccounts.administrationId, ledgerAccounts.id] }),
+  ],
+);
+
+export const loanSchedules = pgTable(
+  'loan_schedules',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    loanId: uuid('loan_id').notNull(),
+    fromOn: date('from_on').notNull(),
+    principalCents: money('principal_cents').notNull(),
+    method: text('method').$type<LoanMethod>().notNull(),
+    /** In thousandths of a percent; null for a schedule of the lender. */
+    rateMilli: integer('rate_milli'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('loan_schedules_administration_id_id_key').on(t.administrationId, t.id),
+    unique('loan_schedules_from_key').on(t.administrationId, t.loanId, t.fromOn),
+    foreignKey({ name: 'loan_schedules_loan_fk', columns: [t.administrationId, t.loanId], foreignColumns: [loans.administrationId, loans.id] }).onDelete('cascade'),
+  ],
+);
+
+export const loanInstalments = pgTable(
+  'loan_instalments',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    scheduleId: uuid('schedule_id').notNull(),
+    dueOn: date('due_on').notNull(),
+    principalCents: money('principal_cents').notNull(),
+    interestCents: money('interest_cents').notNull(),
+  },
+  (t) => [
+    unique('loan_instalments_administration_id_id_key').on(t.administrationId, t.id),
+    unique('loan_instalments_due_key').on(t.administrationId, t.scheduleId, t.dueOn),
+    foreignKey({ name: 'loan_instalments_schedule_fk', columns: [t.administrationId, t.scheduleId], foreignColumns: [loanSchedules.administrationId, loanSchedules.id] }).onDelete('cascade'),
+  ],
+);
+
+/** Which bank booking repays which instalment; null is an extra repayment (BE94). */
+export const loanPayments = pgTable(
+  'loan_payments',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    loanId: uuid('loan_id').notNull(),
+    instalmentId: uuid('instalment_id'),
+    journalEntryId: uuid('journal_entry_id').notNull(),
+    principalCents: money('principal_cents').notNull(),
+    shortCents: money('short_cents').notNull(),
+    interestCents: money('interest_cents').notNull(),
+  },
+  (t) => [
+    unique('loan_payments_administration_id_id_key').on(t.administrationId, t.id),
+    unique('loan_payments_entry_key').on(t.administrationId, t.journalEntryId),
+    foreignKey({ name: 'loan_payments_loan_fk', columns: [t.administrationId, t.loanId], foreignColumns: [loans.administrationId, loans.id] }),
+    foreignKey({ name: 'loan_payments_instalment_fk', columns: [t.administrationId, t.instalmentId], foreignColumns: [loanInstalments.administrationId, loanInstalments.id] }),
+    foreignKey({ name: 'loan_payments_entry_fk', columns: [t.administrationId, t.journalEntryId], foreignColumns: [journalEntries.administrationId, journalEntries.id] }),
+  ],
+);
+
+/** What the memoriaal entries at the end of a year do for a loan (BE94). */
+export const loanBookings = pgTable(
+  'loan_bookings',
+  {
+    id: id(),
+    administrationId: administrationId(),
+    loanId: uuid('loan_id').notNull(),
+    manualEntryId: uuid('manual_entry_id').notNull(),
+    kind: text('kind').$type<'reclass' | 'interest' | 'interest_reversal'>().notNull(),
+    year: integer('year').notNull(),
+    amountCents: money('amount_cents').notNull(),
+  },
+  (t) => [
+    unique('loan_bookings_administration_id_id_key').on(t.administrationId, t.id),
+    unique('loan_bookings_entry_key').on(t.administrationId, t.loanId, t.manualEntryId, t.kind),
+    foreignKey({ name: 'loan_bookings_loan_fk', columns: [t.administrationId, t.loanId], foreignColumns: [loans.administrationId, loans.id] }),
+    foreignKey({ name: 'loan_bookings_manual_entry_fk', columns: [t.administrationId, t.manualEntryId], foreignColumns: [manualEntries.administrationId, manualEntries.id] }).onDelete('cascade'),
   ],
 );
 

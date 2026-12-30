@@ -48,8 +48,9 @@ export async function run<T extends object>(fn: () => Promise<T>) {
 /**
  * `words` are those of the legal form of the administration: the descriptions of the tools use them. With partners
  * (a vof or maatschap) a private booking also asks for `partner_id`; elsewhere the tools do not know the field.
+ * Only a Belgian administration can book a repayment from the loan register (BE94).
  */
-export function createMcpServer(ctx: Ctx, profile: LegalFormProfile): McpServer {
+export function createMcpServer(ctx: Ctx, profile: LegalFormProfile, belgian: boolean): McpServer {
   const server = new McpServer({ name: 'daelder', version: '0.6.2' });
 
   server.registerTool(
@@ -90,7 +91,7 @@ export function createMcpServer(ctx: Ctx, profile: LegalFormProfile): McpServer 
 
   registerSalesTools(server, ctx);
   registerPurchaseTools(server, ctx, profile);
-  registerBankTools(server, ctx, profile);
+  registerBankTools(server, ctx, profile, belgian);
   registerReportTools(server, ctx, profile);
   registerManualEntryTools(server, ctx, profile);
   registerResultAppropriationTools(server, ctx);

@@ -16,9 +16,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatEuro } from '@/core/money';
 import type { LegalFormWords } from '@/core/legal-form-profiles';
 import { formatDateNl } from '@/core/sales-invoice';
+import type { LoanPaymentOption } from '@/services/belgium/loans';
 import type { BankBookingInput, BankTransaction, BankTransactionSummary } from '@/services/bank';
 import { bookTransaction, listTransactions, loadTransaction, reverseTransaction } from '../actions';
 import { Combobox } from './combobox';
+import { LoanPayment } from './loan-payment';
 
 type Tab = 'unprocessed' | 'processed';
 type Difference = 'leave_open' | 'payment_difference' | 'fx_difference';
@@ -39,6 +41,8 @@ export interface FlowProps {
   partners: { id: string; position: number; name: string }[];
   /** In a stichting or vereniging: the people and what is still owed to each. Null elsewhere. */
   people: { id: string; name: string; openCents: number }[] | null;
+  /** Belgium: the loans that are not repaid yet (BE94). */
+  loans: LoanPaymentOption[];
   /** False without VAT returns: no VAT codes and no VAT payment. */
   withVat: boolean;
 }
@@ -103,7 +107,7 @@ const CELL = 'px-3 py-2.5 align-top max-md:hidden first:pl-3';
 const HEAD = 'h-auto px-3 pb-2 align-bottom first:pl-3';
 const ACTION = 'max-md:h-12 max-md:px-2 max-md:whitespace-normal';
 
-export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookPrivate, partners, people, withVat }: FlowProps) {
+export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookPrivate, partners, people, loans, withVat }: FlowProps) {
   const may = useCan();
   // Without these the transactions can still be looked at, with nothing to click or press that books.
   const canBook = may('bank_transaction.book');
@@ -566,6 +570,8 @@ export function ProcessFlow({ initial, ledgerAccounts, vatCodes, words, canBookP
                   </span>
                 </section>
               )}
+
+              {canBook && detail.amountCents < 0 && loans.length > 0 && <LoanPayment key={detail.id} amountCents={0 - detail.amountCents} loans={loans} busy={busy} onBook={(b, label) => void book(b, label)} />}
 
               {directOpen && (
                 <form

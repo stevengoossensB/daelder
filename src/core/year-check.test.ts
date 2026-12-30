@@ -67,6 +67,12 @@ describe('the findings of a year', () => {
     expect(findingsOf(facts({ closed: true, unexplainedTurnover: { cents: 0, fingerprint: '' } }))).toEqual([]);
   });
 
+  it('asks about loans without their year-end entry, and about another balance in the ledger (Belgium)', () => {
+    const f = findingsOf(facts({ closed: true, loansOpen: ['Bestelwagen'], loanDifferences: [{ account: '173000 Leningen', differenceCents: -500 }] }));
+    expect(f.map((x) => [x.key, x.fingerprint])).toEqual([['loans', 'Bestelwagen'], ['loan_register', '173000:-500']]);
+    expect(findingsOf(facts({ closed: true, loansOpen: [], loanDifferences: [] }))).toEqual([]);
+  });
+
   it('asks about a debt of the director without interest (Belgium)', () => {
     const [f] = findingsOf(facts({ closed: true, debitWithoutInterest: { days: 31, highestCents: 1_000_000 } }));
     expect(f).toMatchObject({ key: 'current_account_interest', step: 'year_end', severity: 'check', fingerprint: '31:1000000', href: '/rapporten/jaareinde/rekening-courant?jaar=2025' });

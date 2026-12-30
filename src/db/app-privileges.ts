@@ -49,6 +49,12 @@ export const APP_PRIVILEGES: Record<string, Privilege[]> = {
   fixed_assets: ['DELETE', 'INSERT', 'SELECT'],
   fixed_asset_bookings: APPEND_ONLY,
   accruals: ['DELETE', 'INSERT', 'SELECT'],
+  // Loans; a schedule never changes, a new one takes over from its date (Belgium, BE94).
+  loans: ['DELETE', 'INSERT', 'SELECT'],
+  loan_schedules: APPEND_ONLY,
+  loan_instalments: APPEND_ONLY,
+  loan_payments: APPEND_ONLY,
+  loan_bookings: APPEND_ONLY,
   filed_accounts: ['DELETE', 'INSERT', 'SELECT'],
   // What the user fills in per year for a filing (Belgium, BE34).
   year_inputs: ['INSERT', 'SELECT', 'UPDATE'],
