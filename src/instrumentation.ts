@@ -7,6 +7,8 @@ export async function register(): Promise<void> {
   const { guardFromEnvironment, installHttpGuard } = await import('@/lib/http-guard');
   const { getAuth } = await import('@/lib/auth');
   installHttpGuard(guardFromEnvironment(async (cookie) => (await getAuth().api.getSession({ headers: new Headers({ cookie }) }))?.user.id ?? null));
+  const { installLanguages } = await import('@/i18n/server');
+  installLanguages();
   const { assertSafeAppRole } = await import('@/db/tenant');
   await assertSafeAppRole();
   const { systemNotices } = await import('@/lib/system-notices');

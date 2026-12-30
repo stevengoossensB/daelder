@@ -1,0 +1,7 @@
+/** Lets the build show the texts of a screen in the language of the visitor; see transform.cjs. */
+const { transform } = require('./transform.cjs');
+
+module.exports = function loader(source) {
+  const { code, map } = transform(source, this.resourcePath);
+  this.callback(null, code, map ?? undefined);
+};

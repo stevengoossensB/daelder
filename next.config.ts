@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: '21mb' }, agentUpgrade: false },
   // src/lib/pdf-text.ts loads it in a thread of its own, which the tracing of the standalone server does not see.
   outputFileTracingIncludes: { '/**': ['./node_modules/unpdf/**/*'] },
+  // The screens are written in Dutch; this puts their texts in the language of the visitor (src/i18n/transform.cjs, BE86).
+  turbopack: { rules: { '*.tsx': { condition: { all: [{ not: 'foreign' }, { path: /^src[\\/](app|components)[\\/]/ }] }, loaders: ['./src/i18n/loader.cjs'] } } },
   serverExternalPackages: ['pg', 'playwright', 'playwright-core', 'sharp', 'heic-convert', 'imapflow'],
 };
 

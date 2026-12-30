@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { BusyError, inRequestTurn } from '@/db/turns';
+import { languageFromCookies } from '@/i18n/languages';
 import { ProxyTrust, cleanAddress, isPrivateAddress, parseTrustedProxies, requestStorage, resolveClientIp } from './client-ip';
 import { addressKey, consume } from './rate-limit';
 import { securityHeaders } from './security-headers';
@@ -133,7 +134,7 @@ export function installHttpGuard(options: GuardOptions): void {
     const [req, res] = args as [IncomingMessage, ServerResponse];
     guard(req, res, o).then(
       ({ pass, ip }) => {
-        if (pass) requestStorage().run({ ip }, () => emit.call(this, event, req, res));
+        if (pass) requestStorage().run({ ip, language: languageFromCookies(req.headers.cookie) }, () => emit.call(this, event, req, res));
       },
       (e: unknown) => {
         console.error('Request refused:', e);

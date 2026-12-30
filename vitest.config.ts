@@ -7,7 +7,7 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'core', include: ['src/core/**/*.test.ts'], environment: 'node' },
+        test: { name: 'core', include: ['src/core/**/*.test.ts', 'src/i18n/**/*.test.ts'], environment: 'node' },
       },
       {
         extends: true,
