@@ -37,6 +37,7 @@ import { type Grid } from '@/core/belgium/grids';
 import { type AnnualAccountsDates, annualAccountsDates, excessiveLoan, foundationAccountsDates } from '@/core/company-notices';
 import { type ResultWords, appropriatesResult } from '@/core/legal-form-profiles';
 import { formatEuro } from '@/core/money';
+import { compareAccounts, dayYearBefore, periodYearBefore } from '@/core/report-comparison';
 import { type AccountType } from '@/core/seed-data';
 import { RUBRICS, type VatComponent, type VatTag } from '@/core/vat';
 import { today } from '@/core/today';
@@ -58,6 +59,7 @@ import {
 import { type Tx } from '@/db/types';
 import { loadVatPeriods, vatPeriodOn } from './belgium/periods';
 import { type AdvancesView, advancesSchema, loadAdvances } from './advances';
+import { bookkeepingStart } from './closing';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf, requireCountry } from './country';
 import { loadProfile } from './legal-form';
@@ -189,7 +191,14 @@ const accountIdsWithRole = (books: Books, roles: string[]) => books.accounts.fil
 
 // ===== Profit and loss =====
 
+export type ProfitAndLossReport = z.infer<typeof profitAndLossSchema>;
+export type BalanceSheetReport = z.infer<typeof balanceSheetSchema>;
+
 const accountAmountSchema = z.object({ accountId: z.uuid(), code: z.string(), name: z.string(), amountCents: z.number().int() });
+
+const comparedSchema = accountAmountSchema.extend({ previousCents: z.number().int().describe('Een jaar eerder.'), differenceCents: z.number().int().describe('Dit jaar min het jaar ervoor.') });
+const COMPARE = 'true: ook dezelfde periode of dag een jaar eerder, met het verschil.';
+const completeSchema = z.boolean().describe('false: de boekhouding begon pas tijdens die periode.');
 
 export const profitAndLossSchema = z.object({
   period: periodSchema,
@@ -209,27 +218,54 @@ export const profitAndLossSchema = z.object({
     })
     .optional()
     .describe('Alleen bij een stichting of vereniging en een heel kalenderjaar dat niet is geïmporteerd: de bestemming van het saldo.'),
+  comparison: z
+    .object({
+      period: periodSchema,
+      complete: completeSchema,
+      revenue: z.array(comparedSchema),
+      expenses: z.array(comparedSchema),
+      revenueTotalCents: z.number().int(),
+      expenseTotalCents: z.number().int(),
+      resultCents: z.number().int(),
+      resultBeforeTaxCents: z.number().int().optional(),
+      corporateIncomeTaxCents: z.number().int().optional(),
+    })
+    .nullable()
+    .optional()
+    .describe('Een jaar eerder, als erom gevraagd is; de totalen zijn die van toen. null: er is geen boekhouding van een jaar eerder.'),
 });
+export const profitAndLossInput = periodInput.extend({ compare: z.boolean().optional().describe(COMPARE) }).strict();
 
 /** Winst-en-verliesrekening over a period, by entry date (the year-end closing entry left out). */
-export async function getProfitAndLoss(ctx: Ctx, input: PeriodInput): Promise<ProfitAndLoss> {
-  const p = period(parseInput(periodInput, input));
+export async function getProfitAndLoss(ctx: Ctx, input: z.input<typeof profitAndLossInput>): Promise<ProfitAndLossReport> {
+  const { compare, ...asked } = parseInput(profitAndLossInput, input);
+  const p = period(asked);
   return read(ctx, async (tx) => {
     const books = await loadBooks(tx, ctx.administrationId);
     const year = Number(p.from.slice(0, 4));
+    const ids = books.accounts.filter((a) => a.type === 'revenue' || a.type === 'expense').map((a) => a.id);
+    const over = async (q: Period) => profitAndLoss(books.accounts, await loadLines(tx, ctx.administrationId, { dateFrom: q.from, dateTo: q.to, accountIds: ids }), q);
+    /** Only when there was a bookkeeping a year earlier; without the question the report is as it always was. */
+    const withComparison = async (now: ProfitAndLoss): Promise<ProfitAndLossReport> => {
+      if (!compare) return now;
+      const before = periodYearBefore(p);
+      const start = await bookkeepingStart(tx, ctx);
+      if (start === null || start > before.to) return { ...now, comparison: null };
+      const { period: _, ...then } = await over(before);
+      return { ...now, comparison: { ...then, period: before, complete: start <= before.from, revenue: compareAccounts(now.revenue, then.revenue), expenses: compareAccounts(now.expenses, then.expenses) } };
+    };
     if (p.from === `${year}-01-01` && p.to === `${year}-12-31` && (await loadProfile(tx, ctx.administrationId)).showsAllocation) {
       const lines = await loadLines(tx, ctx.administrationId, { dateFrom: p.from, dateTo: p.to });
       const allocation = resultAllocation(books.accounts, lines, year);
-      return { ...profitAndLoss(books.accounts, lines, p), ...(allocation ? { allocation } : {}) };
+      return withComparison({ ...profitAndLoss(books.accounts, lines, p), ...(allocation ? { allocation } : {}) });
     }
-    const ids = books.accounts.filter((a) => a.type === 'revenue' || a.type === 'expense').map((a) => a.id);
-    return profitAndLoss(books.accounts, await loadLines(tx, ctx.administrationId, { dateFrom: p.from, dateTo: p.to, accountIds: ids }), p);
+    return withComparison(await over(p));
   });
 }
 
 // ===== Balance sheet =====
 
-export const balanceSheetInput = z.object({ date: isoDate }).strict();
+export const balanceSheetInput = z.object({ date: isoDate, compare: z.boolean().optional().describe(COMPARE) }).strict();
 
 export const balanceSheetSchema = z.object({
   date: z.string(),
@@ -246,14 +282,38 @@ export const balanceSheetSchema = z.object({
   liabilitiesAndEquityCents: z.number().int(),
   balanced: z.boolean(),
   beforeAppropriation: z.boolean().optional().describe('Alleen bij een bv: of deze balans van voor de resultaatbestemming is. Dan staat er nog resultaat van een afgelopen boekjaar op.'),
+  comparison: z
+    .object({
+      date: z.string(),
+      assets: z.array(comparedSchema),
+      liabilities: z.array(comparedSchema),
+      equity: z.array(comparedSchema),
+      assetsCents: z.number().int(),
+      liabilitiesCents: z.number().int(),
+      equityCents: z.number().int(),
+      resultCents: z.number().int(),
+      currentYearResultCents: z.number().int(),
+      priorYearsResultCents: z.number().int(),
+      liabilitiesAndEquityCents: z.number().int(),
+    })
+    .nullable()
+    .optional()
+    .describe('Een jaar eerder, als erom gevraagd is; de totalen zijn die van toen. null: er is geen boekhouding van een jaar eerder.'),
 });
 
 /** Balans per date (inclusive), with "Resultaat lopend boekjaar" computed from revenue and expenses not yet closed. */
-export async function getBalanceSheet(ctx: Ctx, input: z.input<typeof balanceSheetInput>): Promise<BalanceSheet> {
-  const { date } = parseInput(balanceSheetInput, input);
+export async function getBalanceSheet(ctx: Ctx, input: z.input<typeof balanceSheetInput>): Promise<BalanceSheetReport> {
+  const { date, compare } = parseInput(balanceSheetInput, input);
   return read(ctx, async (tx) => {
     const books = await loadBooks(tx, ctx.administrationId);
-    return balanceSheet(books.accounts, await loadLines(tx, ctx.administrationId, { dateTo: date }), date);
+    const lines = await loadLines(tx, ctx.administrationId, { dateTo: date });
+    const now = balanceSheet(books.accounts, lines, date);
+    if (!compare) return now;
+    const before = dayYearBefore(date);
+    const start = await bookkeepingStart(tx, ctx);
+    if (start === null || start > before) return { ...now, comparison: null };
+    const { balances: _, balanced: __, beforeAppropriation: ___, ...then } = balanceSheet(books.accounts, lines.filter((l) => l.date <= before), before);
+    return { ...now, comparison: { ...then, assets: compareAccounts(now.assets, then.assets), liabilities: compareAccounts(now.liabilities, then.liabilities), equity: compareAccounts(now.equity, then.equity) } };
   });
 }
 

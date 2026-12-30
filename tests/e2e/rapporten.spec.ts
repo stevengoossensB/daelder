@@ -53,6 +53,15 @@ test('reports, drill-down, exports and dashboard', async ({ page }) => {
   await expect(page.getByTestId('balance-assets')).toHaveText('EUR 242,00');
   await expect(page.getByTestId('balance-passiva')).toHaveText('EUR 242,00');
 
+  // The year after shows this one next to it; the first year has nothing to compare with.
+  await expect(page.getByTestId('balance-assets-before')).toHaveCount(0);
+  await page.goto(`/rapporten/balans?datum=${YEAR + 1}-12-31`);
+  await expect(page.getByTestId('balance-assets-before')).toHaveText('EUR 242,00');
+  await page.goto(`/rapporten/winst-verlies?jaar=${YEAR + 1}`);
+  await expect(page.getByTestId('pl-revenue')).toHaveText('EUR 0,00');
+  await expect(page.getByTestId('pl-revenue-before')).toHaveText('EUR 200,00');
+  await expect(page.getByTestId('pl-comparison')).toContainText(`31-12-${YEAR}`);
+
   // Open items, trial balance, journal and ledger card
   await page.goto('/rapporten/openstaande-posten');
   await expect(page.getByTestId('open-receivables')).toHaveText('EUR 242,00');
