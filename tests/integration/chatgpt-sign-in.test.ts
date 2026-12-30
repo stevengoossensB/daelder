@@ -87,7 +87,8 @@ describe('signing in', () => {
     expect(JSON.stringify(settings)).not.toMatch(SECRET);
     const [row] = (await asOwner(`select * from ai_settings where administration_id = $1`, [A.administrationId])).rows;
     expect(row).toMatchObject({ api_key_encrypted: null, api_key_last4: null });
-    expect(JSON.stringify(row)).not.toMatch(/access-|refresh-|eyJ|owner@/);
+    // A token starts with eyJ; those letters can also stand somewhere inside the encrypted text, by chance.
+    expect(JSON.stringify(row)).not.toMatch(/access-|refresh-|(?<![\w.-])eyJ|owner@/);
     expect(JSON.stringify((await asOwner(`select * from audit_log where administration_id = $1`, [A.administrationId])).rows)).not.toMatch(/access-|refresh-|eyJ|owner@|v1\./);
     const file = await readDocument(A, (await requestExport(A, { kind: 'tables_csv' })).id);
     expect(Buffer.from(readZip(file.bytes).get('ai_settings.csv')!).toString('utf8')).not.toMatch(/chatgpt_session|v1\./);
