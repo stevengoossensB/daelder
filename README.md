@@ -50,6 +50,7 @@ Daelder was called Frugalbird until version 0.1.0. Already installed it? [Your i
 - **Check before the VAT return**: possible double payments, foreign suppliers, reverse charge, unusual deductions and VAT without a document; each one links to its booking and can be explained.
 - **Payment reminders**: overdue invoices with the amount still open, an own text for the first and later reminders; you check and send each one yourself.
 - **Books as Excel in Belgium**: trial balance, ledger, journal, customers and suppliers of a year in one workbook for your accountant. There is no SAF-T file.
+- **Turnover beside the VAT returns in Belgium**: the year's turnover in the books next to the returns, with the reason for every difference.
 - **Cars in Belgium**: the deductible part of car costs by order date, fuel and CO2, per car and per year.
 - **Corporate tax in Belgium**: from the result to the tax, per code of the return, with what is still provisional. You type the figures into BizTax; nothing is submitted.
 - **A limit on AI costs in Belgium**: upload many purchase documents at once, see what reading them costs, and set the most it may cost. What does not fit keeps waiting.

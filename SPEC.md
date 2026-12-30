@@ -187,6 +187,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   memoriaalconcept; definitief maken gebeurt in de app.
 - Activaregister: een investering uit een geboekt inkoopstuk, het afschrijvingsschema, de jaarlijkse afschrijving en verkoop of
   buitengebruikstelling (BE30). Via de UI en via MCP als memoriaalconcept.
+- Omzet naast de btw-aangiften: per jaar het verschil tussen de boeken en de aangiften, met de reden en de boekingen (BE91). Via de UI en
+  via MCP. Een verschil uitleggen kan alleen in de app, bij Jaarcontrole.
 - Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
   via MCP als memoriaalconcept.
 - Boekhouding als Excel: kolommenbalans, grootboek, journaal, klanten en leveranciers van een jaar in een werkboek voor de boekhouder (BE82).
