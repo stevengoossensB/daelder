@@ -10,7 +10,6 @@ import {
   type DividendErrorCode,
   RATES_CHECKED_ON,
   appropriation,
-  dividendDocuments,
   dividendTests,
   legalReserveProposal,
   netAssets,
@@ -18,6 +17,7 @@ import {
   roomByTest,
   withholding,
 } from '@/core/belgium/dividend';
+import { dividendDocuments } from '@/core/belgium/dividend-documents';
 import type { AccountBalance } from '@/core/belgium/nbb-rubrics';
 import { FIRST_ENTRY_YEAR } from '@/core/journal';
 import { formatEuro } from '@/core/money';

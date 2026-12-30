@@ -24,6 +24,7 @@ const NOT_SHOWN = {
   'src/core/auditfile.ts': /\.$/,
   'src/core/seed-data.ts': null,
   'src/core/belgium/seed-data.ts': null,
+  'src/core/belgium/dividend-documents.ts': null,
   'src/core/belgium/xlsx-writer.ts': null,
   'src/core/belgium/year-workbook.ts': null,
   // The headings of the files of banks and other programs, and names of accounts that go into the books.
