@@ -63,6 +63,8 @@ export interface YearFacts {
   /** VAT periods that are over and not closed. */
   openVatPeriods: { label: string; end: string }[];
   hasVatReturns: boolean;
+  /** Only Belgium: turnover in the books that the VAT returns do not explain, and the other way round (BE91). */
+  unexplainedTurnover?: { cents: Cents; fingerprint: string };
   /** Only Belgium: the register of fixed assets and the amounts over two years. */
   missingDepreciationCents: Cents;
   assetDifferences: { account: string; differenceCents: Cents }[];
@@ -123,6 +125,9 @@ export function findingsOf(f: YearFacts): Finding[] {
 
   const periods = `/rapporten/periodes?jaar=${f.year}`;
   for (const p of f.openVatPeriods) add('vat', 'todo', `vat:${p.end}`, `De btw van ${p.label} is nog niet afgesloten.`, p.end, periods);
+  if (f.unexplainedTurnover && f.unexplainedTurnover.fingerprint !== '') {
+    add('vat', 'check', 'vat_turnover', `De omzet in de boeken en die in de btw-aangiften verschillen, en ${formatEuro(Math.abs(f.unexplainedTurnover.cents))} daarvan is niet verklaard.`, f.unexplainedTurnover.fingerprint, `/rapporten/jaareinde/omzet-btw?jaar=${f.year}`);
+  }
 
   if (!f.closed) {
     if (f.previousYearOpen) add('close', 'todo', 'previous_year', `Boekjaar ${f.year - 1} is nog niet afgesloten.`, f.year - 1, `/rapporten/periodes?jaar=${f.year - 1}`);

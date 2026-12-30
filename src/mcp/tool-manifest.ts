@@ -92,6 +92,7 @@ export const TOOL_MANIFEST = {
   get_belgian_vat_period: { phase: 0, access: 'read' },
   get_intra_listing: { phase: 0, access: 'read' },
   get_client_listing: { phase: 0, access: 'read' },
+  get_turnover_check: { phase: 0, access: 'read' },
   get_sales_e_invoice: { phase: 0, access: 'read' },
   list_peppol_documents: { phase: 0, access: 'read' },
   fetch_peppol_documents: { phase: 0, access: 'write' },

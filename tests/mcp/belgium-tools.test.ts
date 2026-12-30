@@ -33,6 +33,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_belgian_vat_period: { year: 2026, quarter: 1 },
   get_intra_listing: { year: 2026, quarter: 1 },
   get_client_listing: { year: 2026 },
+  get_turnover_check: { year: 2026 },
   get_sales_e_invoice: { id: '00000000-0000-4000-8000-000000000000' },
   list_fixed_assets: { year: 2026 },
   list_accruals: { year: 2026 },
@@ -148,6 +149,16 @@ describe('the tools for Belgium with the real MCP client', () => {
     const workbook = await call<{ id: string; notices: string[] }>(client, 'request_export', { kind: 'year_workbook_xlsx', year: 2025, idempotency_key: 'werkboek-1' });
     expect(workbook).toMatchObject({ originalFilename: 'daelder-boekhouding-2025.xlsx', notices: [expect.stringContaining('nog niet afgesloten')] });
     expect(Buffer.from((await readDocument(B.ctx, workbook.id)).bytes).subarray(0, 2).toString()).toBe('PK');
+    await client.close();
+  });
+
+  it('get_turnover_check gives the reason of each difference', async () => {
+    const client = await connect(A);
+    const c = await call<{ booksCents: number; returnsCents: number; differenceCents: number; openCents: number; groups: { reason: string; differenceCents: number }[] }>(client, 'get_turnover_check', { year: 2026 });
+    expect(c.booksCents - c.returnsCents).toBe(c.differenceCents);
+    // The exempt sale of 60,00 and the one outside VAT of 70,00 are in no grid.
+    expect(c).toMatchObject({ openCents: 0, groups: [{ reason: 'outside_return', differenceCents: 13000 }] });
+    expect(await callError(client, 'get_turnover_check', { year: '2026' })).toBeTruthy();
     await client.close();
   });
 

@@ -23,6 +23,8 @@ import { listPurchaseDocuments, reversePurchaseDocument } from '../../../src/ser
 import { getSalesInvoicePdf, listSalesInvoices, setInvoiceNumbering } from '../../../src/services/sales-invoices';
 import { TOOL_MANIFEST } from '../../../src/mcp/tool-manifest';
 import { completeBelgianSeller, createBelgianTenant } from '../../helpers/belgium';
+import { getTurnoverCheck } from '../../../src/services/belgium/turnover-check';
+import { getYearCheck } from '../../../src/services/year-check';
 import { accountId, asOwner, createTenant, inAppTransaction, ownerUrl } from '../../helpers/db';
 import { bookingLine, exampleDossier } from '../../helpers/expertm';
 
@@ -129,6 +131,12 @@ describe('all closed years of a company', () => {
       years: [{ label: '2022-2023', from: '2022-11-01', to: '2023-12-31' }, { label: '2024', from: '2024-01-01', to: '2024-12-31' }],
       vatReturns: [{ label: 'Kwartaal 1 2024', date: '2024-04-20', final: true, dueCents: 10000, refundCents: 0 }],
     });
+  });
+
+  it('does not compare the turnover of those years with VAT returns', async () => {
+    expect(await getTurnoverCheck(T.ctx, { year: 2024 })).toMatchObject({ comparable: false, groups: [], notices: [expect.stringContaining('ander programma')] });
+    expect((await getYearCheck(T.ctx, { year: 2024 })).steps.flatMap((s) => s.findings.map((f) => f.key))).not.toContain('vat_turnover');
+    expect(await getTurnoverCheck(T.ctx, { year: 2025 })).toMatchObject({ comparable: true, differenceCents: 0 });
   });
 
   it('refuses a second import and later changes in those years', async () => {
