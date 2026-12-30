@@ -39,8 +39,14 @@ describe('a Belgian invoice', () => {
       supplier: { name: 'Drukkerij Voorbeeld BV', vatId: 'BE0876543270', kvkNumber: null, enterpriseNumber: '0876543270', countryCode: 'BE', iban: 'BE68539007547034' },
       invoiceNumber: '2026-0117', invoiceDate: '2026-12-03', deliveryDate: null, dueDate: '2027-01-02', currency: 'EUR',
       totalCents: 149375, amountDueCents: null, vatLines: [{ rateBps: 2100, baseCents: 123450, vatCents: 25925 }], vatTreatment: 'charged',
-      customerDetails: true, missing: [], certain: true, aiError: null,
+      customerDetails: true, missing: [], certain: true, aiError: null, paymentReference: null,
     });
+  });
+
+  it('keeps the structured communication to pay with, when there is one', () => {
+    expect(read(`${BELGIAN}\nMededeling +++010/8068/17183+++`).paymentReference).toBe('010806817183');
+    // A wrong one, loose digits and two different ones are none.
+    for (const text of ['+++010/8068/17184+++', 'Tel. 010 8068 17183', '+++010/8068/17183+++ of +++000/0000/00101+++']) expect(read(`${BELGIAN}\n${text}`).paymentReference).toBeNull();
   });
 
   it('is not certain when an amount is misread, and names what is missing', () => {

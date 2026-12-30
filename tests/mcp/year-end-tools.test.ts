@@ -164,6 +164,18 @@ describe('fee slips (BE37)', () => {
   });
 });
 
+describe('interest on the current account (BE93)', () => {
+  it('asks for a rate that is not published and prepares nothing without interest', async () => {
+    const client = await connect(A, 'read write');
+    const v = await call<{ referenceRateBps: number | null; debitRateBps: number | null }>(client, 'get_current_account_interest', { year: 2026 });
+    expect(v).toMatchObject({ referenceRateBps: null, debitRateBps: null });
+    expect(await call(client, 'get_current_account_interest', { year: 2025, debit_rate_bps: 300 })).toMatchObject({ referenceRateBps: 557, debitRateBps: 300 });
+    await refusesOthers('create_current_account_interest_draft', { year: 2025, debit_rate_bps: 557, idempotency_key: 'rc-1' });
+    expect(await toolError(client, 'create_current_account_interest_draft', { year: 2025, debit_rate_bps: 557, idempotency_key: 'rc-1' })).toBeTruthy();
+    await client.close();
+  });
+});
+
 describe('payroll (BE38)', () => {
   it('prepares the entry and keeps an explanation', async () => {
     const none = { year: 2030, no_wages: true, idempotency_key: 'pay-0' };

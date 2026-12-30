@@ -769,6 +769,13 @@ function parseStored(result: unknown, country: BookkeepingCountry): ExtractionPa
   return ubl.success ? { ok: true, value: ublExtraction(ubl.data) } : parseExtraction(result, country);
 }
 
+/** Where to pay the supplier and with what reference, as read from the document; null when it does not say (BE92). */
+export function payeeOf(result: unknown, country: BookkeepingCountry): { iban: string | null; reference: string | null } {
+  const own = storedLocalSchema.safeParse(result);
+  const stored = own.success ? own : storedUblSchema.safeParse(result);
+  return { iban: parsedResult(result, country)?.supplier.iban ?? null, reference: stored.success ? (stored.data.paymentReference ?? null) : null };
+}
+
 const outcomeOf = (raw: unknown, parsed: ExtractionParseResult): Outcome => (parsed.ok ? { ok: true, raw, parsed: parsed.value } : { ok: false, error: `Antwoord voldoet niet aan het schema: ${parsed.error}` });
 
 /** `reading` is what the app already read while it stored the file. */

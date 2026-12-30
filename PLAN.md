@@ -671,7 +671,7 @@ creditfactuur is daardoor exact het spiegelbeeld van het origineel.
 | 12 | `list_audit_log` | |
 | 14 | `list_partners`, `get_partner_capital` | |
 | 23 | `get_bank_round` | `confirm_bank_up_to_date` |
-| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_peppol_documents`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen), `get_vat_check` (beide landen), `list_purchase_mails` (beide landen), `list_payments_without_document` (beide landen), `list_recurring_invoices` (beide landen), `list_payment_reminders` (beide landen), `get_vat_number_status` (beide landen), `list_booking_rule_suggestions` (beide landen), `get_listed_state_payments`, `get_purchase_reading_batch` | `collect_purchase_mails` (beide landen), `attach_payment_document` (beide landen), `create_recurring_invoice` (beide landen), `update_recurring_invoice` (beide landen), `prepare_recurring_invoices` (beide landen), `check_vat_number` (beide landen), `dismiss_booking_rule_suggestion` (beide landen), `fetch_peppol_documents`, `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice`, `confirm_payee_country`, `add_listed_state`, `read_purchase_batch` |
+| 0 | `get_belgian_vat_report`, `get_belgian_vat_period`, `get_intra_listing`, `get_client_listing`, `get_sales_e_invoice`, `list_peppol_documents`, `list_fixed_assets`, `list_accruals`, `list_filed_accounts`, `get_annual_accounts`, `get_turnover_check`, `list_cars`, `get_corporate_tax`, `list_fee_slips`, `get_current_account_interest`, `get_payroll`, `list_currency_accounts`, `get_payment_services`, `preview_past_sales_invoices`, `list_document_reviews`, `get_tax_advice`, `get_year_check` (beide landen), `get_vat_check` (beide landen), `list_purchase_mails` (beide landen), `list_payments_without_document` (beide landen), `list_recurring_invoices` (beide landen), `list_payment_reminders` (beide landen), `list_payable_invoices` (beide landen), `list_payment_files` (beide landen), `get_vat_number_status` (beide landen), `list_booking_rule_suggestions` (beide landen), `get_listed_state_payments`, `get_purchase_reading_batch` | `collect_purchase_mails` (beide landen), `attach_payment_document` (beide landen), `create_recurring_invoice` (beide landen), `update_recurring_invoice` (beide landen), `prepare_recurring_invoices` (beide landen), `check_vat_number` (beide landen), `dismiss_booking_rule_suggestion` (beide landen), `fetch_peppol_documents`, `create_vat_correction_draft`, `create_fixed_asset`, `create_depreciation_draft`, `create_asset_disposal_draft`, `create_accrual_draft`, `create_opening_balance_draft`, `set_annual_accounts_details`, `save_car`, `assign_car_costs`, `set_car_benefit`, `set_corporate_tax_details`, `confirm_fee_slip`, `set_fee_beneficiary`, `set_fee_accounts`, `create_current_account_interest_draft`, `create_payroll_draft`, `set_no_wages`, `explain_payroll_difference`, `create_currency_account`, `create_currency_movement_draft`, `set_currency_statement`, `create_currency_valuation_draft`, `create_stripe_payout_drafts`, `attach_pleo_receipts`, `store_past_sales_invoices`, `start_document_review`, `save_tax_advice`, `confirm_payee_country`, `add_listed_state`, `read_purchase_batch` |
 
 Rij 0 hoort bij België als tweede land, buiten de genummerde fasen.
 
@@ -1511,6 +1511,21 @@ Belgische bank.
 schermen blijven in het Nederlands geschreven; de vertalingen staan in `src/i18n/catalog.json` en komen er bij het bouwen in. Een test vindt teksten
 zonder vertaling en `pnpm i18n` zet ze klaar. Geen migratie en geen nieuwe tool: via MCP blijft alles zoals het was. Niet vertaald: het
 rekeningschema, de btw-codes, omschrijvingen van boekingen en exports.
+
+**Omzet naast de btw-aangiften (30-12-2026, issue 82, BE91, OE51).** Jaareinde heeft een pagina die per jaar de omzet in de boeken naast die in
+de aangiften zet, met een reden en de boekingen per verschil. Wat niet vanzelf te verklaren is, komt als punt in de jaarcontrole. Geen migratie.
+Via MCP te lezen met `get_turnover_check`.
+
+**Rente op de rekening-courant (30-12-2026, issue 80, BE93, OE53, OE54).** Jaareinde heeft een pagina die de debet- en creditrente van de
+bestuurder uit het dagsaldo berekent, met het voordeel van alle aard, de roerende voorheffing en het deel dat als dividend kan gelden, en er een
+memoriaalconcept van maakt. Een debetstand zonder rente is een punt in de jaarcontrole. Geen migratie. Via MCP met
+`get_current_account_interest` en `create_current_account_interest_draft`. Niet gebouwd: meer dan een bestuurder met een eigen rekening.
+
+**Betalen met een SEPA-bestand (30-12-2026, issue 78, BE92, OE52), voor beide landen.** `/inkoop/betalen` toont open inkoopfacturen en maakt er een
+pain.001.001.09 van. Migratie `0031_payment_files`: `payment_files`, `payment_file_payments` en `payment_file_documents`. De regels staan in
+`src/core/payment-file.ts`, de use-cases in `src/services/payment-files.ts`. De lezers bewaren voortaan de gestructureerde mededeling van een factuur.
+MCP leest (`list_payable_invoices`, `list_payment_files`). Nog niet bij een echte bank geprobeerd. Niet gebouwd: de oude versie 03 en betalingen
+buiten de EER.
 
 ### Fase 8 t/m 15: internet, rechtsvormen en boekhouder
 

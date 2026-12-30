@@ -23,7 +23,7 @@ import { signAccessToken } from '../helpers/tokens';
 // tests/fixtures/belgie; a token of A never reads B.
 
 /** Also for a Dutch administration: tests/mcp/year-check.test.ts. */
-const BOTH_COUNTRIES = ['get_year_check', 'get_vat_check', 'list_purchase_mails', 'list_payments_without_document', 'list_recurring_invoices', 'list_payment_reminders', 'get_vat_number_status', 'list_booking_rule_suggestions'];
+const BOTH_COUNTRIES = ['get_year_check', 'get_vat_check', 'list_purchase_mails', 'list_payments_without_document', 'list_recurring_invoices', 'list_payment_reminders', 'list_payable_invoices', 'list_payment_files', 'get_vat_number_status', 'list_booking_rule_suggestions'];
 const READ_TOOLS = Object.entries(TOOL_MANIFEST)
   .filter(([n, t]) => !BOTH_COUNTRIES.includes(n) && t.phase === 0 && t.access === 'read')
   .map(([n]) => n);
@@ -33,6 +33,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_belgian_vat_period: { year: 2026, quarter: 1 },
   get_intra_listing: { year: 2026, quarter: 1 },
   get_client_listing: { year: 2026 },
+  get_turnover_check: { year: 2026 },
   get_sales_e_invoice: { id: '00000000-0000-4000-8000-000000000000' },
   list_fixed_assets: { year: 2026 },
   list_accruals: { year: 2026 },
@@ -44,6 +45,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   get_corporate_tax: { year: 2025 },
   list_fee_slips: { year: 2025 },
   get_payroll: { year: 2025 },
+  get_current_account_interest: { year: 2025 },
   list_currency_accounts: { year: 2025 },
   get_payment_services: { year: 2025 },
   list_document_reviews: { year: 2025 },
@@ -148,6 +150,16 @@ describe('the tools for Belgium with the real MCP client', () => {
     const workbook = await call<{ id: string; notices: string[] }>(client, 'request_export', { kind: 'year_workbook_xlsx', year: 2025, idempotency_key: 'werkboek-1' });
     expect(workbook).toMatchObject({ originalFilename: 'daelder-boekhouding-2025.xlsx', notices: [expect.stringContaining('nog niet afgesloten')] });
     expect(Buffer.from((await readDocument(B.ctx, workbook.id)).bytes).subarray(0, 2).toString()).toBe('PK');
+    await client.close();
+  });
+
+  it('get_turnover_check gives the reason of each difference', async () => {
+    const client = await connect(A);
+    const c = await call<{ booksCents: number; returnsCents: number; differenceCents: number; openCents: number; groups: { reason: string; differenceCents: number }[] }>(client, 'get_turnover_check', { year: 2026 });
+    expect(c.booksCents - c.returnsCents).toBe(c.differenceCents);
+    // The exempt sale of 60,00 and the one outside VAT of 70,00 are in no grid.
+    expect(c).toMatchObject({ openCents: 0, groups: [{ reason: 'outside_return', differenceCents: 13000 }] });
+    expect(await callError(client, 'get_turnover_check', { year: '2026' })).toBeTruthy();
     await client.close();
   });
 

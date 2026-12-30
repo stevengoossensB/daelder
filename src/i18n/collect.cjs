@@ -38,6 +38,7 @@ const NOT_SHOWN = {
   'src/core/belgium/peppol.ts': /^(?!Invoice$|Party$)/,
   'src/core/camt053.ts': / /,
   'src/core/ubl.ts': / |^regels?$/,
+  'src/core/payment-file.ts': / /,
   'src/core/xaf.ts': / |[a-z]ing$/,
   'src/core/ing-csv.ts': /^(Ongeldig|Tekst|Onbekend|Regel|Het|Negatief)/,
   'src/core/password.ts': null,

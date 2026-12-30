@@ -88,6 +88,27 @@ test('an asset, an invoice over two years and the yearly check', async ({ page }
   await expect(page.getByTestId('explanation')).toContainText('Beginbalans volgt nog', { timeout: 20_000 });
   await page.getByRole('button', { name: 'Uitleg intrekken' }).click();
   await expect(page.getByTestId('explanation')).toHaveCount(0, { timeout: 20_000 });
+
+  // The director owes the company from 1 July: 184 days, first with the official rate and then with one of 3%.
+  await page.goto('/memoriaal/nieuw');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Datum', { exact: true }).fill(`${YEAR}-07-01`);
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Voorschot aan de bestuurder');
+  await page.getByLabel('Rekening regel 1').selectOption({ label: '489100 - Rekening-courant bestuurder' });
+  await page.getByLabel('Debet regel 1').fill('3.650,00');
+  await page.getByLabel('Rekening regel 2').selectOption({ label: '570000 - Kas' });
+  await page.getByLabel('Credit regel 2').fill('3.650,00');
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page).toHaveURL(/\/memoriaal\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await page.goto(`/rapporten/jaareinde/rekening-courant?jaar=${YEAR}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('interest-debit')).toContainText('184 dagen');
+  await page.getByLabel('Rentevoet debetstand (%)').fill('3');
+  await page.getByRole('button', { name: 'Berekenen' }).click();
+  await expect(page.getByTestId('interest-debit')).toContainText(/55,(20|05)/, { timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Boeking klaarzetten' }).click();
+  await expect(page.getByTestId('interest-entry')).toContainText('als concept', { timeout: 20_000 });
 });
 
 /** The tax rates are known for this year; the mocked reading of a document has a date in it. */
@@ -109,9 +130,29 @@ test('the tax of a company, the pages around it, a second reading and an advice'
     ['lonen', 'Lonen'],
     ['eigen-ondernemingen', 'Tussen eigen ondernemingen'],
     ['jaarrekening', 'Jaarrekening'],
+    ['omzet-btw', 'Omzet en btw-aangiften'],
+    ['rekening-courant', 'Rente op de rekening-courant'],
     ['vorige-jaarrekening', 'Vorige jaarrekening'],
   ] as const) await open(`/rapporten/jaareinde/${path}`, heading);
   await open('/bank/betaaldiensten', 'Stripe');
+
+  // Turnover without a VAT code is in the books and in no return: named, then explained in the yearly check.
+  await page.goto('/memoriaal/nieuw');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Datum', { exact: true }).fill(`${TAX_YEAR}-02-10`);
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Kasverkoop zonder code');
+  await page.getByLabel('Rekening regel 1').selectOption({ label: '570000 - Kas' });
+  await page.getByLabel('Debet regel 1').fill('250,00');
+  await page.getByLabel('Rekening regel 2').selectOption({ label: '700000 - Omzet' });
+  await page.getByLabel('Credit regel 2').fill('250,00');
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page).toHaveURL(/\/memoriaal\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  await open('/rapporten/jaareinde/omzet-btw', 'Omzet en btw-aangiften');
+  await expect(page.getByTestId('turnover-total')).toContainText('250,00');
+  await expect(page.getByTestId('turnover-group')).toHaveAttribute('data-reason', 'no_vat_code');
+  await expect(page.getByTestId('turnover-group')).toContainText('Kasverkoop zonder code');
+  await page.getByRole('main').getByRole('link', { name: 'Jaarcontrole', exact: true }).click();
+  await expect(page.getByTestId('step-vat')).toContainText('omzet', { timeout: 20_000 });
 
   // An account in dollars.
   await open('/rapporten/jaareinde/valuta', 'Vreemde valuta');

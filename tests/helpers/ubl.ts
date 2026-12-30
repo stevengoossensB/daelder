@@ -17,6 +17,8 @@ export interface UblOptions {
   rounding?: string;
   pdf?: Uint8Array | null;
   items?: string[];
+  iban?: string;
+  paymentId?: string;
 }
 
 export const UBL_SUPPLIER = { name: 'Drukkerij Voorbeeld BV', vatId: 'BE0876543270', enterprise: '0876543270', country: 'BE' };
@@ -47,7 +49,7 @@ export function ublXml(o: UblOptions = {}): string {
   <cac:AccountingSupplierParty>${party(s)}</cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty>${party({ ...b, country: 'BE' })}</cac:AccountingCustomerParty>
   ${o.extra ?? ''}
-  <cac:PaymentMeans><cbc:PaymentMeansCode>30</cbc:PaymentMeansCode><cac:PayeeFinancialAccount><cbc:ID>BE68 5390 0754 7034</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>
+  <cac:PaymentMeans><cbc:PaymentMeansCode>30</cbc:PaymentMeansCode>${o.paymentId ? `<cbc:PaymentID>${o.paymentId}</cbc:PaymentID>` : ''}<cac:PayeeFinancialAccount><cbc:ID>${o.iban ?? 'BE68 5390 0754 7034'}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>
   <cac:TaxTotal>${money('TaxAmount', '0.00')}
     ${vat.map(([c, p, base, v]) => `<cac:TaxSubtotal>${money('TaxableAmount', base)}${money('TaxAmount', v)}<cac:TaxCategory><cbc:ID>${c}</cbc:ID>${p === null ? '' : `<cbc:Percent>${p}</cbc:Percent>`}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`).join('\n    ')}
   </cac:TaxTotal>

@@ -63,6 +63,10 @@ export interface YearFacts {
   /** VAT periods that are over and not closed. */
   openVatPeriods: { label: string; end: string }[];
   hasVatReturns: boolean;
+  /** Only Belgium: turnover in the books that the VAT returns do not explain, and the other way round (BE91). */
+  unexplainedTurnover?: { cents: Cents; fingerprint: string };
+  /** Only a Belgian company: the director owed it money and no interest was booked for that (BE93). */
+  debitWithoutInterest?: { days: number; highestCents: Cents };
   /** Only Belgium: the register of fixed assets and the amounts over two years. */
   missingDepreciationCents: Cents;
   assetDifferences: { account: string; differenceCents: Cents }[];
@@ -120,9 +124,16 @@ export function findingsOf(f: YearFacts): Finding[] {
   if (f.assetDifferences.length > 0) {
     add('year_end', 'check', 'asset_register', `Het activaregister en het grootboek verschillen op ${f.assetDifferences.map((d) => d.account.split(' ')[0]).join(', ')}.`, f.assetDifferences.map((d) => `${d.account.split(' ')[0]}:${d.differenceCents}`).join(','), `/rapporten/jaareinde/activa?jaar=${f.year}`);
   }
+  if (over && f.debitWithoutInterest) {
+    const { days, highestCents } = f.debitWithoutInterest;
+    add('year_end', 'check', 'current_account_interest', `De bestuurder was de vennootschap ${count(days, 'dag', 'dagen')} geld schuldig, tot ${formatEuro(highestCents)}, en daar is geen rente voor geboekt.`, `${days}:${highestCents}`, `/rapporten/jaareinde/rekening-courant?jaar=${f.year}`);
+  }
 
   const periods = `/rapporten/periodes?jaar=${f.year}`;
   for (const p of f.openVatPeriods) add('vat', 'todo', `vat:${p.end}`, `De btw van ${p.label} is nog niet afgesloten.`, p.end, periods);
+  if (f.unexplainedTurnover && f.unexplainedTurnover.fingerprint !== '') {
+    add('vat', 'check', 'vat_turnover', `De omzet in de boeken en die in de btw-aangiften verschillen, en ${formatEuro(Math.abs(f.unexplainedTurnover.cents))} daarvan is niet verklaard.`, f.unexplainedTurnover.fingerprint, `/rapporten/jaareinde/omzet-btw?jaar=${f.year}`);
+  }
 
   if (!f.closed) {
     if (f.previousYearOpen) add('close', 'todo', 'previous_year', `Boekjaar ${f.year - 1} is nog niet afgesloten.`, f.year - 1, `/rapporten/periodes?jaar=${f.year - 1}`);

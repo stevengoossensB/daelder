@@ -18,14 +18,14 @@ const LINES: Record<string, Action[]> = {
   'Bonnen en banktransacties boeken en tegenboeken, boekingsregels': [
     'purchase_document.book', 'purchase_document.private_payment', 'purchase_document.reverse_private_payment', 'purchase_document.reverse',
     'bank_transaction.book', 'bank_transaction.reverse', 'bank_transaction.confirm_proposals',
-    'booking_rule.create', 'booking_rule.update', 'booking_rule.delete', 'booking_rule.dismiss_suggestion',
+    'booking_rule.create', 'booking_rule.update', 'booking_rule.delete', 'booking_rule.dismiss_suggestion', 'payment_file.create', 'payment_file.withdraw',
   ],
   'Facturen en memoriaal definitief maken, facturen mailen': ['sales_invoice.finalize', 'sales_invoice.mail', 'manual_entry.post', 'manual_entry.reverse', 'journal_entry.post', 'journal_entry.reverse'],
   'Kwartaal en jaar afsluiten, auditfile importeren, beginbalans boeken': ['vat_quarter.close', 'vat_return.set_filed_on', 'fiscal_year.close', 'ledger_file.upload', 'ledger_import.confirm', 'opening_balance.confirm'],
   'Grootboekschema en btw-codes': ['ledger_account.create', 'ledger_account.update', 'ledger_account.delete', 'vat_code.create', 'vat_code.update', 'bank_account.create', 'bank_account.update'],
   'België: concepten, rapporten en bonnen uploaden, steekproef, advies (BE45)': [
     'accrual.create_draft', 'accrual.delete_draft', 'currency.movement', 'currency.valuation', 'document_review.start', 'document_review.result',
-    'fixed_asset.create_depreciation_draft', 'fixed_asset.create_disposal_draft', 'payroll.save', 'peppol.receive', 'pleo_receipt.attach', 'stripe_payout.create_drafts',
+    'fixed_asset.create_depreciation_draft', 'fixed_asset.create_disposal_draft', 'current_account.interest_draft', 'payroll.save', 'peppol.receive', 'pleo_receipt.attach', 'stripe_payout.create_drafts',
     'purchase_batch.read',
     'tax_advice.save', 'vat_correction.create_draft',
   ],

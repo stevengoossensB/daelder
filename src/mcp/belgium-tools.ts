@@ -6,6 +6,7 @@ import { getVatPeriod, vatPeriodSchema } from '@/services/belgium/closing';
 import { eInvoiceSchema, getEInvoice } from '@/services/belgium/e-invoice';
 import { fetchPeppolInbox, fetchPeppolResultSchema, listPeppolDocuments, peppolDocumentsSchema } from '@/services/belgium/peppol-receive';
 import { belgianVatReportSchema, clientListingSchema, getBelgianVatReport, getClientListing, getIntraListing, intraListingSchema } from '@/services/belgium/reports';
+import { getTurnoverCheck, turnoverCheckSchema } from '@/services/belgium/turnover-check';
 import { createVatCorrectionDraft } from '@/services/belgium/vat-corrections';
 import { type Ctx, ServiceError } from '@/services/context';
 import { manualEntrySchema } from '@/services/manual-entries';
@@ -104,6 +105,19 @@ export function registerBelgiumTools(server: McpServer, ctx: Ctx): void {
       annotations: readOnly,
     },
     (a) => run(() => getClientListing(ctx, a)),
+  );
+
+  server.registerTool(
+    'get_turnover_check',
+    {
+      title: 'Omzet naast de btw-aangiften (België)',
+      description:
+        'Alleen voor een Belgische administratie. Vergelijkt de omzet van een jaar in de boeken (rekeningen 70) met die in de btw-aangiften (roosters 00 tot en met 47 min 48 en 49), en geeft per verschil de reden en de boekingen. explained false: laat de gebruiker die boekingen nakijken. Er wordt niets geboekt; het verschil uitleggen kan alleen in de app, bij Jaarcontrole.',
+      inputSchema: z.object({ year: z.number().int().min(2000).max(2999) }).strict(),
+      outputSchema: turnoverCheckSchema,
+      annotations: readOnly,
+    },
+    (a) => run(() => getTurnoverCheck(ctx, a)),
   );
 
   server.registerTool(

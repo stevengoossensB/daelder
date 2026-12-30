@@ -59,6 +59,7 @@ const YEAR_END_LINK = { href: '/rapporten/jaareinde', title: 'Jaareinde', text: 
 /** The pages below Jaareinde, only for a Belgian administration. */
 export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/vorige-jaarrekening', title: 'Vorige jaarrekening', text: 'Lees de jaarrekening in die vorig jaar bij de Nationale Bank is neergelegd, als beginbalans en ter vergelijking.' },
+  { href: '/rapporten/jaareinde/omzet-btw', title: 'Omzet en btw-aangiften', text: 'De omzet van het jaar in de boeken naast die in de btw-aangiften, met de uitleg van het verschil.' },
   { href: '/rapporten/jaareinde/jaarrekening', title: 'Jaarrekening', text: 'De jaarrekening voor de Nationale Bank: nakijken, aanvullen en het bestand maken om neer te leggen.' },
   { href: '/rapporten/jaareinde/activa', title: 'Activaregister', text: 'Investeringen met hun afschrijvingsschema, de jaarlijkse afschrijving en verkoop of buitengebruikstelling.' },
   { href: '/rapporten/jaareinde/wagens', title: 'Wagenregister', text: 'Auto’s van de vennootschap, hun kosten en welk deel daarvan aftrekbaar is volgens de CO2-uitstoot.' },
@@ -66,6 +67,7 @@ export const YEAR_END_LINKS = [
   { href: '/rapporten/jaareinde/advies', title: 'Fiscaal advies', text: 'Wat je voor het einde van het jaar nog kan beslissen, naast de cijfers waar het over gaat.' },
   { href: '/rapporten/jaareinde/fiches', title: 'Fiches 281.50', text: 'Erelonen en commissies per begunstigde, en wie een fiche nodig heeft.' },
   { href: '/rapporten/jaareinde/belastingparadijzen', title: 'Betalingen naar belastingparadijzen', text: 'Of het formulier 275F nodig is, met de betalingen per begunstigde.' },
+  { href: '/rapporten/jaareinde/rekening-courant', title: 'Rente op de rekening-courant', text: 'De rente tussen de vennootschap en de bestuurder over het jaar, met het voordeel van alle aard en de roerende voorheffing.' },
   { href: '/rapporten/jaareinde/lonen', title: 'Lonen', text: 'De totalen van het sociaal secretariaat naast de boeken en de betalingen.' },
   { href: '/rapporten/jaareinde/valuta', title: 'Vreemde valuta', text: 'Bankrekeningen en leningen in een andere munt, met koersverschillen en de waardering aan het einde van het jaar.' },
   { href: '/rapporten/jaareinde/eigen-ondernemingen', title: 'Tussen eigen ondernemingen', text: 'Facturen, betalingen en saldi van twee eigen administraties naast elkaar.' },

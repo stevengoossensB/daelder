@@ -61,6 +61,17 @@ describe('the findings of a year', () => {
     ]);
   });
 
+  it('asks about turnover that the VAT returns do not explain (Belgium)', () => {
+    const [f] = findingsOf(facts({ closed: true, unexplainedTurnover: { cents: 0, fingerprint: 'no_vat_code:700000:5,balance_account:499000:-5' } }));
+    expect(f).toMatchObject({ key: 'vat_turnover', step: 'vat', severity: 'check', href: '/rapporten/jaareinde/omzet-btw?jaar=2025' });
+    expect(findingsOf(facts({ closed: true, unexplainedTurnover: { cents: 0, fingerprint: '' } }))).toEqual([]);
+  });
+
+  it('asks about a debt of the director without interest (Belgium)', () => {
+    const [f] = findingsOf(facts({ closed: true, debitWithoutInterest: { days: 31, highestCents: 1_000_000 } }));
+    expect(f).toMatchObject({ key: 'current_account_interest', step: 'year_end', severity: 'check', fingerprint: '31:1000000', href: '/rapporten/jaareinde/rekening-courant?jaar=2025' });
+  });
+
   it('every finding links to a screen', () => {
     const f = findingsOf(facts({ suspenseCents: 1, transfersCents: 1 }));
     expect(f.map((x) => x.href)).toEqual(['/rapporten/grootboekkaart?rekening=s&van=2025-01-01&tot=2025-12-31', '/rapporten/kolommenbalans', '/rapporten/periodes?jaar=2025']);

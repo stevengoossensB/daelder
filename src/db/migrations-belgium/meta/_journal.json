@@ -218,6 +218,13 @@
       "when": 1800000000000,
       "tag": "0030_payment_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1800100000000,
+      "tag": "0031_payment_files",
+      "breakpoints": true
     }
   ]
 }

@@ -189,6 +189,10 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
   memoriaalconcept; definitief maken gebeurt in de app.
 - Activaregister: een investering uit een geboekt inkoopstuk, het afschrijvingsschema, de jaarlijkse afschrijving en verkoop of
   buitengebruikstelling (BE30). Via de UI en via MCP als memoriaalconcept.
+- Omzet naast de btw-aangiften: per jaar het verschil tussen de boeken en de aangiften, met de reden en de boekingen (BE91). Via de UI en
+  via MCP. Een verschil uitleggen kan alleen in de app, bij Jaarcontrole.
+- Rente op de rekening-courant van de bestuurder: uit het dagsaldo, met rentevoeten die de gebruiker kiest (BE93). Via de UI en via MCP als
+  memoriaalconcept.
 - Kosten en opbrengsten over twee jaren verdelen: twee boekingen die samen horen, op 31 december en 1 januari (BE31). Via de UI en
   via MCP als memoriaalconcept.
 - Boekhouding als Excel: kolommenbalans, grootboek, journaal, klanten en leveranciers van een jaar in een werkboek voor de boekhouder (BE82).
@@ -261,6 +265,10 @@ Voor beide landen:
   buiten beeld blijft. Een herinnering vraagt het bedrag dat na betalingen en creditfacturen nog openstaat; een betaalde of gecrediteerde factuur krijgt er
   nooit een. Er is een eigen tekst voor de eerste en voor latere herinneringen, en een instelling voor het aantal dagen. De gebruiker controleert en
   verstuurt elke herinnering zelf in de app, nooit via MCP (punt 12). Er gaat niets automatisch weg, en de app rekent geen kosten of interest.
+- Leveranciers betalen met een SEPA-bestand (BE92), voor beide landen. De gebruiker kiest open inkoopfacturen, een rekening en een datum, en uploadt het
+  bestand zelf bij de bank. De app verstuurt geen betaling en boekt niets: een factuur is pas betaald als de banktransactie is geboekt. De app
+  waarschuwt bij een ander IBAN dan voorheen en bij een factuur die al in een bestand zit. Maken, ophalen en intrekken kan alleen in de app; de
+  status lezen kan ook via MCP.
 - Inkoop: meerdere bestanden tegelijk uploaden, met een resultaat per bestand (BE53). Via MCP is het één aanroep per bestand.
 
 Buiten scope voor België: automatisch indienen bij Intervat, de vrijstellingsregeling voor kleine ondernemingen,

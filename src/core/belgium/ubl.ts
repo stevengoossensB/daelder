@@ -44,6 +44,8 @@ export const storedUblSchema = z
     roundingCents: cents,
     vatLines: z.array(z.object({ category: text, rateBps: z.number().int(), baseCents: cents, vatCents: cents }).strict()),
     description: z.string(),
+    /** The structured reference to pay with (BE92); missing in what was read before that. */
+    paymentReference: z.string().nullable().optional(),
   })
   .strict();
 export type StoredUbl = z.infer<typeof storedUblSchema>;
@@ -211,6 +213,7 @@ export function parseUbl(bytes: Uint8Array): ParsedUbl {
       roundingCents,
       vatLines,
       description,
+      paymentReference: children(root, 'PaymentMeans').map((p) => textAt(p, 'PaymentID')?.trim().slice(0, 140)).find((r) => r) ?? null,
     },
     pdf: embeddedPdf(root),
     sale: saleDetails(root),
