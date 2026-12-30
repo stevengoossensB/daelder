@@ -32,6 +32,8 @@ Lees SPEC.md en PLAN.md voor je iets bouwt. Werk per fase uit PLAN.md.
 - fixtures/ bevat echte bankgegevens en bonnen. Nooit committen, nooit in testnamen
   of logs zetten. Maak geanonimiseerde afgeleiden in tests/fixtures.
 - UI-teksten in het Nederlands, code en commits in het Engels.
+- Elke UI-tekst en melding heeft een Franse en Engelse vertaling in `src/i18n/catalog.json` (BE86). Draai na een nieuwe of gewijzigde tekst `pnpm i18n`
+  en vul in wat ontbreekt; zet geen vertaling in de schermen zelf.
 - Elke use-case staat in src/services en is bereikbaar via zowel de UI als een
   MCP-tool, tenzij SPEC.md hem uitsluit. Een feature is pas af als de MCP-tool
   bestaat en getest is via een MCP-client.
@@ -42,7 +44,7 @@ Lees SPEC.md en PLAN.md voor je iets bouwt. Werk per fase uit PLAN.md.
 - boekhoud-reviewer (Fable): review van src/core aan het eind van fase 2, 5 en 6.
 
 ## Commando's
-pnpm dev | pnpm test | pnpm test:e2e | pnpm lint | pnpm typecheck | pnpm db:migrate
+pnpm dev | pnpm test | pnpm test:e2e | pnpm lint | pnpm typecheck | pnpm db:migrate | pnpm i18n
 
 ## Klaar betekent
 pnpm typecheck, pnpm lint en pnpm test zijn groen, en de fase is afgevinkt in PLAN.md

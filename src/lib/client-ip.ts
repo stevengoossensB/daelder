@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { BlockList, isIP } from 'node:net';
+import type { Language } from '@/i18n/languages';
 
 /**
  * The real address of a visitor (PLAN.md fase 8). Only the address of the connection itself is certain;
@@ -135,6 +136,8 @@ export class ProxyTrust {
 
 export interface RequestInfo {
   ip: string | null;
+  /** The language the visitor chose for the app (BE86). */
+  language?: Language;
 }
 
 // On globalThis: the guard (instrumentation) and the routes are separate bundles.
