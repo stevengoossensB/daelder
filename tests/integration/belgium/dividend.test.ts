@@ -68,7 +68,8 @@ describe('a dividend over a year', () => {
     const check = async () => {
       const accounts = await getAnnualAccounts(A.ctx, { year: 2025 });
       const rubric = (code: string) => accounts.rubrics.find((r) => r.code === code)?.currentCents;
-      expect([rubric('9905'), rubric('694/7'), rubric('14'), rubric('130'), rubric('133')]).toEqual([100_000, 60_000, 30_000, 5_000, 55_000]);
+      // The model of a bv has no legal reserve: 130 comes under the reserves by the articles (BE112).
+      expect([rubric('9905'), rubric('694/7'), rubric('14'), rubric('1311'), rubric('133')]).toEqual([100_000, 60_000, 30_000, 5_000, 55_000]);
       expect(accounts.warnings.join(' ')).not.toContain('volgt niet uit het resultaat');
       const tax = await getCorporateTax(A.ctx, { year: 2025 });
       // Paying out does not change what is taxed.

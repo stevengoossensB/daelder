@@ -111,6 +111,24 @@ describe('annual accounts for the National Bank (BE34)', () => {
   });
 });
 
+describe('the full model of the annual accounts (BE111)', () => {
+  it('lists the codes to fill in, keeps what is given and takes it away with null', async () => {
+    const client = await connect(A, 'read write');
+    type View = { full: { notes: { code: string; section: string; current: number | null }[]; lineTables: { id: string }[] } | null };
+    const set = (details: Record<string, unknown>, key: string) => call<View>(client, 'set_annual_accounts_details', { year: 2025, details, idempotency_key: key });
+    expect(await set({ modelSize: 'full' }, 'full-1')).toMatchObject({ input: { modelSize: 'full' } });
+    const form = await call<View>(client, 'get_annual_accounts', { year: 2025, form: true });
+    expect(form.full!.notes).toContainEqual(expect.objectContaining({ code: '9087', section: '6.10' }));
+    expect(form.full!.lineTables.length).toBeGreaterThan(5);
+    const filled = await set({ full: { values: { '9087': 25 }, lines: { '6.14-9': [{ title: 'Borg voor de huur', amountCents: 10_000 }] } } }, 'full-2');
+    expect(filled.full!.notes).toContainEqual(expect.objectContaining({ code: '9087', current: 25 }));
+    expect(await set({ full: { values: { '9087': null } } }, 'full-3')).toMatchObject({ input: { full: { values: {}, lines: { '6.14-9': [{ title: 'Borg voor de huur' }] } } } });
+    expect(await toolError(client, 'set_annual_accounts_details', { year: 2025, details: { full: { values: { '99999': 1 } } }, idempotency_key: 'full-4' })).toMatch(/99999/);
+    expect((await set({ modelSize: 'micro' }, 'full-5')).full).toBeNull();
+    await client.close();
+  });
+});
+
 describe('cars (BE35)', () => {
   it('registers a car, its costs and its benefit in kind', async () => {
     await bookedPurchase(A.ctx, { number: 'MCP-W1', date: '2026-02-01', accountCode: '614100', amountCents: 100_000, vatCode: 'IGEEN' });

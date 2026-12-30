@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { FiledAccountsError, type FiledFigures, openingBalance, openingDifferences, parseFiledAccounts } from '@/core/belgium/filed-accounts';
+import { FiledAccountsError, type FiledAccounts, type FiledFigures, openingBalance, openingDifferences, parseFiledAccounts } from '@/core/belgium/filed-accounts';
 import { type CapitalModel, SECTION_NAMES, sectionRubrics } from '@/core/belgium/nbb-rubrics';
 import { filedAccounts, ledgerAccounts, manualEntries } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
@@ -51,6 +51,8 @@ type Row = typeof filedAccounts.$inferSelect;
 interface StoredFigures {
   current: FiledFigures;
   prior: FiledFigures;
+  /** Of the full model; a filing that was read before Daelder knew these has none (BE113). */
+  notes?: FiledAccounts['notes'];
 }
 
 /** The figures of one filing, for the comparatives of the next annual accounts. */
@@ -61,7 +63,7 @@ export async function loadFiledFigures(tx: Tx, ctx: Ctx, fiscalYear: number): Pr
 
 async function view(tx: Tx, ctx: Ctx, row: Row): Promise<FiledAccountsView> {
   const figures = row.figures as StoredFigures;
-  const filed = { periodEnd: `${row.fiscalYear}-12-31`, capital: row.capital, ...figures };
+  const filed = { periodEnd: `${row.fiscalYear}-12-31`, capital: row.capital, size: row.modelSize, ...figures };
   let opening: FiledAccountsView['opening'] = null;
   if (row.openingEntryId) {
     const [entry] = await tx.select().from(manualEntries).where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, row.openingEntryId)));
@@ -88,7 +90,7 @@ async function view(tx: Tx, ctx: Ctx, row: Row): Promise<FiledAccountsView> {
     capital: row.capital,
     documentId: row.documentId,
     rubrics: SECTION_NAMES.flatMap((section) =>
-      sectionRubrics(section, row.capital).flatMap((r) => {
+      sectionRubrics(section, row.capital, row.modelSize === 'full' ? 'full' : 'small').flatMap((r) => {
         const [now, before] = [figures.current[section][r.code] ?? 0, figures.prior[section][r.code] ?? 0];
         return now === 0 && before === 0 ? [] : [{ section, code: r.code, label: r.label, currentCents: now, priorCents: before }];
       }),
@@ -178,7 +180,7 @@ export async function importFiledAccounts(ctx: Ctx, input: z.input<typeof import
     }
     const [row] = await tx
       .insert(filedAccounts)
-      .values({ administrationId: ctx.administrationId, fiscalYear, documentId: document.id, modelSize: filed.size, capital: filed.capital, companyName: filed.name?.slice(0, 200) ?? null, figures: { current: filed.current, prior: filed.prior }, openingEntryId, createdByUserId: ctx.userId })
+      .values({ administrationId: ctx.administrationId, fiscalYear, documentId: document.id, modelSize: filed.size, capital: filed.capital, companyName: filed.name?.slice(0, 200) ?? null, figures: { current: filed.current, prior: filed.prior, ...(filed.size === 'full' ? { notes: filed.notes } : {}) } satisfies StoredFigures, openingEntryId, createdByUserId: ctx.userId })
       .returning();
     return { result: await view(tx, ctx, row!), entityId: row!.id, summary: { fiscalYear, model: filed.size, opening: data.opening } };
   });
