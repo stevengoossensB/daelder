@@ -111,6 +111,19 @@ describe('annual accounts for the National Bank (BE34)', () => {
   });
 });
 
+describe('the contact person for filings (BE120)', () => {
+  it('is saved, read back and taken away', async () => {
+    const contact = { office: 'Voorbeeld Accountants', enterpriseNumber: '0123456749', firstName: 'Bo', lastName: 'Voorbeeld', position: 'Accountant', street: 'Dorp', number: '3', postalCode: '9000', city: 'Gent', email: 'bo@voorbeeld.example', phone: '09 000 00 00', filesVat: false };
+    await refusesOthers('set_filing_contact', { contact, idempotency_key: 'contact-1' });
+    const client = await connect(A, 'read write');
+    expect(await call(client, 'set_filing_contact', { contact, idempotency_key: 'contact-1' })).toEqual({ contact });
+    expect(await call(client, 'get_filing_contact', {})).toEqual({ contact });
+    expect(await toolError(client, 'set_filing_contact', { contact: { ...contact, phone: '' }, idempotency_key: 'contact-2' })).toMatch(/telefoonnummer/);
+    expect(await call(client, 'set_filing_contact', { contact: null, idempotency_key: 'contact-3' })).toEqual({ contact: null });
+    await client.close();
+  });
+});
+
 describe('the full model of the annual accounts (BE111)', () => {
   it('lists the codes to fill in, keeps what is given and takes it away with null', async () => {
     const client = await connect(A, 'read write');

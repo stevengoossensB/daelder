@@ -109,3 +109,22 @@ describe('files for Intervat against schema 0.9 (BE12, BE26)', () => {
     expect(clients({ email: 'geen adres' })).not.toContain('EmailAddress');
   });
 });
+
+describe('who files for the declarant (BE120)', () => {
+  const representative = { enterpriseNumber: '0123456749', name: 'Voorbeeld & Co', street: 'Dorp 2', postalCode: '9000', city: 'Gent', email: 'an@voorbeeld.example', phone: '+32 9 000 00 00' };
+  it('is in all three files, with a reference', () => {
+    const files: [string, string, string][] = [
+      [RETURN, vatReturn(sale, { representative }), '099999992226K2'],
+      [RETURN, vatReturn(sale, { representative, period: vatPeriod('month', 2026, 5) }), '09999999222605'],
+      [INTRA, intraListingXml({ declarant, representative, period, listing: { period: { from: period.start, to: period.end }, items: [{ vatId: 'DE123456789', countryCode: 'DE', name: 'Kunde GmbH', contactId: 'c1', code: 'S', amountCents: 40000 }], totalCents: 40000, missingVatIdCents: 0 } }), '099999992226K2'],
+      [CLIENTS, clientListingXml({ declarant, representative, listing: { year: 2026, items: [{ vatId: 'BE0123456749', name: 'Klant A', contactId: 'a', turnoverCents: 38000, vatCents: 5880 }], turnoverCents: 38000, vatCents: 5880, belowThreshold: 0, invalidVatIds: [] } }), '099999992226KL'],
+    ];
+    for (const [schema, xml, reference] of files) {
+      expect(schemaErrors(schema, xml)).toEqual([]);
+      expect(xml).toContain('identificationType="NVAT">0123456749</RepresentativeID><Name>Voorbeeld &amp; Co</Name>');
+      expect(xml).toContain(`<ns2:RepresentativeReference>${reference}</ns2:RepresentativeReference>`);
+      expect(xml).toContain(`DeclarantReference="${reference}"`);
+    }
+    expect(vatReturn(sale)).not.toContain('Representative');
+  });
+});

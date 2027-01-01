@@ -7,6 +7,7 @@ import { closePools } from '../../../src/db/pools';
 import { listAuditLog } from '../../../src/services/audit-log';
 import * as accruals from '../../../src/services/belgium/accruals';
 import { saveAnnualAccounts } from '../../../src/services/belgium/annual-accounts';
+import { saveFilingContact } from '../../../src/services/belgium/filing-contact';
 import { setCarVat } from '../../../src/services/belgium/car-vat';
 import * as cars from '../../../src/services/belgium/cars';
 import { closeVatPeriod, setVatPeriodFiledOn } from '../../../src/services/belgium/closing';
@@ -72,6 +73,7 @@ const CALLS: Record<BelgianAction, (ctx: Ctx) => Promise<unknown>> = {
   'accrual.reverse': (ctx) => accruals.reverseAccrual(ctx, { id: id() }),
   'administration.set_car_vat': (ctx) => setCarVat(ctx, { vatCodeId: id() }),
   'annual_accounts.save': (ctx) => saveAnnualAccounts(ctx, { year: 2025, details: {} }),
+  'filing_contact.save': (ctx) => saveFilingContact(ctx, { contact: null }),
   'car.assign_costs': (ctx) => cars.assignCarCosts(ctx, { journalLineIds: [id()], carId: null }),
   'car.save': (ctx) => cars.saveCar(ctx, { id: id(), name: 'Auto', fuel: 'electric', orderedOn: '2025-01-01', inUseFrom: '2025-01-01' }),
   'car.set_benefit': (ctx) => cars.setCarBenefit(ctx, { year: 2025, carId: id(), benefitCents: 0, privateFuel: false }),

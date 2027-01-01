@@ -209,6 +209,8 @@ administratie komt dit erbij of ervoor in de plaats. De keuzes met bron staan in
 - Jaarrekening (vennootschap): de cijfers in het micro- of verkort model, een lijst van wat nog ontbreekt, het XBRL-bestand voor de
   Nationale Bank en een leesbare pdf (BE34). De gegevens die de boekhouding niet weet, vult de gebruiker in, via de UI of via MCP.
   Neerleggen gebeurt niet door de app.
+- Pakket voor de Nationale Bank (vennootschap): de jaarrekening met de contactpersoon en het gebruikte programma in één zip (BE120). Dezelfde
+  contactpersoon kan als gevolmachtigde in de bestanden voor Intervat staan. Invullen via de UI of via MCP.
 - Volledig model van de jaarrekening (vennootschap): dezelfde uitvoer, met alle rubrieken en de toelichting (BE111 tot BE114). Wat uit
   de boekingen volgt, is ingevuld; de gebruiker vult de rest in of past aan, via de UI of via MCP. Een vorige jaarrekening in het
   volledig model kan ook ingelezen worden. Wat er niet in zit, staat in OE71.

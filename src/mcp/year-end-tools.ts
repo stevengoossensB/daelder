@@ -23,6 +23,7 @@ import { addListedState, addListedStateInput, confirmPayeeCountry, confirmPayeeI
 import { MAX_PER_CALL, batchResultSchema, getReadingBatch, readPurchaseBatch, readPurchaseBatchInput, readingBatchSchema } from '@/services/belgium/purchase-batch';
 import { getTaxAdvice, recommendationSchema, saveTaxAdvice, saveTaxAdviceInput, taxAdviceSchema } from '@/services/belgium/tax-advice';
 import { createAssetDisposalDraft, createDepreciationDraft, createFixedAsset, fixedAssetSchema, fixedAssetsSchema, listFixedAssets } from '@/services/belgium/fixed-assets';
+import { filingContactSchema, filingContactViewSchema, getFilingContact, saveFilingContact } from '@/services/belgium/filing-contact';
 import { filedAccountsListSchema, filedAccountsViewSchema, importFiledAccounts, listFiledAccounts } from '@/services/belgium/filed-accounts';
 import { type Ctx, ServiceError } from '@/services/context';
 import { manualEntrySchema } from '@/services/manual-entries';
@@ -225,7 +226,7 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
     {
       title: 'Jaarrekening voor de Nationale Bank (België)',
       description:
-        'Alleen voor een Belgische vennootschap. De jaarrekening van een boekjaar in het micro-, verkort of volledig model: de rubrieken met de cijfers van dit jaar en vorig jaar, de toelichting van de vaste activa (bij het volledig model de hele toelichting in full), wat de gebruiker heeft ingevuld (input), en in missing wat er nog ontbreekt voor het bestand gemaakt kan worden. Het bestand zelf komt van request_export met annual_accounts_xbrl; de gebruiker legt het neer.',
+        'Alleen voor een Belgische vennootschap. De jaarrekening van een boekjaar in het micro-, verkort of volledig model: de rubrieken met de cijfers van dit jaar en vorig jaar, de toelichting van de vaste activa (bij het volledig model de hele toelichting in full), wat de gebruiker heeft ingevuld (input), en in missing wat er nog ontbreekt voor het bestand gemaakt kan worden. Het bestand zelf komt van request_export met annual_accounts_zip; de gebruiker legt het neer.',
       inputSchema: z.object({ year, form: z.boolean().default(false).describe('Volledig model: geef alle codes van de toelichting met de tabellen en teksten, ook zonder bedrag. Zet dit aan om te weten wat je kunt invullen.') }).strict(),
       outputSchema: annualAccountsViewSchema,
       annotations: readOnly,
@@ -244,6 +245,31 @@ export function registerYearEndTools(server: McpServer, ctx: Ctx): void {
       annotations: write,
     },
     (a) => change(() => saveAnnualAccounts(ctx, { year: a.year, details: a.details, idempotencyKey: a.idempotency_key })),
+  );
+
+  server.registerTool(
+    'get_filing_contact',
+    {
+      title: 'Contactpersoon voor aangiften (België)',
+      description: 'Alleen voor een Belgische administratie: wie de Nationale Bank en de FOD Financiën kunnen bereiken over de jaarrekening en de btw, meestal de boekhouder. contact is null als er niemand is ingevuld.',
+      inputSchema: z.object({}).strict(),
+      outputSchema: filingContactViewSchema,
+      annotations: readOnly,
+    },
+    () => run(() => getFilingContact(ctx)),
+  );
+
+  server.registerTool(
+    'set_filing_contact',
+    {
+      title: 'Contactpersoon voor aangiften bewaren (België)',
+      description:
+        'Alleen voor een Belgische administratie: bewaart de contactpersoon die bij de jaarrekening (annual_accounts_zip) gaat. Met filesVat komt het kantoor ook als gevolmachtigde in de bestanden voor Intervat; zet dat alleen aan als het kantoor een mandaat heeft en zelf indient. Vervangt alle gegevens; null haalt de contactpersoon weg. Verzin niets: vraag het aan de gebruiker. Dient niets in.',
+      inputSchema: z.object({ contact: filingContactSchema.nullable(), idempotency_key }).strict(),
+      outputSchema: filingContactViewSchema,
+      annotations: write,
+    },
+    (a) => change(() => saveFilingContact(ctx, { contact: a.contact, idempotencyKey: a.idempotency_key })),
   );
 
   // ===== Cars (BE35) =====

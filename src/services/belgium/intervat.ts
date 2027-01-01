@@ -7,6 +7,7 @@ import { getBookkeepingCountry } from '../country';
 import { type requestExportInput } from '../export';
 import { todayInNetherlands as today } from '../reports';
 import { getVatPeriod } from './closing';
+import { loadRepresentative } from './filing-contact';
 import { getClientListing, getIntraListing } from './reports';
 
 type IntervatRequest = Pick<z.output<typeof requestExportInput>, 'kind' | 'year' | 'quarter' | 'month' | 'askRefund' | 'noClientListing'>;
@@ -19,11 +20,12 @@ export async function intervatFile(ctx: Ctx, q: IntervatRequest): Promise<{ file
   if ((await getBookkeepingCountry(ctx)) !== 'BE') throw new ServiceError('validation', 'Een bestand voor Intervat is er alleen voor een Belgische administratie.');
   const adm = await getAdministration(ctx);
   const declarant: Declarant = { vatId: adm.vatId, name: adm.legalName ?? adm.name, addressLine1: adm.addressLine1, postalCode: adm.postalCode, city: adm.city, email: adm.email };
+  const representative = await loadRepresentative(ctx);
   const year = q.year!;
   try {
     if (q.kind === 'intervat_client_listing') {
       if (today() <= `${year}-12-31`) throw new ServiceError('validation', `Het jaar ${year} is nog niet voorbij.`);
-      return { filename: `klantenlisting-${year}.xml`, xml: clientListingXml({ declarant, listing: await getClientListing(ctx, { year }) }) };
+      return { filename: `klantenlisting-${year}.xml`, xml: clientListingXml({ declarant, representative, listing: await getClientListing(ctx, { year }) }) };
     }
     const period = q.quarter !== undefined ? vatPeriod('quarter', year, q.quarter) : vatPeriod('month', year, q.month!);
     const ref = { year, ...(q.quarter !== undefined ? { quarter: q.quarter } : { month: q.month }) };
@@ -31,13 +33,13 @@ export async function intervatFile(ctx: Ctx, q: IntervatRequest): Promise<{ file
     if (!v.closed || !v.vatReturn) throw new ServiceError('validation', `Sluit eerst ${vatPeriodLabel(period)} af bij Periodes; daarna kun je het bestand voor Intervat maken.`);
     const code = vatPeriodCode(period);
     if (q.kind === 'intervat_intra_listing') {
-      return { filename: `ic-opgave-${code}.xml`, xml: intraListingXml({ declarant, period, listing: await getIntraListing(ctx, ref) }) };
+      return { filename: `ic-opgave-${code}.xml`, xml: intraListingXml({ declarant, representative, period, listing: await getIntraListing(ctx, ref) }) };
     }
     const lastOfYear = period.end.endsWith('-12-31');
     if (q.noClientListing && !lastOfYear) throw new ServiceError('validation', 'Alleen in de laatste aangifte van het jaar kun je aanduiden dat er geen klantenlisting is.');
     return {
       filename: `btw-aangifte-${code}.xml`,
-      xml: vatReturnXml({ declarant, period, totals: v.vatReturn, askRefund: q.askRefund ?? false, clientListingNihil: q.noClientListing ?? false }),
+      xml: vatReturnXml({ declarant, representative, period, totals: v.vatReturn, askRefund: q.askRefund ?? false, clientListingNihil: q.noClientListing ?? false }),
     };
   } catch (e) {
     if (e instanceof IntervatError) throw new ServiceError('validation', e.message);
