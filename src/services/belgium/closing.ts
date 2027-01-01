@@ -10,10 +10,11 @@ import { VatClosingError } from '@/core/vat-closing';
 import { insertJournalEntry } from '@/db/journal-store';
 import { journalEntries, periodLocks, vatReturns } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
-import { bookkeepingStart, isLocked, lockPeriods, periodCounts, systemAccount } from '../closing';
+import { bookkeepingStart, isLocked, periodCounts } from '../closing';
 import { type Ctx, ServiceError } from '../context';
 import { requireCountry } from '../country';
 import { mutate, parseInput, read } from '../run';
+import { lockPeriods, systemAccount } from '../vat-return';
 import { loadVatPeriods } from './periods';
 
 /**

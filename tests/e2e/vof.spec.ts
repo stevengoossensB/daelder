@@ -60,6 +60,7 @@ test('a vof with two partners, from the first setup to an adjusted division of t
     { date: `${YEAR}-02-01`, amountCents: 1000000, name: 'Opdrachtgever', description: 'Advies' },
     { date: `${YEAR}-03-01`, amountCents: -15000, name: 'Opname A', description: 'Opname' },
     { date: `${YEAR}-04-01`, amountCents: -5000, name: 'Supermarkt', description: 'Boodschappen' },
+    { date: `${YEAR}-12-31`, amountCents: -2500, name: 'Spaarrekening', description: 'Sparen' },
   ]);
 
   // P asks which partner; Escape cancels and other shortcuts do nothing meanwhile.
@@ -75,24 +76,28 @@ test('a vof with two partners, from the first setup to an adjusted division of t
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('direct-form')).toHaveCount(0);
   await expect(page.getByTestId('tx-counterparty')).toHaveText('Inleg A');
-  await expect(page.getByTestId('tx-row')).toHaveCount(5);
+  await expect(page.getByTestId('tx-row')).toHaveCount(6);
   await page.keyboard.press('Escape');
   await expect(choice).toHaveCount(0);
   await page.keyboard.press('p');
   await page.keyboard.press('1');
-  await expect(page.getByTestId('tx-row')).toHaveCount(4);
+  await expect(page.getByTestId('tx-row')).toHaveCount(5);
 
   // With the mouse
   await selectTransaction(page, 'Inleg B');
   await page.getByRole('button', { name: 'Privé P' }).click();
   await choice.getByRole('button', { name: '2 Bram Test' }).click();
-  await expect(page.getByTestId('tx-row')).toHaveCount(3);
+  await expect(page.getByTestId('tx-row')).toHaveCount(4);
 
   await selectTransaction(page, 'Opdrachtgever');
-  await bookDirect(page, 'Omzet', 2, { withVat: true });
+  await bookDirect(page, 'Omzet', 3, { withVat: true });
   await selectTransaction(page, 'Opname A');
   await page.keyboard.press('p');
   await page.keyboard.press('1');
+  await expect(page.getByTestId('tx-row')).toHaveCount(2);
+  // Received on the savings account after the year: it stays on Kruisposten.
+  await selectTransaction(page, 'Spaarrekening');
+  await page.keyboard.press('t');
   await expect(page.getByTestId('tx-row')).toHaveCount(1);
 
   // The proposal of the rule names the partner.
@@ -144,6 +149,7 @@ test('a vof with two partners, from the first setup to an adjusted division of t
   }
   await page.getByTestId('close-year').click();
   await expect(page.getByTestId('division-result')).toContainText('EUR 9.900,00');
+  await expect(page.getByTestId('close-year-warning')).toContainText('staat er nog EUR 25,00 op Kruisposten.');
   const anna = page.getByLabel('Bedrag voor Anna Test');
   const bram = page.getByLabel('Bedrag voor Bram Test');
   await expect(anna).toHaveValue('5.940,00');

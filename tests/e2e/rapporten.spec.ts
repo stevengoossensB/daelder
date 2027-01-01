@@ -1,6 +1,6 @@
 import { expect, test } from './test';
 import { bookInvoice, prepareInvoicing } from './bookkeeping';
-import { addVirtualAuthenticator, createUserWithAdministration, registerAndSignIn } from './helpers';
+import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 
 // Reports on a throwaway administration with one booked invoice (EUR 200,00 + EUR 42,00 VAT in Q1 of last year).
 
@@ -147,4 +147,66 @@ test('a cash forecast with an amount of my own', async ({ page }) => {
   await page.getByTestId('expected-payments').getByRole('button', { name: 'Verwijderen' }).click();
   await expect(page.getByTestId('expected-payments')).toHaveCount(0);
   await expect(page.getByTestId('forecast-closing')).toHaveText('EUR 0,00');
+});
+
+test('the trial balance and the ledger card of a closed year, before closing and as booked', async ({ page }) => {
+  // Closes four quarters and the year first.
+  test.setTimeout(90_000);
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  await prepareInvoicing(page);
+  await bookInvoice(page, `${YEAR}-02-15`);
+  const revenue = page.getByTestId('trial-balance').getByRole('row').filter({ hasText: '8000 Omzet' });
+  const revenueClosing = revenue.getByRole('cell').last();
+  const view = page.getByTestId('ledger-view');
+
+  // While the year is open, the next one has its result on a row of its own, and no revenue yet.
+  const earlierYears = page.getByTestId('tb-earlier-years');
+  await page.goto(`/rapporten/kolommenbalans?jaar=${YEAR + 1}`);
+  await expect(earlierYears.getByRole('cell').first()).toHaveText('Resultaat eerdere jaren (nog niet afgesloten)');
+  await expect(earlierYears.getByRole('cell').last()).toHaveText('EUR -200,00');
+  await expect(revenue).toHaveCount(0);
+
+  await page.goto(`/rapporten/periodes?jaar=${YEAR}`);
+  for (const quarter of [1, 2, 3, 4]) {
+    await page.getByTestId(`close-quarter-${quarter}`).click();
+    await page.getByRole('button', { name: 'Ja, kwartaal afsluiten' }).click();
+    await expect(page.getByTestId(`quarter-status-${quarter}`)).toHaveText('Btw afgesloten', { timeout: 20_000 });
+  }
+  await page.getByTestId('close-year').click();
+  await page.getByRole('button', { name: 'Ja, jaar afsluiten' }).click();
+  await expect(page.getByTestId('year-status')).toContainText('Jaar afgesloten', { timeout: 20_000 });
+  const [closing] = await ownerQuery<{ no: string }>(
+    "select e.entry_no::text as no from journal_entries e join administrations a on a.id = e.administration_id where a.name = $1 and e.source_type = 'year_close'",
+    [administration],
+  );
+
+  // By default before closing: the account keeps its amount of the year, and so does its card.
+  await page.goto(`/rapporten/kolommenbalans?jaar=${YEAR}`);
+  await expect(revenueClosing).toHaveText('EUR -200,00');
+  await expect(view).toContainText(`post ${closing!.no} van 31-12-${YEAR}`);
+  await revenue.getByRole('link').click();
+  await expect(page.getByTestId('ledger-closing')).toHaveText('EUR -200,00');
+  await expect(view).toContainText(`post ${closing!.no} van 31-12-${YEAR}`);
+
+  // As booked the closing entry brings it to 0, and the card opens in the same view.
+  await page.goto(`/rapporten/kolommenbalans?jaar=${YEAR}`);
+  await view.getByRole('link').click();
+  await expect(revenueClosing).toHaveText('EUR 0,00');
+  await expect(view).toContainText('Zoals geboekt');
+  await revenue.getByRole('link').click();
+  await expect(page.getByTestId('ledger-closing')).toHaveText('EUR 0,00');
+  await expect(view).toContainText('Zoals geboekt');
+
+  // And back again.
+  await page.goBack();
+  await expect(revenueClosing).toHaveText('EUR 0,00');
+  await view.getByRole('link').click();
+  await expect(revenueClosing).toHaveText('EUR -200,00');
+
+  // The next year has no row of earlier years any more.
+  await page.goto(`/rapporten/kolommenbalans?jaar=${YEAR + 1}`);
+  await expect(page.getByTestId('trial-balance')).toContainText('0500 Eigen vermogen');
+  await expect(earlierYears).toHaveCount(0);
 });

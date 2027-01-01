@@ -494,6 +494,67 @@ describe('the import refuses and books nothing', () => {
   });
 });
 
+describe('an auditfile without an opening balance (B248)', () => {
+  const txs = [{ date: '2025-03-01', lines: [['1300', 50000, 'A'], ['8000', -50000]] as [string, number, string?][] }];
+
+  it('warns first, is refused without the tick, and is imported with it', async () => {
+    for (const [name, opening] of [['zonder', undefined], ['op nul', [['1300', 0], ['0500', 0]] as [string, number][]]] as const) {
+      const T = await createTenant(`XAF beginbalans ${name}`);
+      const preview = await uploadLedgerFile(T.ctx, { filename: 'a.xaf', bytes: miniXaf({ opening: opening && [...opening], txs }) });
+      expect(preview.warnings[0], name).toMatch(/beginbalans.*alle saldi op de balans op nul.*alleen als er aan het begin van boekjaar 2025 niets op de balans stond.*exporteer de auditfile dan opnieuw/);
+      expect(preview.missingOpeningBalance?.warning).toBe(preview.warnings[0]);
+      expect(preview.blockers).toEqual([]);
+
+      const { startsAtZero, ...mapping } = suggestedMapping(preview);
+      expect(startsAtZero).toBe(true);
+      for (const tick of [{}, { startsAtZero: false }]) {
+        const e = await confirmLedgerImport(T.ctx, { documentId: preview.documentId, ...mapping, ...tick }).catch((x: unknown) => x);
+        expect(code(e)).toBe('validation');
+        expect((e as ServiceError).message).toContain(`Vink eerst aan: "${preview.missingOpeningBalance!.confirmation}"`);
+      }
+      expect((await listLedgerImports(T.ctx)).items).toEqual([]);
+      expect(await journal(T.administrationId)).toEqual([]);
+
+      const result = await confirmLedgerImport(T.ctx, { documentId: preview.documentId, ...mapping, startsAtZero: true });
+      expect(result).toMatchObject({ openingEntryId: null, entryCount: 1 });
+      expect(result.warnings[0]).toMatch(/beginbalans.*dan zijn alle saldi op de balans op nul begonnen.*niet ongedaan te maken/);
+      const audit = await asOwner<{ summary: Record<string, unknown> }>("select summary from audit_log where administration_id = $1 and action = 'ledger_import.confirm'", [T.administrationId]);
+      expect(audit.rows).toMatchObject([{ summary: { startsAtZero: true } }]);
+    }
+  });
+
+  it('asks nothing for a file that has one', async () => {
+    const T = await createTenant('XAF met beginbalans');
+    const { preview, mapping, result } = await importAuditfile(T.ctx, miniXaf({ opening: [['1300', 2000], ['0500', -2000], ['1600', 0]], txs }));
+    expect(preview.missingOpeningBalance).toBeNull();
+    expect(mapping).not.toHaveProperty('startsAtZero');
+    expect(result.openingEntryId).not.toBeNull();
+    for (const w of [preview.warnings, result.warnings]) expect(w.join(' ')).not.toContain('op nul');
+    const audit = await asOwner<{ summary: Record<string, unknown> }>("select summary from audit_log where administration_id = $1 and action = 'ledger_import.confirm'", [T.administrationId]);
+    expect(audit.rows[0]!.summary).not.toHaveProperty('startsAtZero');
+  });
+});
+
+describe('an auditfile with its opening balance in an entry (B248)', () => {
+  it.each([
+    ['a journal of type O', { journalType: 'O' }],
+    ['period 0', { period: 0 }],
+  ])('in %s asks nothing and has the right balances', async (_, where) => {
+    const T = await createTenant('XAF beginbalans als boeking');
+    const bytes = miniXaf({ txs: [{ date: '2025-01-01', lines: [['1300', 2000], ['0500', -2000]], ...where }, { date: '2025-03-01', lines: [['1300', 50000, 'A'], ['8000', -50000]] }] });
+    const preview = await uploadLedgerFile(T.ctx, { filename: 'a.xaf', bytes });
+    expect(preview.missingOpeningBalance).toBeNull();
+    expect(preview.warnings.join(' ')).not.toContain('op nul');
+    const { accountMapping, vatCodeMapping } = suggestedMapping(preview);
+    const result = await confirmLedgerImport(T.ctx, { documentId: preview.documentId, accountMapping, vatCodeMapping });
+    expect(result).toMatchObject({ entryCount: 2 });
+    expect(result.warnings.join(' ')).not.toContain('op nul');
+    expect(await getBalanceSheet(T.ctx, { date: '2025-12-31' })).toMatchObject({ assetsCents: 52000, equityCents: 2000, balanced: true });
+    const audit = await asOwner<{ summary: Record<string, unknown> }>("select summary from audit_log where administration_id = $1 and action = 'ledger_import.confirm'", [T.administrationId]);
+    expect(audit.rows[0]!.summary).not.toHaveProperty('startsAtZero');
+  });
+});
+
 // B76: the imported period is read-only for good, so an auditfile of a year that is still running would
 // refuse every booking of the rest of that year.
 describe('an auditfile of a period that is not over yet', () => {

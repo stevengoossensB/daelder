@@ -1,11 +1,13 @@
 import { ServiceError } from '@/services/context';
+import { type QuarterRef, unconfirmedCorrection } from '@/services/vat-corrections';
 
 export interface ErrorDetail {
   code?: string;
   message: string;
 }
 
-export type ActionResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string; code?: ServiceError['code']; details?: ErrorDetail[] };
+/** `vatCorrection`: refused because it corrects the closed return over this quarter, and the user did not confirm that (B250). */
+export type ActionResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string; code?: ServiceError['code']; details?: ErrorDetail[]; vatCorrection?: QuarterRef };
 
 function toDetails(details: unknown): ErrorDetail[] | undefined {
   if (!Array.isArray(details)) return undefined;
@@ -29,7 +31,7 @@ export async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T
   try {
     return { ok: true, data: await fn() };
   } catch (e) {
-    if (e instanceof ServiceError) return { ok: false, error: e.message, code: e.code, details: toDetails(e.details) };
+    if (e instanceof ServiceError) return { ok: false, error: e.message, code: e.code, details: toDetails(e.details), vatCorrection: unconfirmedCorrection(e) ?? undefined };
     if (e instanceof Error && e.message.startsWith('Geen geldig')) return { ok: false, error: e.message };
     throw e;
   }

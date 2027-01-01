@@ -5,6 +5,7 @@ import { POST as uploadViaUrl } from '../../src/app/api/uploads/route';
 import { setExtractor } from '../../src/lib/extraction';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { bookBankTransaction, importBankFile, listBankTransactions } from '../../src/services/bank';
+import { closeVatQuarter } from '../../src/services/closing';
 import { bookPurchaseDocument, updatePurchaseDocumentDraft, uploadPurchaseDocument } from '../../src/services/purchases';
 import { ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
@@ -186,6 +187,88 @@ describe('from upload to booked journal entry through MCP', () => {
     const refusal = await callError(client, 'book_purchase_document', { id: draft.id, idempotency_key: 'paid-2' });
     expect(refusal).toContain(`banktransactie ${payment!.id}`);
     expect(refusal).toMatch(/Vraag de gebruiker.*confirm_duplicate/);
+    await client.close();
+  });
+
+  it('a document from a closed VAT quarter is refused with the question, and booked with vat_correction (B250)', async () => {
+    const C = await createTenant('MCP Inkoop correctie');
+    const other = await createTenant('MCP Inkoop correctie ander');
+    await closeVatQuarter(C.ctx, { year: 2026, quarter: 1 });
+    extractorAnswers(answer({ invoice_date: '2026-02-12', due_date: null }));
+    const d = await uploadPurchaseDocument(C.ctx, { filename: 'f.pdf', bytes: pdfBytes() });
+    await updatePurchaseDocumentDraft(C.ctx, { id: d.id, newSupplier: { companyName: 'Voorbeeld Hosting B.V.' } });
+    const client = await connect(C);
+    expect(await call(client, 'get_purchase_document', { id: d.id })).toMatchObject({ status: 'draft', correctsQuarter: { year: 2026, quarter: 1 } });
+    const refusal = await callError(client, 'book_purchase_document', { id: d.id, idempotency_key: 'correct-1' });
+    expect(refusal).toMatch(/validation: De btw van Q1 2026 is al afgesloten\. Deze boeking wordt een correctie op die aangifte\..*Leg dit voor aan de gebruiker.*vat_correction: true/);
+    const stranger = await connect(other);
+    expect(await callError(stranger, 'book_purchase_document', { id: d.id, vat_correction: true, idempotency_key: 'correct-1' })).toMatch(/not_found/);
+    // The refused call used up no key.
+    const booked = await call<{ status: string; correctsQuarter: object; journalEntryId: string }>(client, 'book_purchase_document', { id: d.id, vat_correction: true, idempotency_key: 'correct-1' });
+    expect(booked).toMatchObject({ status: 'booked', correctsQuarter: { year: 2026, quarter: 1 } });
+    type Quarter = { waitingCorrections: object[]; openCorrections: object | null; includedCorrections: object[]; parts: object | null };
+    const waits = { year: 2026, quarter: 1, netVatCents: -2100, verdict: 'may_join', joinsQuarter: { year: 2026, quarter: 2 }, entries: [{ journalEntryId: booked.journalEntryId, purchaseDocumentId: d.id }] };
+    expect(await call<Quarter>(client, 'get_vat_quarter', { year: 2026, quarter: 2 })).toMatchObject({ waitingCorrections: [{ ...waits, choiceNeeded: true }], openCorrections: null });
+    expect(await call<Quarter>(client, 'get_vat_quarter', { year: 2026, quarter: 1 })).toMatchObject({ waitingCorrections: [], openCorrections: waits });
+    await closeVatQuarter(C.ctx, { year: 2026, quarter: 2, corrections: [{ year: 2026, quarter: 1, include: true }] });
+    expect(await call<Quarter>(client, 'get_vat_quarter', { year: 2026, quarter: 2 })).toMatchObject({ includedCorrections: [{ year: 2026, quarter: 1, netVatCents: -2100 }], parts: { '5b': { corrections: { vatCents: 2100 } } } });
+    expect(await call<Quarter>(stranger, 'get_vat_quarter', { year: 2026, quarter: 1 })).toMatchObject({ waitingCorrections: [], openCorrections: null });
+    await client.close();
+    await stranger.close();
+  });
+
+  it('reversing says beforehand what happens to the VAT, and asks for vat_correction in a closed quarter (B242, B254)', async () => {
+    const C = await createTenant('MCP Inkoop tegenboeken');
+    const client = await connect(C);
+    type Doc = { id: string; reversal: { date: string; vatDate: string | null; correctsQuarter: object | null; notice: string | null } | null };
+    const book = async (number: string) => {
+      extractorAnswers(answer({ invoice_number: number, invoice_date: '2026-03-20', due_date: null }));
+      const d = await uploadPurchaseDocument(C.ctx, { filename: 'f.pdf', bytes: pdfBytes() });
+      if (!d.contactId) await updatePurchaseDocumentDraft(C.ctx, { id: d.id, newSupplier: { companyName: 'Voorbeeld Hosting B.V.', vatId: 'NL000099998B57' } });
+      return call<Doc>(client, 'book_purchase_document', { id: d.id, idempotency_key: `book-${number}` });
+    };
+    const dates = async (id: string) => (await asOwner('select date::text, vat_date::text from journal_entries where purchase_document_id = $1 and reverses_entry_id is not null', [id])).rows[0];
+    const [open, later, closed] = [await book('T-1'), await book('T-2'), await book('T-3')];
+    expect(open.reversal).toEqual({ date: '2026-03-20', vatDate: '2026-03-20', correctsQuarter: null, notice: null });
+    const drafts = [
+      await call<Doc>(client, 'reverse_purchase_document', { id: open.id, idempotency_key: 'reverse-1' }),
+      await call<Doc>(client, 'reverse_purchase_document', { id: later.id, date: '2026-04-05', idempotency_key: 'reverse-2' }),
+    ];
+    expect(await dates(open.id)).toEqual({ date: '2026-03-20', vat_date: '2026-03-20' });
+    expect(await dates(later.id)).toEqual({ date: '2026-04-05', vat_date: '2026-03-20' });
+    expect(drafts[0]!.reversal).toBeNull();
+
+    for (const d of drafts) await updatePurchaseDocumentDraft(C.ctx, { id: d.id, invoiceDate: '2026-04-05' });
+    await closeVatQuarter(C.ctx, { year: 2026, quarter: 1 });
+    const { reversal } = await call<Doc>(client, 'get_purchase_document', { id: closed.id });
+    expect(reversal).toMatchObject({ vatDate: '2026-06-30', correctsQuarter: { year: 2026, quarter: 1 }, notice: expect.stringContaining('De tegenboeking wordt een correctie op die aangifte.') });
+    expect(await callError(client, 'reverse_purchase_document', { id: closed.id, idempotency_key: 'reverse-3' })).toMatch(/De btw van Q1 2026 is al afgesloten.*Leg dit voor aan de gebruiker.*vat_correction: true/);
+    await call(client, 'reverse_purchase_document', { id: closed.id, vat_correction: true, idempotency_key: 'reverse-3' });
+    expect(await dates(closed.id)).toEqual({ date: reversal!.date, vat_date: '2026-06-30' });
+    expect(await call(client, 'get_purchase_document', { id: closed.id })).toMatchObject({ status: 'reversed', reversalCorrectsQuarter: { year: 2026, quarter: 1 } });
+    expect(await call(client, 'get_purchase_document', { id: open.id })).toMatchObject({ status: 'reversed', reversalCorrectsQuarter: null });
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === 'get_purchase_document')!.description).toMatch(/correctsQuarter zegt bij een concept.*vat_correction.*waarom dat niet meer kan/);
+    expect(tools.find((t) => t.name === 'reverse_purchase_document')!.description).toMatch(/btw-datum van het stuk.*vat_correction/);
+    await client.close();
+  });
+
+  it('a line says for how many lines of the document it stands (B243)', async () => {
+    const C = await createTenant('MCP Inkoop afronding');
+    const client = await connect(C);
+    extractorAnswers(answer({ total_amount: '60.52', amount_due: null, vat_lines: [{ rate_percent: '21', base_amount: '50.00', vat_amount: '10.52' }] }));
+    type Doc = { id: string; status: string; warnings: { code: string; message: string }[]; lines: { ledgerAccountId: string; vatCodeId: string; documentLineCount: number }[] };
+    const draft = await call<Doc>(client, 'upload_purchase_document', { filename: 'f.pdf', content_base64: b64(pdfBytes()), idempotency_key: 'round-1' });
+    expect(draft.warnings).toContainEqual({ code: 'totals_mismatch', message: expect.stringMatching(/EUR 0,02.*hoeveel regels van het stuk/) });
+    const line = { ledger_account_id: draft.lines[0]!.ledgerAccountId, vat_code_id: draft.lines[0]!.vatCodeId, amount_cents: 5000, vat_cents: 1052 };
+    const update = (over: object, key: string) => ({ id: draft.id, new_supplier: { company_name: 'Afronding BV' }, lines: [{ ...line, ...over }], idempotency_key: key });
+    expect((await call<Doc>(client, 'update_purchase_document_draft', update({}, 'round-2'))).lines[0]!.documentLineCount).toBe(1);
+    expect(await callError(client, 'book_purchase_document', { id: draft.id, idempotency_key: 'round-3' })).toMatch(/verschil van EUR 0,02/);
+    const { new_supplier: _, ...counted } = update({ document_line_count: 4 }, 'round-4');
+    const saved = await call<Doc>(client, 'update_purchase_document_draft', counted);
+    expect(saved.lines[0]!.documentLineCount).toBe(4);
+    expect(saved.warnings.map((w) => w.code)).not.toContain('totals_mismatch');
+    expect(await call(client, 'book_purchase_document', { id: draft.id, idempotency_key: 'round-5' })).toMatchObject({ status: 'booked', totalCents: 6052 });
     await client.close();
   });
 

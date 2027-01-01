@@ -16,6 +16,7 @@ import { createBookingRule } from '../../src/services/bank';
 import { closeFiscalYear } from '../../src/services/closing';
 import { type Ctx } from '../../src/services/context';
 import { deleteAdministration, listUnfinishedDeletions, previewDeletion } from '../../src/services/delete-administration';
+import { attachEntryDocument } from '../../src/services/entry-documents';
 import { requestExport } from '../../src/services/export';
 import { inviteMember } from '../../src/services/members';
 import { createProduct } from '../../src/services/products';
@@ -29,8 +30,10 @@ import { startWith, typedInvoice } from '../helpers/opening-balance';
 import { addPerson, createSession, tokenOf } from '../helpers/members';
 import { miniXaf } from '../helpers/mini-xaf';
 import { TWO_PARTNERS, bookPartnershipYear, closeQuartersOf, createPartnership, partnerIds } from '../helpers/partnership';
+import { pdfBytes } from '../helpers/purchases';
 import { switchReadOnly } from '../helpers/read-only';
 import { signAccessToken } from '../helpers/tokens';
+import { addCorrection, keep, purchase } from '../helpers/vat-corrections';
 import { callTool } from '../helpers/without-vat';
 import two from '../fixtures/verwacht/vof-twee-vennoten.json';
 
@@ -131,6 +134,10 @@ async function fullAdministration(name: string): Promise<Ctx> {
   await createBookingRule(ctx, { name: 'Hosting', matchField: 'counterparty_name', matchValue: 'cloudhost', direction: 'out', ledgerAccountId: await accountId(ctx.administrationId, '4900'), vatCodeId: await vatCodeId(ctx.administrationId, 'I21') });
   await asOwner(`insert into contact_ibans (administration_id, contact_id, iban) select administration_id, id, 'NL02XBNK0000000001' from contacts where administration_id = $1 limit 1`, [ctx.administrationId]);
   await inviteMember(ctx, await createSession(ctx.userId, { administrationId: ctx.administrationId }), { name: 'Nog Niet', email: `open-${randomUUID()}@example.test`, role: 'viewer' });
+  // With a booked transaction, where the app may not take it away any more.
+  const booked = await asOwner<{ id: string }>('select id from bank_transactions where administration_id = $1 and journal_entry_id is not null limit 1', [ctx.administrationId]);
+  await attachEntryDocument(ctx, { target: { bankTransactionId: booked.rows[0]!.id }, filename: 'contract.pdf', bytes: pdfBytes() });
+  await keep(ctx, (c) => addCorrection(c, ctx, { lines: purchase(2100), on: 'q4', vatDate: '2025-01-15' }));
   await requestExport(ctx, { kind: 'documents_zip' });
   await mailSomething(ctx);
   return ctx;
@@ -274,12 +281,13 @@ describe('what may never be deleted', () => {
   }
 
   it('stays impossible to delete by itself, also for the owner role, on every table that was protected', async () => {
+    // Left out: record_change, which refuses nothing and records what is deleted (0039_record_changes.sql).
     const r = await asOwner<{ t: string; def: string }>(`
       select c.relname as t, pg_get_triggerdef(tg.oid) as def from pg_trigger tg join pg_class c on c.oid = tg.tgrelid join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = 'public' and not tg.tgisinternal and tg.tgname <> 'a_read_only' and tg.tgtype & 8 <> 0 order by 1, tg.tgname`);
+       where n.nspname = 'public' and not tg.tgisinternal and tg.tgname not in ('a_read_only', 'record_change') and tg.tgtype & 8 <> 0 order by 1, tg.tgname`);
     expect(r.rows.map((x) => x.t)).toEqual([
-      'audit_log', 'documents', 'fiscal_year_closings', 'invoice_emails', 'journal_entries', 'journal_lines', 'ledger_accounts', 'ledger_accounts', 'ledger_imports', 'manual_entries', 'partners',
-      'period_locks', 'profit_distributions', 'purchase_document_lines', 'purchase_documents', 'sales_invoice_lines', 'sales_invoices', 'vat_returns',
+      'audit_log', 'documents', 'entry_documents', 'fiscal_year_closings', 'invoice_emails', 'journal_entries', 'journal_lines', 'ledger_accounts', 'ledger_accounts', 'ledger_imports', 'manual_entries', 'partners',
+      'period_locks', 'profit_distributions', 'purchase_document_lines', 'purchase_documents', 'record_changes', 'sales_invoice_lines', 'sales_invoices', 'vat_corrections', 'vat_returns',
     ]);
     for (const x of r.rows) expect(x.def).toMatch(/BEFORE DELETE ON public\.\w+ FOR EACH ROW WHEN \(\(NOT app\.is_being_deleted\(old\.administration_id\)\)\)/);
   });

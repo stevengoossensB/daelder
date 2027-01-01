@@ -91,8 +91,11 @@ describe.each([
     const added = (after.vat_codes as { row: { code: string } }[]).filter((c) => c.row.code === 'I21A35');
     // Later versions of Daelder gave every contact a language and room for a customer number (B196, B197).
     const contacts = before.contacts!.map((c) => ({ row: { ...(c as { row: object }).row, language: 'nl', customer_number: null } }));
+    // And returns their kind (B252), and the code for exempt sales its text on the invoice (B235).
+    const vatReturns = before.vat_returns!.map((r) => ({ row: { ...(r as { row: object }).row, kind: 'return', prior_payable_cents: null, supplement_no: null } }));
+    const vatCodes = (before.vat_codes as { row: { code: string; invoice_note: string | null } }[]).map(({ row }) => ({ row: row.code === 'VVRIJ' && !row.invoice_note ? { ...row, invoice_note: 'Vrijgesteld van btw' } : row }));
     // Only the flat rate for cars is new (BE27), once for each Belgian administration.
-    expect({ ...after, vat_codes: after.vat_codes!.filter((c) => !added.includes(c as never)) }).toEqual({ ...before, contacts });
+    expect({ ...after, vat_codes: after.vat_codes!.filter((c) => !added.includes(c as never)) }).toEqual({ ...before, contacts, vat_returns: vatReturns, vat_codes: vatCodes });
     expect(added.map((c) => c.row)).toEqual([COMPANY, SOLE].map((id) => expect.objectContaining({ administration_id: id, name: 'Aankoop 21%, btw 35% aftrekbaar (auto, forfait)', deductible_bps: 3500, base_rubric: 'IN', deduction_rubric: '59', archived_at: null })));
   });
 
@@ -288,6 +291,39 @@ describe('an update with legal forms that only one of the two series knows (BE46
     expect(await pendingMigrations(urls.ownerUrl)).toBeNull();
     expect(await imports()).toEqual(before);
     expect(await rows(`select to_regclass('app.parked_bank_imports')::text as t`)).toEqual([{ t: null }]);
+    expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
+  }, 120_000);
+
+  it('keeps the files of Peppol and of a VAT correction when Daelder gets documents with a booking (BE116)', async () => {
+    // Both series as in the fork before 0040_entry_documents.sql.
+    const all = readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, 'migrations') });
+    const attachments = all.findIndex((m) => m.sql.join().includes('CREATE TABLE "entry_documents"'));
+    const belgian = readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, 'migrations-belgium') }).findIndex((m) => m.sql.join().includes("'attachment'"));
+    for (const [folder, table, from, to] of [['migrations', '__drizzle_migrations', 18, attachments], ['migrations-belgium', '__belgium_migrations', 0, belgian]] as const) {
+      await client.query(`create table if not exists drizzle.${table} (id serial primary key, hash text not null, created_at bigint)`);
+      for (const m of readMigrationFiles({ migrationsFolder: path.join(MIGRATIONS, folder) }).slice(from, to)) {
+        await client.query('begin');
+        for (const statement of m.sql) await client.query(statement);
+        await client.query(`insert into drizzle.${table} (hash, created_at) values ($1, $2)`, [m.hash, m.folderMillis]);
+        await client.query('commit');
+      }
+    }
+    await client.query('begin');
+    for (const t of ['administrations', 'documents']) await client.query(`alter table ${t} disable trigger user`);
+    await client.query(`insert into administrations (id, name, country_code, bookkeeping_country, legal_form, vat_period, onboarded_at) values ($1, 'Vennootschap', 'BE', 'BE', 'company', 'month', now())`, [COMPANY]);
+    for (const [n, kind] of ['peppol', 'vat_correction', 'purchase'].entries()) {
+      await client.query(`insert into documents (administration_id, storage_key, original_filename, mime_type, size_bytes, sha256, kind, uploaded_via) values ($1::uuid, 'adm/' || $1::text || '/' || $2::text, 'stuk.pdf', 'application/pdf', 1, repeat($2::text, 64), $3, 'ui')`, [COMPANY, String(n), kind]);
+    }
+    for (const t of ['administrations', 'documents']) await client.query(`alter table ${t} enable trigger user`);
+    await client.query('commit');
+    const documents = () => rows('select to_jsonb(d) as row from documents d order by id');
+    const before = await documents();
+    expect(before.length).toBeGreaterThanOrEqual(3);
+
+    await runMigrations(urls.ownerUrl);
+    expect(await pendingMigrations(urls.ownerUrl)).toBeNull();
+    expect(await documents()).toEqual(before);
+    expect(await rows(`select to_regclass('app.parked_documents')::text as t`)).toEqual([{ t: null }]);
     expect(await schema(DATABASE)).toEqual(await schema(TEST_DATABASE));
   }, 120_000);
 

@@ -13,7 +13,7 @@ const YEAR = new Date().getFullYear();
 const HARMLESS = [
   /^Menu/, /thema en uitloggen/, /^Terug/, /^Tonen$/, /[Dd]ownload/, /^Exporteer|^Export|^Maak/, /^Bekijk/, /^Vorige|^Volgende|^Oudere|^Nieuwere/, /^Filter/, /^Zoeken/,
   /[Pp]df$|^Pdf bekijken$|als zip$|\(zip\)$/, /^Boekingsregels$/, /^Herinneringen$/, /^Betalen$/, /^Transacties bekijken/, /^Naar Bank$/, /^Hoe download ik dit\?$/, /^Herinnering: (elke maand|elk kwartaal|uit)$/, /^(Onverwerkt|Verwerkt)$/,
-  /^Mensen met toegang$/, /^Wie deed wat$/, /^Grootboekschema$/, /intrekken$/i, /^Intrekken$/, /[Pp]asskey/, /[Uu]itloggen/, /^Ontkoppelen/, /Next\.js/,
+  /^Mensen met toegang$/, /^Wie deed wat$/, /^Grootboekschema$/, /^Btw-codes$/, /^Toon gearchiveerde codes$/, /intrekken$/i, /^Intrekken$/, /[Pp]asskey/, /[Uu]itloggen/, /^Ontkoppelen/, /Next\.js/,
 ];
 
 test('a read-only administration can be read and exported, and nothing else', async ({ page, browser }) => {
@@ -48,7 +48,7 @@ test('a read-only administration can be read and exported, and nothing else', as
   const pages = [
     '/', '/bank', '/bank/verwerken', '/bank/regels', '/bank/bijwerken', '/inkoop', '/inkoop/betalen', `/inkoop/${document!.id}`, '/verkoop', `/verkoop/${invoice}`, `/verkoop/${draft}`, '/verkoop/nieuw', '/memoriaal', '/memoriaal/nieuw',
     '/contacten', `/contacten/${contact!.id}`, '/contacten/nieuw', '/producten', '/producten/nieuw', '/rapporten', `/rapporten/periodes?jaar=${YEAR - 1}`, '/rapporten/export', '/rapporten/budget', '/rapporten/kasprognose',
-    '/instellingen', '/instellingen/personen', '/instellingen/activiteit', '/instellingen/grootboekschema', '/instellingen/import', '/toegang',
+    '/instellingen', '/instellingen/personen', '/instellingen/activiteit', '/instellingen/grootboekschema', '/instellingen/btw-codes', '/instellingen/import', '/toegang',
   ];
   const leftovers: string[] = [];
   for (const path of pages) {

@@ -99,7 +99,7 @@ describe('no private', () => {
     const file = await uploadLedgerFile(into, { filename: 'a.xaf', bytes: miniXaf({ year: 2024, txs: [{ date: '2024-02-01', lines: [['8000', -1000], ['0500', 1000]] }] }) });
     const preview = await previewLedgerImport(into, { documentId: file.documentId });
     const accountMapping = Object.fromEntries(preview.accounts.map((a) => [a.xafId, a.xafId === '0500' ? { kind: 'new' as const, code: '0599', name: 'Privé', type: 'equity' as const } : { kind: 'new' as const, code: `9${a.xafId}`, name: 'Overig', type: 'asset' as const }]));
-    await expect(confirmLedgerImport(into, { documentId: file.documentId, accountMapping, vatCodeMapping: {} })).rejects.toThrow('heeft geen privé');
+    await expect(confirmLedgerImport(into, { documentId: file.documentId, accountMapping, vatCodeMapping: {}, startsAtZero: true })).rejects.toThrow('heeft geen privé');
   });
 });
 
@@ -249,7 +249,7 @@ describe('the account for advances', () => {
     const target = { 1300: '1100', 1600: '1600', 4000: '4750', 8000: '8210', '0500': '1650' } as Record<string, string>;
     const accountMapping = Object.fromEntries(await Promise.all(preview.accounts.map(async (a) => [a.xafId, { kind: 'existing' as const, ledgerAccountId: await accountId(ctx.administrationId, target[a.xafId]!) }])));
     const vatCodeMapping = Object.fromEntries(await Promise.all(preview.vatCodes.map(async (v) => [v.xafId, await vatCodeId(ctx.administrationId, 'GEEN')])));
-    const { warnings } = await confirmLedgerImport(ctx, { documentId: file.documentId, accountMapping, vatCodeMapping });
+    const { warnings } = await confirmLedgerImport(ctx, { documentId: file.documentId, accountMapping, vatCodeMapping, startsAtZero: true });
     expect(warnings.join(' ')).toContain('EUR 10,00 zonder persoon');
     expect((await listOpenItems(ctx, {})).advances).toEqual({ totalCents: 1000, people: [], withoutPersonCents: 1000 });
     await expect(post(ctx, '2025-01-02', [['1650', 1001], ['1650', -1001, hanna]])).rejects.toThrow('Kies bij elke regel');

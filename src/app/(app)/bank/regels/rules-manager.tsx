@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatDateNl } from '@/core/sales-invoice';
+import { codeLabel, selectableCodes } from '@/lib/vat-code-form';
 import type { BookingRule } from '@/services/bank';
 import type { RuleSuggestion } from '@/services/rule-suggestions';
 import { type RuleValues, dismissSuggestion, removeRule, saveRule, setRuleActive } from '../actions';
@@ -20,7 +21,8 @@ interface Props {
   rules: BookingRule[];
   suggestions: RuleSuggestion[];
   ledgerAccounts: { id: string; code: string; name: string }[];
-  vatCodes: { id: string; code: string; name: string }[];
+  /** `refusal`: why a rule cannot use the code (B245). It is not offered, and only shown on a rule that has it. */
+  vatCodes: { id: string; code: string; name: string; archived: boolean; refusal: string | null }[];
   privateLabel: string;
   canBookPrivate: boolean;
   /** The partners of a vof or maatschap; a private rule names one. Empty elsewhere. */
@@ -234,10 +236,10 @@ export function RulesManager({ rules, suggestions, ledgerAccounts, vatCodes, pri
                   </NativeSelect>
                 </Field>
                 {withVat && (
-                  <Field label="Btw-code" htmlFor="rule-vat" className="flex-[1_1_12rem]">
+                  <Field label="Btw-code" htmlFor="rule-vat" hint={vatCodes.find((v) => v.id === values.vatCodeId)?.refusal ?? undefined} className="flex-[1_1_12rem]">
                     <NativeSelect id="rule-vat" value={values.vatCodeId ?? ''} onChange={(e) => set('vatCodeId', e.target.value || null)}>
                       <option value="">Geen btw</option>
-                      {vatCodes.map((v) => <option key={v.id} value={v.id}>{v.code} - {v.name}</option>)}
+                      {selectableCodes(vatCodes.filter((v) => !v.refusal || v.id === values.vatCodeId), values.vatCodeId).map((v) => <option key={v.id} value={v.id}>{codeLabel(v)}</option>)}
                     </NativeSelect>
                   </Field>
                 )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type JournalLineDraft, isBalanced } from './journal';
-import { StatedVatError, buildPurchaseEntry } from './postings';
+import { MAX_DOCUMENT_LINE_COUNT, StatedVatError, buildPurchaseEntry } from './postings';
 import {
   type ParsedExtraction,
   type PurchaseLineDraft,
@@ -14,6 +14,7 @@ import {
   purchaseVatDate,
   purchaseWarnings,
   rememberedDefaults,
+  statedVatText,
   toEuroCents,
 } from './purchase';
 import { STANDARD_VAT_CODES } from './seed-data';
@@ -217,6 +218,28 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
     ]);
   });
 
+  it.each([
+    ['service', 'services', 'none', 'IEUD'],
+    ['service, reverse charged', 'services', 'reverse_charge', 'IEUD'],
+    ['goods', 'goods', 'intra_community', 'IEUG'],
+  ])('Monaco counts as France (B244), %s: rubric 4b', (_, supplyType, treatment, vatCode) => {
+    const p = propose({
+      supplier: { name: 'Exemple SAM', vat_id: 'FR12345678901', kvk_number: null, country_code: 'MC', iban: null },
+      total_amount: '50.00',
+      vat_lines: [],
+      vat_treatment: treatment,
+      supply_type: supplyType,
+    });
+    expect(p.lines).toMatchObject([{ vatCode, amountCents: 5000 }]);
+    expect(p.warnings).toEqual([]);
+    expect(rows(book(p.lines))).toEqual([
+      ['KOSTEN', 5000, '4b', 'base'],
+      ['BTW_TV', 1050, '5b', 'vat'],
+      ['BTW_TB', -1050, '4b', 'vat'],
+      ['CRED', -5000, null, null],
+    ]);
+  });
+
   it('no VAT (Dutch supplier, exempt or no VAT): gross on costs, no rubric', () => {
     const p = propose({ total_amount: '35.00', vat_lines: [], vat_treatment: 'none' });
     expect(p.lines).toMatchObject([{ vatCode: 'IGEEN', amountCents: 3500 }]);
@@ -273,14 +296,50 @@ describe('proposal: VAT code per treatment and the journal entry it books (PLAN.
   });
 
   it.each([
-    ['VAT rounded per line by the supplier: 4 x 12.50, 4 x 2.63', '60.52', '50.00', '10.52'],
-    ['misread VAT', '65.00', '50.00', '15.00'],
-  ])('VAT outside the rounding margin gives a warning, not an error: %s', (_, total, base, vat) => {
+    ['VAT rounded per line by the supplier: 4 x 12.50, 4 x 2.63', '60.52', '50.00', '10.52', 'EUR 0,02'],
+    ['misread VAT', '65.00', '50.00', '15.00', 'EUR 4,50'],
+  ])('VAT outside the rounding margin gives a warning, not an error: %s', (_, total, base, vat, difference) => {
     const p = propose({ total_amount: total, vat_lines: [{ rate_percent: '21', base_amount: base, vat_amount: vat }] });
     expect(p.lines).toMatchObject([{ vatCode: 'I21', amountCents: decimalToCents(base), vatCents: decimalToCents(vat) }]);
     expect(p.warnings).toEqual([{ code: 'totals_mismatch', message: expect.stringContaining('Controleer de btw') }]);
-    // Booking still refuses it (B8a).
+    expect(p.warnings[0]!.message).toContain(`een verschil van ${difference}.`);
+    // The reader gives totals per rate, so a line stands for one line of the document until the user says otherwise.
+    expect(p.lines[0]!.documentLineCount).toBeUndefined();
     expect(() => book(p.lines)).toThrow(StatedVatError);
+  });
+
+  it('a line that stands for four lines of the document takes VAT rounded per line, but not a misread amount (B243)', () => {
+    const lines = (vatCents: number, documentLineCount?: number) => [{ accountId: 'KOSTEN', vatCode: 'I21', amountCents: 5000, vatCents, ...(documentLineCount ? { documentLineCount } : {}) }];
+    expect(rows(book(lines(1052, 4)))).toEqual([
+      ['KOSTEN', 5000, null, null],
+      ['BTW_TV', 1052, '5b', 'vat'],
+      ['CRED', -6052, null, null],
+    ]);
+    expect(purchaseTotals(lines(1052, 4), codes)).toEqual({ subtotalCents: 5000, vatCents: 1052, totalCents: 6052 });
+    expect(rows(book(lines(1052, 3)))).toContainEqual(['BTW_TV', 1052, '5b', 'vat']);
+    for (const count of [1, 2]) expect(() => book(lines(1052, count)), String(count)).toThrow(StatedVatError);
+    // EUR 15,00 where EUR 10,50 is right: no count explains that.
+    for (const count of [4, 450, MAX_DOCUMENT_LINE_COUNT]) expect(() => book(lines(1500, count)), String(count)).toThrow(StatedVatError);
+  });
+
+  it('says what the difference is, and to count the lines only when rounding can explain it (B243)', () => {
+    const message = (vatCents: number, others = 0) => {
+      const line = { accountId: 'KOSTEN', vatCode: 'I21', amountCents: 5000 };
+      try {
+        purchaseTotals([{ ...line, vatCents }, ...Array.from({ length: others }, () => ({ ...line, vatCents: 1050 }))], codes);
+      } catch (e) {
+        return statedVatText(e as StatedVatError);
+      }
+    };
+    expect(message(1052)).toBe(
+      'Het btw-bedrag wijkt meer af dan een afrondingsverschil. Bij btw-code I21 staat EUR 10,52 op het stuk en is EUR 10,50 berekend: een verschil van EUR 0,02. Controleer de btw. Rondt de leverancier de btw per regel af, vul dan in hoeveel regels van het stuk bij dit tarief horen.',
+    );
+    // What 500 lines can explain at 21%, for every line of the code.
+    expect(message(1050 + 303)).toContain('per regel');
+    expect(message(1050 + 304)).not.toContain('per regel');
+    expect(message(1500)).toMatch(/verschil van EUR 4,50\. Controleer de btw\.$/);
+    expect(message(1050 + 606, 1)).toContain('per regel');
+    expect(message(1050 + 607, 1)).not.toContain('per regel');
   });
 
   it('an unknown rate under "charged" falls back to IGEEN with a warning', () => {

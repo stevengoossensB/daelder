@@ -30,8 +30,8 @@ import { readZip } from '../helpers/zip';
 // SPEC.md point 14, PLAN.md phase 16: nothing changes in a read-only administration, whoever asks and however.
 
 const REFUSED = { code: 'forbidden', message: READ_ONLY_REFUSAL };
-/** Tables without the trigger, on purpose: the state itself and what is left of a deletion (the app may not write them), and what an export also writes. */
-const WITHOUT_TRIGGER = ['audit_log', 'deleted_administrations', 'idempotency_keys', 'read_only_administrations'];
+/** Tables without the trigger, on purpose: the state itself and what is left of a deletion (the app may not write them), what an export also writes, and the history of master data, which taking away access also writes. */
+const WITHOUT_TRIGGER = ['audit_log', 'deleted_administrations', 'idempotency_keys', 'read_only_administrations', 'record_changes'];
 
 let T: Awaited<ReturnType<typeof tenantWithRoles>>;
 let invoiceId: string;

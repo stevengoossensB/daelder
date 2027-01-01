@@ -27,7 +27,7 @@ export interface Verwacht {
 }
 export const VERWACHT = JSON.parse(readFileSync(path.join(DIR, 'verwacht.json'), 'utf8')) as Verwacht;
 
-/** The mapping the preview suggests, as confirm input. */
+/** The mapping the preview suggests, as confirm input, with the tick for a file without an opening balance (B248). */
 export function suggestedMapping(preview: LedgerImportPreview) {
   const accountMapping: Record<string, AccountTarget> = {};
   for (const a of preview.accounts) {
@@ -36,7 +36,7 @@ export function suggestedMapping(preview: LedgerImportPreview) {
   }
   const vatCodeMapping: Record<string, string> = {};
   for (const v of preview.vatCodes) if (v.used && v.suggestedVatCodeId) vatCodeMapping[v.xafId] = v.suggestedVatCodeId;
-  return { accountMapping, vatCodeMapping };
+  return { accountMapping, vatCodeMapping, ...(preview.missingOpeningBalance ? { startsAtZero: true } : {}) };
 }
 
 /** Uploads an auditfile and confirms it with the suggested mapping. */

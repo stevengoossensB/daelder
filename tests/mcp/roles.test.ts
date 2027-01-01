@@ -46,6 +46,9 @@ const WRITES: Record<WriteTool, [Action, () => Record<string, unknown>]> = {
   confirm_bank_up_to_date: ['bank_account.confirm_through', () => ({ bank_account_id: id() })],
   book_bank_transaction: ['bank_transaction.book', () => ({ id: id(), booking: { type: 'private' } })],
   reverse_bank_booking: ['bank_transaction.reverse', () => ({ id: id() })],
+  mark_bank_transaction_duplicate: ['bank_transaction.mark_duplicate', () => ({ id: id(), duplicate_of_id: id() })],
+  unmark_bank_transaction_duplicate: ['bank_transaction.unmark_duplicate', () => ({ id: id() })],
+  remove_entry_document: ['entry_document.remove', () => ({ id: id() })],
   create_booking_rule: ['booking_rule.create', () => ({ name: 'Regel', match_field: 'description', match_operator: 'contains', match_value: id(), action: 'private' })],
   update_booking_rule: ['booking_rule.update', () => ({ id: id(), name: 'x' })],
   confirm_booking_proposals: ['bank_transaction.confirm_proposals', () => ({})],
@@ -190,5 +193,21 @@ describe('list_audit_log', () => {
     const res = await stranger.callTool({ name: 'list_audit_log', arguments: {} });
     expect(res.isError).toBe(true);
     await Promise.all([a.close(), stranger.close()]);
+  });
+
+  it('shows the old and the new value of a changed contact, also when no tool or screen changed it', async () => {
+    const T2 = await createTenant('MCP Historie');
+    const client = await connect(T2, T2.administrationId);
+    const items = async () => ((await client.callTool({ name: 'list_audit_log', arguments: { limit: 1 } })).structuredContent as { items: unknown[] }).items;
+    const contact = (await client.callTool({ name: 'create_contact', arguments: { company_name: 'Klant', city: 'Utrecht', idempotency_key: randomUUID() } })).structuredContent as { id: string };
+    await client.callTool({ name: 'update_contact', arguments: { id: contact.id, city: 'Gouda', idempotency_key: randomUUID() } });
+    const change = (oldValue: string, newValue: string) => ({
+      changeCount: 1,
+      changes: [{ table: 'contacts', recordId: contact.id, record: 'Contact Klant', operation: 'update', fields: [{ column: 'city', name: 'Plaats', oldValue, newValue }] }],
+    });
+    expect(await items()).toMatchObject([{ action: 'contact.update', source: 'mcp', actorName: 'MCP Historie', ...change('Utrecht', 'Gouda') }]);
+    await asOwner(`update contacts set city = 'Delft' where id = $1`, [contact.id]);
+    expect(await items()).toMatchObject([{ action: 'master_data.change', source: 'system', actorName: null, ...change('Gouda', 'Delft') }]);
+    await client.close();
   });
 });

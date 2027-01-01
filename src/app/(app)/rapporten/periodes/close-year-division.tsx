@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatEuro, parseEuro, sumCents } from '@/core/money';
 import { closeYearAction } from './actions';
+import { ClosingWarnings } from './close-buttons';
 
 interface Share {
   id: string;
@@ -27,7 +28,7 @@ function toCents(input: string): number | null {
 }
 
 /** Closing a year of a vof or maatschap: the result is divided over the partners, exactly, before it can be closed. */
-export function CloseYearDivision({ year, explanation, resultCents, partners }: { year: number; explanation: string; resultCents: number; partners: Share[] }) {
+export function CloseYearDivision({ year, explanation, resultCents, partners, warnings }: { year: number; explanation: string; warnings: readonly string[]; resultCents: number; partners: Share[] }) {
   const router = useRouter();
   /** The typed amounts while asking; null before. */
   const [amounts, setAmounts] = useState<Record<string, string> | null>(null);
@@ -72,6 +73,7 @@ export function CloseYearDivision({ year, explanation, resultCents, partners }: 
       {amounts && (
         <form onSubmit={submit} noValidate role="alertdialog" aria-label={`Jaar ${year} afsluiten`} className="flex flex-col gap-3 border-y border-rule py-4 text-sm" data-testid="close-year-confirm">
           <p>Boekjaar {year} afsluiten? {explanation} en het hele jaar gaat op slot. Dit kan in de app niet ongedaan worden gemaakt.</p>
+          <ClosingWarnings items={warnings} testId="close-year-warning" />
           <p className="font-semibold" data-testid="division-result">
             Te verdelen resultaat: <Money cents={resultCents} />
             {resultCents < 0 && ' (verlies)'}

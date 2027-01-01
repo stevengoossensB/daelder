@@ -5,6 +5,7 @@ import { Money } from '@/components/money';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { vatPeriodName } from '@/core/belgium/periods';
+import { vatQuarterLabel } from '@/components/vat-correction';
 import { longDate } from '@/core/bank-guides';
 import { formatEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
@@ -104,6 +105,22 @@ export default async function DashboardPage() {
             <Alert key={r.id}>
               <AlertTitle>Een terugkerende factuur kon niet worden klaargezet</AlertTitle>
               <AlertDescription><Link className="underline underline-offset-4" href={`/verkoop/terugkerend/${r.id}`}>{r.contactName}</Link>: {r.problem}</AlertDescription>
+            </Alert>
+          ))}
+        </div>
+      )}
+
+      {d.vat && d.vatCorrections.length > 0 && (
+        <div className="mb-6 flex flex-col gap-3" data-testid="vat-corrections">
+          {d.vatCorrections.map((c) => (
+            <Alert key={vatQuarterLabel(c)} data-testid={`vat-correction-${c.year}-${c.quarter}`}>
+              <AlertTitle>{c.verdict === 'supplement' ? `Suppletie nodig over ${vatQuarterLabel(c)}` : `Correcties op de btw van ${vatQuarterLabel(c)}`}</AlertTitle>
+              <AlertDescription className="min-w-0 wrap-anywhere">
+                <span className="block">{c.message}</span>
+                <Link href={`/rapporten/periodes?jaar=${c.year}#kwartaal-${c.quarter}`} className="inline-flex min-h-10 items-center font-semibold">
+                  Naar Periodes
+                </Link>
+              </AlertDescription>
             </Alert>
           ))}
         </div>

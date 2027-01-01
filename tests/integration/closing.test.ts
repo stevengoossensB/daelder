@@ -1,6 +1,7 @@
 import '../helpers/storage';
 import type pg from 'pg';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { today } from '../../src/core/today';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { bookBankTransaction, importBankFile, listBankTransactions, reverseBankBooking, updateBankAccount } from '../../src/services/bank';
 import { closeFiscalYear, closeVatQuarter, getVatQuarter, listFiscalYearClosings, listVatReturns } from '../../src/services/closing';
@@ -22,6 +23,8 @@ let T: Tenant;
 const acc: Record<string, string> = {};
 const ids = { invoiceA: '', invoiceB: '', tx1: '', tx2: '', privateTx: '', privateAccount: '' };
 let seq = 900000;
+// The running year is not over yet, and neither is its fourth quarter.
+const thisYear = Number(today().slice(0, 4));
 
 /** Sum of the lines on an account, optionally only of entries with a VAT date (or date) in a range. */
 async function balance(code: string, opts: { from?: string; to?: string; by?: 'date' | 'vat_date' } = {}): Promise<number> {
@@ -88,7 +91,7 @@ describe('closing a VAT quarter', () => {
     expect(q1.vatReturn?.rubrics['1a']).toEqual({ exact: { baseCents: 110099, vatCents: 23121 }, rounded: { baseCents: 110000, vatCents: 23100 } });
     expect(q1.vatReturn?.input5b).toEqual({ exactCents: 2100, roundedCents: 2100 });
     await expect(closeVatQuarter(T.ctx, { year: 2025, quarter: 2 })).rejects.toThrow(/sluit eerst Q1 2025 af/);
-    await expect(closeVatQuarter(T.ctx, { year: 2098, quarter: 4 })).rejects.toThrow(/nog niet voorbij/);
+    await expect(closeVatQuarter(T.ctx, { year: thisYear, quarter: 4 })).rejects.toThrow(/nog niet voorbij/);
   });
 
   it('after closing, Te betalen and Te vorderen btw are 0 for the quarter and the payable amount is on Btw-afdracht', async () => {
@@ -117,8 +120,8 @@ describe('closing a VAT quarter', () => {
     expect(await inAppTransaction(app(), (c) => rawEntry(c, '2025-03-20', [[acc['4210']!, 100], [acc['4200']!, -100]]))).toBeUndefined();
   });
 
-  it('the bank booking with VAT cannot be reversed in the closed quarter (B28)', async () => {
-    await expect(reverseBankBooking(T.ctx, { id: ids.tx2 })).rejects.toThrow(/btw-periode/);
+  it('the bank booking with VAT is reversed only as a correction on the closed quarter (B28, B254)', async () => {
+    await expect(reverseBankBooking(T.ctx, { id: ids.tx2 })).rejects.toMatchObject({ code: 'validation', details: { vatCorrection: { year: 2025, quarter: 1 } } });
   });
 
   it('a closing entry or VAT lock cannot be added later to a closed return', async () => {
@@ -241,7 +244,7 @@ describe('closing a fiscal year', () => {
     const q4 = await closeVatQuarter(T.ctx, { year: 2025, quarter: 4 });
     // An empty quarter: a return of 0 and no closing entry.
     expect(q4).toMatchObject({ payableCents: 0, journalEntryId: null, closed: true });
-    await expect(closeFiscalYear(T.ctx, { year: 2098 })).rejects.toThrow(/nog niet voorbij/);
+    await expect(closeFiscalYear(T.ctx, { year: thisYear })).rejects.toThrow(/nog niet voorbij/);
   });
 
   it('brings the result and the private accounts to equity per 31-12, then locks the year', async () => {

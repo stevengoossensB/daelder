@@ -260,6 +260,76 @@
       "when": 1798495200000,
       "tag": "0036_bunq_csv",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798498800000,
+      "tag": "0037_bank_duplicates",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798502400000,
+      "tag": "0038_exempt_note",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798506000000,
+      "tag": "0039_record_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798509600000,
+      "tag": "0040_entry_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798513200000,
+      "tag": "0041_document_line_count",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798516800000,
+      "tag": "0042_vat_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798520400000,
+      "tag": "0043_manual_entry_corrects_quarter",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798524000000,
+      "tag": "0044_supplement_needs_filing",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798527600000,
+      "tag": "0045_reversal_corrects_quarter",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798531200000,
+      "tag": "0046_correction_limit_by_rubric",
+      "breakpoints": true
     }
   ]
 }

@@ -14,6 +14,7 @@ import { reverseJournalEntry } from '../../src/services/journal';
 import { createManualEntryDraft, postManualEntry } from '../../src/services/manual-entries';
 import { type ReopenInput, reopenInTransaction, reopenPeriod } from '../../src/services/reopen';
 import { getBalanceSheet, getPeriodStatus, getProfitAndLoss, getTrialBalance, getVatReport, getYearOverview } from '../../src/services/reports';
+import { closeVatSupplement } from '../../src/services/vat-supplement';
 import { ingCsv } from '../helpers/bank';
 import { accountId, asOwner, createTenant, inAppTransaction, ownerUrl, vatCodeId } from '../helpers/db';
 import { importAuditfile } from '../helpers/ledger-import';
@@ -85,7 +86,7 @@ async function reports(t: Tenant) {
     vat: await getVatReport(t.ctx, period),
     balance: await getBalanceSheet(t.ctx, { date: '2024-12-31' }),
     nextYear: await getBalanceSheet(t.ctx, { date: '2025-01-01' }),
-    trial: (await getTrialBalance(t.ctx, period)).items.map((a) => ({ code: a.code, closing: a.closingBalanceCents })),
+    trial: (await getTrialBalance(t.ctx, { ...period, view: 'as_booked' })).items.map((a) => ({ code: a.code, closing: a.closingBalanceCents })),
   };
 }
 
@@ -559,6 +560,23 @@ describe('the reopen script', () => {
     expect((await getPeriodStatus(T.ctx, { year: 2024 })).yearClosed).toBeNull();
   });
 
+  it('a supplement: shows its corrections and the balances, and reopens it (B255)', async () => {
+    const S = await createTenant('Script suppletie BV');
+    await closeVatQuarter(S.ctx, { year: 2026, quarter: 1, filedOn: '2026-04-20' });
+    const code = await vatCodeId(S.administrationId, 'V21');
+    const line = async (account: string, amountCents: number, vatCodeId?: string) => ({ ledgerAccountId: await accountId(S.administrationId, account), amountCents, vatCodeId });
+    const d = await createManualEntryDraft(S.ctx, { date: '2026-05-01', description: 'Vergeten factuur', correctsQuarter: { year: 2026, quarter: 1 }, lines: [await line('1000', 605000), await line('8000', -500000, code), await line('1500', -105000, code)] });
+    await postManualEntry(S.ctx, { id: d.id });
+    await closeVatSupplement(S.ctx, { year: 2026, quarter: 1 });
+    const args = ['--administration', S.administrationId, '--supplement', '2026-Q1', '--email', emailOf(S), '--reason', 'Factuur bestaat niet'];
+    const show = await script(...args);
+    expect(show).toMatchObject({ code: 0, out: expect.stringMatching(/Suppletie 1 over Q1 2026, afgesloten op .*Er is niets gewijzigd/s) });
+    expect(show.out).toMatch(/01-05-2026 {2}boeking \d+ {2}1\.050,00 {2}Vergeten factuur/);
+    await fakeBackup(new Date());
+    expect(await script(...args, '--not-filed', '--confirm')).toMatchObject({ code: 0, out: expect.stringMatching(/Suppletie 1 over Q1 2026 is heropend/) });
+    expect(await getVatQuarter(S.ctx, { year: 2026, quarter: 1 })).toMatchObject({ supplements: [], openCorrections: { netVatCents: 105000 } });
+  });
+
   it('refuses wrong arguments', async () => {
     expect((await script('--year', '2024')).code).toBe(64);
     // Without an administration it lists the ones this user owns, and no others.
@@ -567,5 +585,8 @@ describe('the reopen script', () => {
     expect(list.out.match(/[0-9a-f]{8}-[0-9a-f-]{27}/g)).toEqual([T.administrationId]);
     expect((await script('--administration', T.administrationId, '--year', '2024', '--quarter', '2024-Q1', '--email', 'x', '--reason', 'x')).code).toBe(64);
     expect((await script('--administration', T.administrationId, '--quarter', '2024-5', '--email', 'x', '--reason', 'x')).code).toBe(64);
+    for (const more of [['--quarter', '2024-Q1', '--supplement', '2024-Q1'], ['--supplement', '2024'], []]) {
+      expect((await script('--administration', T.administrationId, ...more, '--email', 'x', '--reason', 'x')).code, more.join(' ')).toBe(64);
+    }
   });
 });

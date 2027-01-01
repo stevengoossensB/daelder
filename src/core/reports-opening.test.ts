@@ -20,19 +20,19 @@ describe('ledgerStatement with an opening balance entry', () => {
   const lines = [line(1, '2025-01-01', 65000, 'opening_balance'), line(2, '2025-01-01', 10000, 'ledger_import'), line(3, '2025-03-01', -5000, 'ledger_import')];
 
   it('counts the opening balance entry on the period start as opening balance, not as debit', () => {
-    const s = ledgerStatement('A', lines, { from: '2025-01-01', to: '2025-12-31' });
+    const s = ledgerStatement({ id: 'A', type: 'asset' }, lines, { from: '2025-01-01', to: '2025-12-31' }, 'as_booked');
     expect(s).toMatchObject({ openingBalanceCents: 65000, debitCents: 10000, creditCents: 5000, closingBalanceCents: 70000 });
     expect(s.lines.map((l) => l.entryNo)).toEqual([2, 3]);
     expect(s.lines[0]!.balanceCents).toBe(75000);
   });
 
   it('keeps it a movement in a period that starts earlier', () => {
-    const s = ledgerStatement('A', lines, { from: '2024-12-01', to: '2025-12-31' });
+    const s = ledgerStatement({ id: 'A', type: 'asset' }, lines, { from: '2024-12-01', to: '2025-12-31' }, 'as_booked');
     expect(s).toMatchObject({ openingBalanceCents: 0, debitCents: 75000, creditCents: 5000, closingBalanceCents: 70000 });
   });
 
   it('keeps an ordinary entry on the period start a movement', () => {
-    const s = ledgerStatement('A', [line(1, '2025-01-01', 700, 'manual')], { from: '2025-01-01', to: '2025-12-31' });
+    const s = ledgerStatement({ id: 'A', type: 'asset' }, [line(1, '2025-01-01', 700, 'manual')], { from: '2025-01-01', to: '2025-12-31' }, 'as_booked');
     expect(s).toMatchObject({ openingBalanceCents: 0, debitCents: 700 });
   });
 });

@@ -20,7 +20,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
       if (e instanceof ServiceError && (e.code === 'not_found' || e.code === 'validation')) notFound();
       throw e;
     }),
-    allVatCodes(ctx),
+    allVatCodes(ctx, true),
     allLedgerAccounts(ctx),
     getVatPeriod(ctx),
     getLegalFormProfile(ctx),

@@ -17,17 +17,22 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { CORRECTION_LIMIT_TEXT, CorrectionQuestion } from '@/components/vat-correction';
 import { type InvoiceLanguage, LANGUAGE_NAMES } from '@/core/invoice-language';
 import { draftNumber, fillInvoiceText, PLACEHOLDER_NAMES, unknownPlaceholders } from '@/core/invoice-text';
 import { formatEuro, parseEuro, sumCents } from '@/core/money';
 import { hasPaymentAmount, normalizePaymentLink, paymentLinkErrors, paymentLinkHost } from '@/core/payment-link';
-import { addDays, formatQuantity, invoiceTotals, isIsoDate, lineTotalCents, parseQuantityMilli, signedAmount } from '@/core/sales-invoice';
+import { addDays, formatQuantity, icpVatIdNotice, invoiceTotals, invoiceVatTiming, isIsoDate, lineTotalCents, parseQuantityMilli, signedAmount, vatTimingText } from '@/core/sales-invoice';
 import { vatCodeMap } from '@/core/vat';
+import { vatCalendar } from '@/core/vat-correction';
+import { type ClosedVatRange } from '@/core/vat-period';
 import type { ErrorDetail } from '@/lib/action';
+import { codeLabel, selectableCodes } from '@/lib/vat-code-form';
 import type { LedgerAccount } from '@/services/ledger-accounts';
 import type { Product } from '@/services/products';
 import type { SalesInvoice } from '@/services/sales-invoices';
 import type { VatCode } from '@/services/vat-codes';
+import type { QuarterRef } from '@/services/vat-corrections';
 import { type DraftValues, type LineValues, deleteDraft, saveAndFinalize, saveDraft } from '../actions';
 import { StatusBadge } from '../status-badge';
 import { TitleRow } from '../title-row';
@@ -52,6 +57,17 @@ const ADD_IBAN = {
   owner: 'Sla dan het concept op en vraag de eigenaar om het IBAN in te vullen bij Instellingen.',
 };
 
+/** What the user confirmed, each with the values it was asked about: a change makes the answer void. */
+interface Confirmed {
+  directReceipt?: string;
+  correction?: string;
+  /** The VAT number of the customer, which VIES did not confirm (BE75). */
+  vatId?: string;
+}
+
+/** A question before the invoice is final. `confirmed`: the other questions that were answered first. */
+type Question = { about: string; confirmed: Confirmed } & ({ kind: 'directReceipt' | 'vatId'; message: string } | { kind: 'correction'; quarter: QuarterRef });
+
 /** What the texts of this invoice can refer to, besides its date. */
 export interface TextSource {
   customer: string;
@@ -67,7 +83,7 @@ function Filled({ text, typed, id }: { text: string; typed: string; id: string }
   return <p id={id} className="px-3 pb-2 text-xs wrap-anywhere whitespace-pre-line text-muted-foreground"><span className="sr-only">Op de factuur: </span>{text}</p>;
 }
 
-export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat, accounts, products, revenueWord, sellerDetails, missingIban, fixedPaymentLink }: { textSource: TextSource; /** To choose from; with one there is nothing to choose. */ languages: InvoiceLanguage[]; invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; products: Product[]; revenueWord: string; sellerDetails?: SellerDetailsProps; missingIban?: MissingIban; /** From the settings; used when nothing is pasted here. */ fixedPaymentLink: string | null }) {
+export function DraftEditor({ textSource, buyer, languages, invoice, vatCodes, withVat, closedVatRanges, accounts, products, revenueWord, sellerDetails, missingIban, fixedPaymentLink }: { textSource: TextSource; /** To check the VAT id for the ICP return. */ buyer: { countryCode: string; vatId: string | null }; /** To choose from; with one there is nothing to choose. */ languages: InvoiceLanguage[]; invoice: SalesInvoice; vatCodes: VatCode[]; withVat: boolean; /** To say where the VAT of a late invoice goes. */ closedVatRanges: ClosedVatRange[]; accounts: LedgerAccount[]; products: Product[]; revenueWord: string; sellerDetails?: SellerDetailsProps; missingIban?: MissingIban; /** From the settings; used when nothing is pasted here. */ fixedPaymentLink: string | null }) {
   const router = useRouter();
   const may = useCan();
   const canEdit = may('sales_invoice.update_draft');
@@ -97,9 +113,8 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
   const [saved, setSaved] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<'finalize' | 'delete' | null>(null);
-  // The question before a receipt counts twice, with the values it was asked about: a change makes it void.
-  const [directReceipt, setDirectReceipt] = useState<{ message: string; about: string; vatIdConfirmed?: boolean } | null>(null);
-  const [vatIdQuestion, setVatIdQuestion] = useState<{ message: string; about: string } | null>(null);
+  // Asked before a receipt counts twice, and before it corrects a closed VAT return when the screen did not say so.
+  const [question, setQuestion] = useState<Question | null>(null);
   const [pending, start] = useTransition();
   // False in the server HTML: what is typed before React runs would show on screen but never be saved.
   const ready = useSyncExternalStore(noSubscription, () => true, () => false);
@@ -157,6 +172,23 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
       ? `Leeg: de vaste link naar ${fixedHost}.`
       : `Plak bijvoorbeeld een betaalverzoek${total ? ` over ${total}` : ''}. Zo'n verzoek kan verlopen.`;
 
+  const typedCodes = () => lines.map((l) => ({ vatCode: codeById.get(l.vatCodeId)?.code ?? '' }));
+  // Where the VAT goes with the dates and codes as they are typed now (B232).
+  const vatTiming = () => {
+    if (!withVat || !isIsoDate(invoiceDate)) return null;
+    try {
+      return invoiceVatTiming({ kind: invoice.kind, invoiceDate, deliveryDate: deliveryDate || null, lines: typedCodes(), codes: defs }, vatCalendar(closedVatRanges));
+    } catch {
+      // Codes that cannot be on one invoice, or half a date: making it final says so.
+      return null;
+    }
+  };
+  // What to know before it is final. Via MCP a draft carries the same texts.
+  const notices = () => {
+    const timing = vatTiming();
+    return [timing && vatTimingText(timing, 'draft'), withVat ? icpVatIdNotice({ kind: invoice.kind, lines: typedCodes(), codes: defs, buyer }) : null].filter((n) => n !== null);
+  };
+
   const values = (): DraftValues => ({ invoiceDate, deliveryDate, reference, notes, language, paymentLink: invoice.kind === 'invoice' ? paymentLink : undefined, lines });
   const setLine = (i: number, patch: Partial<LineValues>) => setLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
@@ -168,7 +200,8 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
 
   function addLine() {
     const last = lines.at(-1);
-    setLines((p) => [...p, { productId: '', description: '', quantity: '1', price: '', vatCodeId: last?.vatCodeId ?? salesCodes[0]?.id ?? '', revenueAccountId: last?.revenueAccountId ?? accounts[0]?.id ?? '' }]);
+    const active = selectableCodes(salesCodes, null);
+    setLines((p) => [...p, { productId: '', description: '', quantity: '1', price: '', vatCodeId: (active.find((c) => c.id === last?.vatCodeId) ?? active[0])?.id ?? last?.vatCodeId ?? '', revenueAccountId: last?.revenueAccountId ?? accounts[0]?.id ?? '' }]);
   }
 
   function fail(r: { error: string; code?: string; details?: ErrorDetail[] }) {
@@ -182,8 +215,7 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
     setDetails(undefined);
     setOutdated(false);
     setSaved(null);
-    setDirectReceipt(null);
-    setVatIdQuestion(null);
+    setQuestion(null);
   }
 
   function save() {
@@ -197,17 +229,20 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
     });
   }
 
-  function finalize(confirmDirectReceipt?: boolean, confirmVatId?: boolean) {
+  function finalize(confirmed: Confirmed) {
     reset();
     setConfirming(null);
+    const confirmedVatDate = vatTiming()?.vatDate;
     start(async () => {
       const v = values();
-      const r = await saveAndFinalize(invoice.id, v, version, confirmDirectReceipt, confirmVatId);
+      const about = JSON.stringify(v);
+      const r = await saveAndFinalize(invoice.id, v, version, { confirmDirectReceipt: confirmed.directReceipt === about, vatCorrection: confirmed.correction === about, confirmedVatDate, confirmVatId: confirmed.vatId === about });
       // A refusal to finalize still leaves the draft saved.
       if (r.savedVersion) setVersion(r.savedVersion);
       if (r.ok) router.refresh();
-      else if (r.vatIdQuestion) setVatIdQuestion({ message: r.vatIdQuestion, about: JSON.stringify(v) });
-      else if (r.directReceipt) setDirectReceipt({ message: r.error, about: JSON.stringify(v), vatIdConfirmed: confirmVatId });
+      else if (r.vatIdQuestion) setQuestion({ kind: 'vatId', message: r.vatIdQuestion, about, confirmed });
+      else if (r.directReceipt) setQuestion({ kind: 'directReceipt', message: r.error, about, confirmed });
+      else if (r.vatCorrection) setQuestion({ kind: 'correction', quarter: r.vatCorrection, about, confirmed });
       else fail(r);
     });
   }
@@ -222,6 +257,8 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
   }
 
   const kind = invoice.kind;
+  // The confirmation box says so, and its button confirms it (B250).
+  const corrects = confirming === 'finalize' && vatTiming()?.corrects;
   const amountOf = (cents: number) => <Money cents={signedAmount(kind, cents)} bare />;
 
   // autoComplete off: otherwise the browser puts the old field values back when an outdated screen is reloaded.
@@ -300,7 +337,7 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
                       <Label htmlFor={`line-${i}-vat`} className={lineLabel}>Btw-code<span className="sr-only"> regel {n}</span></Label>
                       <NativeSelect id={`line-${i}-vat`} className={control} value={l.vatCodeId} onChange={(e) => setLine(i, { vatCodeId: e.target.value })}>
                         {!salesCodes.some((c) => c.id === l.vatCodeId) && <option value={l.vatCodeId}>{codeById.get(l.vatCodeId)?.code ?? 'Kies een btw-code'}</option>}
-                        {salesCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+                        {selectableCodes(salesCodes, l.vatCodeId).map((c) => <option key={c.id} value={c.id}>{codeLabel(c)}</option>)}
                       </NativeSelect>
                     </TableCell>
                   )}
@@ -366,6 +403,8 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
         <Alert data-testid="confirm-finalize">
           <AlertDescription className="flex flex-col gap-3">
             <p>Na definitief maken krijgt de factuur een nummer, wordt de journaalpost geboekt en kan de factuur niet meer worden gewijzigd. Wijzigingen worden eerst opgeslagen.</p>
+            {notices().map((n) => <p key={n} data-testid="confirm-notice">{n}</p>)}
+            {corrects && <p>{CORRECTION_LIMIT_TEXT}</p>}
             {linkHost && (
               <p className="wrap-anywhere" data-testid="confirm-payment-link">
                 Online betalen gaat via <strong>{linkHost}</strong>{pasted && fixedHost && fixedHost !== linkHost && <>, niet via je vaste link naar {fixedHost}</>}.
@@ -374,34 +413,37 @@ export function DraftEditor({ textSource, languages, invoice, vatCodes, withVat,
             )}
             {missingIban && <p className="font-semibold">Er staat geen IBAN op deze factuur, dus je klant ziet niet waar het geld heen moet. Wil je het erop? {ADD_IBAN[missingIban]}</p>}
             <div className="flex flex-wrap gap-2.5">
-              <Button type="button" onClick={() => finalize()} disabled={pending}>Ja, definitief maken</Button>
+              <Button type="button" onClick={() => finalize({ correction: corrects ? JSON.stringify(values()) : undefined })} disabled={pending}>Ja, definitief maken</Button>
               <Button type="button" variant="outline" onClick={() => setConfirming(null)}>Annuleren</Button>
             </div>
           </AlertDescription>
         </Alert>
       )}
-      {vatIdQuestion && vatIdQuestion.about === JSON.stringify(values()) && (
+      {question?.kind === 'vatId' && question.about === JSON.stringify(values()) && (
         <Alert data-testid="confirm-vat-id" role="alert">
           <AlertDescription className="flex flex-col gap-3">
             <p className="font-semibold">Het btw-nummer van je klant is niet bevestigd. Er is niets definitief gemaakt.</p>
-            <p>{vatIdQuestion.message}</p>
+            <p>{question.message}</p>
             <p><Link className="underline" href={`/contacten/${invoice.contactId}`}>Naar {invoice.contactName}</Link></p>
             <div className="flex flex-wrap gap-2.5">
-              <Button type="button" onClick={() => finalize(undefined, true)} disabled={pending}>Toch definitief maken</Button>
-              <Button type="button" variant="outline" onClick={() => setVatIdQuestion(null)}>Annuleren</Button>
+              <Button type="button" onClick={() => finalize({ ...question.confirmed, vatId: question.about })} disabled={pending}>Toch definitief maken</Button>
+              <Button type="button" variant="outline" onClick={() => setQuestion(null)}>Annuleren</Button>
             </div>
           </AlertDescription>
         </Alert>
       )}
-      {directReceipt && directReceipt.about === JSON.stringify(values()) && (
+      {question?.kind === 'correction' && question.about === JSON.stringify(values()) && (
+        <CorrectionQuestion quarter={question.quarter} kind="invoice" pending={pending} onConfirm={() => finalize({ ...question.confirmed, correction: question.about })} onCancel={() => setQuestion(null)} />
+      )}
+      {question?.kind === 'directReceipt' && question.about === JSON.stringify(values()) && (
         <Alert data-testid="confirm-direct-receipt" role="alert">
           <AlertDescription className="flex flex-col gap-3">
             <p className="font-semibold">Deze ontvangst lijkt al geboekt. Er is niets definitief gemaakt.</p>
-            <p>{directReceipt.message}</p>
+            <p>{question.message}</p>
             <p><Link className="underline" href="/bank/verwerken">Naar de banktransacties</Link> (tabblad Verwerkt).</p>
             <div className="flex flex-wrap gap-2.5">
-              <Button type="button" onClick={() => finalize(true, directReceipt.vatIdConfirmed)} disabled={pending}>Toch definitief maken</Button>
-              <Button type="button" variant="outline" onClick={() => setDirectReceipt(null)}>Annuleren</Button>
+              <Button type="button" onClick={() => finalize({ ...question.confirmed, directReceipt: question.about })} disabled={pending}>Toch definitief maken</Button>
+              <Button type="button" variant="outline" onClick={() => setQuestion(null)}>Annuleren</Button>
             </div>
           </AlertDescription>
         </Alert>

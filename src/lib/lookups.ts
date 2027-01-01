@@ -24,13 +24,16 @@ export async function allLedgerAccounts(ctx: Ctx, includeArchived = false): Prom
   return out.filter((a) => !VAT_ACCOUNT_ROLES.has(a.systemRole));
 }
 
-/** All active VAT codes (follows the cursor); none for an administration without VAT returns. */
-export async function allVatCodes(ctx: Ctx): Promise<VatCode[]> {
+/**
+ * All active VAT codes (follows the cursor); none for an administration without VAT returns. With `includeArchived` it
+ * is every code, for a screen where an archived one can still be in use.
+ */
+export async function allVatCodes(ctx: Ctx, includeArchived = false): Promise<VatCode[]> {
   if ((await getVatPeriod(ctx)) === 'none') return [];
   const out: VatCode[] = [];
   let cursor: string | undefined;
   do {
-    const page = await listVatCodes(ctx, { cursor });
+    const page = await listVatCodes(ctx, { includeArchived, cursor });
     out.push(...page.items);
     cursor = page.nextCursor ?? undefined;
   } while (cursor);

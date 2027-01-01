@@ -505,6 +505,57 @@ export function accountBalances(file: XafFile): Map<string, XafAccountBalance> {
   return out;
 }
 
+export interface MissingOpeningBalance {
+  /** Before the import. */
+  warning: string;
+  /** What the user confirms: the text of the checkbox, which the refusal repeats. */
+  confirmation: string;
+  /** Why the import is refused until the user confirms it. */
+  refusal: string;
+  /** After the import, when another file is no longer a way out. */
+  afterImport: string;
+}
+
+/**
+ * The lines of the opening balance that a package books as entries, in a journal of type O or in period 0, instead of
+ * in the element openingBalance (B248). Only entries dated on the first day of the year: a journal of type O can
+ * hold other entries. A package without periods puts every entry in period 0, and then the period says nothing.
+ */
+function openingEntryLines(file: XafFile): XafLine[] {
+  const journals = new Set(file.journals.filter((j) => j.type === 'O').map((j) => j.id));
+  const usesPeriods = file.transactions.some((t) => t.period !== 0);
+  return file.transactions.filter((t) => t.date === file.header.startDate && ((usesPeriods && t.period === 0) || journals.has(t.journalId))).flatMap((t) => t.lines);
+}
+
+/**
+ * Set when the import may start every balance at zero: the file has no opening balance (it is optional in XAF),
+ * or one without an amount on any balance sheet account. That is right only when nothing was on the balance sheet
+ * at the start of the year, and the file does not say so (B248). A package can also book its opening balance as an
+ * ordinary entry, which cannot be told from other entries: the texts name that case.
+ */
+export function missingOpeningBalance(file: XafFile): MissingOpeningBalance | null {
+  const booked = openingEntryLines(file);
+  const balanceSheet = new Set(file.accounts.filter((a) => a.kind === 'balance').map((a) => a.id));
+  const hasBalance = (lines: readonly { accountId: string; amountCents: Cents }[]) => {
+    const sums = new Map<string, bigint>();
+    for (const l of lines) if (balanceSheet.has(l.accountId)) sums.set(l.accountId, (sums.get(l.accountId) ?? 0n) + BigInt(l.amountCents));
+    return [...sums.values()].some((cents) => cents !== 0n);
+  };
+  if (hasBalance(file.opening?.lines ?? []) || hasBalance(booked)) return null;
+  const year = file.header.fiscalYear;
+  const what = file.opening?.lines.length || booked.length ? 'De beginbalans in deze auditfile heeft op geen enkele balansrekening een saldo' : 'In deze auditfile staat geen beginbalans';
+  const which = 'ook die van de bank, debiteuren, crediteuren en het eigen vermogen';
+  const right = `Dat klopt alleen als er aan het begin van boekjaar ${year} niets op de balans stond, bijvoorbeeld omdat je in dat jaar bent begonnen.`;
+  const again = 'Bestond je onderneming of organisatie al eerder, exporteer de auditfile dan opnieuw uit je vorige pakket, met de beginbalans erbij.';
+  const confirmation = `Aan het begin van boekjaar ${year} stond er niets op de balans, of de beginbalans staat als gewone boeking in dit bestand.`;
+  return {
+    warning: `${what}. Staat die er ook niet als gewone boeking in, dan beginnen na de import alle saldi op de balans op nul, ${which}. ${right} ${again}`,
+    confirmation,
+    refusal: `${what}. Vink eerst aan: "${confirmation}" ${again}`,
+    afterImport: `${what}. Stond die er ook niet als gewone boeking in, dan zijn alle saldi op de balans op nul begonnen, ${which}. ${right} De import is niet ongedaan te maken. Ontbreekt er een saldo, dan kun je dat alleen nog met een memoriaalboeking toevoegen, en bij een bankrekening kan dat niet.`,
+  };
+}
+
 /** Accounts with a non-zero opening balance or at least one transaction line. */
 export function usedAccountIds(file: XafFile): Set<string> {
   const used = new Set<string>();

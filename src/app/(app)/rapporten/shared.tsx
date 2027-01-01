@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { type ClosingEntry, type LedgerView } from '@/core/reports';
 import { formatDateNl } from '@/core/sales-invoice';
 import { type SearchParams, param, yearParam } from '@/lib/query-params';
 import { todayInNetherlands } from '@/services/reports';
@@ -137,6 +138,39 @@ export function LinkList({ items, testId }: { items: readonly { href: string; ti
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Whether a ledger report is shown before the closing of the year (the default) or as booked (B236). */
+export function parseLedgerView(p: SearchParams): LedgerView {
+  return param(p, 'weergave') === 'geboekt' ? 'as_booked' : 'before_closing';
+}
+
+/** The value of `weergave` in the address; the default view has none. */
+export const ledgerViewParam = (view: LedgerView) => (view === 'as_booked' ? 'geboekt' : undefined);
+
+/** Keeps the view when the filters change; belongs in the FilterForm. */
+export function LedgerViewField({ view }: { view: LedgerView }) {
+  return view === 'as_booked' ? <input type="hidden" name="weergave" value={ledgerViewParam(view)} /> : null;
+}
+
+/** What the view leaves out and the link to the other view; nothing when both views are the same. `children`: what else differs. */
+export function LedgerViewNote({ view, closingEntries, otherHref, children }: { view: LedgerView; closingEntries: readonly ClosingEntry[]; otherHref: string; children?: React.ReactNode }) {
+  const numbers = new Intl.ListFormat('nl').format(closingEntries.map((e) => String(e.entryNo)));
+  const last = closingEntries.at(-1);
+  if (view === 'before_closing' && !last && !children) return null;
+  return (
+    <p className="my-4 text-sm text-muted-foreground" data-testid="ledger-view">
+      {view === 'as_booked' && 'Zoals geboekt: elke boeking telt mee, ook die van een jaarafsluiting. '}
+      {last &&
+        (closingEntries.length === 1
+          ? `Voor afsluiting: de boeking van de jaarafsluiting (post ${numbers} van ${formatDateNl(last.date)}) telt niet mee. `
+          : `Voor afsluiting: de boekingen van de jaarafsluiting en de heropening (post ${numbers} van ${formatDateNl(last.date)}) tellen niet mee. `)}
+      {children}
+      <Link href={otherHref} className="text-foreground underline underline-offset-4 hover:decoration-2">
+        {view === 'as_booked' ? 'Toon voor afsluiting' : 'Toon zoals geboekt'}
+      </Link>
+    </p>
   );
 }
 

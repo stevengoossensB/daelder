@@ -3,6 +3,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { bookBankTransaction, createBankAccount, createBookingRule, importBankFile, listBankTransactions } from '../../src/services/bank';
+import { closeVatQuarter } from '../../src/services/closing';
 import { BUNQ_FIXTURE, CAMT_FIXTURE, CSV_FIXTURE, FIXTURE_IBAN, ingCsv } from '../helpers/bank';
 import { KBC_IBAN, codaFile } from '../helpers/belgian-bank';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
@@ -117,6 +118,25 @@ describe('bank tools with the real MCP client', () => {
     await client.close();
   });
 
+  it('a VAT code in a closed quarter is refused with the question, for booking and for reversing (B250, B254)', async () => {
+    const C = await createTenant('MCP Bank correctie');
+    const client = await connect(C);
+    await closeVatQuarter(C.ctx, { year: 2026, quarter: 1 });
+    await importBankFile(C.ctx, { filename: 'c.csv', bytes: ingCsv('NL13TEST0123456789', [{ date: '2026-02-10', amountCents: -12100, name: 'Voorbeeld Hosting B.V.' }]) });
+    const id = (await listBankTransactions(C.ctx, { status: 'unprocessed' })).items[0]!.id;
+    const booking = { type: 'direct', ledger_account_id: await accountId(C.administrationId, '4220'), vat_code_id: await vatCodeId(C.administrationId, 'I21') };
+    const question = /De btw van Q1 2026 is al afgesloten.*Leg dit voor aan de gebruiker.*vat_correction: true/;
+    expect(await callError(client, 'book_bank_transaction', { id, booking, idempotency_key: 'corr-1' })).toMatch(question);
+    const booked = await call<{ status: string; booking: object }>(client, 'book_bank_transaction', { id, booking, vat_correction: true, idempotency_key: 'corr-1' });
+    expect(booked.booking).toMatchObject({ correctsQuarter: { year: 2026, quarter: 1 } });
+    expect(await call(client, 'get_bank_transaction', { id })).toMatchObject({ booking: { reversal: { correctsQuarter: { year: 2026, quarter: 1 }, notice: expect.stringContaining('De tegenboeking wordt ook een correctie op die aangifte.') } } });
+    expect(await callError(client, 'reverse_bank_booking', { id, idempotency_key: 'corr-2' })).toMatch(question);
+    expect(await call(client, 'reverse_bank_booking', { id, vat_correction: true, idempotency_key: 'corr-2' })).toMatchObject({ booking: null, reversalCorrectsQuarter: { year: 2026, quarter: 1 } });
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === 'reverse_bank_booking')!.description).toContain('booking.reversal');
+    await client.close();
+  });
+
   it('direct booking with a VAT code returns the warning; rules propose and confirm_booking_proposals books', async () => {
     const C = await createTenant('MCP Bank C');
     const client = await connect(C);
@@ -153,6 +173,29 @@ describe('bank tools with the real MCP client', () => {
     expect(confirmed.booked.map((x) => x.id)).toEqual(proposed.map((t) => t.id));
     expect(confirmed.booked.map((x) => x.warnings.map((w) => w.code))).toEqual([['vat_without_document'], ['vat_without_document']]);
     expect((await call<{ items: Tx[] }>(client, 'list_bank_transactions', { status: 'unprocessed' })).items).toEqual([]);
+    await client.close();
+  });
+
+  it('a sales code that asks the VAT id of the customer is refused in a booking and in a rule (B245)', async () => {
+    const T = await createTenant('MCP Bank btw-id');
+    const client = await connect(T);
+    await createBankAccount(T.ctx, { iban: 'NL13TEST0123456789', name: 'Zakelijk' });
+    await importBankFile(T.ctx, { filename: 'ing.csv', bytes: ingCsv('NL13TEST0123456789', [{ date: '2026-04-01', amountCents: 100_000, name: 'Kunde GmbH' }]) });
+    // The client checks the answers against the output schemas that listTools gave it.
+    const { tools } = await client.listTools();
+    for (const name of ['book_bank_transaction', 'create_booking_rule', 'update_booking_rule']) expect(JSON.stringify(tools.find((t) => t.name === name)!.inputSchema), name).toContain('btw-id van de klant');
+    const [t] = (await call<{ items: Tx[] }>(client, 'list_bank_transactions', { status: 'unprocessed' })).items;
+    const [ledger_account_id, veud, v21] = [await accountId(T.administrationId, '8000'), await vatCodeId(T.administrationId, 'VEUD'), await vatCodeId(T.administrationId, 'V21')];
+    const refused = /validation.*Maak een verkoopfactuur/;
+    expect(await callError(client, 'book_bank_transaction', { id: t!.id, booking: { type: 'direct', ledger_account_id, vat_code_id: veud }, idempotency_key: 'veud-1' })).toMatch(refused);
+    const rule = { name: 'Duitse klant', match_field: 'counterparty_name', match_value: 'Kunde', ledger_account_id };
+    expect(await callError(client, 'create_booking_rule', { ...rule, vat_code_id: veud, idempotency_key: 'veud-2' })).toMatch(refused);
+    const made = await call<{ id: string }>(client, 'create_booking_rule', { ...rule, vat_code_id: v21, idempotency_key: 'veud-3' });
+    expect(await callError(client, 'update_booking_rule', { id: made.id, vat_code_id: veud, idempotency_key: 'veud-4' })).toMatch(refused);
+    // A rule from before: the proposal says why, and nothing is booked.
+    await asOwner('update booking_rules set vat_code_id = $1 where id = $2', [veud, made.id]);
+    expect((await call<{ items: Tx[] }>(client, 'list_bank_transactions', { status: 'unprocessed' })).items[0]!.ruleProposal).toMatchObject({ refusal: expect.stringContaining('Maak een verkoopfactuur') });
+    expect(await call(client, 'confirm_booking_proposals', { idempotency_key: 'veud-5' })).toEqual({ booked: [], failed: [{ id: t!.id, message: expect.stringContaining('Maak een verkoopfactuur') }] });
     await client.close();
   });
 

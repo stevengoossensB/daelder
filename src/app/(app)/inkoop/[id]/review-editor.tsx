@@ -15,16 +15,20 @@ import { LINE_CONTROL } from '@/components/ui/control';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
+import { CorrectionNotice, CorrectionQuestion } from '@/components/vat-correction';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { type BookkeepingCountry } from '@/core/countries';
 import { formatEuro, parseEuro, sumCents } from '@/core/money';
-import { purchaseTotals, toEuroCents } from '@/core/purchase';
+import { type PurchaseLine, StatedVatError } from '@/core/postings';
+import { purchaseTotals, statedVatText, toEuroCents } from '@/core/purchase';
 import { vatCodeMap } from '@/core/vat';
 import type { ErrorDetail } from '@/lib/action';
 import { formatFxRateE6, parseFxRateE6 } from '@/lib/fx-rate';
+import { codeLabel, selectableCodes } from '@/lib/vat-code-form';
 import type { LedgerAccount } from '@/services/ledger-accounts';
 import type { PurchaseDocument } from '@/services/purchases';
 import type { VatCode } from '@/services/vat-codes';
+import type { QuarterRef } from '@/services/vat-corrections';
 import { TitleRow } from '../../verkoop/title-row';
 import { TotalRow, Totals } from '../../verkoop/totals';
 import { LOCAL_MODEL } from '@/core/document-reader';
@@ -39,6 +43,21 @@ const cell = 'block bg-field p-0 whitespace-normal @3xl/form:table-cell @3xl/for
 const lineLabel = 'px-3 pt-2 text-xs @3xl/form:sr-only';
 const control = `${LINE_CONTROL} @3xl/form:h-11 @3xl/form:pb-0`;
 const head = 'h-10 px-3 first:pl-3';
+
+/** What the user confirmed, each with what it was asked about: a change of that makes the answer void. */
+interface Confirmed {
+  duplicate?: string;
+  correction?: string;
+}
+
+/** A question before booking. `confirmed`: the other question, when that was answered first. */
+type Question = { about: string; confirmed: Confirmed } & ({ kind: 'duplicate'; warnings: PurchaseDocument['warnings'] } | { kind: 'correction'; quarter: QuarterRef });
+
+/** Another number or supplier makes the question about a duplicate void. */
+const aboutDuplicate = (invoiceNumber: string, contactId: string | null) => JSON.stringify([invoiceNumber, contactId]);
+
+/** Which quarter the VAT belongs in follows from the dates, the codes and whether it is a credit note. */
+const aboutCorrection = (invoiceDate: string, deliveryDate: string, vatCodeIds: string[], totalCents: number | null) => JSON.stringify([invoiceDate, deliveryDate, vatCodeIds, totalCents === null ? null : totalCents < 0]);
 
 interface ContactOption {
   id: string;
@@ -95,6 +114,7 @@ export function ReviewEditor({
         return v === null || (v === 0 && doc.extraction?.totalCents === null) ? '' : plainEuro(v);
       })(),
       vat: l.vatCents === null ? '' : plainEuro(l.vatCents),
+      documentLineCount: String(l.documentLineCount),
     })),
   );
   /** Lines changed on this screen are never replaced by a new proposal. A ref, because an answer from the server can arrive after the change. */
@@ -107,18 +127,19 @@ export function ReviewEditor({
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
   const [saved, setSaved] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  /** Set when booking was refused because this number of this supplier is already booked. */
-  const [duplicate, setDuplicate] = useState<{ warnings: PurchaseDocument['warnings']; invoiceNumber: string; contactId: string | null } | null>(null);
+  /** Set when booking was refused until the user confirms something. */
+  const [question, setQuestion] = useState<Question | null>(null);
   const [pending, start] = useTransition();
 
   const foreign = currency !== 'EUR';
   const defs = useMemo(() => vatCodeMap(vatCodes), [vatCodes]);
   const codeById = useMemo(() => new Map(vatCodes.map((c) => [c.id, c])), [vatCodes]);
+  const selectable = selectableCodes(vatCodes, null);
   const fxRateE6 = foreign ? parseFxRateE6(fxRate) : null;
 
   // Live totals in euro; a foreign amount needs a rate first.
-  const { totals, lineAmounts } = useMemo(() => {
-    const priced: { accountId: string; amountCents: number; vatCode: string; vatCents?: number }[] = [];
+  const { totals, lineAmounts, vatOff } = useMemo((): { totals: ReturnType<typeof purchaseTotals> | null; lineAmounts: (number | null)[]; vatOff: StatedVatError | null } => {
+    const priced: PurchaseLine[] = [];
     let complete = lines.length > 0;
     const amounts = lines.map((l) => {
       try {
@@ -134,22 +155,22 @@ export function ReviewEditor({
           return null;
         }
         const vatCents = l.vat.trim() === '' || code.mechanism !== 'charged' ? undefined : parseEuro(l.vat);
-        priced.push({ accountId: l.ledgerAccountId, amountCents: euro, vatCode: code.code, ...(vatCents !== undefined ? { vatCents } : {}) });
+        priced.push({ accountId: l.ledgerAccountId, amountCents: euro, vatCode: code.code, documentLineCount: Number(l.documentLineCount), ...(vatCents !== undefined ? { vatCents } : {}) });
         return euro;
       } catch {
         complete = false;
         return null;
       }
     });
-    if (!complete) return { totals: null, lineAmounts: amounts };
+    if (!complete) return { totals: null, lineAmounts: amounts, vatOff: null };
     if (!withVat) {
       const total = sumCents(amounts.filter((a) => a !== null));
-      return { totals: { subtotalCents: total, vatCents: 0, totalCents: total }, lineAmounts: amounts };
+      return { totals: { subtotalCents: total, vatCents: 0, totalCents: total }, lineAmounts: amounts, vatOff: null };
     }
     try {
-      return { totals: purchaseTotals(priced, defs), lineAmounts: amounts };
-    } catch {
-      return { totals: null, lineAmounts: amounts };
+      return { totals: purchaseTotals(priced, defs), lineAmounts: amounts, vatOff: null };
+    } catch (e) {
+      return { totals: null, lineAmounts: amounts, vatOff: e instanceof StatedVatError ? e : null };
     }
   }, [lines, defs, codeById, foreign, fxRateE6, withVat]);
 
@@ -165,12 +186,21 @@ export function ReviewEditor({
     fxRate,
     lines,
   });
+  const duplicateKey = creating ? null : aboutDuplicate(invoiceNumber, contactId);
+  const correctionKey = aboutCorrection(invoiceDate, deliveryDate, lines.map((l) => l.vatCodeId), totals?.totalCents ?? null);
+  /** The question about a correction that is on screen: a change of what it was asked about makes it void, and booking then checks again. */
+  const askedCorrection = question?.kind === 'correction' && question.about === correctionKey ? question : null;
+  /** The closed return that booking corrects, as the saved draft says it (B250). A change on the screen makes that void too; booking then asks. */
+  const announced = doc.correctsQuarter && !askedCorrection && correctionKey === aboutCorrection(doc.invoiceDate ?? '', doc.deliveryDate ?? '', doc.lines.map((l) => l.vatCodeId), doc.totalCents) ? doc.correctsQuarter : null;
+  /** Only a difference that rounding per line can explain asks for the number of lines on the document (B243). */
+  const askCountFor = vatOff?.difference?.countExplains ? vatOff.difference.vatCode : null;
+  const counted = withVat ? lines.flatMap((l, i) => (l.documentLineCount !== '1' || (askCountFor && codeById.get(l.vatCodeId)?.code === askCountFor) ? [i] : [])) : [];
   const setLine = (i: number, patch: Partial<PurchaseLineValues>) => editLines((p) => p.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   /** A code without VAT on the document disables the VAT field, so what was in it goes too. */
   function pickVatCode(i: number, id: string) {
     const code = codeById.get(id);
-    setLine(i, code && code.mechanism !== 'charged' ? { vatCodeId: id, vat: '' } : { vatCodeId: id });
+    setLine(i, code && code.mechanism !== 'charged' ? { vatCodeId: id, vat: '', documentLineCount: '1' } : { vatCodeId: id });
   }
 
   function addLine() {
@@ -180,9 +210,10 @@ export function ReviewEditor({
       {
         description: '',
         ledgerAccountId: last?.ledgerAccountId ?? accounts[0]?.id ?? '',
-        vatCodeId: last?.vatCodeId ?? vatCodes.find((c) => c.code === 'I21')?.id ?? vatCodes[0]?.id ?? '',
+        vatCodeId: (selectable.find((c) => c.id === last?.vatCodeId) ?? selectable.find((c) => c.code === 'I21') ?? selectable[0])?.id ?? last?.vatCodeId ?? '',
         amount: '',
         vat: '',
+        documentLineCount: '1',
       },
     ]);
   }
@@ -209,7 +240,7 @@ export function ReviewEditor({
     setError(null);
     setDetails(undefined);
     setSaved(null);
-    setDuplicate(null);
+    setQuestion(null);
   }
 
   /** The supplier that was just created becomes a normal choice, so a second save does not create it again. */
@@ -221,7 +252,7 @@ export function ReviewEditor({
     setCreating(false);
   }
 
-  function done(r: SaveResult, message: string | null) {
+  function done(r: SaveResult, message: string | null, confirmed: Confirmed = {}) {
     if (r.ok) {
       adopt(r.data);
       setSaved(message);
@@ -229,7 +260,9 @@ export function ReviewEditor({
     } else {
       adopt(r.saved);
       if (r.duplicates && r.saved) {
-        setDuplicate({ warnings: r.duplicates, invoiceNumber, contactId: r.saved.contactId });
+        setQuestion({ kind: 'duplicate', warnings: r.duplicates, about: aboutDuplicate(invoiceNumber, r.saved.contactId), confirmed });
+      } else if (r.vatCorrection) {
+        setQuestion({ kind: 'correction', quarter: r.vatCorrection, about: correctionKey, confirmed });
       } else {
         setError(r.error);
         setDetails(r.details);
@@ -243,10 +276,13 @@ export function ReviewEditor({
     start(async () => done(await saveDraft(doc.id, values()), 'Concept opgeslagen.'));
   }
 
-  function book(confirmDuplicate = false) {
+  function book(answered: Confirmed = {}) {
     if (pending || !canBook) return;
     reset();
-    start(async () => done(await saveAndBook(doc.id, values(), confirmDuplicate), null));
+    // What the screen already says is confirmed with the button.
+    const confirmed: Confirmed = announced ? { ...answered, correction: correctionKey } : answered;
+    const answers = { confirmDuplicate: duplicateKey !== null && confirmed.duplicate === duplicateKey, vatCorrection: confirmed.correction === correctionKey };
+    start(async () => done(await saveAndBook(doc.id, values(), answers), null, confirmed));
   }
 
   function remove() {
@@ -408,7 +444,7 @@ export function ReviewEditor({
                           <Label htmlFor={`line-${i}-vat`} className={lineLabel}>Btw-code<span className="sr-only"> regel {n}</span></Label>
                           <NativeSelect id={`line-${i}-vat`} className={control} value={l.vatCodeId} onChange={(e) => pickVatCode(i, e.target.value)}>
                             {!vatCodes.some((c) => c.id === l.vatCodeId) && <option value={l.vatCodeId}>Kies een btw-code</option>}
-                            {vatCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+                            {selectableCodes(vatCodes, l.vatCodeId).map((c) => <option key={c.id} value={c.id}>{codeLabel(c)}</option>)}
                           </NativeSelect>
                         </TableCell>
                       )}
@@ -448,23 +484,41 @@ export function ReviewEditor({
               </Totals>
             </LineSheetFooter>
             </LineSheet>
+            {(vatOff || counted.length > 0) && (
+              <div className="flex flex-col gap-2" data-testid="document-line-counts">
+                {/* After a refusal the same text is in the error below. */}
+                {vatOff && error !== statedVatText(vatOff) && <p className="text-sm">{statedVatText(vatOff)}</p>}
+                {counted.length > 0 && (
+                  <FieldSheet>
+                    {counted.map((i) => (
+                      <Field key={i} label={`Aantal regels op het stuk bij regel ${i + 1}`} htmlFor={`line-${i}-count`} className="flex-[1_1_14rem]" hint="Alleen nodig als de leverancier de btw per regel afrondt. Per regel van het stuk mag de btw ruim een halve cent afwijken.">
+                        <Input id={`line-${i}-count`} value={lines[i]!.documentLineCount} onChange={(e) => setLine(i, { documentLineCount: e.target.value.trim() })} inputMode="numeric" />
+                      </Field>
+                    ))}
+                  </FieldSheet>
+                )}
+              </div>
+            )}
           </section>
           </ReadOnly>
 
           <FormError error={error} details={details} />
           <FormSuccess message={saved} />
 
-          {/* Another number or supplier makes the question void; booking then checks again. */}
-          {duplicate && duplicate.invoiceNumber === invoiceNumber && duplicate.contactId === contactId && !creating && (
+          {askedCorrection && (
+            <CorrectionQuestion quarter={askedCorrection.quarter} kind="booking" pending={pending} onConfirm={() => book({ ...askedCorrection.confirmed, correction: askedCorrection.about })} onCancel={() => setQuestion(null)} />
+          )}
+          {announced && <CorrectionNotice quarter={announced} />}
+          {question?.kind === 'duplicate' && question.about === duplicateKey && (
             <Alert data-testid="confirm-duplicate" role="alert">
               <AlertDescription className="flex flex-col gap-3">
                 <p className="font-semibold">Deze factuur lijkt al geboekt. Er is nu niets geboekt.</p>
-                {duplicate.warnings.map((w) => <WarningText key={w.purchaseDocumentId ?? w.bankTransactionId} warning={w} />)}
+                {question.warnings.map((w) => <WarningText key={w.purchaseDocumentId ?? w.bankTransactionId} warning={w} />)}
                 <p>Boek hem alleen als het echt iets anders is, of als hierboven staat dat je hem toch moet boeken; anders tellen de kosten{withVat ? ' en de btw' : ''} dubbel.</p>
                 <div className="flex flex-wrap items-center gap-2.5">
                   <ButtonGroup>
-                    <Button type="button" variant="outline" onClick={() => book(true)} disabled={pending}>Toch boeken</Button>
-                    <Button type="button" variant="outline" onClick={() => setDuplicate(null)}>Annuleren</Button>
+                    <Button type="button" variant="outline" onClick={() => book({ ...question.confirmed, duplicate: question.about })} disabled={pending}>Toch boeken</Button>
+                    <Button type="button" variant="outline" onClick={() => setQuestion(null)}>Annuleren</Button>
                   </ButtonGroup>
                 </div>
               </AlertDescription>

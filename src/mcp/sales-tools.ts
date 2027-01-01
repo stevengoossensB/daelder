@@ -168,7 +168,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     'get_sales_invoice',
     {
       title: 'Verkoopfactuur',
-      description: 'Een verkoopfactuur met regels, journaalpost-id en pdf-document-id (na de eerste keer renderen).',
+      description: 'Een verkoopfactuur met regels, journaalpost-id en pdf-document-id (na de eerste keer renderen). vatDate is de btw-datum. Is lateInvoice gevuld, dan is de factuur te laat voor het kwartaal van de levering. Geef elke tekst in notices door aan de gebruiker, bij een concept voordat die hem in de app definitief maakt.',
       inputSchema: z.object({ id: uuid }).strict(),
       outputSchema: salesInvoiceSchema,
       annotations: readOnly,
@@ -321,7 +321,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     'create_sales_invoice_draft',
     {
       title: 'Factuurconcept maken',
-      description: 'Maakt een conceptfactuur. Een concept heeft geen nummer en boekt niets; definitief maken kan alleen in de app.',
+      description: 'Maakt een conceptfactuur. Een concept heeft geen nummer en boekt niets; definitief maken kan alleen in de app. Geef elke tekst in notices in het antwoord door aan de gebruiker.',
       inputSchema: z
         .object({
           contact_id: uuid,
@@ -459,7 +459,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     'update_sales_invoice_draft',
     {
       title: 'Factuurconcept wijzigen',
-      description: 'Wijzigt een conceptfactuur; lines vervangt alle regels. Velden die je weglaat, blijven staan. Een definitieve factuur kan niet worden gewijzigd.',
+      description: 'Wijzigt een conceptfactuur; lines vervangt alle regels. Velden die je weglaat, blijven staan. Een definitieve factuur kan niet worden gewijzigd. Geef elke tekst in notices in het antwoord door aan de gebruiker.',
       inputSchema: z
         .object({
           id: uuid,

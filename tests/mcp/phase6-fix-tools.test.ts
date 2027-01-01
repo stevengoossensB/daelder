@@ -1,7 +1,9 @@
 import '../helpers/storage';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createManualEntryDraft, getManualEntry } from '../../src/services/manual-entries';
+import { completeOnboarding } from '../../src/services/administration';
+import { closeFiscalYear } from '../../src/services/closing';
+import { createManualEntryDraft, getManualEntry, postManualEntry } from '../../src/services/manual-entries';
 import { accountId, createTenant } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
@@ -103,6 +105,39 @@ describe('get_vat_quarter and get_trial_balance', () => {
     expect(tb.items.reduce((s, i) => s + i.closingBalanceCents, 0)).toBe(0);
     const bAccounts = new Set([await accountId(B.administrationId, '8000'), await accountId(B.administrationId, '1100')]);
     expect(tb.items.filter((i) => bAccounts.has(i.accountId))).toEqual([]);
+    await client.close();
+  });
+
+  it('get_trial_balance and get_ledger_account_statement show the books before closing, or as booked (B236)', async () => {
+    const t = await createTenant('MCP weergaven');
+    await completeOnboarding(t.ctx, { legalForm: 'sole_proprietorship', vatPeriod: 'none' });
+    const revenue = await accountId(t.administrationId, '8000');
+    const bank = await accountId(t.administrationId, '1000');
+    const client = await connect(t);
+    const { tools } = await client.listTools();
+    for (const name of ['get_trial_balance', 'get_ledger_account_statement']) expect(tools.find((x) => x.name === name)?.description, name).toMatch(/voor afsluiting.*as_booked/);
+    for (const [date, cents] of [['2024-03-01', 10000], ['2025-03-01', 5000]] as const) {
+      const draft = await createManualEntryDraft(t.ctx, { date, description: 'Omzet', lines: [{ ledgerAccountId: bank, amountCents: cents }, { ledgerAccountId: revenue, amountCents: -cents }] });
+      await postManualEntry(t.ctx, { id: draft.id });
+    }
+    type Movement = { openingBalanceCents: number; closingBalanceCents: number };
+    type View = { view: string; closingEntries: { description: string }[]; earlierYearsResult: Movement | null };
+    /** The view, the opening and closing balance of revenue on the trial balance (the same as on the card), and the row of earlier years. */
+    const shown = async (year: number, view?: string) => {
+      const args = { year, ...(view ? { view } : {}) };
+      const tb = await call<View & { items: (Movement & { accountId: string })[] }>(client, 'get_trial_balance', args);
+      const card = await call<View & Movement>(client, 'get_ledger_account_statement', { ledger_account_id: revenue, ...args });
+      const row = tb.items.find((i) => i.accountId === revenue)!;
+      expect([card.view, card.openingBalanceCents, card.closingBalanceCents, card.closingEntries]).toEqual([tb.view, row.openingBalanceCents, row.closingBalanceCents, tb.closingEntries]);
+      return { view: tb.view, revenue: [row.openingBalanceCents, row.closingBalanceCents], earlier: tb.earlierYearsResult?.closingBalanceCents ?? null, left: tb.closingEntries.map((e) => e.description) };
+    };
+    expect(await shown(2025)).toEqual({ view: 'before_closing', revenue: [0, -5000], earlier: -10000, left: [] });
+    expect(await shown(2025, 'as_booked')).toEqual({ view: 'as_booked', revenue: [-10000, -15000], earlier: null, left: [] });
+    await closeFiscalYear(t.ctx, { year: 2024 });
+    expect(await shown(2024)).toEqual({ view: 'before_closing', revenue: [0, -10000], earlier: null, left: ['Afsluiting boekjaar 2024'] });
+    expect(await shown(2024, 'as_booked')).toEqual({ view: 'as_booked', revenue: [0, 0], earlier: null, left: [] });
+    expect(await shown(2025)).toEqual({ view: 'before_closing', revenue: [0, -5000], earlier: null, left: [] });
+    await callError(client, 'get_trial_balance', { year: 2024, view: 'anders' });
     await client.close();
   });
 });

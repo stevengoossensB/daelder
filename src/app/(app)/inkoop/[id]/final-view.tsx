@@ -18,6 +18,7 @@ import { getBookkeepingCountry } from '@/services/country';
 import { isAssetAccountCode } from '@/core/belgium/fixed-assets';
 import { getVatPeriod } from '@/services/vat-period';
 import { ImportedBadge } from '@/components/imported-badge';
+import { CorrectionNote, ReversedAsCorrection } from '@/components/vat-correction';
 import { isImportedPurchase } from '@/lib/imported';
 import { TitleRow } from '../../verkoop/title-row';
 import { TotalRow, Totals } from '../../verkoop/totals';
@@ -51,8 +52,11 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
       {doc.status === 'reversed' && (
         <Alert data-testid="reversed-notice">
           <AlertDescription>
-            Dit stuk is tegengeboekt.{' '}
-            {doc.replacedById && <>Het vervangende concept staat <Link className="underline" href={`/inkoop/${doc.replacedById}`}>hier</Link>.</>}
+            <p>
+              Dit stuk is tegengeboekt.{' '}
+              {doc.replacedById && <>Het vervangende concept staat <Link className="underline" href={`/inkoop/${doc.replacedById}`}>hier</Link>.</>}
+            </p>
+            {doc.reversalCorrectsQuarter && <ReversedAsCorrection quarter={doc.reversalCorrectsQuarter} />}
           </AlertDescription>
         </Alert>
       )}
@@ -61,6 +65,7 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
           <AlertDescription>Dit stuk vervangt een tegengeboekt stuk: <Link className="underline" href={`/inkoop/${doc.replacesId}`}>bekijk het origineel</Link>.</AlertDescription>
         </Alert>
       )}
+      {doc.correctsQuarter && <CorrectionNote quarter={doc.correctsQuarter} />}
       <div className="grid gap-8 @4xl/main:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div>{preview}</div>
         <div className="flex min-w-0 flex-col gap-6">
@@ -89,7 +94,7 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
                 const a = accountById.get(l.ledgerAccountId);
                 return (
                   <TableRow key={l.id} data-testid="purchase-line">
-                    <TableCell className="whitespace-normal">{l.description}</TableCell>
+                    <TableCell className="whitespace-normal">{l.description}{withVat && l.documentLineCount > 1 && <span className="block text-xs text-muted-foreground">Staat voor {l.documentLineCount} regels van het stuk.</span>}</TableCell>
                     <TableCell className="whitespace-normal max-md:hidden">{a ? `${a.code} ${a.name}` : ''}</TableCell>
                     {withVat && <TableCell className="max-md:hidden">{l.vatCode}</TableCell>}
                     {foreign && <TableCell className="text-right tabular-nums">{l.foreignAmountCents === null ? '' : formatEuro(l.foreignAmountCents).replace('EUR', doc.currency)}</TableCell>}
@@ -110,7 +115,7 @@ export async function FinalView({ ctx, doc, preview }: { ctx: Ctx; doc: Purchase
 
           <WarningList warnings={doc.warnings} />
 
-          <BookedActions id={doc.id} canPay={mayPay && (profile.advancesAccount !== null || hasPrivateBooking(profile)) && doc.status === 'booked' && (doc.openCents ?? 0) > 0} privatePaidLabel={profile.words.privatePaid} partners={partners.items.map((p) => ({ id: p.id, name: p.name }))} advance={people ? { people: people.map((p) => ({ id: p.id, name: p.name })), date: doc.invoiceDate ?? today(), hasVat: withVat && !!doc.vatCents } : null} canUndoPayment={mayUndoPayment && doc.privatePaymentEntryIds.length > 0} canReverse={mayReverse && doc.status === 'booked' && doc.importTreatment === null && !isImportedPurchase(doc)} defaultDate={today()} />
+          <BookedActions id={doc.id} canPay={mayPay && (profile.advancesAccount !== null || hasPrivateBooking(profile)) && doc.status === 'booked' && (doc.openCents ?? 0) > 0} privatePaidLabel={profile.words.privatePaid} partners={partners.items.map((p) => ({ id: p.id, name: p.name }))} advance={people ? { people: people.map((p) => ({ id: p.id, name: p.name })), date: doc.invoiceDate ?? today(), hasVat: withVat && !!doc.vatCents } : null} canUndoPayment={mayUndoPayment && doc.privatePaymentEntryIds.length > 0} reversal={mayReverse && doc.reversal ? { date: doc.reversal.date, notice: doc.reversal.notice, correctsQuarter: doc.reversal.correctsQuarter } : null} today={today()} />
           {mayAccrue && doc.status === 'booked' && doc.journalEntryId && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/overlopend/nieuw?boeking=${doc.journalEntryId}`}>Over twee jaren verdelen</Link></div>}
           {isAsset && mayAddAsset && <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href={`/rapporten/jaareinde/activa/nieuw?inkoop=${doc.id}`}>Toevoegen aan het activaregister</Link></div>}
           <div><Link className="inline-flex min-h-10 items-center underline underline-offset-4" href="/inkoop">Terug naar inkoop</Link></div>

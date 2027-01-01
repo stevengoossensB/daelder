@@ -2,7 +2,7 @@ import { containsDocumentNumber, namesMatch } from './bank-matching';
 import { normalizeIban } from './bank-statement';
 import { type Cents, formatEuro } from './money';
 import { type PurchaseWarning, normalizeCompanyName } from './purchase';
-import { formatDateNl } from './sales-invoice';
+import { formatDateNl, quarterName } from './sales-invoice';
 import { shiftDate } from './vat-closing';
 
 /**
@@ -142,18 +142,24 @@ export function findDirectPayment<P extends DirectPayment>(doc: PaidDocument, pa
 /** B21: above this VAT amount a manual entry gives the message about a suppletion. */
 const SUPPLETION_THRESHOLD_CENTS = 100000;
 
+/** Added to the advice for a manual entry of which the VAT corrects a closed return (B250). */
+const correcting = (corrects: { year: number; quarter: number } | null | undefined) => (corrects ? `, met ${quarterName(corrects)} als het kwartaal dat ze verbetert` : '');
+
 /**
- * What to do depends on whether the document is booked too, and whether the payment can still be reversed.
+ * What to do depends on whether the document is booked too, and whether the payment can still be reversed. Closed is a
+ * period that takes no booking and no correction either: a closed year, or a quarter without a return closed in the
+ * app. `corrects`: the closed quarter that the manual entry has to correct: that of the document, or that of the
+ * payment when the manual entry comes in a later period.
  * If not, the document is booked and a manual entry takes out what the bank booking already counted: a
  * document kept as a draft would block closing its quarter and year (B32, B71). Without VAT returns there are
  * only closed years, and the text does not mention VAT.
  */
 export function directPaymentWarning(
   p: DirectPayment,
-  { booked, periodClosed, documentPeriodClosed, withVat = true }: { booked: boolean; periodClosed: boolean; documentPeriodClosed: boolean; withVat?: boolean },
+  { booked, periodClosed, documentPeriodClosed, withVat = true, belgian = false, corrects }: { booked: boolean; periodClosed: boolean; documentPeriodClosed: boolean; withVat?: boolean; belgian?: boolean; corrects?: { year: number; quarter: number } | null },
 ): PurchaseWarning {
   const advice: string[] = [];
-  const openPeriod = withVat ? 'een open kwartaal' : 'een open jaar';
+  const openPeriod = !withVat ? 'een open jaar' : belgian ? 'een open periode' : 'een open kwartaal';
   if (booked) advice.push(`De kosten${withVat ? ' en de btw' : ''} tellen nu dubbel.`);
   if (!periodClosed) {
     if (booked) advice.push('Boek die bankboeking tegen en koppel de transactie aan dit stuk.');
@@ -165,10 +171,11 @@ export function directPaymentWarning(
       advice.push(documentPeriodClosed ? `Geef dit stuk een datum in ${openPeriod} en boek het toch; een concept houdt een latere afsluiting tegen.` : 'Boek dit stuk toch; een concept houdt een latere afsluiting tegen.');
     }
     advice.push(
-      `Haal het dubbele deel er ${booked ? '' : 'daarna '}weer uit met een memoriaalboeking ${booked && documentPeriodClosed ? `in ${openPeriod}` : 'op de datum van dit stuk'}: ` +
+      `Haal het dubbele deel er ${booked ? '' : 'daarna '}weer uit met een memoriaalboeking ${booked && documentPeriodClosed ? `in ${openPeriod}` : 'op de datum van dit stuk'}${correcting(corrects)}: ` +
         `de regels van de bankboeking met omgekeerde bedragen${withVat ? ' en dezelfde btw-codes' : ''}, en Crediteuren bij dit stuk in plaats van de bankrekening.`,
     );
-    if (Math.abs(p.vatCents) > SUPPLETION_THRESHOLD_CENTS && !(booked && documentPeriodClosed)) {
+    // A manual entry that names the quarter it corrects does not give that message, nor does a Belgian one (BE116).
+    if (!belgian && Math.abs(p.vatCents) > SUPPLETION_THRESHOLD_CENTS && !(booked && documentPeriodClosed) && !corrects) {
       advice.push('De melding over een suppletie die je dan krijgt, geldt hier niet: de btw van dit stuk en van de memoriaalboeking vallen in hetzelfde kwartaal tegen elkaar weg.');
     }
   }
@@ -214,14 +221,14 @@ export function findDirectReceipt<P extends DirectPayment>(invoice: PaidInvoice,
   return hits[0] ?? null;
 }
 
-/** What to do before the invoice becomes final, or after it when the receipt is in a closed period. */
-export function directReceiptMessage(r: DirectPayment, { periodClosed, withVat }: { periodClosed: boolean; withVat: boolean }): string {
+/** What to do before the invoice becomes final, or after it when the receipt is in a closed period. `corrects`: the closed quarter that the invoice and so the manual entry corrects (B250). */
+export function directReceiptMessage(r: DirectPayment, { periodClosed, withVat, belgian = false, corrects }: { periodClosed: boolean; withVat: boolean; belgian?: boolean; corrects?: { year: number; quarter: number } | null }): string {
   const both = `de omzet${withVat ? ' en de btw' : ''}`;
   const advice = periodClosed
     ? [
-        `De bankboeking valt in een afgesloten periode en kan niet meer worden tegengeboekt. Maak de factuur toch definitief en haal ${both} die dan dubbel tellen er daarna weer uit met een memoriaalboeking op de factuurdatum: ` +
+        `De bankboeking valt in een afgesloten periode en kan niet meer worden tegengeboekt. Maak de factuur toch definitief en haal ${both} die dan dubbel tellen er daarna weer uit met een memoriaalboeking op de factuurdatum${correcting(corrects)}: ` +
           `de regels van de bankboeking met omgekeerde bedragen${withVat ? ' en dezelfde btw-codes' : ''}, en Debiteuren bij deze factuur in plaats van de bankrekening.`,
-        ...(withVat && Math.abs(r.vatCents) > SUPPLETION_THRESHOLD_CENTS ? ['De melding over een suppletie die je dan krijgt, geldt hier niet: de btw van de factuur en van de memoriaalboeking vallen in hetzelfde kwartaal tegen elkaar weg.'] : []),
+        ...(withVat && !belgian && !corrects && Math.abs(r.vatCents) > SUPPLETION_THRESHOLD_CENTS ? ['De melding over een suppletie die je dan krijgt, geldt hier niet: de btw van de factuur en van de memoriaalboeking vallen in hetzelfde kwartaal tegen elkaar weg.'] : []),
       ]
     : [`Boek die bankboeking eerst tegen, maak dan de factuur definitief en koppel de transactie eraan. Anders tellen ${both} dubbel.`];
   return `De ontvangst van ${formatDateNl(r.bookingDate)} van ${formatEuro(r.amountCents)}${r.counterpartyName ? ` (${r.counterpartyName})` : ''} is al rechtstreeks als omzet geboekt en lijkt bij deze factuur te horen. ${advice.join(' ')}`;

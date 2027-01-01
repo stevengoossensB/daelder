@@ -3,6 +3,8 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { createManualEntryDraft, getManualEntry, listManualEntries, postManualEntry } from '../../src/services/manual-entries';
+import { closeVatQuarter, setVatReturnFiledOn } from '../../src/services/closing';
+import { closeVatSupplement } from '../../src/services/vat-supplement';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
@@ -93,6 +95,55 @@ describe('manual entry tools with the real MCP client', () => {
     expect(audit.rows).toEqual([{ source: 'mcp', action: 'manual_entry.create_draft' }]);
     // The user posts it in the app.
     expect((await postManualEntry(A.ctx, { id: d.id })).status).toBe('posted');
+    await client.close();
+  });
+
+  it('keeps the closed VAT quarter that a draft corrects, for the user to post (B250)', async () => {
+    const C = await createTenant('MCP Memoriaal correctie');
+    await closeVatQuarter(C.ctx, { year: 2026, quarter: 1 });
+    const client = await connect(C);
+    const args = {
+      date: '2026-05-01',
+      description: 'Voorbelasting vergeten',
+      lines: [
+        { ledger_account_id: await accountId(C.administrationId, '1400'), amount_cents: 2100, vat_code_id: await vatCodeId(C.administrationId, 'I21') },
+        { ledger_account_id: await accountId(C.administrationId, '4200'), amount_cents: -2100 },
+      ],
+    };
+    type Corrects = { id: string; correctsQuarter: { year: number; quarter: number } | null };
+    const [q1, q2] = [{ year: 2026, quarter: 1 }, { year: 2026, quarter: 2 }];
+    expect(await callError(client, 'create_manual_entry_draft', { ...args, corrects_quarter: q2, idempotency_key: 'me-c0' })).toMatch(/Van Q2 2026 is in Daelder geen btw-aangifte afgesloten/);
+    const d = await call<Corrects>(client, 'create_manual_entry_draft', { ...args, corrects_quarter: q1, idempotency_key: 'me-c1' });
+    expect(d.correctsQuarter).toEqual(q1);
+    expect((await call<Corrects>(client, 'update_manual_entry_draft', { id: d.id, corrects_quarter: null, idempotency_key: 'me-c2' })).correctsQuarter).toBeNull();
+    expect((await call<Corrects>(client, 'update_manual_entry_draft', { id: d.id, corrects_quarter: q1, idempotency_key: 'me-c3' })).correctsQuarter).toEqual(q1);
+    expect((await call<Corrects>(client, 'update_manual_entry_draft', { id: d.id, description: 'Anders', idempotency_key: 'me-c4' })).correctsQuarter).toEqual(q1);
+    // Without the quarter an entry dated in it cannot be posted, and the tool says to ask the user first.
+    const unnamed = await call<Corrects>(client, 'create_manual_entry_draft', { ...args, date: '2026-02-01', idempotency_key: 'me-c5' });
+    await expect(postManualEntry(C.ctx, { id: unnamed.id })).rejects.toMatchObject({ message: expect.stringContaining("kies dan Q1 2026 bij 'Verbetert de btw-aangifte over'") });
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === 'create_manual_entry_draft')!.description).toMatch(/zonder corrects_quarter niet definitief te maken\. Vraag de gebruiker dan eerst/);
+    await postManualEntry(C.ctx, { id: d.id });
+    expect(await call(client, 'get_vat_quarter', q2)).toMatchObject({ payableCents: 0, waitingCorrections: [{ ...q1, entries: [{ manualEntryId: d.id }], choiceNeeded: true }] });
+    await client.close();
+  });
+
+  it('get_vat_quarter gives the figures of a supplement, before and after the user closes it (B252)', async () => {
+    const C = await createTenant('MCP Suppletie');
+    const q1 = { year: 2026, quarter: 1 };
+    const ret = await closeVatQuarter(C.ctx, q1);
+    const code = await vatCodeId(C.administrationId, 'V21');
+    const line = async (account: string, amountCents: number, vatCodeId?: string) => ({ ledgerAccountId: await accountId(C.administrationId, account), amountCents, vatCodeId });
+    const d = await createManualEntryDraft(C.ctx, { date: '2026-05-01', description: 'Vergeten factuur', correctsQuarter: q1, lines: [await line('1000', 605000), await line('8000', -500000, code), await line('1500', -105000, code)] });
+    await postManualEntry(C.ctx, { id: d.id });
+    const client = await connect(C);
+    const figures = { priorPayableCents: 0, payableCents: 105000, vatReturn: { rubrics: { '1a': { rounded: { baseCents: 500000, vatCents: 105000 } } } }, interestFreeThrough: '2027-03-31', correctableThrough: '2031-12-31', termPassed: false, termNotice: null };
+    expect(await call(client, 'get_vat_quarter', q1)).toMatchObject({ supplement: { ...figures, blockedBy: { kind: 'return', supplementNo: null, vatReturnId: ret.vatReturnId } }, supplements: [], rubric3b: null });
+    await setVatReturnFiledOn(C.ctx, { vatReturnId: ret.vatReturnId!, filedOn: '2026-04-20' });
+    expect(await call(client, 'get_vat_quarter', q1)).toMatchObject({ supplement: { blockedBy: null } });
+    expect((await client.listTools()).tools.find((t) => t.name === 'get_vat_quarter')!.description).toContain('termPassed true');
+    const { vatReturnId } = await closeVatSupplement(C.ctx, q1);
+    expect(await call(client, 'get_vat_quarter', q1)).toMatchObject({ supplement: null, supplements: [{ ...figures, vatReturnId, supplementNo: 1, filedOn: null, corrections: { entries: [{ manualEntryId: d.id }] } }] });
     await client.close();
   });
 

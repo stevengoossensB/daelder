@@ -60,8 +60,8 @@ bankkosten te ontbreken.
 | Opnieuw afgesloten | 0 | 0 | -690 |
 
 De winst-en-verliesrekening laat afsluitposten en hun tegenboeking weg. De balans blijft tussendoor in evenwicht. De
-kolommenbalans en de grootboekkaart tonen wel alle drie de posten (afsluiting, tegenboeking, nieuwe afsluiting): dat is juist
-het spoor.
+kolommenbalans en de grootboekkaart tonen in de weergave "zoals geboekt" wel alle drie de posten (afsluiting, tegenboeking, nieuwe
+afsluiting): dat is juist het spoor. Standaard staan ze voor afsluiting en noemen ze die posten alleen (B236).
 
 **Wat kan er daarna wel en niet?**
 
@@ -144,5 +144,9 @@ pnpm prod exec app daelder reopen --administration <id> --quarter 2027-Q1 --emai
 1. **Vergeten bon met btw in een ingediend kwartaal van een heropend jaar.** De kosten horen in het oude jaar, de btw in de
    volgende aangifte. Dat vraagt een boeking met een boekdatum en een latere btw-datum die de gebruiker zelf kiest, en dat kan
    de app nu niet. Voorstel: buiten dit onderdeel houden en tot die tijd de bon in de eerste open periode boeken (B21).
+   Sinds fase 30 kan het voor een open boekjaar: de bon wordt een correctie op het kwartaal
+   ([voorstel-suppletie.md](voorstel-suppletie.md), B250).
 2. **Suppletie.** Een correctie die via een suppletie is aangegeven, mag niet ook in de volgende aangifte komen. De app heeft
    daar nog geen boeking voor. Los van heropenen op te lossen.
+   Sinds fase 30 telt een correctie in precies een aangifte of suppletie ([voorstel-suppletie.md](voorstel-suppletie.md),
+   B251 en B252).

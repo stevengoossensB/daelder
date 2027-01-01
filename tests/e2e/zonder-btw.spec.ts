@@ -65,6 +65,13 @@ test('an administration without VAT returns, from the first setup to closing the
   await expectNoVat(page, /btw|kwartaal/i);
   await page.goto('/rapporten/btw');
   await expect(page.getByTestId('no-vat-returns')).toContainText('doet geen btw-aangifte');
+  await page.goto('/instellingen');
+  await expect(page.getByRole('button', { name: 'Grootboekschema' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Btw-codes' })).toHaveCount(0);
+  await page.goto('/instellingen/btw-codes');
+  await expect(page.getByTestId('no-vat-returns')).toContainText('er zijn geen btw-codes');
+  await expect(page.getByTestId('vat-codes')).toHaveCount(0);
+  await expect(page.getByTestId('new-vat-code')).toHaveCount(0);
 
   // A product and a customer without a VAT code
   await page.goto('/producten/nieuw');
@@ -262,6 +269,7 @@ test('the choice can change at Instellingen until the first booking, and an audi
   await page.getByLabel('Auditfile (.xaf)').setInputFiles({ name: 'oud.xaf', mimeType: 'application/xml', buffer: Buffer.from(file) });
   await expect(page.getByTestId('import-preview')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('vat-mapping')).toHaveCount(0);
+  await page.getByTestId('starts-at-zero').check();
   await page.getByTestId('import-confirm').click();
   await page.getByRole('button', { name: 'Ja, importeren' }).click();
   await expect(page.getByTestId('import-result')).toContainText('Import voltooid', { timeout: 60_000 });

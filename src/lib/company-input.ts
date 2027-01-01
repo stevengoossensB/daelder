@@ -1,6 +1,6 @@
 import { isValidEnterpriseNumber, isValidVatId, normalizeEnterpriseNumber } from '@/core/belgium/identifiers';
 import { type BookkeepingCountry } from '@/core/countries';
-import { EU_COUNTRIES } from '@/core/purchase';
+import { isVatId } from '@/core/vat-id';
 import { isValidIban } from '@/core/xaf';
 
 /**
@@ -26,13 +26,6 @@ export const BIC_PATTERN = /^[A-Z0-9]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/;
 export function parseBic(value: string): { ok: true; bic: string | null } | { ok: false; error: string } {
   const bic = compact(value);
   return bic === null || BIC_PATTERN.test(bic) ? { ok: true, bic } : { ok: false, error: 'Een BIC heeft 8 of 11 tekens, bijvoorbeeld ABNANL2A.' };
-}
-
-/** A Dutch btw-id has one form. Of other countries only the prefix (Greece uses EL) and the presence of digits are checked. */
-function isVatId(id: string): boolean {
-  if (id.startsWith('NL')) return /^NL\d{9}B\d{2}$/.test(id);
-  const country = id.slice(0, 2);
-  return (EU_COUNTRIES.has(country === 'EL' ? 'GR' : country) || ['GB', 'XI', 'CH', 'NO'].includes(country)) && /^[A-Z]{2}[0-9A-Z+*]{5,13}$/.test(id) && /\d{3}/.test(id);
 }
 
 export interface CompanyIdentifiers {

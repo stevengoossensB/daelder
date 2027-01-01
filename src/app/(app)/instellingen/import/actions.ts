@@ -16,7 +16,7 @@ export async function uploadAuditfile(formData: FormData): Promise<ActionResult<
   });
 }
 
-export async function confirmAuditfile(input: { documentId: string; accountMapping: Record<string, AccountTarget>; vatCodeMapping: Record<string, string> }): Promise<ActionResult<LedgerImportResult>> {
+export async function confirmAuditfile(input: { documentId: string; accountMapping: Record<string, AccountTarget>; vatCodeMapping: Record<string, string>; startsAtZero?: boolean }): Promise<ActionResult<LedgerImportResult>> {
   const ctx = await requireActionCtx();
   const r = await runAction(() => confirmLedgerImport(ctx, input));
   if (r.ok) {

@@ -4,7 +4,7 @@ import { type ParsedExtraction, emptyExtraction, proposePurchase, purchaseLinesW
 import { type FinalizationInput, validateFinalization } from './sales-invoice';
 import { STANDARD_VAT_CODES } from './seed-data';
 import { vatCodeMap } from './vat';
-import { belongsInVatReturn, codeWithoutVat } from './vat-period';
+import { type ClosedVatRange, belongsInVatReturn, codeWithoutVat, isStandardCodeWithoutVat, vatClosedOn } from './vat-period';
 
 // PLAN.md fase 10 (B82, B83): an administration that files no VAT returns.
 
@@ -24,6 +24,10 @@ describe('VAT codes without VAT returns', () => {
     expect(codeWithoutVat(STANDARD_VAT_CODES, 'sales')?.code).toBe('VGEEN');
     expect(codeWithoutVat(STANDARD_VAT_CODES.filter((c) => c.code !== 'VGEEN'), 'sales')?.code).toBe('VVRIJ');
     expect(codeWithoutVat([], 'sales')).toBeNull();
+  });
+
+  it('knows the two codes the app puts on a line itself', () => {
+    expect(STANDARD_VAT_CODES.filter((c) => isStandardCodeWithoutVat(c.code)).map((c) => c.code).sort()).toEqual(['IGEEN', 'VGEEN']);
   });
 });
 
@@ -90,6 +94,9 @@ describe('the warning that a separate return may be needed (B83)', () => {
     expect(warn([null], 'reverse_charge')).toContain('Vul het land van de leverancier in');
     expect(warn([null], 'reverse_charge')).not.toContain('komt uit een ander EU-land');
     expect(warn(['NL', 'BE'])).toContain('EUR 10.000');
+    // Monaco counts as France (B244).
+    expect(warn(['MC'], 'none', 'goods')).toBe(warn(['FR'], 'none', 'goods'));
+    expect(warn(['MC'], 'none', 'services')).toContain('uit een ander EU-land');
   });
 
   it('warns about VAT reverse-charged within the Netherlands and services from outside the EU', () => {
@@ -132,4 +139,21 @@ describe('a sales invoice without VAT returns', () => {
   it('refuses every code with VAT', () => {
     for (const vatCode of ['V21', 'V9', 'VEUD']) expect(validateFinalization(input({ lines: [{ description: 'Les', quantityMilli: 1000, unitPriceCents: 5000, vatCode }] })).map((e) => e.code)).toContain('vat_code');
   });
+});
+
+describe('vatClosedOn (B232)', () => {
+  const ranges: ClosedVatRange[] = [
+    { from: '', to: '2025-09-30', reason: 'voor de start' },
+    { from: '2026-01-01', to: '2026-03-31', reason: 'dicht' },
+  ];
+
+  it('a range counts from its first through its last day', () => {
+    expect(['2025-12-31', '2026-01-01', '2026-03-31', '2026-04-01'].map((date) => vatClosedOn(ranges, date))).toEqual([null, 'dicht', 'dicht', null]);
+  });
+
+  it('an empty start is everything up to and including the last day', () => {
+    expect(['1999-01-01', '2025-09-30', '2025-10-01'].map((date) => vatClosedOn(ranges, date))).toEqual(['voor de start', 'voor de start', null]);
+  });
+
+  it('nothing is closed without ranges', () => expect(vatClosedOn([], '2026-02-01')).toBeNull());
 });

@@ -6,7 +6,7 @@ import { requireSessionCtx } from '@/lib/session';
 import { listLedgerAccounts } from '@/services/ledger-accounts';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { getLedgerAccountStatement } from '@/services/reports';
-import { FilterField, FilterForm, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, parseYear, qs } from '../shared';
+import { FilterField, FilterForm, LedgerViewField, LedgerViewNote, Money, NextPageLink, ReportHeader, SourceLink, YearSelect, formatDateNl, ledgerViewParam, parseLedgerView, parseYear, qs } from '../shared';
 
 export const metadata: Metadata = { title: 'Grootboekkaart' };
 
@@ -14,12 +14,13 @@ export default async function LedgerCardPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
   const year = parseYear(sp);
+  const view = parseLedgerView(sp);
   const [{ items: accounts }, { words }] = await Promise.all([listLedgerAccounts(ctx, { includeArchived: true }), getLegalFormProfile(ctx)]);
   // Only an account of this administration: the service refuses any other.
   const rekening = uuidParam(sp, 'rekening');
   const accountId = accounts.find((a) => a.id === rekening)?.id;
   const cursor = numberParam(sp);
-  const st = accountId ? await getLedgerAccountStatement(ctx, { ledgerAccountId: accountId, year, ...(cursor ? { cursor } : {}) }) : null;
+  const st = accountId ? await getLedgerAccountStatement(ctx, { ledgerAccountId: accountId, year, view, ...(cursor ? { cursor } : {}) }) : null;
   const wide = '@max-xl/main:hidden';
   const wider = '@max-3xl/main:hidden';
   return (
@@ -37,6 +38,7 @@ export default async function LedgerCardPage({ searchParams }: { searchParams: P
             </NativeSelect>
           </FilterField>
           <YearSelect year={year} />
+          <LedgerViewField view={view} />
         </FilterForm>
       </ReportHeader>
       {!st && <p className="border-t border-rule pt-4 text-sm text-muted-foreground">Kies een rekening om de kaart te zien.</p>}
@@ -109,7 +111,18 @@ export default async function LedgerCardPage({ searchParams }: { searchParams: P
               </TableRow>
             </TableFooter>
           </Table>
-          {st.nextCursor && <NextPageLink href={`/rapporten/grootboekkaart${qs({ rekening: accountId, jaar: year, cursor: st.nextCursor })}`} />}
+          <LedgerViewNote
+            view={view}
+            closingEntries={st.closingEntries}
+            otherHref={`/rapporten/grootboekkaart${qs({ rekening: accountId, jaar: year, weergave: view === 'as_booked' ? undefined : 'geboekt' })}`}
+          >
+            {st.earlierYearsResult && (
+              <>
+                Uit eerdere jaren die nog niet waren afgesloten staat hier nog <Money cents={st.earlierYearsResult.closingBalanceCents} /> op; dat telt niet mee en staat in de kolommenbalans op een eigen regel.{' '}
+              </>
+            )}
+          </LedgerViewNote>
+          {st.nextCursor && <NextPageLink href={`/rapporten/grootboekkaart${qs({ rekening: accountId, jaar: year, weergave: ledgerViewParam(view), cursor: st.nextCursor })}`} />}
         </>
       )}
     </div>

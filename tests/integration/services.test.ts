@@ -130,6 +130,77 @@ describe('VAT codes', () => {
     expect((err as ServiceError).message).toBe('Dit tarief past niet bij het mechanisme van de btw-code.');
   });
 
+  it('keeps the words for reverse charge on a code: other words are fine, none are not (B235)', async () => {
+    const vverl = await vatCodeId(T.administrationId, 'VVERL');
+    for (const invoiceNote of [null, '', 'Bedankt']) {
+      await expect(updateVatCode(T.ctx, { id: vverl, invoiceNote })).rejects.toMatchObject({ code: 'validation', message: expect.stringContaining('De wet vraagt dan de woorden "btw verlegd" op de factuur') });
+    }
+    expect((await updateVatCode(T.ctx, { id: vverl, invoiceNote: 'Btw verlegd naar de afnemer' })).invoiceNote).toBe('Btw verlegd naar de afnemer');
+    expect((await updateVatCode(T.ctx, { id: vverl, name: 'Verlegd' })).invoiceNote).toBe('Btw verlegd naar de afnemer');
+    // The text about an exemption is for the user to decide.
+    expect((await updateVatCode(T.ctx, { id: await vatCodeId(T.administrationId, 'VVRIJ'), invoiceNote: null })).invoiceNote).toBeNull();
+  });
+
+  it('refuses an own code in 3b without the words or the VAT id of the customer (B235)', async () => {
+    const eu = { code: 'EU2', name: 'Diensten EU', direction: 'sales', rateBps: 0, mechanism: 'none', baseRubric: '3b' } as const;
+    await expect(createVatCode(T.ctx, { ...eu, requiresCustomerVatId: true })).rejects.toMatchObject({ code: 'validation', details: ['sales_reverse_charge_needs_note'] });
+    await expect(createVatCode(T.ctx, { ...eu, invoiceNote: 'Btw verlegd' })).rejects.toMatchObject({ code: 'validation', details: ['sales_3b_needs_customer_vat_id'], message: expect.stringContaining('ICP-opgave') });
+    expect(await createVatCode(T.ctx, { ...eu, requiresCustomerVatId: true, invoiceNote: 'Reverse charge' })).toMatchObject({ code: 'EU2' });
+  });
+
+  it('an old own code in 3b can still get its text, a name and be archived (B235)', async () => {
+    const { rows } = await asOwner<{ id: string }>(`insert into vat_codes (administration_id, code, name, direction, rate_bps, mechanism, base_rubric) values ($1, 'OUD3B', 'Oud', 'sales', 0, 'none', '3b') returning id`, [T.administrationId]);
+    const id = rows[0]!.id;
+    expect((await updateVatCode(T.ctx, { id, name: 'Nog ouder' })).name).toBe('Nog ouder');
+    expect((await updateVatCode(T.ctx, { id, invoiceNote: 'Btw verlegd' })).invoiceNote).toBe('Btw verlegd');
+    expect((await updateVatCode(T.ctx, { id, archived: true })).archived).toBe(true);
+  });
+
+  it('says what to do when the rate of a used code is changed, whoever asks (B239)', async () => {
+    const i9 = await vatCodeId(T.administrationId, 'I9');
+    await postJournalEntry(T.ctx, {
+      date: '2026-05-04',
+      description: 'Gebruik I9',
+      lines: [
+        { ledgerAccountId: await accountId(T.administrationId, '4600'), amountCents: 100, vatCodeId: i9 },
+        { ledgerAccountId: await accountId(T.administrationId, '1400'), amountCents: 9, vatCodeId: i9, vatRubric: '5b', vatComponent: 'vat' },
+        { ledgerAccountId: await accountId(T.administrationId, '1600'), amountCents: -109 },
+      ],
+    });
+    for (const source of ['ui', 'system'] as const) {
+      await expect(updateVatCode({ ...T.ctx, source }, { id: i9, rateBps: 1000 })).rejects.toMatchObject({
+        code: 'validation',
+        message: 'Deze btw-code staat al in een boeking, dus het tarief en de rubrieken liggen vast. Maak een nieuwe btw-code met het andere tarief en archiveer deze.',
+      });
+    }
+    // The same rate is no change, and everything else can still change.
+    expect(await updateVatCode(T.ctx, { id: i9, rateBps: 900, name: 'Inkoop laag', archived: true })).toMatchObject({ rateBps: 900, name: 'Inkoop laag', archived: true });
+    expect((await listVatCodes(T.ctx)).items.map((c) => c.id)).not.toContain(i9);
+    expect((await listVatCodes(T.ctx, { includeArchived: true })).items.map((c) => c.id)).toContain(i9);
+    expect((await updateVatCode(T.ctx, { id: i9, archived: false })).archived).toBe(false);
+  });
+
+  it('refuses a code that exists, also an archived one, and says so', async () => {
+    const own = { code: 'DUBBEL', name: 'Eerste', direction: 'purchase', rateBps: 0, mechanism: 'none' } as const;
+    const { id } = await createVatCode(T.ctx, own);
+    await updateVatCode(T.ctx, { id, archived: true });
+    await expect(createVatCode(T.ctx, own)).rejects.toMatchObject({ code: 'conflict', message: 'Er is al een btw-code met deze code, misschien een gearchiveerde. Kies een andere code.' });
+  });
+
+  it('says in Dutch which typed field is wrong', async () => {
+    const own = { code: 'GOED', name: 'Goed', direction: 'purchase', rateBps: 2100, mechanism: 'charged', deductionRubric: '5b' } as const;
+    const message = (input: object) => createVatCode(T.ctx, { ...own, ...input }).then(() => 'accepted', (e: unknown) => (e as ServiceError).message);
+    expect(await message({ code: 'met spatie' })).toBe('Een code heeft 1 tot 12 tekens: hoofdletters, cijfers, - en _.');
+    expect(await message({ name: '  ' })).toBe('Vul een naam in, van hoogstens 200 tekens.');
+    expect(await message({ rateBps: 10001 })).toBe('Het tarief ligt tussen 0% en 100%.');
+    expect(await message({ invoiceNote: 'x'.repeat(201) })).toBe('De tekst op de factuur heeft hoogstens 200 tekens.');
+    expect(await message({ code: '', name: '' })).toBe('Een code heeft 1 tot 12 tekens: hoofdletters, cijfers, - en _. Vul een naam in, van hoogstens 200 tekens.');
+    // Not something a person types: a fault of the caller.
+    expect(await message({ mechanism: 'other' })).toBe('Ongeldige invoer.');
+    const v21 = await vatCodeId(T.administrationId, 'V21');
+    await expect(updateVatCode(T.ctx, { id: v21, name: '' })).rejects.toMatchObject({ message: 'Vul een naam in, van hoogstens 200 tekens.' });
+  });
+
   it('refuses an inconsistent mapping', async () => {
     await expect(createVatCode(T.ctx, { code: 'BAD', name: 'Fout', direction: 'sales', rateBps: 2100, mechanism: 'reverse_charge', vatRubric: '1a', deductionRubric: '5b' })).rejects.toSatisfy((e) => code(e) === 'validation');
   });

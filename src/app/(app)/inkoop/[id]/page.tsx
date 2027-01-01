@@ -26,12 +26,12 @@ export default async function InkoopstukPage({ params }: { params: Promise<{ id:
 
   if (doc.status !== 'draft') return <FinalView ctx={ctx} doc={doc} preview={preview} />;
 
-  const [contacts, accounts, vatCodes, country, vatPeriod] = await Promise.all([allContacts(ctx), allLedgerAccounts(ctx), allVatCodes(ctx), getBookkeepingCountry(ctx), getVatPeriod(ctx)]);
+  const [contacts, accounts, vatCodes, country, vatPeriod] = await Promise.all([allContacts(ctx), allLedgerAccounts(ctx), allVatCodes(ctx, true), getBookkeepingCountry(ctx), getVatPeriod(ctx)]);
   // The Belgian chart has its fixed assets in class 2 and 416000 as its counterpart of 1190.
   const fixedAssets = country === 'BE' ? '2' : '0';
   const otherReceivable = country === 'BE' ? '416000' : '1190';
   const categoryAccounts = accounts.filter((a) => !a.archived && ((a.type === 'expense' && !a.systemRole) || (a.type === 'asset' && !a.systemRole && a.code.startsWith(fixedAssets)) || a.code === otherReceivable));
-  const purchaseCodes = vatCodes.filter((c) => c.direction === 'purchase' && !c.archived);
+  const purchaseCodes = vatCodes.filter((c) => c.direction === 'purchase');
   return (
     <ReviewEditor
       country={country}

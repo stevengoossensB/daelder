@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { useCan } from '@/components/access-provider';
@@ -54,6 +55,10 @@ function Disclosure({ panel, open, onToggle, children }: { panel: string; open: 
   );
 }
 
+function TransactionLink({ id, children }: { id: string; children: React.ReactNode }) {
+  return <Link className="underline underline-offset-4 hover:decoration-2" href={`/bank/verwerken?transactie=${id}`}>{children}</Link>;
+}
+
 export function AccountRound({ account }: { account: BankRoundAccount }) {
   const router = useRouter();
   const may = useCan();
@@ -61,7 +66,7 @@ export function AccountRound({ account }: { account: BankRoundAccount }) {
   const [open, setOpen] = useState<'guide' | 'reminder' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, run] = useTransition();
-  const { id, balance } = account;
+  const { id, balance, ledger } = account;
   const canConfirm = may('bank_account.confirm_through') && account.fileThrough !== null && (account.missingDays ?? 0) > 0;
   const canSave = may('bank_account.update');
   const toggle = (panel: 'guide' | 'reminder') => setOpen(open === panel ? null : panel);
@@ -79,7 +84,8 @@ export function AccountRound({ account }: { account: BankRoundAccount }) {
           {balance.status === 'ok' && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="round-balance">
               <CheckIcon className="size-4 text-success" />
-              Saldo klopt
+              {/* Without the ledger only the files are known to connect. */}
+              {ledger.status === 'ok' ? 'Saldo klopt' : 'Bestanden sluiten aan'}
             </p>
           )}
         </div>
@@ -87,8 +93,42 @@ export function AccountRound({ account }: { account: BankRoundAccount }) {
       {balance.status === 'mismatch' && (
         <Alert className="border-warning sm:ml-13 sm:w-auto" data-testid="round-mismatch">
           <AlertDescription>
-            <span className="font-semibold text-warning">Er mist iets {gap(balance.from, balance.to)}. Download die periode opnieuw.</span>{' '}
+            {account.firstPossibleDuplicateId || account.firstBookedTwiceId ? (
+              <>
+                <span className="font-semibold text-warning">Het saldo klopt niet {gap(balance.from, balance.to)}.</span>{' '}
+                {account.firstPossibleDuplicateId && (
+                  <>
+                    <TransactionLink id={account.firstPossibleDuplicateId}>
+                      {account.possibleDuplicateCount === 1 ? 'Er staat misschien 1 transactie dubbel in' : `Er staan misschien ${account.possibleDuplicateCount} transacties dubbel in`}
+                    </TransactionLink>
+                    .{' '}
+                  </>
+                )}
+                {account.firstBookedTwiceId && (
+                  <>
+                    <TransactionLink id={account.firstBookedTwiceId}>
+                      {account.bookedTwiceCount === 1 ? 'Er is misschien 1 betaling twee keer geboekt' : `Er zijn misschien ${account.bookedTwiceCount} betalingen twee keer geboekt`}
+                    </TransactionLink>
+                    .{' '}
+                  </>
+                )}
+                Kijk daar eerst naar. Klopt het dan nog niet, download de periode opnieuw: in één bestand met hele dagen, of als zip van de bank.
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-warning">Er mist iets {gap(balance.from, balance.to)}. Download die periode opnieuw.</span> In één bestand met hele dagen, of als zip van de bank.
+              </>
+            )}{' '}
             <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">(verschil {formatEuro(Math.abs(balance.differenceCents))})</span>
+          </AlertDescription>
+        </Alert>
+      )}
+      {ledger.status === 'mismatch' && (
+        <Alert className="border-warning sm:ml-13 sm:w-auto" data-testid="round-ledger-mismatch">
+          <AlertDescription>
+            <span className="font-semibold text-warning">Je boekhouding wijkt {formatEuro(Math.abs(ledger.differenceCents))} af van de bank.</span>{' '}
+            Op {longDate(ledger.date)} staat er bij de bank {formatEuro(ledger.bankCents)} en in je boekhouding {formatEuro(ledger.ledgerCents)}
+            {ledger.unbookedCents !== 0 && `, met nog ${formatEuro(ledger.unbookedCents)} te verwerken`}. {ledger.advice}
           </AlertDescription>
         </Alert>
       )}

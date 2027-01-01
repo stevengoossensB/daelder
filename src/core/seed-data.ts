@@ -10,6 +10,8 @@ export type { AccountType, LedgerAccountDef, SystemRole } from './ledger-chart';
 export const STANDARD_CHART = chartOf(legalFormProfile('sole_proprietorship'));
 
 const NOTE_REVERSE = 'Btw verlegd';
+/** Translated by vatNote in invoice-language.ts. Migration 0038 gives it to administrations from before. */
+const NOTE_EXEMPT = 'Vrijgesteld van btw';
 
 /** Standard VAT codes and their rubric mapping (PLAN.md paragraph 7, docs/beslissingen.md B1-B7). */
 export const STANDARD_VAT_CODES: readonly VatCodeDef[] = [
@@ -18,7 +20,7 @@ export const STANDARD_VAT_CODES: readonly VatCodeDef[] = [
   { code: 'V0', name: 'Verkoop 0% binnenland', direction: 'sales', rateBps: 0, mechanism: 'none', baseRubric: '1e', vatRubric: null, deductionRubric: null, periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },
   { code: 'VVERL', name: 'Verkoop, btw verlegd (binnenland)', direction: 'sales', rateBps: 0, mechanism: 'none', baseRubric: '1e', vatRubric: null, deductionRubric: null, periodBasis: 'invoice_date', requiresCustomerVatId: true, invoiceNote: NOTE_REVERSE },
   { code: 'VEUD', name: 'Verkoop diensten EU, btw verlegd', direction: 'sales', rateBps: 0, mechanism: 'none', baseRubric: '3b', vatRubric: null, deductionRubric: null, periodBasis: 'delivery_date', requiresCustomerVatId: true, invoiceNote: NOTE_REVERSE },
-  { code: 'VVRIJ', name: 'Verkoop vrijgesteld', direction: 'sales', rateBps: 0, mechanism: 'none', baseRubric: null, vatRubric: null, deductionRubric: null, periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },
+  { code: 'VVRIJ', name: 'Verkoop vrijgesteld', direction: 'sales', rateBps: 0, mechanism: 'none', baseRubric: null, vatRubric: null, deductionRubric: null, periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: NOTE_EXEMPT },
   { code: 'VGEEN', name: 'Verkoop zonder btw', direction: 'sales', rateBps: 0, mechanism: 'none', baseRubric: null, vatRubric: null, deductionRubric: null, periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },
   { code: 'I21', name: 'Inkoop 21%', direction: 'purchase', rateBps: 2100, mechanism: 'charged', baseRubric: null, vatRubric: null, deductionRubric: '5b', periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },
   { code: 'I9', name: 'Inkoop 9%', direction: 'purchase', rateBps: 900, mechanism: 'charged', baseRubric: null, vatRubric: null, deductionRubric: '5b', periodBasis: 'invoice_date', requiresCustomerVatId: false, invoiceNote: null },

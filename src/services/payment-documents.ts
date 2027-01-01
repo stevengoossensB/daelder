@@ -10,7 +10,7 @@ import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { sameFiles } from './direct-payments';
 import { type DocumentMeta, readDocument, storeDocument } from './documents';
-import { MAX_UPLOAD_BYTES } from './purchases';
+import { MAX_UPLOAD_BYTES } from './upload-limit';
 import { mutate, parseInput, read, requirePermission } from './run';
 import { inUploadTurn, limitUploads } from './upload-limit';
 

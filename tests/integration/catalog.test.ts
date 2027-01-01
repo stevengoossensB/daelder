@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { APPEND_ONLY_TABLES, APP_PRIVILEGES } from '../../src/db/app-privileges';
+import { RECORD_HISTORY } from '../../src/db/record-history';
 import { UnsafeDatabaseRoleError, assertSafeAppRole } from '../../src/db/tenant';
 import { appClient, asOwner, ownerUrl } from '../helpers/db';
 
@@ -92,6 +93,27 @@ describe('catalog', () => {
     const r = await asOwner<{ table: string }>(`select c.relname as table from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p') order by 1`);
     expect(Object.keys(APP_PRIVILEGES).sort()).toEqual(r.rows.map((x) => x.table));
     for (const t of APPEND_ONLY_TABLES) expect([...(APP_PRIVILEGES[t] ?? [])].sort(), t).toEqual(['INSERT', 'SELECT']);
+  });
+
+  it('keeps the earlier values of exactly the planned tables and columns (B237)', async () => {
+    const tables = await asOwner<{ table: string; triggers: string[]; columns: string[] }>(`
+      select c.relname as table,
+             array(select pg_get_triggerdef(t.oid) || ' ' || t.tgenabled::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid where t.tgrelid = c.oid and p.proname = 'record_change') as triggers,
+             array(select a.attname::text from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped) as columns
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p') order by 1`);
+    const planned = Object.entries(RECORD_HISTORY).sort(([a], [b]) => (a < b ? -1 : 1));
+    expect(tables.rows.map((t) => [t.table, t.triggers])).toEqual(
+      planned.map(([table, h]) => {
+        if ('none' in h) return [table, []];
+        const args = [h.key.join(','), ...h.leftOut].map((a) => `'${a}'`).join(', ');
+        return [table, [`CREATE TRIGGER record_change AFTER DELETE OR UPDATE ON public.${table} FOR EACH ROW EXECUTE FUNCTION app.record_change(${args}) O`]];
+      }),
+    );
+    for (const { table, columns } of tables.rows) {
+      const h = RECORD_HISTORY[table]!;
+      if ('none' in h) expect(h.none.length, table).toBeGreaterThan(10);
+      else expect(columns, table).toEqual(expect.arrayContaining([...h.key, ...h.leftOut]));
+    }
   });
 
   it('the app role has no UPDATE or DELETE on the journal and audit log', async () => {

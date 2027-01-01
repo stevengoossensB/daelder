@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { FormError } from '@/components/form-bits';
@@ -57,7 +58,9 @@ export function ConfirmAll() {
           {result.failed.length > 0 && (
             <ul className="text-destructive">
               {result.failed.map((f) => (
-                <li key={f.id}>Niet geboekt: {f.message}</li>
+                <li key={f.id}>
+                  Niet geboekt: {f.message} <Link className="underline underline-offset-4" href={`/bank/verwerken?transactie=${f.id}`}>Naar de transactie</Link>
+                </li>
               ))}
             </ul>
           )}

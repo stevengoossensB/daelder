@@ -6,11 +6,13 @@ import { bookTestAdministration } from '../../src/db/seed';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { closeVatQuarter } from '../../src/services/closing';
 import { readDocument } from '../../src/services/documents';
+import { createManualEntryDraft, postManualEntry } from '../../src/services/manual-entries';
 import { reopenPeriod } from '../../src/services/reopen';
+import { closeVatSupplement } from '../../src/services/vat-supplement';
 import balans from '../fixtures/verwacht/balans.json';
 import btwOverzicht from '../fixtures/verwacht/btw-overzicht.json';
 import winstEnVerlies from '../fixtures/verwacht/winst-en-verlies.json';
-import { accountId, asOwner, createTenant, ownerUrl } from '../helpers/db';
+import { accountId, asOwner, createTenant, ownerUrl, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
 import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
@@ -185,6 +187,63 @@ describe('report tools with the real MCP client', () => {
     });
     await reopened.close();
     await client.close();
+  });
+
+  it('get_period_status gives what stays on Kruisposten and Vraagposten, per quarter and for the year (B247)', async () => {
+    const T = await createTenant('MCP tussenrekeningen');
+    const client = await connect(T);
+    // The client checks the answer against the output schema that listTools gave it.
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === 'get_period_status')!.description).toContain('Kruisposten en Vraagposten');
+    const status = () => call<{ quarters: { clearingBalances: unknown[] }[]; clearingBalances: unknown[] }>(client, 'get_period_status', { year: 2025 });
+    expect(await status()).toMatchObject({ quarters: Array(4).fill({ clearingBalances: [] }), clearingBalances: [] });
+    const lines = [{ ledgerAccountId: await accountId(T.administrationId, '1990'), amountCents: 1250 }, { ledgerAccountId: await accountId(T.administrationId, '4200'), amountCents: -1250 }];
+    await postManualEntry(T.ctx, { id: (await createManualEntryDraft(T.ctx, { date: '2025-11-03', description: 'Onbekend', lines })).id });
+    const item = { ledgerAccountId: lines[0]!.ledgerAccountId, code: '1990', name: 'Vraagposten', role: 'suspense', date: '2025-12-31', balanceCents: 1250, message: expect.stringContaining('Zoek uit waar') };
+    const after = await status();
+    expect(after.quarters.map((q) => q.clearingBalances)).toEqual([[], [], [], [item]]);
+    expect(after.clearingBalances).toEqual([item]);
+    await client.close();
+  });
+
+  it('the report tools give the corrections on a closed quarter and the supplements (B253, B256)', async () => {
+    const T = await createTenant('MCP correcties');
+    const [q1, q2] = [{ year: 2025, quarter: 1 }, { year: 2025, quarter: 2 }];
+    const correct = async (date: string, vatCents: number, euCents = 0) => {
+      const lines = [
+        { ledgerAccountId: await accountId(T.administrationId, '0510'), amountCents: vatCents + euCents },
+        { ledgerAccountId: await accountId(T.administrationId, '1500'), amountCents: -vatCents, vatCodeId: await vatCodeId(T.administrationId, 'V21') },
+        ...(euCents ? [{ ledgerAccountId: await accountId(T.administrationId, '8000'), amountCents: -euCents, vatCodeId: await vatCodeId(T.administrationId, 'VEUD') }] : []),
+      ];
+      await postManualEntry(T.ctx, { id: (await createManualEntryDraft(T.ctx, { date, description: 'Correctie', lines, correctsQuarter: q1 })).id });
+    };
+    await closeVatQuarter(T.ctx, { ...q1, filedOn: '2025-04-20' });
+    const [client, writer, stranger] = [await connect(T), await connect(T, 'read write'), await connect(A)];
+    // The client checks every answer against the output schema that listTools gave it.
+    for (const c of [client, writer, stranger]) await c.listTools();
+    const report = (args: Record<string, unknown>, c = client) => call(c, 'get_vat_report', args);
+
+    await correct('2025-05-10', 8400, 9000);
+    const waits = { ...q1, count: 1, netVatCents: 8400, verdict: 'may_join', joinsQuarter: q2, correctableThrough: '2030-12-31', termPassed: false, termNotice: null, message: expect.stringContaining('Bij het afsluiten van Q2 2025 kies je') };
+    expect(await report(q2)).toMatchObject({ totalCents: 0, includedCorrections: [], openCorrections: [{ ...q1, netVatCents: 8400, onQuarter: waits }], icp: { totalCents: 0, corrections: [{ ...q1, servicesCents: 9000 }] } });
+    expect(await call(client, 'get_dashboard', { date: '2025-06-15' })).toMatchObject({ vat: { totalCents: 0 }, vatCorrections: [waits] });
+    expect(await call(client, 'get_period_status', { year: 2025 })).toMatchObject({ quarters: [{ openCorrections: waits, supplementCount: 0 }, { openCorrections: null }, {}, {}] });
+
+    await closeVatQuarter(T.ctx, { ...q2, corrections: [{ ...q1, include: true }] });
+    expect(await report({ ...q2, drill_down_rubric: '1a' })).toMatchObject({
+      totalCents: 8400, rubrics: { '3b': { baseCents: 0 } }, parts: { '1a': { quarter: { vatCents: 0 }, corrections: { vatCents: 8400 } } }, openCorrections: [],
+      includedCorrections: [{ ...q1, netVatCents: 8400 }], drillDown: { items: [{ correctsQuarter: q1, countsOn: '2025-05-10', reportedCents: 8400 }] },
+    });
+    await correct('2025-07-10', 105000);
+    const { vatReturnId } = await closeVatSupplement(T.ctx, q1);
+    expect(await report(q1)).toMatchObject({ totalCents: 0, supplements: [{ ...q1, vatReturnId, supplementNo: 1, payableCents: 105000, filedOn: null }] });
+    expect(await report({ year: 2025, quarter: 3 })).toMatchObject({ totalCents: 0, openCorrections: [], supplements: [] });
+    expect(await call(client, 'get_period_status', { year: 2025 })).toMatchObject({ quarters: [{ openCorrections: null, supplementCount: 1 }, {}, {}, {}] });
+    expect(await call(writer, 'request_export', { kind: 'year_overview_pdf', year: 2025, idempotency_key: 'overzicht' })).toMatchObject({ mimeType: 'application/pdf' });
+
+    expect(await report({ year: 2025 }, stranger)).toMatchObject({ includedCorrections: [], openCorrections: [], supplements: [], icp: { corrections: [] } });
+    expect(await call(stranger, 'get_dashboard', { date: '2025-06-15' })).toMatchObject({ vatCorrections: [] });
+    for (const c of [client, writer, stranger]) await c.close();
   });
 
   it('request_export needs the write scope (it stores a document) and returns a download URL to a zip of CSVs', async () => {

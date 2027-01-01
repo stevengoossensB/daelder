@@ -1,5 +1,6 @@
 import { type Cents, divRoundHalfAwayFromZero } from './money';
-import { EU_COUNTRIES, type Reading, normalizeCompanyName } from './purchase';
+import { type Reading, normalizeCompanyName } from './purchase';
+import { EU_COUNTRIES } from './vat-id';
 import { isIsoDate } from './sales-invoice';
 import { type Buyer } from './ubl';
 

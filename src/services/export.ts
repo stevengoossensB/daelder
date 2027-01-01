@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { APP_PRIVILEGES } from '@/db/app-privileges';
-import { documents } from '@/db/schema/public';
+import { documents, entryDocuments } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { toCsv } from '@/lib/csv';
 import { renderAnnualAccountsHtml } from '@/lib/pdf/annual-accounts-html';
@@ -114,10 +114,22 @@ interface DocRow {
   createdAt: Date;
 }
 
-/** All documents of the administration except earlier exports, each under its kind, plus a manifest. */
+interface LinkRow extends Record<string, unknown> {
+  document_id: string;
+  manual_entry_id: string | null;
+  bank_transaction_id: string | null;
+  /** Of the booking and its reversal; none for what is not booked. */
+  entry_nos: number[];
+}
+
+/**
+ * All documents of the administration except earlier exports, each under its kind, plus a manifest. An export that was
+ * attached to a booking is evidence too. The manifest says which bookings a document was attached to (B238).
+ */
 async function documentsZip(ctx: Ctx): Promise<ZipEntry[]> {
-  const rows: DocRow[] = await read(ctx, (tx) =>
-    tx
+  const { rows, links } = await read(ctx, async (tx) => {
+    const attached = tx.select({ id: entryDocuments.documentId }).from(entryDocuments).where(eq(entryDocuments.administrationId, ctx.administrationId));
+    const rows: DocRow[] = await tx
       .select({
         id: documents.id,
         kind: documents.kind,
@@ -131,9 +143,18 @@ async function documentsZip(ctx: Ctx): Promise<ZipEntry[]> {
         createdAt: documents.createdAt,
       })
       .from(documents)
-      .where(and(eq(documents.administrationId, ctx.administrationId), ne(documents.kind, 'export')))
-      .orderBy(asc(documents.createdAt), asc(documents.id)),
-  );
+      .where(and(eq(documents.administrationId, ctx.administrationId), or(ne(documents.kind, 'export'), inArray(documents.id, attached))))
+      .orderBy(asc(documents.createdAt), asc(documents.id));
+    const links = await tx.execute<LinkRow>(sql`
+      select d.document_id, d.manual_entry_id, d.bank_transaction_id,
+             array(select e.entry_no::int from journal_entries e
+                    where e.administration_id = d.administration_id and (e.manual_entry_id = d.manual_entry_id or e.bank_transaction_id = d.bank_transaction_id)
+                    order by e.entry_no) as entry_nos
+        from entry_documents d
+       where d.administration_id = ${ctx.administrationId}
+       order by d.id`);
+    return { rows, links: links.rows };
+  });
   const storage = getStorage();
   const files: ZipEntry[] = [];
   const manifest: unknown[][] = [];
@@ -142,11 +163,13 @@ async function documentsZip(ctx: Ctx): Promise<ZipEntry[]> {
     if (createHash('sha256').update(bytes).digest('hex') !== d.sha256) throw new Error(`Document ${d.id} does not match its sha256`);
     const name = `documenten/${d.kind}/${d.createdAt.toISOString().slice(0, 10)}-${d.id.slice(-12)}-${safeName(d.originalFilename)}`;
     files.push({ name, data: bytes, modifiedAt: d.createdAt });
-    manifest.push([d.id, d.kind, d.originalFilename, d.mimeType, d.sizeBytes, d.sha256, d.salesInvoiceId, d.derivedFromDocumentId, d.createdAt, name]);
+    const own = links.filter((l) => l.document_id === d.id);
+    const list = (values: readonly (string | number | null)[]) => values.filter((v) => v !== null).join(' ') || null;
+    manifest.push([d.id, d.kind, d.originalFilename, d.mimeType, d.sizeBytes, d.sha256, d.salesInvoiceId, d.derivedFromDocumentId, d.createdAt, name, list(own.map((l) => l.manual_entry_id)), list(own.map((l) => l.bank_transaction_id)), list(own.flatMap((l) => l.entry_nos))]);
   }
   files.unshift({
     name: 'documenten.csv',
-    data: Buffer.from(toCsv(['id', 'kind', 'original_filename', 'mime_type', 'size_bytes', 'sha256', 'sales_invoice_id', 'derived_from_document_id', 'created_at', 'bestand'], manifest), 'utf8'),
+    data: Buffer.from(toCsv(['id', 'kind', 'original_filename', 'mime_type', 'size_bytes', 'sha256', 'sales_invoice_id', 'derived_from_document_id', 'created_at', 'bestand', 'manual_entry_ids', 'bank_transaction_ids', 'entry_nos'], manifest), 'utf8'),
   });
   return files;
 }

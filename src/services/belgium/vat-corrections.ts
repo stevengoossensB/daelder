@@ -4,13 +4,14 @@ import { z } from 'zod';
 import { CORRECTION_GRIDS, buildVatCorrection } from '@/core/belgium/vat-correction';
 import { UPLOAD_EXTENSIONS, detectUploadType } from '@/core/file-type';
 import { ledgerAccounts } from '@/db/schema/public';
-import { isLocked, systemAccount } from '../closing';
+import { isLocked } from '../closing';
 import { type Ctx, ServiceError } from '../context';
 import { requireCountry } from '../country';
 import { storeDocument } from '../documents';
 import { type ManualEntry, insertManualEntryDraft, manualEntryView } from '../manual-entries';
 import { mutate, parseInput } from '../run';
 import { limitUploads } from '../upload-limit';
+import { systemAccount } from '../vat-return';
 
 /**
  * A VAT correction in grid 61 or 62 of the Belgian return (docs/beslissingen-belgie.md BE28). It prepares a memoriaal

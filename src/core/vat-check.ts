@@ -2,10 +2,10 @@ import { normalizeIban } from './bank-statement';
 import { vatIdCountry } from './belgium/identifiers';
 import { type BookkeepingCountry } from './countries';
 import { type Cents, formatEuro } from './money';
-import { EU_COUNTRIES } from './purchase';
 import { formatDateNl } from './sales-invoice';
 import { type VatMechanism } from './vat';
 import { shiftDate } from './vat-closing';
+import { EU_COUNTRIES } from './vat-id';
 
 /**
  * The check before a VAT return (docs/beslissingen-belgie.md BE77): fixed questions about the bookings of a VAT

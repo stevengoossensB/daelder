@@ -202,7 +202,7 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
                 </Link>
               </p>
             )}
-            {canCloseYear && <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />}
+            {canCloseYear && <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} warnings={status.clearingBalances.map((c) => c.message)} />}
           </>
         )}
         <Reopenings items={status.reopenings.filter((r) => r.kind === 'year')} />

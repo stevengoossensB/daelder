@@ -1,7 +1,9 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { type LegalFormProfile } from '@/core/legal-form-profiles';
+import { MAX_DOCUMENT_LINE_COUNT } from '@/core/postings';
 import { type Ctx, ServiceError } from '@/services/context';
+import { removeEntryDocument } from '@/services/entry-documents';
 import {
   DuplicatePurchaseError,
   bookPurchaseDocument,
@@ -19,7 +21,7 @@ import {
 import { collectMailResultSchema, collectPurchaseMail, listMailReceipts, mailReceiptSchema } from '@/services/mail-collect';
 import { attachPaymentDocument, attachedPaymentDocumentSchema, listPaymentsWithoutDocument, paymentsWithoutDocumentSchema } from '@/services/payment-documents';
 import { listPayables, listPaymentFiles, payablesSchema, paymentFileSchema } from '@/services/payment-files';
-import { page, readOnly, run } from './server';
+import { page, readOnly, run, vatCorrectionArg } from './server';
 
 /**
  * Phase 4 tools (PLAN.md 8): receipts and purchase invoices. An upload is read by the extraction
@@ -48,6 +50,13 @@ const lineInput = z
     amount_cents: z.number().int().optional().describe('Bedrag exclusief btw in eurocent (zonder btw-aangifte: inclusief btw). Verplicht bij valuta EUR.'),
     foreign_amount_cents: z.number().int().optional().describe('Bedrag exclusief btw in centen van de valuta van het stuk, alleen bij vreemde valuta (zonder btw-aangifte: inclusief btw).'),
     vat_cents: z.number().int().nullable().optional().describe('Btw zoals op het stuk in eurocent; weglaten om te berekenen. Alleen bij berekende btw.'),
+    document_line_count: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_DOCUMENT_LINE_COUNT)
+      .optional()
+      .describe('Voor hoeveel regels van het stuk deze regel staat, standaard 1. Alleen nodig als de leverancier de btw per regel afrondt en de waarschuwing totals_mismatch daarom verschijnt: het btw-bedrag mag per regel van het stuk ruim een halve cent afwijken van de berekende btw (0,605 cent bij 21%, minstens 1 cent). Tel de regels op het stuk; gebruik dit niet om een verkeerd gelezen btw-bedrag te laten passen.'),
   })
   .strict();
 
@@ -75,7 +84,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
     'get_purchase_document',
     {
       title: 'Inkoopstuk',
-      description: 'Een inkoopstuk met regels, het voorstel van de extractie (leverancier zoals gelezen), waarschuwingen en de journaalpost.',
+      description: 'Een inkoopstuk met regels, het voorstel van de extractie (leverancier zoals gelezen), waarschuwingen en de journaalpost. correctsQuarter zegt bij een concept op welke al afgesloten btw-aangifte het een correctie wordt als je het nu boekt: leg dat voor aan de gebruiker voordat je boekt met vat_correction. reversal zegt hetzelfde over tegenboeken, of waarom dat niet meer kan, en reversalCorrectsQuarter bij een tegengeboekt stuk op welke aangifte dat een correctie is.',
       inputSchema: z.object({ id: uuid }).strict(),
       outputSchema: purchaseDocumentSchema,
       annotations: readOnly,
@@ -184,15 +193,41 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
     'request_document_upload',
     {
       title: 'Upload-URL aanvragen',
-      description: 'Geeft een eenmalige upload-URL (15 minuten geldig) voor een bon of inkoopfactuur groter dan 5 MB. Het resultaat van de upload is een concept, zoals bij upload_purchase_document.',
-      inputSchema: z.object({ idempotency_key: idempotencyKey }).strict(),
+      description:
+        'Geeft een eenmalige upload-URL (15 minuten geldig). Zonder manual_entry_id en bank_transaction_id is die voor een bon of inkoopfactuur groter dan 5 MB, en is het resultaat van de upload een concept, zoals bij upload_purchase_document. Met een van de twee komt het bestand als stuk bij die memoriaalboeking of banktransactie, bijvoorbeeld een contract, een brief of een berekening: het wordt niet uitgelezen en er wordt niets geboekt. Dat kan altijd, ook als er al is geboekt of de periode is afgesloten.',
+      inputSchema: z
+        .object({
+          manual_entry_id: uuid.optional().describe('De memoriaalboeking waar het stuk bij hoort, concept of definitief.'),
+          bank_transaction_id: uuid.optional().describe('De banktransactie waar het stuk bij hoort, geboekt of niet.'),
+          idempotency_key: idempotencyKey,
+        })
+        .strict(),
       outputSchema: z.object({ uploadUrl: z.url(), method: z.literal('POST'), expiresAt: z.string(), instructions: z.string() }),
       annotations: write,
     },
     (a) =>
       run(() => {
         requireWrite(ctx);
-        return requestDocumentUpload(ctx, { idempotencyKey: a.idempotency_key });
+        if (a.manual_entry_id && a.bank_transaction_id) throw new ServiceError('validation', 'Geef manual_entry_id of bank_transaction_id, niet allebei.');
+        const target = a.manual_entry_id ? { manualEntryId: a.manual_entry_id } : a.bank_transaction_id ? { bankTransactionId: a.bank_transaction_id } : undefined;
+        return requestDocumentUpload(ctx, { idempotencyKey: a.idempotency_key, target });
+      }),
+  );
+
+  server.registerTool(
+    'remove_entry_document',
+    {
+      title: 'Stuk weghalen bij een boeking',
+      description:
+        'Haalt een stuk weg bij een memoriaalboeking of banktransactie (id uit documents in get_manual_entry of get_bank_transaction). Alleen zolang er niets mee is geboekt: de memoriaalboeking is nog een concept, of de transactie is nooit geboekt. Het bestand zelf blijft bewaard.',
+      inputSchema: z.object({ id: uuid.describe('Het id van het stuk bij de boeking, niet het documentId.'), idempotency_key: idempotencyKey }).strict(),
+      outputSchema: z.object({ id: z.uuid() }),
+      annotations: write,
+    },
+    (a) =>
+      run(() => {
+        requireWrite(ctx);
+        return removeEntryDocument(ctx, { id: a.id, idempotencyKey: a.idempotency_key });
       }),
   );
 
@@ -278,6 +313,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
             amountCents: l.amount_cents,
             foreignAmountCents: l.foreign_amount_cents,
             vatCents: l.vat_cents,
+            documentLineCount: l.document_line_count,
           })),
           idempotencyKey: a.idempotency_key,
         });
@@ -288,10 +324,11 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
     'book_purchase_document',
     {
       title: 'Inkoopstuk boeken',
-      description: 'Boekt een gecontroleerd concept: journaalpost op kosten, btw en crediteuren. De leverancier onthoudt de kostenrekening en btw-code. Corrigeren kan daarna alleen met reverse_purchase_document. Is hetzelfde factuurnummer van deze leverancier al geboekt, of is de bankbetaling al rechtstreeks als kosten geboekt, dan weigert de tool met een verwijzing naar dat stuk of die transactie: leg dat eerst voor aan de gebruiker.',
+      description: 'Boekt een gecontroleerd concept: journaalpost op kosten, btw en crediteuren. De leverancier onthoudt de kostenrekening en btw-code. Corrigeren kan daarna alleen met reverse_purchase_document. Is hetzelfde factuurnummer van deze leverancier al geboekt, of is de bankbetaling al rechtstreeks als kosten geboekt, dan weigert de tool met een verwijzing naar dat stuk of die transactie: leg dat eerst voor aan de gebruiker. Hoort de btw in een kwartaal waarvan de aangifte al is afgesloten, dan weigert de tool ook en vraagt ze vat_correction. correctsQuarter van het concept noemt dat kwartaal vooraf.',
       inputSchema: z
         .object({
           id: uuid,
+          vat_correction: vatCorrectionArg,
           confirm_duplicate: z
             .boolean()
             .optional()
@@ -305,7 +342,7 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
     (a) =>
       run(() => {
         requireWrite(ctx);
-        return bookPurchaseDocument(ctx, { id: a.id, confirmDuplicate: a.confirm_duplicate, idempotencyKey: a.idempotency_key }).catch((e: unknown) => {
+        return bookPurchaseDocument(ctx, { id: a.id, confirmDuplicate: a.confirm_duplicate, vatCorrection: a.vat_correction, idempotencyKey: a.idempotency_key }).catch((e: unknown) => {
           if (!(e instanceof DuplicatePurchaseError)) throw e;
           const ids = e.duplicates.map((w) => w.purchaseDocumentId ?? `banktransactie ${w.bankTransactionId}`).join(', ');
           throw new ServiceError(e.code, `${e.message} Niet geboekt. Al geboekt als: ${ids}. Vraag de gebruiker of dit iets anders is, of dat het stuk volgens deze melding toch geboekt moet worden; boek het alleen na bevestiging met confirm_duplicate: true.`);
@@ -349,15 +386,23 @@ export function registerPurchaseTools(server: McpServer, ctx: Ctx, { words, hasP
     'reverse_purchase_document',
     {
       title: 'Inkoopstuk tegenboeken',
-      description: 'Boekt een geboekt inkoopstuk tegen op de opgegeven datum (in een open periode) en geeft het nieuwe concept terug dat het vervangt. Een (deels) betaald stuk wordt geweigerd.',
-      inputSchema: z.object({ id: uuid, date: z.iso.date(), idempotency_key: idempotencyKey }).strict(),
+      description:
+        'Boekt een geboekt inkoopstuk tegen en geeft het nieuwe concept terug dat het vervangt. De btw gaat uit het kwartaal waarin ze staat: de tegenboeking krijgt de btw-datum van het stuk, ook als ze zelf een latere datum heeft. Is de aangifte over dat kwartaal al afgesloten, dan weigert de tool en vraagt ze vat_correction: de tegenboeking wordt dan een correctie op die aangifte. get_purchase_document zegt vooraf in reversal wat er gebeurt: leg een notice daar eerst voor aan de gebruiker. Een (deels) betaald stuk wordt geweigerd.',
+      inputSchema: z
+        .object({
+          id: uuid,
+          date: z.iso.date().optional().describe('Datum van de tegenboeking, in een open periode en niet voor de datum van de boeking. Weglaten: reversal.date uit get_purchase_document.'),
+          vat_correction: vatCorrectionArg,
+          idempotency_key: idempotencyKey,
+        })
+        .strict(),
       outputSchema: purchaseDocumentSchema,
       annotations: write,
     },
     (a) =>
       run(() => {
         requireWrite(ctx);
-        return reversePurchaseDocument(ctx, { id: a.id, date: a.date, idempotencyKey: a.idempotency_key });
+        return reversePurchaseDocument(ctx, { id: a.id, date: a.date, vatCorrection: a.vat_correction, idempotencyKey: a.idempotency_key });
       }),
   );
 }

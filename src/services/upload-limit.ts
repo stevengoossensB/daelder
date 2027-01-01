@@ -2,6 +2,9 @@ import { BusyError, inTurn } from '@/db/turns';
 import { consume } from '@/lib/rate-limit';
 import { type Ctx, ServiceError } from './context';
 
+/** The largest file the app takes as a receipt or another document. */
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
 /** Counts one uploaded file of any kind for this user; refuses past the limit. */
 export function limitUploads(ctx: Ctx): void {
   const wait = consume('uploadUser', ctx.userId);

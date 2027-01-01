@@ -2,21 +2,28 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { appropriatesResult, hasPrivateBooking } from '@/core/legal-form-profiles';
+import { formatEuro } from '@/core/money';
 import { formatSharePercentage } from '@/core/partners';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { getAdministration } from '@/services/administration';
+import { type PeriodBankBalance } from '@/services/bank-balance';
+import { type ClearingBalance } from '@/services/clearing-balance';
 import { type ClosingBlockers, getVatQuarter, listFiscalYearClosings } from '@/services/closing';
 import { getLegalFormProfile } from '@/services/legal-form';
 import { getPartnerCapital } from '@/services/partners';
 import { getPeriodStatus } from '@/services/reports';
+import { type LateDraftSalesInvoices } from '@/services/sales-invoices';
 import { getVatCheck } from '@/services/vat-check';
 import { getVatPeriod } from '@/services/vat-period';
 import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, parseYear, qs } from '../shared';
 import { VatCheckLink } from '../btw/controle/check-link';
 import { BelgianPeriods } from './belgian-periods';
-import { CloseQuarterButton, CloseYearButton, SetFiledOnButton } from './close-buttons';
+import { CloseYearButton, SetFiledOnButton } from './close-buttons';
 import { CloseYearDivision } from './close-year-division';
 import { Reopenings } from './reopenings';
+import { ClosedQuarter } from './closed-quarter';
+import { OpenQuarter } from './open-quarter';
+import { type QuarterFigures, ReturnFigures } from './return-figures';
 
 export const metadata: Metadata = { title: 'Periodes' };
 
@@ -69,7 +76,7 @@ function Blockers({ b, year, quarter }: { b: ClosingBlockers; year: number; quar
   if (b.draftSalesInvoices > 0) {
     notes.push(
       <li key="ds">
-        {b.draftSalesInvoices} concept-verkoopfactu{b.draftSalesInvoices === 1 ? 'ur' : 'ren'} met een datum in dit kwartaal. Die houden het afsluiten niet tegen; geef ze een datum in een open periode voor je ze definitief maakt.
+        {b.draftSalesInvoices} concept-verkoopfactu{b.draftSalesInvoices === 1 ? 'ur' : 'ren'} met een datum in dit kwartaal. Die houden het afsluiten niet tegen. Hoort een factuur bij dit kwartaal, maak haar dan eerst definitief: na het afsluiten wordt ze een correctie op deze aangifte.
       </li>,
     );
   }
@@ -99,6 +106,77 @@ function Blockers({ b, year, quarter }: { b: ClosingBlockers; year: number; quar
   );
 }
 
+const lateDraftsTitle = (count: number) => `${count} conceptfactu${count === 1 ? 'ur' : 'ren'} met een latere datum ${count === 1 ? 'hoort' : 'horen'} met de btw in dit kwartaal.`;
+
+/** Drafts dated after the quarter whose VAT belongs in it (B240): only possible before the quarter is closed. */
+function LateDrafts({ drafts, quarter }: { drafts: LateDraftSalesInvoices; quarter: number }) {
+  if (drafts.count === 0) return null;
+  const more = drafts.count - drafts.items.length;
+  return (
+    <div className="text-sm" data-testid={`late-drafts-${quarter}`}>
+      <p className="font-semibold text-warning">{lateDraftsTitle(drafts.count)}</p>
+      <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+        {drafts.items.map((d) => (
+          <li key={d.id} className="wrap-anywhere">
+            <Link className="underline underline-offset-4" href={`/verkoop/${d.id}`}>
+              {d.contactName}, {formatEuro(d.totalCents)}
+            </Link>
+            : geleverd op {formatDateNl(d.deliveryDate)}, factuurdatum {formatDateNl(d.invoiceDate)}, uiterlijk te versturen op {formatDateNl(d.latestInvoiceDate)}.
+          </li>
+        ))}
+        {more > 0 && <li>En nog {more}.</li>}
+      </ul>
+      <p className="mt-1 text-muted-foreground">{drafts.advice} Dit houdt het afsluiten niet tegen.</p>
+    </div>
+  );
+}
+
+/** The balance of the bank against the ledger on the last day (B230): only what differs or has to be compared by hand. */
+function BankBalances({ items, testId }: { items: PeriodBankBalance[]; testId: string }) {
+  // An archived account that is empty in the books needs no statement every quarter.
+  const shown = items.filter((b) => (b.differenceCents === null ? !b.archived || b.ledgerCents !== 0 || b.unbookedCents !== 0 : b.differenceCents !== 0));
+  if (shown.length === 0) return null;
+  return (
+    <div className="text-sm" data-testid={testId}>
+      <p className="font-medium">Banksaldo op {formatDateNl(shown[0]!.date)}:</p>
+      <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+        {shown.map((b) => {
+          const booked = `${formatEuro(b.ledgerCents)}${b.unbookedCents !== 0 ? `, met nog ${formatEuro(b.unbookedCents)} te verwerken` : ''}`;
+          return (
+            <li key={b.bankAccountId} className="wrap-anywhere">
+              {b.name} ({b.iban}):{' '}
+              {b.bankCents === null || b.differenceCents === null ? (
+                <>in je boekhouding {booked}. Het saldo bij de bank is niet bekend: vergelijk het zelf met je bankafschrift.</>
+              ) : (
+                <>
+                  <span className="font-semibold text-warning">verschil van {formatEuro(Math.abs(b.differenceCents))}.</span> Bij de bank {formatEuro(b.bankCents)}, in je boekhouding {booked}. {b.cause?.advice} Dit houdt het afsluiten niet tegen.
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** What stays on Kruisposten and Vraagposten on the last day (B247). */
+function ClearingBalances({ items, year, testId }: { items: ClearingBalance[]; year: number; testId: string }) {
+  if (items.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-2 text-sm text-muted-foreground" data-testid={testId}>
+      {items.map((c) => (
+        <li key={c.ledgerAccountId} className="wrap-anywhere">
+          {c.message} Dit houdt het afsluiten niet tegen.{' '}
+          <Link className="underline underline-offset-4" href={`/rapporten/grootboekkaart${qs({ rekening: c.ledgerAccountId, jaar: year })}`}>
+            Grootboekkaart {c.name}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default async function PeriodesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
@@ -114,11 +192,13 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
   const check = await getVatCheck(ctx, { year });
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
+  const yearWarnings = status.clearingBalances.map((c) => c.message);
   const allVatLocked = status.quarters.every((q) => q.vatLocked);
   // What a vof or maatschap divides when the year is closed, with the proposal on percentage.
   const division = profile.hasPartners && !status.yearClosed ? await getPartnerCapital(ctx, { year }) : null;
-  const [canCloseQuarter, canCloseYear, canSetFiledOn, canAppropriate] = await Promise.all([
+  const [canCloseQuarter, canCloseSupplement, canCloseYear, canSetFiledOn, canAppropriate] = await Promise.all([
     sessionCan('vat_quarter.close'),
+    sessionCan('vat_supplement.close'),
     sessionCan('fiscal_year.close'),
     sessionCan('vat_return.set_filed_on'),
     sessionCan('result_appropriation.create_draft'),
@@ -126,7 +206,14 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="max-w-5xl">
-      <ReportHeader title={`Periodes, ${year}`} description={`${withVat ? 'Een kwartaal sluit je af na de btw-aangifte, het jaar daarna.' : 'Een jaar sluit je af als het voorbij is en alles is verwerkt.'} Afsluiten kan in de app niet ongedaan worden gemaakt; correcties gaan in de eerstvolgende open periode.`}>
+      <ReportHeader
+        title={`Periodes, ${year}`}
+        description={
+          withVat
+            ? 'Een kwartaal sluit je af na de btw-aangifte, het jaar daarna. Afsluiten kan in de app niet ongedaan worden gemaakt. Een fout in de btw van een afgesloten kwartaal boek je als correctie op dat kwartaal: tot en met EUR 1.000 per saldo kan ze mee in de volgende aangifte, daarboven maak je hier een suppletie.'
+            : 'Een jaar sluit je af als het voorbij is en alles is verwerkt. Afsluiten kan in de app niet ongedaan worden gemaakt; correcties gaan in de eerstvolgende open periode.'
+        }
+      >
         <FilterForm>
           <YearSelect year={year} />
         </FilterForm>
@@ -135,9 +222,11 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
         <div className="grid gap-x-10 @3xl/main:grid-cols-2" data-testid="period-quarters">
           {status.quarters.map((q) => {
             const d = details[q.quarter - 1]!;
+            const open = !d.closed && !q.vatLocked;
+            const figures: QuarterFigures = { vatReturn: d.vatReturn, payableCents: d.payableCents, roundingCents: d.roundingCents, parts: d.parts };
             const label = q.fullLocked ? 'Jaar afgesloten' : q.vatLocked ? 'Btw afgesloten' : 'Open';
             return (
-              <section key={q.quarter} className="flex flex-col gap-3 border-t border-rule pt-4 pb-8" data-testid={`quarter-${q.quarter}`} aria-label={`Kwartaal ${q.quarter}`}>
+              <section key={q.quarter} id={`kwartaal-${q.quarter}`} className="flex scroll-mt-20 flex-col md:scroll-mt-4 gap-3 border-t border-rule pt-4 pb-8" data-testid={`quarter-${q.quarter}`} aria-label={`Kwartaal ${q.quarter}`}>
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-lg">
                     Kwartaal {q.quarter} <span className="text-sm font-normal text-muted-foreground">({formatDateNl(q.from)} - {formatDateNl(q.to)})</span>
@@ -146,42 +235,39 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
                     {label}
                   </Badge>
                 </div>
-                {d.vatReturn && (
-                  <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-                    <dt>Verschuldigd (5a)</dt>
-                    <dd className="text-right"><Money cents={d.vatReturn.due5a.roundedCents} /></dd>
-                    <dt>Voorbelasting (5b)</dt>
-                    <dd className="text-right"><Money cents={d.vatReturn.input5b.roundedCents} /></dd>
-                    <dt className="font-medium">{(d.payableCents ?? 0) < 0 ? 'Terug te vragen' : 'Te betalen'} (afgerond)</dt>
-                    <dd className="text-right font-medium" data-testid={`quarter-payable-${q.quarter}`}><Money cents={Math.abs(d.payableCents ?? 0)} /></dd>
-                    {d.roundingCents !== null && d.roundingCents !== 0 && (
-                      <>
-                        <dt className="text-muted-foreground">Afrondingsverschil</dt>
-                        <dd className="text-right"><Money cents={d.roundingCents} /></dd>
-                      </>
-                    )}
-                  </dl>
-                )}
+                {!open && <ReturnFigures quarter={q.quarter} figures={figures} />}
                 {d.closed && d.closedAt && (
                   <p className="text-sm text-muted-foreground">
                     Afgesloten op {formatDateNl(d.closedAt.slice(0, 10))}
                     {d.filedOn ? `; aangifte gedaan op ${formatDateNl(d.filedOn)}` : ''}.
                   </p>
                 )}
-                {d.closed && !d.filedOn && d.vatReturnId && canSetFiledOn && <SetFiledOnButton vatReturnId={d.vatReturnId} quarter={q.quarter} />}
-                {!d.closed && !q.vatLocked && (
-                  <>
+                {d.closed && !d.filedOn && d.vatReturnId && canSetFiledOn && <SetFiledOnButton vatReturnId={d.vatReturnId} what="aangifte" id={String(q.quarter)} />}
+                {d.closed && <ClosedQuarter d={d} mayMakeSupplement={canCloseSupplement} maySetFiledOn={canSetFiledOn} />}
+                {open && (
+                  <OpenQuarter
+                    key={`${year}-${q.quarter}`}
+                    year={year}
+                    quarter={q.quarter}
+                    figures={figures}
+                    waiting={d.waitingCorrections}
+                    canClose={d.canClose}
+                    mayClose={canCloseQuarter}
+                    warnings={[...(q.lateDraftSalesInvoices.count > 0 ? [`${lateDraftsTitle(q.lateDraftSalesInvoices.count)} ${q.lateDraftSalesInvoices.advice}`] : []), ...q.clearingBalances.map((c) => c.message)]}
+                  >
                     <p className="text-sm text-muted-foreground">Uiterste aangiftedatum: {formatDateNl(q.returnDueDate)}.</p>
                     {d.blockers && <Blockers b={d.blockers} year={year} quarter={q.quarter} />}
-                    {canCloseQuarter && <CloseQuarterButton
-                      year={year}
-                      quarter={q.quarter}
-                      canClose={d.canClose}
-                      payableLabel={`${(d.payableCents ?? 0) < 0 ? 'terug te vragen' : 'te betalen'}: ${new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(Math.abs(d.payableCents ?? 0) / 100)}`}
-                    />}
-                  </>
+                    <LateDrafts drafts={q.lateDraftSalesInvoices} quarter={q.quarter} />
+                    {/* Not while an earlier quarter comes first: that one shows it. */}
+                    {!d.blockers?.previousQuarterOpen && (
+                      <>
+                        <BankBalances items={q.bankBalances} testId={`bank-balances-${q.quarter}`} />
+                        <ClearingBalances items={q.clearingBalances} year={year} testId={`clearing-balances-${q.quarter}`} />
+                      </>
+                    )}
+                  </OpenQuarter>
                 )}
-                <Reopenings items={status.reopenings.filter((r) => r.quarter === q.quarter)} />
+                <Reopenings items={status.reopenings.filter((r) => r.kind !== 'year' && r.quarter === q.quarter)} />
                 <VatCheckLink check={check} year={year} period={`k${q.quarter}`} from={q.from} to={q.to} />
                 <Link className="inline-flex min-h-10 items-center self-start text-sm underline underline-offset-4" href={`/rapporten/btw${qs({ jaar: year, kwartaal: q.quarter })}`}>
                   Btw-overzicht bekijken
@@ -228,17 +314,20 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
         {!status.yearClosed && (
           <>
             {!allVatLocked && <p className="text-sm text-muted-foreground">Het jaar sluit pas als alle kwartalen vanaf de start van de boekhouding zijn afgesloten.</p>}
+            <BankBalances items={status.bankBalances} testId="bank-balances-year" />
+            <ClearingBalances items={status.clearingBalances} year={year} testId="clearing-balances-year" />
             {canCloseYear &&
               (division ? (
                 <CloseYearDivision
                   key={year}
                   year={year}
                   explanation={words.closingExplanation}
+                  warnings={yearWarnings}
                   resultCents={division.undividedResultCents}
                   partners={division.partners.map((p) => ({ id: p.partnerId, name: p.name, percentage: p.profitSharePercentage, proposedCents: p.proposedShareCents ?? 0 }))}
                 />
               ) : (
-                <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} />
+                <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} warnings={yearWarnings} />
               ))}
           </>
         )}

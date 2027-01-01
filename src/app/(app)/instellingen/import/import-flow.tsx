@@ -6,6 +6,7 @@ import { FormError } from '@/components/form-bits';
 import { Money } from '@/components/money';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Choice } from '@/components/ui/choice';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -46,6 +47,8 @@ export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { acc
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<ErrorDetail[] | undefined>();
   const [asking, setAsking] = useState(false);
+  /** Only asked for a file without an opening balance (B248). */
+  const [startsAtZero, setStartsAtZero] = useState(false);
   const [pending, run] = useTransition();
 
   function onFile(file: File | undefined) {
@@ -54,6 +57,7 @@ export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { acc
     setDetails(undefined);
     setResult(null);
     setPreview(null);
+    setStartsAtZero(false);
     const data = new FormData();
     data.set('file', file);
     run(async () => {
@@ -77,7 +81,11 @@ export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { acc
   });
   const vatOk = usedVat.every((v) => vatChoices[v.xafId]);
   const blocked = (preview?.blockers.length ?? 0) > 0;
-  const canConfirm = preview !== null && !blocked && accountsOk && vatOk;
+  const mapped = accountsOk && vatOk;
+  const missingOpening = preview?.missingOpeningBalance ?? null;
+  const canConfirm = preview !== null && !blocked && mapped && (!missingOpening || startsAtZero);
+  // Shown apart, above the others.
+  const otherWarnings = preview?.warnings.filter((w) => w !== missingOpening?.warning) ?? [];
 
   function confirm() {
     if (!preview) return;
@@ -89,7 +97,7 @@ export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { acc
       accountMapping[a.xafId] = c.target === 'new' ? { kind: 'new', code: c.code.trim(), name: c.name.trim(), type: c.type } : { kind: 'existing', ledgerAccountId: c.target };
     }
     run(async () => {
-      const r = await confirmAuditfile({ documentId: preview.documentId, accountMapping, vatCodeMapping: vatChoices });
+      const r = await confirmAuditfile({ documentId: preview.documentId, accountMapping, vatCodeMapping: vatChoices, ...(missingOpening ? { startsAtZero } : {}) });
       setAsking(false);
       if (!r.ok) {
         setError(r.error);
@@ -166,11 +174,17 @@ export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { acc
               </AlertDescription>
             </Alert>
           )}
-          {preview.warnings.length > 0 && (
+          {missingOpening && (
+            <Alert variant="destructive" data-testid="preview-missing-opening">
+              <AlertTitle>Geen beginbalans</AlertTitle>
+              <AlertDescription>{missingOpening.warning}</AlertDescription>
+            </Alert>
+          )}
+          {otherWarnings.length > 0 && (
             <Alert data-testid="preview-warnings">
               <AlertTitle>Let op</AlertTitle>
               <AlertDescription>
-                <ul className="list-disc pl-5">{preview.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+                <ul className="list-disc pl-5">{otherWarnings.map((w) => <li key={w}>{w}</li>)}</ul>
               </AlertDescription>
             </Alert>
           )}
@@ -305,7 +319,13 @@ export function ImportFlow({ accounts, vatCodes, withVat, result: words }: { acc
                 Geïmporteerde historie is alleen-lezen: je kunt de boekingen niet meer wijzigen of verwijderen, en hetzelfde boekjaar kan niet nog een keer worden geïmporteerd. Correcties doe je met een memoriaalboeking.
               </AlertDescription>
             </Alert>
-            {!canConfirm && !blocked && <p className="text-sm text-muted-foreground">Koppel eerst alle rekeningen{withVat ? ' en btw-codes' : ''} in gebruik.</p>}
+            {missingOpening && !blocked && (
+              <label className="flex cursor-pointer items-start gap-3 text-sm">
+                <Choice type="checkbox" className="mt-0.5 size-4 shrink-0 accent-foreground" checked={startsAtZero} disabled={pending} onChange={(e) => { setStartsAtZero(e.target.checked); setAsking(false); }} data-testid="starts-at-zero" />
+                <span>{missingOpening.confirmation}</span>
+              </label>
+            )}
+            {!mapped && !blocked && <p className="text-sm text-muted-foreground">Koppel eerst alle rekeningen{withVat ? ' en btw-codes' : ''} in gebruik.</p>}
             {!asking && (
               <div>
                 <Button type="button" disabled={!canConfirm || pending} onClick={() => setAsking(true)} data-testid="import-confirm">
