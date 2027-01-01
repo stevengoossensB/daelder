@@ -1,21 +1,39 @@
 import { and, eq, getTableColumns, gte, isNull, lte, sql } from 'drizzle-orm';
 import type { DirectPayment } from '@/core/purchase-duplicates';
+import { today } from '@/core/today';
+import { isCorrectable } from '@/core/vat-correction';
 import { bankTransactions, contactIbans, periodLocks } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import type { Ctx } from './context';
+import { countryOf } from './country';
 
 /** Bank transactions booked as costs or revenue without a document, to compare with a document that comes in later (B71, B123). */
 
-/** Which dates are closed. Without VAT on the booking a closed VAT quarter does not count. */
-export async function closedPeriods(tx: Tx, ctx: Ctx): Promise<{ locks: number; isClosed: (date: string, hasVat?: boolean) => boolean }> {
+export interface ClosedPeriods {
+  locks: number;
+  /** Whether a date is closed. Without VAT on the booking a closed VAT quarter does not count. */
+  isClosed: (date: string, hasVat?: boolean) => boolean;
+  /** Closed, and the VAT cannot be booked as a correction on it either (B250). */
+  isFinal: (date: string, hasVat?: boolean) => boolean;
+  /** Whether the date lies in a quarter with a return closed in the app that can still be corrected. */
+  takesCorrection: (date: string) => boolean;
+}
+
+export async function closedPeriods(tx: Tx, ctx: Ctx): Promise<ClosedPeriods> {
   const locks = await tx
-    .select({ kind: periodLocks.kind, startDate: periodLocks.startDate, endDate: periodLocks.endDate })
+    .select({ kind: periodLocks.kind, startDate: periodLocks.startDate, endDate: periodLocks.endDate, vatReturnId: periodLocks.vatReturnId })
     .from(periodLocks)
     .where(and(eq(periodLocks.administrationId, ctx.administrationId), isNull(periodLocks.releasedAt)));
+  const isClosed: ClosedPeriods['isClosed'] = (date, hasVat = true) =>
+    // A closed fiscal year also closes everything before it (B75).
+    locks.some((l) => (l.kind === 'full' ? date <= l.endDate : hasVat && l.startDate <= date && date <= l.endDate));
+  const dutch = (await countryOf(tx, ctx.administrationId)) === 'NL';
+  const takesCorrection = (date: string) => dutch && locks.some((l) => l.vatReturnId !== null && l.startDate <= date && date <= l.endDate && isCorrectable(l.endDate, today()));
   return {
     locks: locks.length,
-    // A closed fiscal year also closes everything before it (B75).
-    isClosed: (date, hasVat = true) => locks.some((l) => (l.kind === 'full' ? date <= l.endDate : hasVat && l.startDate <= date && date <= l.endDate)),
+    isClosed,
+    isFinal: (date, hasVat = true) => isClosed(date, false) || (isClosed(date, hasVat) && !takesCorrection(date)),
+    takesCorrection,
   };
 }
 

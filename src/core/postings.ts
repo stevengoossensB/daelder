@@ -104,13 +104,39 @@ export interface PurchaseLine extends DocumentLine {
    * code or for none; omitted, VAT is computed per code.
    */
   vatCents?: Cents;
+  /** For how many lines of the supplier's document this line stands, 1 when left out (B243). */
+  documentLineCount?: number;
 }
 
-export class StatedVatError extends Error {}
+/** The most lines of a document one line can stand for: the margin of one line stays near EUR 3. */
+export const MAX_DOCUMENT_LINE_COUNT = 500;
+
+/**
+ * How far the stated VAT of a line that stands for `documentLineCount` lines may be from the computed VAT (B243).
+ * Rounding moves the VAT of one line of the document by at most half a cent, and by (1 + rate) / 2 cent when the
+ * supplier takes it out of a price including VAT: 0.605 cent at 21%. The computed VAT is rounded itself, which is
+ * another half cent. A line for one line keeps its cent (B8a).
+ */
+function roundingMargin(documentLineCount: number, rateBps: number): Cents {
+  const twentyThousandths = documentLineCount * (10_000 + rateBps) + 10_000;
+  return Math.max(1, (twentyThousandths - (twentyThousandths % 20_000)) / 20_000);
+}
+
+export class StatedVatError extends Error {
+  constructor(
+    message: string,
+    /** Set when the amount itself is outside the margin. `countExplains`: a higher number of document lines can make it fit. */
+    public readonly difference: { vatCode: string; statedCents: Cents; computedCents: Cents; countExplains: boolean } | null = null,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * VAT per code as stated on a purchase document. A supplier may round per line, so the stated
- * total may differ from the computed total by at most one cent per line; more is an input error.
+ * total may differ from the computed total by the rounding of each line of that document, and by one cent for
+ * a line that stands for one (B8a, B243); more is an input error. The app has one line per rate, so a line
+ * says for how many it stands.
  */
 export function statedVatPerCode(lines: readonly PurchaseLine[], codes: ReadonlyMap<string, VatCodeDef>): Map<string, Cents> {
   const groups = new Map<string, PurchaseLine[]>();
@@ -125,15 +151,24 @@ export function statedVatPerCode(lines: readonly PurchaseLine[], codes: Readonly
     if (withVat.length !== group.length) throw new StatedVatError(`State the VAT on all lines of code ${code} or on none`);
     let total = 0n;
     let base = 0;
+    let margin = 0;
     for (const l of withVat) {
+      const count = l.documentLineCount ?? 1;
+      if (!Number.isInteger(count) || count < 1 || count > MAX_DOCUMENT_LINE_COUNT) throw new Error(`documentLineCount must be 1 to ${MAX_DOCUMENT_LINE_COUNT}`);
+      margin += roundingMargin(count, def.rateBps);
       assertCents(l.vatCents!, 'vatCents');
       total += BigInt(l.vatCents!);
       base += l.amountCents;
     }
     const stated = Number(total);
     const computed = vatOnBase(base, def.rateBps);
-    if (Math.abs(stated - computed) > group.length) {
-      throw new StatedVatError(`Stated VAT ${stated} for ${code} differs from ${computed} by more than the rounding of ${group.length} line(s)`);
+    if (Math.abs(stated - computed) > margin) {
+      throw new StatedVatError(`Stated VAT ${stated} for ${code} differs from ${computed} by more than the rounding margin of ${margin} cent(s)`, {
+        vatCode: code,
+        statedCents: stated,
+        computedCents: computed,
+        countExplains: Math.abs(stated - computed) <= group.length * roundingMargin(MAX_DOCUMENT_LINE_COUNT, def.rateBps),
+      });
     }
     out.set(code, stated);
   }

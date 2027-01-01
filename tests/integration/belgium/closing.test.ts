@@ -90,7 +90,7 @@ describe('closing a VAT quarter', () => {
     // The return is exact to the cent (BE6): nothing is rounded.
     expect(q1.vatReturn).toMatchObject({ grids: { '03': 110099, '54': 23121, '59': 2100, '82': 10000 }, dueCents: 23121, deductibleCents: 2100, totalCents: 21021 });
     await expect(closeVatPeriod(T.ctx, { year: 2025, quarter: 2 })).rejects.toThrow(/sluit eerst kwartaal 1 2025 af/);
-    await expect(closeVatPeriod(T.ctx, { year: 2026, quarter: 4 })).rejects.toThrow(/nog niet voorbij/);
+    await expect(closeVatPeriod(T.ctx, { year: new Date().getFullYear(), quarter: 4 })).rejects.toThrow(/nog niet voorbij/);
   });
 
   it('after closing, the VAT accounts are 0 for the quarter and the payable amount is on Btw-rekening', async () => {
@@ -242,7 +242,7 @@ describe('closing a fiscal year', () => {
     const q4 = await closeVatPeriod(T.ctx, { year: 2025, quarter: 4 });
     // An empty quarter: a return of 0 and no closing entry.
     expect(q4).toMatchObject({ payableCents: 0, journalEntryId: null, closed: true });
-    await expect(closeFiscalYear(T.ctx, { year: 2026 })).rejects.toThrow(/nog niet voorbij/);
+    await expect(closeFiscalYear(T.ctx, { year: new Date().getFullYear() })).rejects.toThrow(/nog niet voorbij/);
   });
 
   it('brings the result and the private accounts to equity per 31-12, then locks the year', async () => {

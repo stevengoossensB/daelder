@@ -56,7 +56,8 @@ describe.each(versions)('an installation of %s', (version) => {
     entries: await query('select to_jsonb(e) as row from journal_entries e order by id'),
     lines: await query('select to_jsonb(l) as row from journal_lines l order by id'),
     closings: await query('select to_jsonb(c) as row from fiscal_year_closings c order by id'),
-    returns: await query('select to_jsonb(r) as row from vat_returns r order by id'),
+    // Without the columns of 0042, which say of every return that it is not a supplement.
+    returns: await query(`select to_jsonb(r) - '{kind,prior_payable_cents,supplement_no}'::text[] as row from vat_returns r order by id`),
     locks: await query('select to_jsonb(p) as row from period_locks p order by id'),
   });
 
@@ -99,9 +100,16 @@ describe.each(versions)('an installation of %s', (version) => {
     // Every service does ask whether the administration is read-only (0023), so that table is there, empty, until the migrations.
     await query('create table read_only_administrations (administration_id uuid, since timestamptz)');
     await query('grant select on read_only_administrations to frugalbird_app');
+    // The services ask for the kind of a return (0042).
+    await query(`alter table vat_returns add column kind text not null default 'return', add column prior_payable_cents bigint, add column supplement_no integer`);
+    // They leave corrections on a closed quarter out of a return (0042), so that table is there too, empty.
+    await query('create table vat_corrections (administration_id uuid, entry_id uuid, period_start date, rubric_3b_period_start date, declared_in_vat_return_id uuid)');
+    await query('grant select on vat_corrections to frugalbird_app');
     const closings = (fixture.expected as { closings: Awaited<ReturnType<typeof services.listFiscalYearClosings>> }).closings;
     before = { figures: await figures(), view: await releaseView(ctx(), { ...services, listFiscalYearClosings: async () => closings }), accounts: await accounts() };
     await query('drop table read_only_administrations');
+    await query('drop table vat_corrections');
+    await query('alter table vat_returns drop column kind, drop column prior_payable_cents, drop column supplement_no');
     expect((await pendingMigrations(urls.ownerUrl))?.from).toBe(fixture.migration);
     await runMigrations(urls.ownerUrl);
   }, 120_000);
@@ -115,6 +123,7 @@ describe.each(versions)('an installation of %s', (version) => {
 
   it('has exactly the same balance, result, VAT, closed periods and accounts', async () => {
     expect(await figures()).toEqual(before.figures);
+    expect(await query(`select 1 from vat_returns where kind <> 'return' or prior_payable_cents is not null`)).toEqual([]);
     const { closings, ...view } = (await releaseView(ctx(), services)) as Record<string, object>;
     const { closings: closingsBefore, ...viewBefore } = before.view as Record<string, object>;
     expect(view).toEqual(viewBefore);

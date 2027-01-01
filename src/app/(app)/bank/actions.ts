@@ -17,7 +17,9 @@ import {
   getBankTransaction,
   importBankAccounts,
   listBankTransactions,
+  markBankTransactionDuplicate,
   reverseBankBooking,
+  unmarkBankTransactionDuplicate,
   updateBankAccount,
   updateBookingRule,
 } from '@/services/bank';
@@ -120,20 +122,32 @@ export async function loadTransaction(id: string): Promise<ActionResult<BankTran
   return runAction(() => getBankTransaction(ctx, id));
 }
 
-export async function bookTransaction(id: string, booking: BankBookingInput): Promise<ActionResult<BankTransaction>> {
+/** `vatCorrection`: the user confirmed that the booking corrects a closed VAT return (B250). */
+export async function bookTransaction(id: string, booking: BankBookingInput, vatCorrection: boolean): Promise<ActionResult<BankTransaction>> {
   const ctx = await requireActionCtx();
-  const r = await runAction(() => bookBankTransaction(ctx, { id, booking }));
+  const r = await runAction(() => bookBankTransaction(ctx, { id, booking, vatCorrection }));
   if (r.ok) revalidatePath('/bank');
   // What is still owed to a person or on a loan, shown on the processing page, changed.
   if (r.ok && (booking.type === 'repay_advance' || booking.type === 'loan_payment')) revalidatePath('/bank/verwerken');
   return r;
 }
 
-/** Reverses the booking on the date of the transaction (B28). */
-export async function reverseTransaction(id: string): Promise<ActionResult<BankTransaction>> {
+/** Reverses the booking on the date of the transaction (B28). `vatCorrection`: as with booking (B254). */
+export async function reverseTransaction(id: string, vatCorrection: boolean): Promise<ActionResult<BankTransaction>> {
   const ctx = await requireActionCtx();
-  const r = await runAction(() => reverseBankBooking(ctx, { id }));
+  const r = await runAction(() => reverseBankBooking(ctx, { id, vatCorrection }));
   if (r.ok) revalidatePath('/bank');
+  return r;
+}
+
+/** Marks a transaction as a duplicate of another one (B231), or takes that mark away with null. */
+export async function setDuplicateOf(id: string, duplicateOfId: string | null): Promise<ActionResult<BankTransaction>> {
+  const ctx = await requireActionCtx();
+  const r = await runAction(() => (duplicateOfId ? markBankTransactionDuplicate(ctx, { id, duplicateOfId }) : unmarkBankTransactionDuplicate(ctx, { id })));
+  if (r.ok) {
+    revalidatePath('/bank');
+    revalidatePath('/bank/bijwerken');
+  }
   return r;
 }
 

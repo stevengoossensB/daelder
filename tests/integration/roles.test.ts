@@ -22,6 +22,7 @@ import { checkContactVatId } from '../../src/services/vat-id-checks';
 import { ServiceError } from '../../src/services/context';
 import { requestExport } from '../../src/services/export';
 import { BELGIAN_PERMISSIONS, type BelgianAction } from '../../src/services/belgium/permissions';
+import * as entryDocuments from '../../src/services/entry-documents';
 import * as mails from '../../src/services/invoice-mails';
 import * as journal from '../../src/services/journal';
 import * as accounts from '../../src/services/ledger-accounts';
@@ -42,6 +43,7 @@ import { removeLogo, uploadLogo } from '../../src/services/settings';
 import * as vat from '../../src/services/vat-codes';
 import { explainVatFinding, withdrawVatExplanation } from '../../src/services/vat-check';
 import { explainFinding, withdrawExplanation } from '../../src/services/year-check';
+import { closeVatSupplement } from '../../src/services/vat-supplement';
 import { FIXTURE_IBAN, ingCsv } from '../helpers/bank';
 import { accountId, forgetInvoicePdfs, vatCodeId } from '../helpers/db';
 import { type Person, tenantWithRoles } from '../helpers/members';
@@ -127,7 +129,11 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'purchase_document.reverse': ({ ctx }) => purchases.reversePurchaseDocument(ctx, { id: id(), date: '2026-06-01' }),
   'bank_transaction.book': ({ ctx }) => bank.bookBankTransaction(ctx, { id: id(), booking: { type: 'private' } }),
   'bank_transaction.reverse': ({ ctx }) => bank.reverseBankBooking(ctx, { id: id() }),
+  'bank_transaction.mark_duplicate': ({ ctx }) => bank.markBankTransactionDuplicate(ctx, { id: id(), duplicateOfId: id() }),
+  'bank_transaction.unmark_duplicate': ({ ctx }) => bank.unmarkBankTransactionDuplicate(ctx, { id: id() }),
   'bank_transaction.confirm_proposals': ({ ctx }) => bank.confirmRuleProposals(ctx),
+  'entry_document.attach': ({ ctx }) => entryDocuments.attachEntryDocument(ctx, { target: { bankTransactionId: id() }, filename: 'brief.pdf', bytes: pdfBytes() }),
+  'entry_document.remove': ({ ctx }) => entryDocuments.removeEntryDocument(ctx, { id: id() }),
   'booking_rule.create': ({ ctx }) => bank.createBookingRule(ctx, { name: 'Regel', matchField: 'description', matchOperator: 'contains', matchValue: unique(), action: 'private' }),
   'booking_rule.update': ({ ctx }) => bank.updateBookingRule(ctx, { id: id(), name: 'x' }),
   'booking_rule.delete': ({ ctx }) => bank.deleteBookingRule(ctx, { id: id() }),
@@ -139,6 +145,7 @@ const CALLS: Record<TestedHere, (p: Person) => Promise<unknown>> = {
   'journal_entry.post': ({ ctx }) => journal.postJournalEntry(ctx, { date: '2026-06-01', description: 'Post', lines: LINES() }),
   'journal_entry.reverse': ({ ctx }) => journal.reverseJournalEntry(ctx, { entryId: id(), date: '2026-06-01' }),
   'vat_quarter.close': ({ ctx }) => closing.closeVatQuarter(ctx, { year: 2024, quarter: 1 }),
+  'vat_supplement.close': ({ ctx }) => closeVatSupplement(ctx, { year: 2024, quarter: 1 }),
   'vat_return.set_filed_on': ({ ctx }) => closing.setVatReturnFiledOn(ctx, { vatReturnId: id(), filedOn: '2026-06-01' }),
   'fiscal_year.close': ({ ctx }) => closing.closeFiscalYear(ctx, { year: 2023 }),
   'ledger_file.upload': ({ ctx }) => ledgerImport.uploadLedgerFile(ctx, { filename: 'x.xaf', bytes: new TextEncoder().encode('geen auditfile') }),

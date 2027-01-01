@@ -610,6 +610,9 @@ pnpm prod exec app daelder reopen --administration <id> --year 2026 --email jij@
 Voor een btw-kwartaal: `--quarter 2027-Q1` in plaats van `--year`, met `--not-filed` als bevestiging dat de
 aangifte niet is ingediend. Boek daarna de correctie en sluit de periode opnieuw af onder Rapporten, Periodes.
 
+Voor een suppletie: `--supplement 2027-Q1`, ook met `--not-filed`. Dat heropent de laatste suppletie over dat kwartaal, zolang
+ze niet is ingediend. Het kwartaal zelf blijft dicht: die aangifte is ingediend.
+
 Voor een Belgische administratie met maandaangifte: `--month 2027-01` in plaats van `--quarter`, ook met `--not-filed`.
 Een Belgische administratie met kwartaalaangifte gebruikt `--quarter`, net als een Nederlandse.
 

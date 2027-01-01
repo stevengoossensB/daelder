@@ -26,3 +26,13 @@ CREATE TABLE app.parked_bank_imports AS SELECT id AS bank_import_id, format FROM
 ALTER TABLE bank_imports DISABLE TRIGGER USER;
 UPDATE bank_imports i SET format = 'camt053' FROM app.parked_bank_imports p WHERE p.bank_import_id = i.id;
 ALTER TABLE bank_imports ENABLE TRIGGER USER;
+--> statement-breakpoint
+-- The check on the kind of a stored file: Daelder's own 0040_entry_documents.sql does not know a file of Peppol or the letter
+-- behind a VAT correction, and the checks of this series before 0036 do not know its attachments (BE116). They stand as an
+-- export while the migrations run.
+CREATE TABLE app.parked_documents AS
+	SELECT id AS document_id, kind FROM documents WHERE kind NOT IN ('purchase', 'sales_pdf', 'bank_file', 'ledger_file', 'logo', 'export');
+--> statement-breakpoint
+ALTER TABLE documents DISABLE TRIGGER USER;
+UPDATE documents d SET kind = 'export' FROM app.parked_documents p WHERE p.document_id = d.id;
+ALTER TABLE documents ENABLE TRIGGER USER;

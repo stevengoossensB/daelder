@@ -89,8 +89,9 @@ describe('MCP endpoint with the real client', () => {
     const p1 = first.structuredContent as { items: { code: string }[]; nextCursor: string };
     expect(p1.items).toHaveLength(10);
     const second = await client.callTool({ name: 'list_vat_codes', arguments: { limit: 10, cursor: p1.nextCursor } });
-    const p2 = second.structuredContent as { items: { code: string }[]; nextCursor: string | null };
+    const p2 = second.structuredContent as { items: { code: string; invoiceNote: string | null }[]; nextCursor: string | null };
     expect(p2.items).toHaveLength(4);
+    expect(p2.items.find((c) => c.code === 'VVRIJ')?.invoiceNote).toBe('Vrijgesteld van btw');
     expect(p2.nextCursor).toBeNull();
     await client.close();
   });

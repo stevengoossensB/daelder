@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type JournalLineDraft, isBalanced } from './journal';
 import {
+  MAX_DOCUMENT_LINE_COUNT,
   StatedVatError,
   buildBankDirectEntry,
   buildPrivateBankEntry,
@@ -111,6 +112,38 @@ describe('purchase entries per VAT code, 100,00 excl. (PLAN.md paragraph 7)', ()
       accounts: purchaseAccounts,
     });
     expect(rows(entry)).toEqual([['KOST', 750, null, null], ['BTW_TV', 159, '5b', 'vat'], ['CRED', -909, null, null]]);
+  });
+
+  it.each([[1, 1], [2, 1], [3, 2], [4, 2], [5, 3], [6, 4], [499, 302], [500, 303]])('a line that stands for %i lines of the document may differ by %i cents at 21%%: 0.605 cent each and half a cent (B243)', (count, margin) => {
+    const entry = (vatCents: number) => buildPurchaseEntry({ kind: 'invoice', lines: [{ accountId: 'KOST', amountCents: 5000, vatCents, vatCode: 'I21', documentLineCount: count }], codes, accounts: purchaseAccounts });
+    for (const sign of [1, -1]) {
+      expect(rows(entry(1050 + sign * margin))).toContainEqual(['BTW_TV', 1050 + sign * margin, '5b', 'vat']);
+      expect(() => entry(1050 + sign * (margin + 1))).toThrow(StatedVatError);
+    }
+  });
+
+  it('takes VAT that the supplier takes per line out of a price including VAT (B243)', () => {
+    // Six lines of EUR 17.20 including 21%: 14.21 and 2.99 each, where 21% of 85.26 is 17.90.
+    const entry = (count: number) => buildPurchaseEntry({ kind: 'invoice', lines: [{ accountId: 'KOST', amountCents: 8526, vatCents: 1794, vatCode: 'I21', documentLineCount: count }], codes, accounts: purchaseAccounts });
+    expect(rows(entry(6))).toContainEqual(['BTW_TV', 1794, '5b', 'vat']);
+    expect(() => entry(5)).toThrow(StatedVatError);
+    // The margin follows the rate: 100 lines at 9% give 55 cents.
+    const low = (vatCents: number) => buildPurchaseEntry({ kind: 'invoice', lines: [{ accountId: 'KOST', amountCents: 5000, vatCents, vatCode: 'I9', documentLineCount: 100 }], codes, accounts: purchaseAccounts });
+    expect(rows(low(450 + 55))).toContainEqual(['BTW_TV', 505, '5b', 'vat']);
+    expect(() => low(450 + 56)).toThrow(StatedVatError);
+  });
+
+  it('adds up the margins of all lines of a code, and only of that code (B243)', () => {
+    const lines = (count: number) => [
+      { accountId: 'KOST', amountCents: 5000, vatCents: 1053, vatCode: 'I21', documentLineCount: count },
+      { accountId: 'KOST', amountCents: 5000, vatCents: 1050, vatCode: 'I21' },
+      // Another code has its own margin.
+      { accountId: 'KOST', amountCents: 5000, vatCents: 450, vatCode: 'I9', documentLineCount: 100 },
+    ];
+    const entry = (count: number) => buildPurchaseEntry({ kind: 'invoice', lines: lines(count), codes, accounts: purchaseAccounts });
+    expect(rows(entry(3))).toContainEqual(['BTW_TV', 2103, '5b', 'vat']);
+    expect(() => entry(2)).toThrow(StatedVatError);
+    for (const wrong of [0, -4, 1.5, MAX_DOCUMENT_LINE_COUNT + 1]) expect(() => entry(wrong), String(wrong)).toThrow(/documentLineCount/);
   });
 
   it.each([

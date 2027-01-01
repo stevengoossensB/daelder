@@ -2,6 +2,7 @@ import { type Cents, allocate } from './money';
 import { normalizeVatId, quarterPeriod } from './reports';
 import { type AccountType, type SystemRole } from './seed-data';
 import { type Rubric, type VatCodeDef, type VatComponent, vatOnBase } from './vat';
+import { VAT_PREFIX_COUNTRY } from './vat-id';
 import { OWN_CLOSING_JOURNAL, OWN_DOCUMENT_JOURNALS, OWN_SOFTWARE } from './xaf';
 
 /**
@@ -140,8 +141,6 @@ function address(a: AuditfileAddress): string {
   return group('streetAddress', streetParts, el('city', clean(a.city, 50)), el('postalCode', clean(a.postalCode, 10)), el('country', a.countryCode));
 }
 
-/** VAT numbers of Greece and Northern Ireland start with letters that are not their ISO country code (B136). */
-const VAT_PREFIX_COUNTRY: Record<string, string> = { EL: 'GR', XI: 'GB' };
 /** The number of a business outside the EU in the One Stop Shop: no country at all. */
 const NO_COUNTRY = 'EU';
 

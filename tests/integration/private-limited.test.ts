@@ -213,6 +213,93 @@ describe('a result that is already appropriated', () => {
   });
 });
 
+describe('the notice about the annual accounts (B249)', () => {
+  const profit = (ctx: Ctx, year: number, cents: number) => post(ctx, `${year}-06-01`, [['1000', cents], ['8900', -cents]]);
+  const appropriate = async (ctx: Ctx, year: number, date: string) => postManualEntry(ctx, { id: (await createResultAppropriationDraft(ctx, { year, date })).id });
+  const notice = async (ctx: Ctx, date: string) => {
+    const found = (await getDashboardView(ctx, { date })).notices!.filter((n) => n.code === 'annual_accounts');
+    expect(found.length).toBeLessThan(2);
+    return found[0]?.message ?? null;
+  };
+
+  it('names last year and its terms, closed or not', async () => {
+    const ctx = await bv('Vorig jaar open');
+    await profit(ctx, 2024, 5000);
+    const expected = /^Het resultaat van 2024 is nog niet bestemd\. Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2025 zijn vastgesteld .*8 november 2025; in andere gevallen uiterlijk 31 december 2025\./;
+    expect(await notice(ctx, '2024-12-31')).toBeNull();
+    expect(await notice(ctx, '2025-02-01')).toMatch(expected);
+    await closeFiscalYear(ctx, { year: 2024 });
+    expect(await notice(ctx, '2025-02-01')).toMatch(expected);
+    expect(await notice(ctx, '2025-09-01')).toContain('zonder uitstel vast te stellen is voorbij: dat was 31 juli 2025.');
+  });
+
+  it('names the oldest year with terms that are over, until it is appropriated', async () => {
+    const ctx = await bv('Ouder jaar open');
+    for (const [year, cents] of [[2024, 5000], [2025, 300]] as const) {
+      await profit(ctx, year, cents);
+      await closeFiscalYear(ctx, { year });
+    }
+    const both = await notice(ctx, '2026-02-01');
+    expect(both).toMatch(/^Het resultaat van 2024 is nog niet bestemd\. Dat van 2025 ook niet\. De termijnen voor de jaarrekening van 2024 zijn voorbij\. Zonder uitstel moest ze uiterlijk 31 juli 2025 .*8 november 2025.*31 december 2025/);
+    expect(both).not.toMatch(/moet |2026/);
+
+    await appropriate(ctx, 2024, '2026-02-02');
+    expect(await notice(ctx, '2026-02-01')).toBe(both);
+    const last = await notice(ctx, '2026-02-02');
+    expect(last).toMatch(/^Het resultaat van 2025 is nog niet bestemd\. Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2026 /);
+    expect(last).not.toContain('2024');
+    await appropriate(ctx, 2025, '2026-02-03');
+    expect(await notice(ctx, '2026-02-03')).toBeNull();
+  });
+
+  it('knows the year again after the appropriation is reversed', async () => {
+    const ctx = await bv('Bestemming teruggedraaid');
+    await profit(ctx, 2024, 5000);
+    await closeFiscalYear(ctx, { year: 2024 });
+    const { id } = await appropriate(ctx, 2024, '2025-05-15');
+    expect(await notice(ctx, '2025-05-19')).toBeNull();
+    await reverseManualEntry(ctx, { id, date: '2025-05-20' });
+    expect(await notice(ctx, '2025-05-20')).toMatch(/^Het resultaat van 2024 /);
+  });
+
+  it('agrees with the balance sheet and the appropriation about a profit and an equal loss', async () => {
+    const ctx = await bv('Winst en verlies');
+    for (const [year, cents] of [[2024, 300], [2025, -300]] as const) {
+      await profit(ctx, year, cents);
+      await closeFiscalYear(ctx, { year });
+    }
+    expect(await notice(ctx, '2026-02-01')).toBeNull();
+    expect((await getBalanceSheet(ctx, { date: '2026-02-01' })).beforeAppropriation).toBe(false);
+    expect((await getResultAppropriation(ctx, { year: 2025 })).resultCents).toBe(0);
+  });
+
+  it('names no year when it is not known', async () => {
+    const unknown = 'Op Onverdeeld resultaat blijft een bedrag staan dat bij geen jaar in de boeken past. Daelder kan daarom niet zien van welk jaar er nog een resultaat moet worden bestemd, en noemt geen termijnen voor de jaarrekening.';
+    // On the account from before the bookkeeping.
+    const old = await bv('Resultaat van voor de start');
+    await post(old, '2024-01-01', [['1000', 1500], ['0600', -500], ['0660', -1000]]);
+    expect(await notice(old, '2024-02-01')).toBe(unknown);
+
+    // More was taken than there was: no result waits, so there is no notice.
+    const more = await bv('Te veel bestemd');
+    await profit(more, 2024, 5000);
+    await closeFiscalYear(more, { year: 2024 });
+    await post(more, '2025-05-15', [['0660', 6000], ['0650', -6000]]);
+    expect(await notice(more, '2025-05-15')).toBeNull();
+  });
+
+  it('takes the oldest result first when a part is appropriated', async () => {
+    const part = await bv('Deel bestemd');
+    for (const [year, cents] of [[2024, 5000], [2025, 300]] as const) {
+      await profit(part, year, cents);
+      await closeFiscalYear(part, { year });
+    }
+    await post(part, '2026-02-02', [['0660', 300], ['0650', -300]]);
+    expect(await notice(part, '2026-02-02')).toMatch(/^Het resultaat van 2024 is nog niet bestemd\. Dat van 2025 ook niet\./);
+    expect((await getResultAppropriation(part, { year: 2024 })).appropriateWithYear).toBe(2025);
+  });
+});
+
 describe('a booking rule for the shareholder', () => {
   it('proposes and books on the current account of the shareholder', async () => {
     const ctx = await bv('Regel aandeelhouder');
@@ -249,6 +336,8 @@ describe('the import of a bv auditfile', () => {
     const preview = await uploadLedgerFile(ctx, { filename: 'bv.xaf', bytes });
     await confirmLedgerImport(ctx, { documentId: preview.documentId, ...suggestedMapping(preview) });
     await closeFiscalYear(ctx, { year: 2025 });
+    // The profit in the opening balance is not of 2025, and the file does not say which year it is of (B249).
+    expect((await getDashboardView(ctx, { date: '2026-02-01' })).notices).toMatchObject([{ code: 'annual_accounts', message: expect.stringMatching(/^Op Onverdeeld resultaat blijft een bedrag staan/) }]);
     const b = await getBalanceSheet(ctx, { date: '2025-12-31' });
     expect(Object.fromEntries(b.equity.map((r) => [r.code, r.amountCents]))).toEqual({ '0600': 10000, '0650': 12000, '0660': 3700 });
     expect(b.balances['1200']).toBe(-5000);

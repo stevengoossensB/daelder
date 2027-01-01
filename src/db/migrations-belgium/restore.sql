@@ -17,3 +17,9 @@ UPDATE bank_imports i SET format = p.format FROM app.parked_bank_imports p WHERE
 ALTER TABLE bank_imports ENABLE TRIGGER USER;
 --> statement-breakpoint
 DROP TABLE app.parked_bank_imports;
+--> statement-breakpoint
+ALTER TABLE documents DISABLE TRIGGER USER;
+UPDATE documents d SET kind = p.kind FROM app.parked_documents p WHERE p.document_id = d.id;
+ALTER TABLE documents ENABLE TRIGGER USER;
+--> statement-breakpoint
+DROP TABLE app.parked_documents;

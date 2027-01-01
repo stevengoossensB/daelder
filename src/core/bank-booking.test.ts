@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BankBookingError, type BankBookingAccounts, allocatePayment, bankBookingWarnings, buildBankBookingEntry } from './bank-booking';
+import { BankBookingError, type BankBookingAccounts, allocatePayment, bankBookingWarnings, buildBankBookingEntry, directCodeRefusal } from './bank-booking';
 import { isBalanced } from './journal';
 import { STANDARD_VAT_CODES } from './seed-data';
 import { vatCodeMap } from './vat';
@@ -177,7 +177,44 @@ describe('buildBankBookingEntry: a journal entry for every booking type (PLAN.md
   });
 });
 
+describe('directCodeRefusal (B245)', () => {
+  it('refuses every sales code that asks the VAT id of the customer, and says what to do', () => {
+    expect(STANDARD_VAT_CODES.filter((c) => directCodeRefusal(c, 'any')).map((c) => c.code)).toEqual(['VVERL', 'VEUD']);
+    const message = directCodeRefusal(codes.get('VEUD')!, 'in')!;
+    expect(message).toContain('VEUD');
+    expect(message).toContain('btw-id van de klant');
+    expect(message).toMatch(/Maak een verkoopfactuur voor deze klant en koppel de transactie daaraan\.$/);
+  });
+
+  it('money that goes back to the customer needs a credit invoice, and a rule for both names both', () => {
+    const out = directCodeRefusal(codes.get('VEUD')!, 'out')!;
+    expect(out).toMatch(/btw-id van de klant.*Maak een creditfactuur voor deze klant en koppel de transactie daaraan\.$/);
+    expect(out).not.toContain('verkoopfactuur');
+    expect(directCodeRefusal(codes.get('VEUD')!, 'any')).toMatch(/Maak een verkoopfactuur voor deze klant, of een creditfactuur als je geld terugbetaalt, en koppel/);
+    expect(directCodeRefusal(codes.get('V21')!, 'out')).toBeNull();
+  });
+
+  it('also a code of the user, and rubric 3b without the question for a VAT id', () => {
+    expect(directCodeRefusal({ ...codes.get('V21')!, code: 'EIGEN', requiresCustomerVatId: true }, 'in')).toContain('EIGEN');
+    expect(directCodeRefusal({ ...codes.get('VEUD')!, requiresCustomerVatId: false }, 'in')).not.toBeNull();
+  });
+});
+
 describe('bankBookingWarnings', () => {
+  it('a service with the VAT on the delivery date: says in which quarter the VAT counts now (B245)', () => {
+    const message = (vatCode: string) => bankBookingWarnings({ type: 'direct', vatCode, codes })[0]!.message;
+    for (const [code, rubrics] of [['IEUD', 'rubriek 4b en 5b'], ['IBEUD', 'rubriek 4a en 5b']] as const) {
+      expect(message(code)).toContain(rubrics);
+      expect(message(code)).toContain('kwartaal van de betaling');
+      expect(message(code)).toMatch(/ander kwartaal geleverd.*Inkoop.*leverdatum/);
+      expect(message(code)).toContain('alleen aftrekbaar met een factuur');
+    }
+    // Goods from the EU and Dutch reverse charge follow the invoice date.
+    for (const code of ['I21', 'IEUG', 'IVERL']) expect(message(code)).not.toContain('kwartaal van de betaling');
+    const notDeductible = vatCodeMap([{ ...codes.get('IEUD')!, code: 'EIGEN', deductionRubric: null }]);
+    expect(bankBookingWarnings({ type: 'direct', vatCode: 'EIGEN', codes: notDeductible })[0]!.message).not.toContain('5b');
+  });
+
   it.each([
     ['I21 without a document', 'I21', ['vat_without_document']],
     ['IBEUD without a document', 'IBEUD', ['vat_without_document']],

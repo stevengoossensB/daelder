@@ -21,9 +21,9 @@ export async function readAuditfile(ctx: Ctx, exported: ExportResult): Promise<E
   return { ...exported, xml };
 }
 
-/** The trial balance without the ids, which differ per administration. */
+/** The trial balance as booked, which is what the auditfile contains (B133), without the ids, which differ per administration. */
 export async function trialBalance(ctx: Ctx, year: number) {
-  return (await getTrialBalance(ctx, { year })).items.map(({ accountId: _id, ...rest }) => rest);
+  return (await getTrialBalance(ctx, { year, view: 'as_booked' })).items.map(({ accountId: _id, ...rest }) => rest);
 }
 
 export type Kind = 'sole' | 'sole_without_vat' | 'bv' | 'bv_without_vat';

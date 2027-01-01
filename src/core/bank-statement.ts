@@ -1,5 +1,5 @@
-import { type Cents, assertCents } from './money';
-import { addDays, isIsoDate } from './sales-invoice';
+import { type Cents, assertCents, formatEuro } from './money';
+import { addDays, formatDateNl, isIsoDate } from './sales-invoice';
 
 /**
  * The shape every bank source delivers (PLAN.md 5.5): a statement of one account with balances and
@@ -56,7 +56,8 @@ export type StatementWarning =
   | { code: 'balance_mismatch'; message: string; differenceCents: Cents }
   | { code: 'running_balance_gap'; message: string; date: string; differenceCents: Cents }
   | { code: 'continuity_mismatch'; message: string; differenceCents: Cents }
-  | { code: 'stored_balance_mismatch'; message: string; differenceCents: Cents };
+  | { code: 'stored_balance_mismatch'; message: string; differenceCents: Cents }
+  | { code: 'part_day_duplicate'; message: string };
 
 // ===== Shared field parsers =====
 
@@ -199,6 +200,58 @@ export function storedPeriodWarning(input: { window: { from: string; to: string;
   return { code: 'stored_balance_mismatch', differenceCents: difference, message: `De opgeslagen transacties van ${from} tot en met ${to} tellen niet op tot wat dit bestand zegt: controleer op dubbele of ontbrekende transacties.` };
 }
 
+type FileBalances = Pick<ParsedStatement, 'periodStart' | 'periodEnd' | 'openingBalanceCents' | 'closingBalanceCents'>;
+
+/** A file with the days on which it has a transaction; for an earlier import, the days of which it stored one. */
+export type FilePart = FileBalances & { days: readonly string[] };
+
+/** The same file again: the same period and the same balances. */
+export function sameFile(a: FileBalances, b: FileBalances): boolean {
+  return a.periodStart === b.periodStart && a.periodEnd === b.periodEnd && a.openingBalanceCents === b.openingBalanceCents && a.closingBalanceCents === b.closingBalanceCents;
+}
+
+/**
+ * The days of which a file and another import of the account seem to hold a part each: one ends on the day the other
+ * starts, its closing balance is the opening balance of the other, and both have a transaction on that day (B246). A
+ * file without a transaction on the day holds no part of it: its balance is that of the morning or of the evening.
+ * Not the same file again. It is no proof: with a balance that comes back to an earlier value of that day the files
+ * can overlap after all.
+ */
+export function sharedDays(file: FilePart, others: readonly FilePart[]): string[] {
+  const goesOn = (later: FilePart, earlier: FilePart) => {
+    const day = later.periodStart;
+    return later.openingBalanceCents !== null && day === earlier.periodEnd && later.openingBalanceCents === earlier.closingBalanceCents && later.days.includes(day) && earlier.days.includes(day);
+  };
+  const days = others.filter((o) => !sameFile(o, file)).flatMap((o) => [...(goesOn(file, o) ? [file.periodStart] : []), ...(goesOn(o, file) ? [file.periodEnd] : [])]);
+  return [...new Set(days)].sort();
+}
+
+/**
+ * What was skipped as a duplicate on a shared day may be another payment: two equal payments in two part files count as
+ * the same one (B246). `skipped` has the transactions of the file that were already stored, without those that an
+ * earlier import of this same file stored.
+ */
+export function partDayWarnings(days: readonly string[], skipped: readonly Pick<ParsedTransaction, 'bookingDate' | 'amountCents'>[]): StatementWarning[] {
+  return days.flatMap((day): StatementWarning[] => {
+    const amounts = skipped.filter((t) => t.bookingDate === day).map((t) => t.amountCents);
+    if (amounts.length === 0) return [];
+    const shown = amounts.slice(0, 4).map((cents) => formatEuro(cents));
+    const list = new Intl.ListFormat('nl').format(amounts.length > shown.length ? [...shown, `nog ${amounts.length - shown.length}`] : shown);
+    const what =
+      amounts.length === 1
+        ? `is 1 transactie van ${list} overgeslagen als dubbel, maar het kan ook een andere betaling zijn`
+        : `zijn ${amounts.length} transacties overgeslagen als dubbel (${list}), maar het kunnen ook andere betalingen zijn`;
+    return [
+      {
+        code: 'part_day_duplicate',
+        message:
+          `Dit bestand en een eerder bestand lijken elk een deel van ${formatDateNl(day)} te bevatten. Van die dag ${what} met hetzelfde bedrag en dezelfde tegenrekening. ` +
+          'Vergelijk het saldo van die dag met je bank. Ontbreekt er iets, importeer dan een bestand waar die hele dag in staat, of de zip van de bank.',
+      },
+    ];
+  });
+}
+
 /**
  * Drops transactions before the import start date (they are in the imported history) and moves the
  * opening balance and period start along, so the remaining statement is consistent on its own. When the
@@ -226,14 +279,19 @@ export function withoutTransactionsBefore(s: ParsedStatement, startDate: string 
 
 const IBAN_SHAPE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 
+/** The IBAN of the counter account; empty without one, or when it is another kind of account number. */
+export function counterIban(value: string | null): string {
+  const iban = normalizeIban(value) ?? '';
+  return IBAN_SHAPE.test(iban) ? iban : '';
+}
+
 /**
  * The material of the dedupe key: account, booking date, signed amount and counter account. Equal in
  * every format of the same transaction; the service stores its hash. A counter account that is not an
  * IBAN is left out: the CSV gives it, CAMT does not.
  */
 export function dedupeKeyMaterial(accountIban: string, t: Pick<ParsedTransaction, 'bookingDate' | 'amountCents' | 'counterpartyIban'>): string {
-  const counterparty = normalizeIban(t.counterpartyIban) ?? '';
-  return [normalizeIban(accountIban) ?? '', t.bookingDate, String(t.amountCents), IBAN_SHAPE.test(counterparty) ? counterparty : ''].join('|');
+  return [normalizeIban(accountIban) ?? '', t.bookingDate, String(t.amountCents), counterIban(t.counterpartyIban)].join('|');
 }
 
 /**

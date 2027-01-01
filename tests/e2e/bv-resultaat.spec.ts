@@ -92,10 +92,18 @@ test('a bv: the yearly pdf, a stale draft and appropriating through a later year
   // Close the next year, then make the old draft final: 10,00 of the first year is left.
   await postEntry(page, `${NEXT}-04-01`, '1000', '8000', '300,00');
   await closeYear(page, NEXT);
+  // With the 10,00 there is more on the account than the two results together, so the dashboard names no year (B249).
+  await page.goto('/');
+  await expect(page.getByTestId('company-notices')).toContainText('Daelder kan daarom niet zien van welk jaar er nog een resultaat moet worden bestemd');
   await page.goto(draftUrl);
   await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: 'Definitief maken' }).click();
   await expect(page.getByTestId('entry-posted')).toBeVisible({ timeout: 20_000 });
+
+  // The oldest result is taken first, so the notice is still about the first year.
+  await page.goto('/');
+  await expect(page.getByTestId('company-notices')).toContainText(`Het resultaat van ${YEAR} is nog niet bestemd. Dat van ${NEXT} ook niet. De termijnen voor de jaarrekening van ${YEAR} zijn voorbij.`);
+  await expect(page.getByTestId('company-notices')).toContainText(`31 december ${NEXT}`);
 
   // What is left of the first year goes through the next one: no form, only a link.
   await page.goto(`/rapporten/resultaatbestemming?jaar=${YEAR}`);

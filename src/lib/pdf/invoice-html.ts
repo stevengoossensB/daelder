@@ -2,11 +2,12 @@ import { renderSVG } from 'uqr';
 import { formatEnterpriseNumber, structuredCommunication } from '@/core/belgium/identifiers';
 import { belgianInvoiceLabels, belgianVatNote, invoiceLabelsFor } from '@/core/belgium/invoice-language';
 import { type BookkeepingCountry } from '@/core/countries';
-import { type InvoiceLanguage, countryName, formatInvoiceAmount, formatInvoiceDate, formatInvoiceQuantity, formatInvoiceRate, isReverseCharged, vatCodeLabel, vatNote } from '@/core/invoice-language';
+import { type InvoiceLanguage, countryName, formatInvoiceAmount, formatInvoiceDate, formatInvoiceQuantity, formatInvoiceRate, vatCodeLabel, vatNote } from '@/core/invoice-language';
 import { type LegalForm } from '@/core/legal-forms';
 import { PAYMENT_LINK_QR_VERSION, paymentLinkHost, paymentLinkQrText } from '@/core/payment-link';
 import { paymentQrText } from '@/core/payment-qr';
 import { signedAmount } from '@/core/sales-invoice';
+import { isReverseCharged } from '@/core/vat';
 
 /** Everything printed on a sales invoice or credit note. Final invoices are rendered from their snapshot. */
 export interface InvoiceView {
@@ -74,7 +75,17 @@ export interface BuyerSnapshot {
 }
 
 export interface VatSnapshot {
-  perCode: { code: string; name: string; rateBps: number; mechanism: 'charged' | 'reverse_charge' | 'none'; baseCents: number; vatCents: number; note: string | null }[];
+  perCode: {
+    code: string;
+    name: string;
+    rateBps: number;
+    mechanism: 'charged' | 'reverse_charge' | 'none';
+    baseCents: number;
+    vatCents: number;
+    note: string | null;
+    /** Whether the lines show the rate, or a dash (B235). Absent on invoices made final before this was stored: those show the rate. */
+    hasRate?: boolean;
+  }[];
   credited: { number: string; invoiceDate: string } | null;
   /** The seller files no VAT returns: nothing about VAT is printed (B110). Absent on every other invoice. */
   withoutVat?: true;
@@ -142,14 +153,19 @@ export function renderInvoiceHtml(v: InvoiceView): string {
   const title = v.kind === 'credit_note' ? t.creditNote : t.invoice;
   const notes = [...new Set(v.vat.perCode.flatMap((c) => noteOf(c.note) ?? []))];
   // Belgium marks every line without VAT that has a reason, and gives the reason below.
-  const mark = (note: string | null | undefined) => (belgian ? (note ? '*' : '') : isReverseCharged(note) ? ` ${esc(t.reversed)}` : '');
+  const rate = (l: InvoiceView['lines'][number]) => {
+    const code = v.vat.perCode.find((c) => c.code === l.vatCode);
+    if (belgian) return `${pct(l.vatRateBps)}${code?.note ? '*' : ''}`;
+    if (code?.hasRate === false) return '-';
+    return `${pct(l.vatRateBps)}${code?.hasRate === undefined && isReverseCharged(code?.note) ? ` ${t.reversed}` : ''}`;
+  };
   const rows = v.lines
     .map(
       (l) => `<tr>
         <td>${esc(l.description).replace(/\n/g, '<br>')}</td>
         <td class="num">${esc(formatInvoiceQuantity(v.language, l.quantityMilli))}${l.unit ? ` ${esc(l.unit)}` : ''}</td>
         <td class="num">${esc(formatInvoiceAmount(v.language, l.unitPriceCents))}</td>
-        ${withVat ? `<td class="num">${esc(pct(l.vatRateBps))}${mark(v.vat.perCode.find((c) => c.code === l.vatCode)?.note)}</td>` : ''}
+        ${withVat ? `<td class="num">${esc(rate(l))}</td>` : ''}
         <td class="num">${money(l.lineTotalCents)}</td>
       </tr>`,
     )

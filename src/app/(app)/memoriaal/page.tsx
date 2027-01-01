@@ -22,7 +22,7 @@ export default async function MemoriaalPage({ searchParams }: { searchParams: Pr
     <div className="flex max-w-5xl flex-col">
       <PageHeader
         title="Memoriaal"
-        description="Handmatige boekingen voor correcties, ook van een bankboeking in een afgesloten periode. Een concept kun je vrij wijzigen; een definitieve boeking niet meer."
+        description="Handmatige boekingen voor correcties, ook van een bankboeking in een afgesloten boekjaar. Een concept kun je vrij wijzigen; een definitieve boeking niet meer."
         actions={(await sessionCan('manual_entry.create_draft')) && <Button nativeButton={false} render={<Link href="/memoriaal/nieuw" />}>Nieuwe memoriaalboeking</Button>}
       />
       <Table data-testid="manual-entry-list">

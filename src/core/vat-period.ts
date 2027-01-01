@@ -30,8 +30,26 @@ export const VAT_ACCOUNT_ROLES: ReadonlySet<string | null> = new Set(['vat_payab
 
 const STANDARD_CODE: Record<VatDirection, string> = { purchase: 'IGEEN', sales: 'VGEEN' };
 
+/** The code the app itself puts on a line without VAT. It stays in use, so it cannot be archived (B239). */
+export const isStandardCodeWithoutVat = (code: string): boolean => Object.values(STANDARD_CODE).includes(code);
+
 /** The code for amounts without VAT in the books (IGEEN or VGEEN), or another one that does the same. */
 export function codeWithoutVat<T extends CodeLike>(codes: Iterable<T>, direction: VatDirection): T | null {
   const fitting = [...codes].filter((c) => c.direction === direction && !belongsInVatReturn(c));
   return fitting.find((c) => c.code === STANDARD_CODE[direction]) ?? fitting[0] ?? null;
+}
+
+/** Dates that take no VAT entries any more, and why. An empty `from` is everything up to and including `to`. */
+export interface ClosedVatRange {
+  from: string;
+  to: string;
+  /** Dutch, to follow "maar". */
+  reason: string;
+  /** A quarter whose return is closed in the app: its VAT can be corrected (B250). */
+  isReturn?: boolean;
+}
+
+/** Why this date takes no VAT entries any more, or null when it still does. */
+export function vatClosedOn(ranges: readonly ClosedVatRange[], date: string): string | null {
+  return ranges.find((r) => r.from <= date && date <= r.to)?.reason ?? null;
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { EXTRA_LANGUAGES, INVOICE_LANGUAGES, countryName, formatInvoiceAmount, formatInvoiceDate, formatInvoiceQuantity, formatInvoiceRate, invoiceLabels, isReverseCharged, languageChoices, monthAndYear, quarterAndYear, vatCodeLabel, vatNote } from './invoice-language';
+import { EXTRA_LANGUAGES, INVOICE_LANGUAGES, countryName, formatInvoiceAmount, formatInvoiceDate, formatInvoiceQuantity, formatInvoiceRate, invoiceLabels, languageChoices, monthAndYear, quarterAndYear, vatCodeLabel, vatNote } from './invoice-language';
 import { STANDARD_VAT_CODES } from './seed-data';
 import { formatEuro } from './money';
 import { formatDateNl, formatQuantity } from './sales-invoice';
+import { isReverseCharged } from './vat';
 
 describe('amounts, quantities and dates per language', () => {
   it('writes Dutch as the rest of the app does', () => {
@@ -69,6 +70,12 @@ describe('VAT texts', () => {
     }
     expect(vatNote('de', 'Btw verlegd.')).toBe('Steuerschuldnerschaft des Leistungsempfängers (btw verlegd)');
     expect(vatNote('nl', 'Btw verlegd')).toBe('Btw verlegd');
+  });
+
+  it('translates the standard text about the exemption, and leaves words of the user alone (B235)', () => {
+    expect(INVOICE_LANGUAGES.map((l) => vatNote(l, 'Vrijgesteld van btw'))).toEqual(['Vrijgesteld van btw', 'Exempt from VAT', 'Steuerfrei', 'Exonéré de TVA']);
+    expect(vatNote('en', ' vrijgesteld van btw. ')).toBe('Exempt from VAT');
+    for (const own of ['Vrijgesteld onderwijs', 'Vrijgesteld van btw, artikel 11']) expect(vatNote('en', own)).toBe(own);
   });
 
   it('has a name in every other language for every sales code whose name is printed', () => {

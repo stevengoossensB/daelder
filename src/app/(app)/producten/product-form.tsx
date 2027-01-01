@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { formatEuro } from '@/core/money';
+import { codeLabel, selectableCodes } from '@/lib/vat-code-form';
 import type { LedgerAccount } from '@/services/ledger-accounts';
 import type { Product } from '@/services/products';
 import type { VatCode } from '@/services/vat-codes';
@@ -19,7 +20,7 @@ import { type ProductValues, saveProduct, setProductArchived } from './actions';
 const plainEuro = (cents: number) => formatEuro(cents).replace('EUR ', '');
 
 export function ProductForm({ product, vatCodes, withVat, accounts, revenueWord, numbered }: { /** New products get a number by themselves. */ numbered: boolean; product?: Product; vatCodes: VatCode[]; withVat: boolean; accounts: LedgerAccount[]; revenueWord: string }) {
-  const salesCodes = vatCodes.filter((c) => c.direction === 'sales');
+  const salesCodes = selectableCodes(vatCodes, product?.vatCodeId).filter((c) => c.direction === 'sales');
   const revenue = accounts.filter((a) => a.type === 'revenue');
   const [v, setV] = useState<ProductValues>({
     name: product?.name ?? '',
@@ -74,7 +75,7 @@ export function ProductForm({ product, vatCodes, withVat, accounts, revenueWord,
           {withVat && (
             <Field label="Btw-code" htmlFor="vatCodeId" className="flex-[1_1_14rem]">
               <NativeSelect id="vatCodeId" value={v.vatCodeId} onChange={set('vatCodeId')}>
-                {salesCodes.map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+                {salesCodes.map((c) => <option key={c.id} value={c.id}>{codeLabel(c)}</option>)}
               </NativeSelect>
             </Field>
           )}

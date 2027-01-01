@@ -111,6 +111,25 @@ describe.each([
     const codes = async (date: string) => (await callTool<DashboardView>(client, 'get_dashboard', { date })).notices!.map((n) => n.code);
     expect(await codes('2026-02-01')).toEqual(['annual_accounts']);
     expect(await codes('2026-06-01')).toEqual([]);
+    // 2024 is appropriated on 15 May 2025, so the notice is about 2025 after that.
+    const message = async (date: string) => (await callTool<DashboardView>(client, 'get_dashboard', { date })).notices![0]!.message;
+    expect(await message('2025-02-01')).toMatch(/^Het resultaat van 2024 is nog niet bestemd\. Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2025 /);
+    expect(await message('2026-02-01')).toMatch(/^Het resultaat van 2025 is nog niet bestemd\. Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2026 /);
+  });
+});
+
+describe('the notice of get_dashboard about the annual accounts (B249)', () => {
+  it('names the oldest year that is open, and says that its terms are over', async () => {
+    const ctx = await createPrivateLimited({ name: 'Twee jaren open', vatPeriod: 'none' });
+    const client = await connect(ctx);
+    for (const year of [2024, 2025]) {
+      const draft = await callTool<ManualEntry>(client, 'create_manual_entry_draft', { date: `${year}-06-01`, description: 'Winst', lines: [{ ledger_account_id: await accountId(ctx.administrationId, '1000'), amount_cents: 100000 }, { ledger_account_id: await accountId(ctx.administrationId, '8900'), amount_cents: -100000 }], idempotency_key: `n-${year}` });
+      await postManualEntry(ctx, { id: draft.id });
+      await closeFiscalYear(ctx, { year });
+    }
+    const { notices } = await callTool<DashboardView>(client, 'get_dashboard', { date: '2026-02-01' });
+    expect(notices).toEqual([{ code: 'annual_accounts', message: expect.stringMatching(/^Het resultaat van 2024 is nog niet bestemd\. Dat van 2025 ook niet\. De termijnen voor de jaarrekening van 2024 zijn voorbij\. .*31 juli 2025.*8 november 2025.*31 december 2025/) }]);
+    await client.close();
   });
 });
 

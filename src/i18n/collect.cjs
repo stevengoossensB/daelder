@@ -15,6 +15,8 @@ const FOLDERS = ['src/app', 'src/components', 'src/hooks', 'src/core', 'src/serv
  * says which texts are for the visitor after all.
  */
 const NOT_SHOWN = {
+  // Why a table has no history: for programmers.
+  'src/db/record-history.ts': null,
   'src/core/invoice-language.ts': /^(Nederlands|Duits|Frans|Engels)$/,
   'src/core/belgium/invoice-language.ts': null,
   'src/core/invoice-mail.ts': /^Onbekend invulveld/,

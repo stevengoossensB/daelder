@@ -43,6 +43,17 @@ export interface VatCodeDef {
   invoiceNote: string | null;
 }
 
+/** Whether the text of a VAT code says that the VAT is reverse charged. A code of the user can say something else, such as an exemption. */
+export const isReverseCharged = (note: string | null | undefined): boolean => /verlegd|reverse charge|steuerschuldnerschaft|autoliquidation/i.test(note ?? '');
+
+/** A sale on which the customer pays the VAT: 3b, and 1e when the code asks for the customer's VAT id (B234). */
+export const isReverseChargedSale = (def: Pick<VatCodeDef, 'direction' | 'baseRubric' | 'requiresCustomerVatId'>): boolean =>
+  def.direction === 'sales' && (def.baseRubric === '3b' || (def.baseRubric === '1e' && def.requiresCustomerVatId));
+
+/** Whether a sale is taxed at a rate, the zero rate included. Reverse charge, an exemption and no VAT have none (B235). */
+export const saleHasRate = (def: Pick<VatCodeDef, 'direction' | 'mechanism' | 'baseRubric' | 'requiresCustomerVatId'>): boolean =>
+  def.mechanism === 'charged' || (def.baseRubric === '1e' && !isReverseChargedSale(def));
+
 /** VAT on a base amount: rate in basis points, rounded half away from zero (B8). */
 export function vatOnBase(baseCents: Cents, rateBps: number): Cents {
   assertCents(baseCents, 'base');

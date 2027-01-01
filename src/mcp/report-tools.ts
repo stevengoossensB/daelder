@@ -1,6 +1,7 @@
 import { type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { type LegalFormProfile } from '@/core/legal-form-profiles';
+import { LEDGER_VIEWS } from '@/core/reports';
 import { RUBRICS } from '@/core/vat';
 import { type Ctx, ServiceError } from '@/services/context';
 import { auditLogItemSchema, listAuditLog } from '@/services/audit-log';
@@ -47,6 +48,10 @@ const periodArgs = {
   month: z.number().int().min(1).max(12).optional().describe('Maand 1-12, samen met year; niet samen met quarter.'),
 };
 const compare_with_last_year = z.boolean().optional().describe('true: geeft in comparison ook dezelfde periode of dag een jaar eerder, met het verschil per rekening.');
+const view = z
+  .enum(LEDGER_VIEWS)
+  .default('before_closing')
+  .describe('before_closing (standaard): zonder de boeking van een jaarafsluiting in de periode, en omzet en kosten beginnen op 1 januari op 0. as_booked: elke boeking telt, zoals in de auditfile.');
 const limit = (max = 100, def = 100) => z.number().int().min(1).max(max).default(def).describe(`Maximaal aantal resultaten (1-${max}).`);
 const cursor = z.string().max(100).optional().describe('nextCursor van de vorige pagina.');
 
@@ -75,7 +80,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     {
       title: 'Btw-overzicht',
       description:
-        'Voor een Belgische administratie: get_belgian_vat_report. Btw-overzicht per periode op btw-datum: exacte bedragen per rubriek (1a t/m 5b), 5a, 5b en het totaal (positief is te betalen), plus de lijst per klant voor de ICP-opgave (rubriek 3b). Met drill_down_rubric de onderliggende journaalregels van een rubriek; hun reportedCents tellen op tot het rubriekbedrag. Niet in een administratie zonder btw-aangifte.',
+        'Voor een Belgische administratie: get_belgian_vat_report. Btw-overzicht per periode op btw-datum: exacte bedragen per rubriek (1a t/m 5b), 5a, 5b en het totaal (positief is te betalen), plus de lijst per klant voor de ICP-opgave (rubriek 3b). Over een afgesloten kwartaal is dit de aangifte. Een correctie op een afgesloten kwartaal telt in het kwartaal van de aangifte waarin ze is meegenomen (parts en includedCorrections); staat ze nog open of in een suppletie, dan telt ze niet mee en staat ze apart (openCorrections, supplements). Correcties op rubriek 3b staan in icp.corrections, voor rubriek 2a van de opgaaf ICP. Met drill_down_rubric de onderliggende journaalregels van een rubriek; hun reportedCents tellen op tot het rubriekbedrag. Niet in een administratie zonder btw-aangifte.',
       inputSchema: z
         .object({
           ...periodArgs,
@@ -264,14 +269,14 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     'get_ledger_account_statement',
     {
       title: 'Grootboekkaart',
-      description: 'Grootboekkaart van een rekening over een periode: beginsaldo, de regels in boekvolgorde met lopend saldo (debet positief), totalen en eindsaldo.',
+      description: 'Grootboekkaart van een rekening over een periode: beginsaldo, de regels in boekvolgorde met lopend saldo (debet positief), totalen en eindsaldo. Standaard voor afsluiting, zoals get_profit_and_loss, en gelijk aan de regel in get_trial_balance; closingEntries en earlierYearsResult zeggen wat niet is meegeteld. Met view as_booked telt alles mee.',
       inputSchema: z
-        .object({ ledger_account_id: z.uuid().describe('Rekening uit list_ledger_accounts.'), ...periodArgs, limit: limit(), cursor })
+        .object({ ledger_account_id: z.uuid().describe('Rekening uit list_ledger_accounts.'), ...periodArgs, view, limit: limit(), cursor })
         .strict(),
       outputSchema: ledgerStatementSchema,
       annotations: readOnly,
     },
-    (a) => run(() => getLedgerAccountStatement(ctx, { ledgerAccountId: a.ledger_account_id, from: a.from, to: a.to, year: a.year, quarter: a.quarter, month: a.month, limit: a.limit, cursor: a.cursor })),
+    (a) => run(() => getLedgerAccountStatement(ctx, { ledgerAccountId: a.ledger_account_id, from: a.from, to: a.to, year: a.year, quarter: a.quarter, month: a.month, view: a.view, limit: a.limit, cursor: a.cursor })),
   );
 
   server.registerTool(
@@ -300,7 +305,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     'list_audit_log',
     {
       title: 'Wie deed wat',
-      description: 'Alle wijzigingen in de administratie, nieuwste eerst: wanneer, door wie, via welk kanaal en wat. Met from en to beperk je de periode.',
+      description: 'Alle wijzigingen in de administratie, nieuwste eerst: wanneer, door wie, via welk kanaal en wat. Bij stamgegevens (contacten, producten, rekeningen, bedrijfsgegevens) staan de oude en de nieuwe waarde. Met from en to beperk je de periode.',
       inputSchema: z.object({ from: date.optional(), to: date.optional().describe('Tot en met deze dag.'), limit: limit(100, 50), cursor: z.uuid().optional().describe('nextCursor van de vorige pagina.') }).strict(),
       outputSchema: page(auditLogItemSchema),
       annotations: readOnly,
@@ -312,7 +317,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     'get_dashboard',
     {
       title: 'Dashboard',
-      description: 'Btw van dit en het vorige kwartaal (positief is te betalen), onverwerkte banktransacties, conceptbonnen, geboekte bonnen die nog openstaan en openstaande verkoopfacturen.',
+      description: 'Btw van dit en het vorige kwartaal (positief is te betalen), per afgesloten kwartaal of er correcties open staan die op een keuze of een suppletie wachten (vatCorrections; geef message door), onverwerkte banktransacties, conceptbonnen, geboekte bonnen die nog openstaan en openstaande verkoopfacturen.',
       inputSchema: z.object({ date: date.optional().describe('Peildatum; standaard vandaag.') }).strict(),
       outputSchema: advancesAccount ? dashboardViewSchema.extend({ notices: dashboardViewSchema.shape.notices.describe('Signaal over de jaarstukken. Geen advies.') }) : dashboardViewSchema,
       annotations: readOnly,
@@ -324,7 +329,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     'get_period_status',
     {
       title: 'Periodestatus',
-      description: 'Per kwartaal van een jaar: btw-slot, volledig slot, de vastgelegde btw-aangifte en de uiterste aangiftedatum; bij een Belgische administratie per aangifteperiode (kwartaal of maand) in vatPeriods; of het boekjaar is afgesloten; en welke afsluitingen zijn heropend. Afsluiten kan alleen in de app, heropenen alleen met een script.',
+      description: 'Per kwartaal van een jaar: btw-slot, volledig slot, de vastgelegde btw-aangifte en de uiterste aangiftedatum; bij een Belgische administratie per aangifteperiode (kwartaal of maand) in vatPeriods; of het boekjaar is afgesloten; per bankrekening of het saldo in het grootboek op de laatste dag gelijk is aan dat van de bank; wat er op die dag nog op Kruisposten en Vraagposten staat (clearingBalances), met wat je dan nakijkt; per kwartaal de conceptfacturen met een latere factuurdatum waarvan de btw er nog in hoort; per afgesloten kwartaal of er correcties op open staan (openCorrections) en hoeveel suppleties erover zijn; en welke afsluitingen en suppleties zijn heropend. Afsluiten kan alleen in de app, heropenen alleen met een script.',
       inputSchema: z.object({ year: z.number().int().min(1900).max(9999) }).strict(),
       outputSchema: advancesAccount ? periodStatusWithDocumentsSchema : periodStatusSchema,
       annotations: readOnly,
@@ -336,8 +341,8 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     'get_trial_balance',
     {
       title: 'Kolommenbalans',
-      description: 'Per grootboekrekening het beginsaldo, debet, credit en eindsaldo over een periode (op boekdatum). Debet positief; de som van de eindsaldi is 0.',
-      inputSchema: z.object(periodArgs).strict(),
+      description: 'Per grootboekrekening het beginsaldo, debet, credit en eindsaldo over een periode (op boekdatum). Debet positief; de som van de eindsaldi, met earlierYearsResult erbij, is 0. Standaard voor afsluiting: een afgesloten jaar houdt zijn omzet en kosten per rekening, en het resultaat van eerdere jaren die nog open zijn staat apart in earlierYearsResult. closingEntries zegt welke afsluitboekingen niet zijn meegeteld. Met view as_booked telt alles mee.',
+      inputSchema: z.object({ ...periodArgs, view }).strict(),
       outputSchema: trialBalanceSchema,
       annotations: readOnly,
     },
@@ -349,7 +354,7 @@ export function registerReportTools(server: McpServer, ctx: Ctx, { words, advanc
     {
       title: 'Export aanvragen',
       description:
-        `Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (${words.result.inline}, balans, btw per kwartaal) voor year. Voor een Nederlandse administratie is er ook een bestand met de hele boekhouding van een boekjaar voor een accountant, de Belastingdienst of een ander pakket: zie kind. Alleen voor een Belgische administratie: intervat_vat_return en intervat_intra_listing, een XML-bestand voor Intervat over een afgesloten periode (year met quarter of month), en intervat_client_listing, de klantenlisting van year; annual_accounts_xbrl en annual_accounts_pdf, de jaarrekening van year voor de Nationale Bank en een leesbare versie (alleen een vennootschap; get_annual_accounts zegt wat nog ontbreekt); year_workbook_xlsx, de boekhouding van year als Excel-werkboek voor de boekhouder (kolommenbalans, grootboek, journaal, klanten en leveranciers). De gebruiker dient bestanden voor Intervat en de Nationale Bank zelf in. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.`,
+        `Maakt een export en geeft een download-URL die vijf minuten geldig is. tables_csv: elke tabel van de administratie als CSV in een zip (tabellen.csv legt het formaat uit). documents_zip: alle documenten (bonnen, facturen, bankbestanden) in een zip. year_overview_pdf: jaaroverzicht (${words.result.inline}, balans, btw per kwartaal, suppleties) voor year. Voor een Nederlandse administratie is er ook een bestand met de hele boekhouding van een boekjaar voor een accountant, de Belastingdienst of een ander pakket: zie kind. Alleen voor een Belgische administratie: intervat_vat_return en intervat_intra_listing, een XML-bestand voor Intervat over een afgesloten periode (year met quarter of month), en intervat_client_listing, de klantenlisting van year; annual_accounts_xbrl en annual_accounts_pdf, de jaarrekening van year voor de Nationale Bank en een leesbare versie (alleen een vennootschap; get_annual_accounts zegt wat nog ontbreekt); year_workbook_xlsx, de boekhouding van year als Excel-werkboek voor de boekhouder (kolommenbalans, grootboek, journaal, klanten en leveranciers). De gebruiker dient bestanden voor Intervat en de Nationale Bank zelf in. Wijzigt geen boekhoudgegevens, maar bewaart de export als document; daarom de scope write.`,
       inputSchema: z
         .object({
           kind: z

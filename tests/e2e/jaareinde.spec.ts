@@ -139,14 +139,14 @@ test('an asset, an invoice over two years and the yearly check', async ({ page }
   await page.waitForLoadState('networkidle');
   await expect(page.getByTestId('dividend-item')).toContainText('definitief in de boeken');
   await page.getByText('Dividend toekennen en roerende voorheffing berekenen').click();
-  await page.getByLabel('Toegekend of betaalbaar gesteld op').fill('2026-07-01');
+  await page.getByLabel('Toegekend of betaalbaar gesteld op').fill(`${YEAR + 1}-01-01`);
   await page.getByLabel('Gewoon dividend').fill('10.000,00');
   await page.getByLabel('Vaststelling van het bestuursorgaan').fill('Genoeg geld voor de volgende twaalf maanden.');
   await page.getByLabel('Vastgesteld door').fill('Voorbeeld Bestuurder');
-  await page.getByLabel('Vastgesteld op').fill('2026-06-30');
+  await page.getByLabel('Vastgesteld op').fill(`${YEAR + 1}-01-01`);
   await page.getByTestId('grant-form').getByRole('button', { name: 'Boeking klaarzetten' }).click();
   await expect(page.getByTestId('dividend-273a')).toContainText('3.000,00', { timeout: 20_000 });
-  await expect(page.getByTestId('dividend-273a')).toContainText('16-07-2026');
+  await expect(page.getByTestId('dividend-273a')).toContainText(`16-01-${YEAR + 1}`);
   await page.getByText('Verslag en notulen (ontwerp)').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Verslag downloaden' }).click()]);
   expect(download.suggestedFilename()).toBe(`verslag-${YEAR}-12-31.txt`);

@@ -26,8 +26,10 @@ export interface ReportLine {
   entryNo: number;
   /** Entry date: drives profit and loss, balance sheet, open items and ledger cards. */
   date: string;
-  /** VAT date: drives the VAT report (B6, B10, O6). */
+  /** VAT date: drives the VAT report (B6, B10, O6), unless `vatCounting` says otherwise. */
   vatDate: string;
+  /** How the entry counts in the VAT report; without it like an ordinary entry. */
+  vatCounting?: VatCounting;
   sourceType: string;
   /** Set on the closing entry of a fiscal year closing (PLAN.md 5.6). */
   fiscalYearClosingId?: string | null;
@@ -233,7 +235,7 @@ export interface ResultAllocation {
  * An opening balance on 1 January is what earlier years left behind. On a revenue or expense account that is
  * result of an earlier year that was not closed, not result of the year it is dated in (B79).
  */
-function isResultOfEarlierYears(l: ReportLine): boolean {
+export function isResultOfEarlierYears(l: ReportLine): boolean {
   return l.sourceType === 'opening_balance' && l.date.endsWith('-01-01');
 }
 
@@ -395,15 +397,6 @@ export function balanceSheet(accounts: readonly ReportAccount[], lines: readonly
   };
 }
 
-/** Whether a result of before the year of `date` is still to be appropriated (B119). */
-export function hasUnappropriatedResult(accounts: readonly ReportAccount[], lines: readonly ReportLine[], date: string): boolean {
-  const start = `${date.slice(0, 4)}-01-01`;
-  // Without the closing of the year itself: its result is not of an earlier year.
-  const sheet = balanceSheet(accounts, lines.filter((l) => !(l.fiscalYearClosingId && l.date >= start)), date);
-  const code = accounts.find((a) => a.systemRole === 'equity')?.code;
-  return sheet.priorYearsResultCents !== 0 || (code !== undefined && (sheet.balances[code] ?? 0) !== 0);
-}
-
 // ===== VAT report =====
 
 /** The questions of the return (Dutch, as on the form). */
@@ -427,32 +420,85 @@ export const RUBRIC_LABELS: Record<Rubric | '5a' | 'total', string> = {
 /** Rubrics that exist on the return but are not filled in v1 (B1); the report shows them as not supported. */
 export const UNSUPPORTED_RUBRICS: readonly Rubric[] = ['1c', '1d', '3a', '3c'];
 
+/**
+ * How an entry counts in a report of VAT per period (B256):
+ * - `entry`: an ordinary entry, on its VAT date;
+ * - `along`: a correction that went along in the return of a quarter, on a day `on` in that quarter;
+ * - `supplement`, `open`: a correction in a supplement or in no return yet, which counts in no quarter.
+ */
+export type VatCounting =
+  | { as: 'entry' }
+  | { as: 'along'; on: string; /** The first day of the quarter it corrects. */ corrects: string }
+  | { as: 'supplement' }
+  | { as: 'open' };
+
+/** What is known of a correction on a closed quarter: which one, and the return or supplement it is declared in. */
+export interface VatCorrectionState {
+  periodStart: string;
+  declaredIn: { kind: 'return' | 'supplement'; periodStart: string; periodEnd: string } | null;
+}
+
+/** A correction that went along counts on its own VAT date when that lies in the quarter of the return, otherwise on the first day of it. */
+export function vatCounting(vatDate: string, correction: VatCorrectionState | null): VatCounting {
+  if (!correction) return { as: 'entry' };
+  const { declaredIn, periodStart: corrects } = correction;
+  if (!declaredIn) return { as: 'open' };
+  if (declaredIn.kind === 'supplement') return { as: 'supplement' };
+  const within = inPeriod(vatDate, { from: declaredIn.periodStart, to: declaredIn.periodEnd });
+  return { as: 'along', on: within ? vatDate : declaredIn.periodStart, corrects };
+}
+
 export interface VatDrillLine extends ReportLine {
   vatRubric: Rubric;
   vatComponent: VatComponent;
+  /** The day on which it counts: its VAT date, or for a correction that went along one in the quarter of that return. */
+  countsOn: string;
   /** What this line adds to its rubric, with the sign of the return. */
   reportedCents: Cents;
 }
 
 export interface VatReport extends RubricTotals {
   period: Period;
-  /** Every line with a rubric and a VAT date in the period: the drill-down. */
+  /** The two parts of the totals: the entries of the period, and the corrections that went along in its returns. */
+  own: RubricTotals;
+  corrections: RubricTotals;
+  /** The corrections that went along, also those that add no amount because they only have rubric 3b. */
+  correctionEntryIds: string[];
+  /** Every line that counts in the period: the drill-down. */
   lines: VatDrillLine[];
 }
 
 /**
- * The VAT return of a period by VAT date, with exact amounts (whole-euro rounding, B9, belongs to
- * the VAT closing). The drill-down of each rubric adds up to its amount.
+ * The VAT return of a period with exact amounts (whole-euro rounding, B9, belongs to the VAT closing). An ordinary
+ * entry counts on its VAT date and a correction as its `vatCounting` says (B256), without its rubric 3b (B253). So the
+ * report over a closed quarter is its return. The drill-down of each rubric adds up to its amount.
  */
 export function vatReport(lines: readonly ReportLine[], period: Period): VatReport {
   assertPeriod(period);
   const selected: VatDrillLine[] = [];
+  const along = new Set<string>();
   for (const l of lines) {
-    if (!l.vatRubric || !isDutchRubric(l.vatRubric) || !l.vatComponent || !inPeriod(l.vatDate, period)) continue;
-    selected.push({ ...l, vatRubric: l.vatRubric, vatComponent: l.vatComponent, reportedCents: reportedCents(l) });
+    if (!l.vatRubric || !isDutchRubric(l.vatRubric) || !l.vatComponent) continue;
+    const counting = l.vatCounting ?? { as: 'entry' };
+    if (counting.as === 'open' || counting.as === 'supplement') continue;
+    const countsOn = counting.as === 'along' ? counting.on : l.vatDate;
+    if (!inPeriod(countsOn, period)) continue;
+    if (counting.as === 'along') {
+      along.add(l.entryId);
+      if (l.vatRubric === '3b') continue;
+    }
+    selected.push({ ...l, vatRubric: l.vatRubric, vatComponent: l.vatComponent, countsOn, reportedCents: reportedCents(l) });
   }
-  selected.sort((a, b) => (a.vatDate !== b.vatDate ? (a.vatDate < b.vatDate ? -1 : 1) : a.entryNo !== b.entryNo ? a.entryNo - b.entryNo : a.lineNo - b.lineNo));
-  return { period, ...sumByRubric(selected), lines: selected };
+  selected.sort((a, b) => (a.countsOn !== b.countsOn ? (a.countsOn < b.countsOn ? -1 : 1) : a.entryNo !== b.entryNo ? a.entryNo - b.entryNo : a.lineNo - b.lineNo));
+  const isAlong = (l: ReportLine) => l.vatCounting?.as === 'along';
+  return {
+    period,
+    ...sumByRubric(selected),
+    own: sumByRubric(selected.filter((l) => !isAlong(l))),
+    corrections: sumByRubric(selected.filter(isAlong)),
+    correctionEntryIds: [...along],
+    lines: selected,
+  };
 }
 
 /** The lines behind one rubric (both components, or one). */
@@ -599,30 +645,67 @@ export function openItems(accounts: readonly ReportAccount[], lines: readonly Re
   return { asOf: asOf ?? null, receivables: side('debtors'), payables: side('creditors') };
 }
 
-// ===== Ledger account statement (grootboekkaart) =====
+// ===== Ledger account statement (grootboekkaart) and trial balance (kolommenbalans) =====
+
+/**
+ * Two views of the same journal (B236). `before_closing` leaves out the closing of a year and starts revenue and
+ * expenses at 0 on 1 January, as profitAndLoss does. `as_booked` counts every entry, as the auditfile does (B133).
+ */
+export const LEDGER_VIEWS = ['before_closing', 'as_booked'] as const;
+export type LedgerView = (typeof LEDGER_VIEWS)[number];
+
+export interface AccountMovement {
+  /** Balances are debit positive. */
+  openingBalanceCents: Cents;
+  debitCents: Cents;
+  creditCents: Cents;
+  closingBalanceCents: Cents;
+}
 
 export interface StatementLine extends ReportLine {
   /** Balance after this line, debit positive. */
   balanceCents: Cents;
 }
 
-export interface LedgerStatement {
-  accountId: string;
-  period: Period;
-  openingBalanceCents: Cents;
-  lines: StatementLine[];
-  debitCents: Cents;
-  creditCents: Cents;
-  closingBalanceCents: Cents;
+/** An entry of a year closing, or its reversal after reopening. */
+export interface ClosingEntry {
+  entryId: string;
+  entryNo: number;
+  date: string;
+  description: string;
 }
 
-/** Opening balance before the period, the lines in the period in booking order with a running balance, and the closing balance. */
-export function ledgerStatement(accountId: string, lines: readonly ReportLine[], period: Period): LedgerStatement {
-  assertPeriod(period);
+export interface LedgerStatement extends AccountMovement {
+  accountId: string;
+  period: Period;
+  view: LedgerView;
+  lines: StatementLine[];
+  /** Before closing: the closing entries in the period with a line on this account, which are left out. */
+  closingEntries: ClosingEntry[];
+  /** Before closing, on a revenue or expense account: what earlier years left on it, which is left out; null when that is nothing. */
+  earlierYearsResult: AccountMovement | null;
+}
+
+export interface TrialBalance {
+  period: Period;
+  view: LedgerView;
+  /** The accounts with a balance or a movement, in the order of `accounts`. */
+  items: (AccountMovement & { accountId: string; code: string; name: string; type: AccountType })[];
+  /** Before closing: the result of earlier years that is on none of the items, debit positive; null when there is none. */
+  earlierYearsResult: AccountMovement | null;
+  /** Before closing: the closing entries in the period, which are left out. */
+  closingEntries: ClosingEntry[];
+}
+
+const isResultAccount = (a: { type: AccountType }) => a.type === 'revenue' || a.type === 'expense';
+const hasMovement = (m: AccountMovement) => m.openingBalanceCents !== 0 || m.debitCents !== 0 || m.creditCents !== 0;
+
+/** The lines of one account: what was there before the period, and the rest in booking order with a running balance. */
+function accountMovement(lines: readonly ReportLine[], period: Period): AccountMovement & { lines: StatementLine[] } {
   let balance = 0n;
   const inRange: ReportLine[] = [];
   for (const l of lines) {
-    if (l.accountId !== accountId || l.date > period.to) continue;
+    if (l.date > period.to) continue;
     // An opening balance entry on the first day is the opening balance of the period (B56).
     if (l.date < period.from || (l.date === period.from && l.sourceType === 'opening_balance')) balance += BigInt(l.amountCents);
     else inRange.push(l);
@@ -637,7 +720,60 @@ export function ledgerStatement(accountId: string, lines: readonly ReportLine[],
     else credit -= BigInt(l.amountCents);
     return { ...l, balanceCents: toCents(balance) };
   });
-  return { accountId, period, openingBalanceCents, lines: out, debitCents: toCents(debit), creditCents: toCents(credit), closingBalanceCents: toCents(balance) };
+  return { openingBalanceCents, lines: out, debitCents: toCents(debit), creditCents: toCents(credit), closingBalanceCents: toCents(balance) };
+}
+
+function closingEntriesOf(lines: readonly ReportLine[]): ClosingEntry[] {
+  const entries = new Map(lines.map((l) => [l.entryId, { entryId: l.entryId, entryNo: l.entryNo, date: l.date, description: l.entryDescription }]));
+  return [...entries.values()].sort((a, b) => a.entryNo - b.entryNo);
+}
+
+/** Opening balance before the period, the lines in the period in booking order with a running balance, and the closing balance. */
+export function ledgerStatement(account: Pick<ReportAccount, 'id' | 'type'>, lines: readonly ReportLine[], period: Period, view: LedgerView): LedgerStatement {
+  assertPeriod(period);
+  const yearStart = `${period.from.slice(0, 4)}-01-01`;
+  const counted: ReportLine[] = [];
+  const closing: ReportLine[] = [];
+  const earlier: ReportLine[] = [];
+  for (const l of lines) {
+    if (l.accountId !== account.id) continue;
+    if (view === 'before_closing' && l.fiscalYearClosingId && inPeriod(l.date, period)) closing.push(l);
+    // The closing of an earlier year is among these too: it brings them to 0.
+    else if (view === 'before_closing' && isResultAccount(account) && (l.date < yearStart || isResultOfEarlierYears(l))) earlier.push(l);
+    else counted.push(l);
+  }
+  const { lines: _lines, ...earlierYears } = accountMovement(earlier, period);
+  const earlierYearsResult = hasMovement(earlierYears) ? earlierYears : null;
+  return { accountId: account.id, period, view, ...accountMovement(counted, period), closingEntries: closingEntriesOf(closing), earlierYearsResult };
+}
+
+/** The ledger statement of every account side by side. With the row of earlier years, both balances add up to 0. */
+export function trialBalance(accounts: readonly ReportAccount[], lines: readonly ReportLine[], period: Period, view: LedgerView): TrialBalance {
+  assertPeriod(period);
+  const index = accountIndex(accounts);
+  const byAccount = new Map<string, ReportLine[]>();
+  for (const l of lines) {
+    const own = byAccount.get(accountOf(index, l.accountId).id);
+    if (own) own.push(l);
+    else byAccount.set(l.accountId, [l]);
+  }
+  const statements = accounts.map((a) => ({ a, s: ledgerStatement(a, byAccount.get(a.id) ?? [], period, view) }));
+  const total = (f: (m: AccountMovement) => Cents) => sum(statements.map(({ s }) => (s.earlierYearsResult ? f(s.earlierYearsResult) : 0)));
+  const earlierYearsResult = {
+    openingBalanceCents: total((m) => m.openingBalanceCents),
+    debitCents: total((m) => m.debitCents),
+    creditCents: total((m) => m.creditCents),
+    closingBalanceCents: total((m) => m.closingBalanceCents),
+  };
+  return {
+    period,
+    view,
+    items: statements
+      .filter(({ s }) => hasMovement(s))
+      .map(({ a, s }) => ({ accountId: a.id, code: a.code, name: a.name, type: a.type, openingBalanceCents: s.openingBalanceCents, debitCents: s.debitCents, creditCents: s.creditCents, closingBalanceCents: s.closingBalanceCents })),
+    earlierYearsResult: hasMovement(earlierYearsResult) ? earlierYearsResult : null,
+    closingEntries: view === 'before_closing' ? closingEntriesOf(lines.filter((l) => l.fiscalYearClosingId && inPeriod(l.date, period))) : [],
+  };
 }
 
 // ===== Period status =====

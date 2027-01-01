@@ -20,6 +20,7 @@ import {
   buildTransactionEntries,
   deriveOpenItems,
   hasYearEndClosing,
+  missingOpeningBalance,
   movesResultOfEarlierYears,
   parseXaf,
   suggestAccountMapping,
@@ -99,6 +100,8 @@ export const confirmLedgerImportInput = z
     accountMapping: z.record(z.string().min(1).max(100), accountTargetSchema),
     /** XAF VAT code id (vatID) to the id of one of our VAT codes. Every used VAT code must be mapped. */
     vatCodeMapping: z.record(z.string().min(1).max(100), uuid),
+    /** The user knows that every balance starts at zero. Required, and only used, for a file without an opening balance (B248). */
+    startsAtZero: z.boolean().optional(),
     idempotencyKey,
   })
   .strict();
@@ -160,6 +163,8 @@ export const ledgerImportPreviewSchema = z.object({
   openItems: z.array(z.object({ side: z.enum(['debtors', 'creditors']), relationXafId: z.string().nullable(), relationName: z.string().nullable(), number: z.string(), date: z.string(), openCents: z.number().int() })),
   /** Reasons the import cannot be confirmed at all (already imported, bookings in the period). */
   blockers: z.array(z.string()),
+  /** Set for a file without an opening balance: the first warning, and what the user confirms with startsAtZero. */
+  missingOpeningBalance: z.object({ warning: z.string(), confirmation: z.string() }).nullable(),
   warnings: z.array(z.string()),
 });
 export type LedgerImportPreview = z.infer<typeof ledgerImportPreviewSchema>;
@@ -421,7 +426,8 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
   const mapping: ImportMapping = { accounts, targetRoles, targetTypes, vatCodes: vatDefs };
   const roleOf = (xafAccountId: string) => targetRoles.get(accounts.get(xafAccountId) ?? '') ?? null;
   const problems = validateMapping(file, mapping);
-  warnings.unshift(...closingWarnings(file, mapping, profile.words.result));
+  const missingOpening = missingOpeningBalance(file);
+  warnings.unshift(...(missingOpening ? [missingOpening.warning] : []), ...closingWarnings(file, mapping, profile.words.result));
   warnings.push(...firstOf(problems.map((p) => `Voorstel: ${p.message}`)));
   let openItems: LedgerImportPreview['openItems'] = [];
   if (problems.length === 0) {
@@ -496,6 +502,7 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
     relations: file.customersSuppliers.map((r) => ({ xafId: r.id, name: r.name, existingContactId: matchContact(r)?.id ?? null, ...usage(r) })),
     openItems,
     blockers,
+    missingOpeningBalance: missingOpening && { warning: missingOpening.warning, confirmation: missingOpening.confirmation },
     warnings,
   });
 }
@@ -794,7 +801,8 @@ async function importOpenItems(
 
 /**
  * Books the auditfile with the given mapping. Refused when this year (or any year) is already
- * imported, or when there are journal entries on or before the end of the imported year.
+ * imported, or when there are journal entries on or before the end of the imported year. A file without an
+ * opening balance also needs `startsAtZero`, because the balances cannot be put right by a second import (B248).
  */
 export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confirmLedgerImportInput>): Promise<LedgerImportResult> {
   const { idempotencyKey: key, ...data } = parseInput(confirmLedgerImportInput, input);
@@ -806,6 +814,8 @@ export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confir
     const { doc, file } = await loadFile(tx, ctx, data.documentId);
     const blockers = await blockersFor(tx, ctx, file);
     if (blockers.length) throw new ServiceError(blockers[0]!.code, blockers.map((b) => b.message).join(' '));
+    const missingOpening = missingOpeningBalance(file);
+    if (missingOpening && !data.startsAtZero) throw new ServiceError('validation', missingOpening.refusal);
 
     const books = await loadBooks(tx, ctx.administrationId);
     const resolved = await resolveMapping(tx, ctx, file, books, data);
@@ -907,6 +917,7 @@ export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confir
     if (bookkeepingStartDate !== adm?.start) await tx.update(administrations).set({ bookkeepingStartDate }).where(eq(administrations.id, ctx.administrationId));
 
     const warnings = [
+      ...(missingOpening ? [missingOpening.afterImport] : []),
       ...closingWarnings(file, mapping, (await loadProfile(tx, ctx.administrationId)).words.result),
       ...firstOf(vatNotes(file, mapping)),
       ...firstOf(open.unallocated.map(unallocatedWarning)),
@@ -930,7 +941,7 @@ export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confir
       bookkeepingStartDate,
       warnings,
     };
-    return { result, entityId: ledgerImportId, summary: { fiscalYear: result.fiscalYear, format: result.format, entries: result.entryCount, openItems: docs.sales + docs.purchases } };
+    return { result, entityId: ledgerImportId, summary: { fiscalYear: result.fiscalYear, format: result.format, entries: result.entryCount, openItems: docs.sales + docs.purchases, ...(missingOpening ? { startsAtZero: true } : {}) } };
   });
 }
 

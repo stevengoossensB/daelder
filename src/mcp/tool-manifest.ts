@@ -71,6 +71,10 @@ export const TOOL_MANIFEST = {
   // Phase 23
   get_bank_round: { phase: 23, access: 'read' },
   confirm_bank_up_to_date: { phase: 23, access: 'write' },
+  // Phase 27
+  mark_bank_transaction_duplicate: { phase: 27, access: 'write' },
+  unmark_bank_transaction_duplicate: { phase: 27, access: 'write' },
+  remove_entry_document: { phase: 27, access: 'write' },
   // For both countries, after the comparison with Komptine: also outside the numbered phases
   get_year_check: { phase: 0, access: 'read' },
   get_vat_check: { phase: 0, access: 'read' },

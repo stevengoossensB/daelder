@@ -3,14 +3,17 @@ import { hasMcpConsent } from '@/lib/auth-memberships';
 import { consumeForAddress, tooManyRequests } from '@/lib/rate-limit';
 import { readBody, tooLarge } from '@/lib/read-body';
 import { type UploadClaims, verifyUploadUrl } from '@/lib/upload-url';
-import { newRequestId, ServiceError } from '@/services/context';
-import { MAX_UPLOAD_BYTES, uploadPurchaseDocument } from '@/services/purchases';
+import { type Ctx, newRequestId, ServiceError } from '@/services/context';
+import { attachEntryDocument } from '@/services/entry-documents';
+import { uploadPurchaseDocument } from '@/services/purchases';
+import { MAX_UPLOAD_BYTES } from '@/services/upload-limit';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * Upload through a one-time URL from request_document_upload: signed, 15 minutes valid, membership
- * checked again. The nonce is the idempotency key, so the URL accepts one file.
+ * checked again. The nonce is the idempotency key, so the URL accepts one file. It becomes a receipt, or goes with
+ * the manual entry or bank transaction the URL was made for.
  */
 export async function POST(request: Request): Promise<Response> {
   const wait = consumeForAddress('uploadAddress');
@@ -33,10 +36,13 @@ async function store(request: Request, params: URLSearchParams, claims: UploadCl
   if (!bytes) return tooLarge({ error: 'Het bestand is groter dan 20 MB.' });
   const filename = (params.get('filename') ?? 'upload').slice(0, 255) || 'upload';
   try {
-    const doc = await uploadPurchaseDocument(
-      { userId: claims.userId, administrationId: claims.administrationId, source: 'mcp', clientId: claims.clientId || undefined, requestId: newRequestId() },
-      { filename, bytes, idempotencyKey: `upload-url:${claims.nonce}` },
-    );
+    const ctx: Ctx = { userId: claims.userId, administrationId: claims.administrationId, source: 'mcp', clientId: claims.clientId || undefined, requestId: newRequestId() };
+    const file = { filename, bytes, idempotencyKey: `upload-url:${claims.nonce}` };
+    if (claims.target) {
+      const attached = await attachEntryDocument(ctx, { ...file, target: claims.target });
+      return Response.json(attached, { status: attached.alreadyAttached ? 200 : 201 });
+    }
+    const doc = await uploadPurchaseDocument(ctx, file);
     return Response.json(doc, { status: doc.duplicate ? 200 : 201 });
   } catch (e) {
     if (e instanceof ServiceError) {

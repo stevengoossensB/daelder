@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { formatEuro, parseEuro } from '@/core/money';
+import { MAX_DOCUMENT_LINE_COUNT } from '@/core/postings';
 import { type ActionResult, type ErrorDetail, runAction } from '@/lib/action';
 import { parseFxRateE6 } from '@/lib/fx-rate';
 import { requireActionCtx } from '@/lib/session';
@@ -10,7 +11,6 @@ import { type BatchResult, readPurchaseBatch } from '@/services/belgium/purchase
 import { type Ctx, ServiceError } from '@/services/context';
 import {
   DuplicatePurchaseError,
-  MAX_UPLOAD_BYTES,
   type PurchaseDocument,
   bookPurchaseDocument,
   deletePurchaseDocumentDraft,
@@ -22,6 +22,8 @@ import {
   updatePurchaseDocumentDraft,
   uploadPurchaseDocument,
 } from '@/services/purchases';
+import { MAX_UPLOAD_BYTES } from '@/services/upload-limit';
+import type { QuarterRef } from '@/services/vat-corrections';
 import { getVatPeriod } from '@/services/vat-period';
 
 export interface PurchaseLineValues {
@@ -32,6 +34,8 @@ export interface PurchaseLineValues {
   amount: string;
   /** VAT as stated on the document in euro; empty computes it. */
   vat: string;
+  /** For how many lines of the supplier's document this line stands (B243). */
+  documentLineCount: string;
 }
 
 export interface PurchaseDraftValues {
@@ -53,7 +57,7 @@ export interface SavedInfo {
   contactName: string | null;
 }
 
-export type SaveResult = { ok: true; data: SavedInfo } | { ok: false; error: string; details?: ErrorDetail[]; saved?: SavedInfo; duplicates?: PurchaseDocument['warnings'] };
+export type SaveResult = { ok: true; data: SavedInfo } | { ok: false; error: string; details?: ErrorDetail[]; saved?: SavedInfo; duplicates?: PurchaseDocument['warnings']; vatCorrection?: QuarterRef };
 
 /** What became of one file: a new draft, or the document it already was. */
 export interface UploadedDocument {
@@ -119,11 +123,15 @@ function toUpdate(id: string, v: PurchaseDraftValues, withVat: boolean) {
         throw new ServiceError('validation', `Regel ${n}: geen geldig btw-bedrag, bijvoorbeeld 21,00.`);
       }
     }
+    const documentLineCount = /^\d+$/.test(l.documentLineCount.trim()) ? Number(l.documentLineCount) : 0;
+    if (withVat && (documentLineCount < 1 || documentLineCount > MAX_DOCUMENT_LINE_COUNT)) {
+      throw new ServiceError('validation', `Regel ${n}: vul in hoeveel regels van het stuk erbij horen, van 1 tot en met ${MAX_DOCUMENT_LINE_COUNT}.`);
+    }
     return {
       description: l.description,
       ledgerAccountId: l.ledgerAccountId,
       // Without VAT returns the service sets the code without VAT.
-      ...(withVat ? { vatCodeId: l.vatCodeId, vatCents } : {}),
+      ...(withVat ? { vatCodeId: l.vatCodeId, vatCents, documentLineCount } : {}),
       ...(foreign ? { foreignAmountCents: amount } : { amountCents: amount }),
     };
   });
@@ -163,7 +171,7 @@ export async function chooseSupplier(id: string, contactId: string): Promise<Act
   const result = await runAction(async () => {
     const before = await getPurchaseDocument(ctx, id);
     const after = await updatePurchaseDocumentDraft(ctx, { id, contactId: contactId || null });
-    const key = (d: typeof before) => JSON.stringify(d.lines.map((l) => [l.ledgerAccountId, l.vatCodeId, l.amountCents, l.vatCents, l.foreignAmountCents]));
+    const key = (d: typeof before) => JSON.stringify(d.lines.map((l) => [l.ledgerAccountId, l.vatCodeId, l.amountCents, l.vatCents, l.foreignAmountCents, l.documentLineCount]));
     if (key(before) === key(after)) return { lines: null };
     const plain = (cents: number | null) => (cents === null ? '' : formatEuro(cents).replace('EUR ', ''));
     return {
@@ -173,6 +181,7 @@ export async function chooseSupplier(id: string, contactId: string): Promise<Act
         vatCodeId: l.vatCodeId,
         amount: plain(after.currency === 'EUR' ? l.amountCents : (l.foreignAmountCents ?? l.amountCents)),
         vat: plain(l.vatCents),
+        documentLineCount: String(l.documentLineCount),
       })),
     };
   });
@@ -182,15 +191,16 @@ export async function chooseSupplier(id: string, contactId: string): Promise<Act
 
 /**
  * Saves the draft first, then books it. A refusal leaves the saved draft in place. When the invoice
- * number or the payment is already booked, `duplicates` names them and booking needs confirmDuplicate.
+ * number or the payment is already booked, `duplicates` names them and booking needs confirmDuplicate. When it corrects
+ * a closed VAT return, `vatCorrection` names the quarter and booking needs that confirmation. Both can be needed.
  */
-export async function saveAndBook(id: string, v: PurchaseDraftValues, confirmDuplicate = false): Promise<SaveResult> {
+export async function saveAndBook(id: string, v: PurchaseDraftValues, confirmed: { confirmDuplicate?: boolean; vatCorrection?: boolean } = {}): Promise<SaveResult> {
   const saved = await saveDraft(id, v);
   if (!saved.ok) return saved;
   const ctx = await requireActionCtx();
   let duplicates: PurchaseDocument['warnings'] | undefined;
   const result = await runAction(async () => {
-    await bookPurchaseDocument(ctx, { id, confirmDuplicate }).catch((e: unknown) => {
+    await bookPurchaseDocument(ctx, { id, ...confirmed }).catch((e: unknown) => {
       if (e instanceof DuplicatePurchaseError) duplicates = e.duplicates;
       throw e;
     });
@@ -268,11 +278,12 @@ export async function undoPrivatePayment(id: string, date: string): Promise<Acti
   return result;
 }
 
-export async function reverseDocument(id: string, date: string): Promise<ActionResult<{ id: string }>> {
+/** `vatCorrection`: the user knows that the reversal corrects a closed VAT return (B254). */
+export async function reverseDocument(id: string, date: string, vatCorrection: boolean): Promise<ActionResult<{ id: string }>> {
   const ctx = await requireActionCtx();
   const result = await runAction(async () => {
     if (!date) throw new ServiceError('validation', 'Vul de datum van de tegenboeking in.');
-    const draft = await reversePurchaseDocument(ctx, { id, date });
+    const draft = await reversePurchaseDocument(ctx, { id, date, vatCorrection });
     return { id: draft.id };
   });
   if (result.ok) {

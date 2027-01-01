@@ -13,6 +13,8 @@ import {
   decodeBankFile,
   dedupeKeyMaterial,
   detectBankFormat,
+  partDayWarnings,
+  sharedDays,
   statementWarnings,
   withoutTransactionsBefore,
 } from './bank-statement';
@@ -306,6 +308,70 @@ describe('stored period check', () => {
     expect(storedCheckWindow(parseIngCsv(csvRows((_, i) => i < 1)))).toBeNull();
     const twoDays = parseIngCsv(csvRows((_, i) => i < 2));
     expect(storedCheckWindow(twoDays)).toMatchObject({ expectedNetCents: 0 });
+  });
+});
+
+describe('files that each hold a part of a day (B246)', () => {
+  const DAY = '2026-11-02';
+  // With a transaction on its first and on its last day, unless `days` says otherwise.
+  const file = (periodStart: string, periodEnd: string, openingBalanceCents: number | null, closingBalanceCents: number | null, days: string[] = [periodStart, periodEnd]) => ({ periodStart, periodEnd, openingBalanceCents, closingBalanceCents, days });
+  const part = (opening: number | null, closing: number | null) => file(DAY, DAY, opening, closing);
+  const morning = part(1000, 950);
+  const evening = part(950, 900);
+
+  it('one goes on where the other one ends, on the same day and in either order', () => {
+    expect(sharedDays(evening, [morning])).toEqual([DAY]);
+    expect(sharedDays(morning, [evening])).toEqual([DAY]);
+    const october = file('2026-10-20', DAY, 1200, 950);
+    expect(sharedDays(evening, [october])).toEqual([DAY]);
+    expect(sharedDays(october, [evening])).toEqual([DAY]);
+    // At its first and at its last day.
+    expect(sharedDays(file(DAY, '2026-11-20', 950, 700), [part(700, 600), morning, file('2026-11-20', '2026-11-30', 700, 650)])).toEqual([DAY, '2026-11-20']);
+  });
+
+  it('the same file again shares no day, and the same part next to another one does', () => {
+    expect(sharedDays(morning, [morning])).toEqual([]);
+    // Without a net amount a file goes on from itself.
+    expect(sharedDays(part(950, 950), [part(950, 950)])).toEqual([]);
+    expect(sharedDays(evening, [morning, evening])).toEqual([DAY]);
+  });
+
+  it('a file without a transaction on that day holds no part of it', () => {
+    // Downloaded in the morning, before anything of that day was on it.
+    expect(sharedDays(evening, [file('2026-10-20', DAY, 1200, 950, ['2026-10-20'])])).toEqual([]);
+    expect(sharedDays(file('2026-10-20', DAY, 1200, 950, ['2026-10-20']), [evening])).toEqual([]);
+    // A file from before the start of the books, of which only the balance of the first day is left.
+    const before = file(DAY, DAY, 1000, 1000, []);
+    expect(sharedDays(file(DAY, '2026-11-30', 1000, 900), [before])).toEqual([]);
+    expect(sharedDays(part(1000, 950), [before])).toEqual([]);
+    // The other way round: the later file starts on the day but has nothing on it.
+    expect(sharedDays(file(DAY, '2026-11-30', 950, 900, ['2026-11-30']), [morning])).toEqual([]);
+  });
+
+  it('whole days, other days, or no balance: no day is shared', () => {
+    expect(sharedDays(part(1000, 900), [morning, evening])).toEqual([]);
+    expect(sharedDays(file('2026-11-03', '2026-11-30', 950, 900), [morning])).toEqual([]);
+    expect(sharedDays(file(DAY, '2026-11-30', 1000, 900), [file('2026-10-01', DAY, 1200, 950)])).toEqual([]);
+    expect(sharedDays(part(null, null), [morning, part(null, null)])).toEqual([]);
+    expect(sharedDays(evening, [])).toEqual([]);
+  });
+
+  it('warns about what was skipped on a shared day, as something that may be wrong', () => {
+    const skipped = [{ bookingDate: '2026-11-01', amountCents: -9900 }, { bookingDate: DAY, amountCents: -5000 }, { bookingDate: DAY, amountCents: 1250 }];
+    expect(partDayWarnings([DAY], skipped)).toEqual([
+      {
+        code: 'part_day_duplicate',
+        message:
+          'Dit bestand en een eerder bestand lijken elk een deel van 02-11-2026 te bevatten. Van die dag zijn 2 transacties overgeslagen als dubbel (EUR -50,00 en EUR 12,50), maar het kunnen ook andere betalingen zijn met hetzelfde bedrag en dezelfde tegenrekening. ' +
+          'Vergelijk het saldo van die dag met je bank. Ontbreekt er iets, importeer dan een bestand waar die hele dag in staat, of de zip van de bank.',
+      },
+    ]);
+    expect(partDayWarnings([DAY], skipped.slice(0, 2))[0]!.message).toContain('Van die dag is 1 transactie van EUR -50,00 overgeslagen als dubbel, maar het kan ook een andere betaling zijn');
+    expect(partDayWarnings([DAY], skipped.slice(0, 1))).toEqual([]);
+    expect(partDayWarnings([], skipped)).toEqual([]);
+    // Money in and out is not added up, and a long list is cut off.
+    const many = [5000, -5000, 100, 200, 300, 400].map((amountCents) => ({ bookingDate: DAY, amountCents }));
+    expect(partDayWarnings([DAY], many)[0]!.message).toContain('zijn 6 transacties overgeslagen als dubbel (EUR 50,00, EUR -50,00, EUR 1,00, EUR 2,00 en nog 2), maar');
   });
 });
 

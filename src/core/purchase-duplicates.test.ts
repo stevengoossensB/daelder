@@ -134,6 +134,15 @@ describe('a payment that was booked as costs before its document', () => {
     const advice = (booked: boolean, documentPeriodClosed: boolean, vatCents: number) => directPaymentWarning(payment({ vatCents }), { booked, periodClosed: true, documentPeriodClosed }).message;
     expect([advice(false, false, 100000), advice(false, false, 100001), advice(true, true, 100001)].map((m) => /suppletie.*geldt hier niet/.test(m))).toEqual([false, true, false]);
   });
+  it('for a document that corrects a closed quarter, the manual entry corrects it too (B250)', () => {
+    const advice = (booked: boolean) => directPaymentWarning(payment({ vatCents: 100001 }), { booked, periodClosed: true, documentPeriodClosed: false, corrects: { year: 2026, quarter: 1 } }).message;
+    for (const booked of [false, true]) {
+      expect(advice(booked)).toMatch(/memoriaalboeking op de datum van dit stuk, met het eerste kwartaal van 2026 als het kwartaal dat ze verbetert: de regels van de bankboeking/);
+      expect(advice(booked)).not.toContain('suppletie');
+    }
+    const later = directPaymentWarning(payment(), { booked: true, periodClosed: true, documentPeriodClosed: true, corrects: { year: 2025, quarter: 4 } }).message;
+    expect(later).toMatch(/memoriaalboeking in een open kwartaal, met het vierde kwartaal van 2025 als het kwartaal dat ze verbetert: /);
+  });
   it('without VAT returns it mentions no VAT and no quarter', () => {
     for (const booked of [false, true]) for (const periodClosed of [false, true]) for (const documentPeriodClosed of [false, true]) {
       const { message } = directPaymentWarning(payment({ vatCents: 0 }), { booked, periodClosed, documentPeriodClosed, withVat: false });
@@ -171,5 +180,8 @@ describe('a receipt that was booked as revenue before its sales invoice', () => 
     expect(advice(true)).not.toMatch(/suppletie/);
     expect(advice(true, true, -100_001)).toMatch(/suppletie.*geldt hier niet/);
     for (const closed of [false, true]) expect(advice(closed, false, 0)).not.toMatch(/btw|kwartaal/);
+    const correction = directReceiptMessage(receipt({ vatCents: -100_001 }), { periodClosed: true, withVat: true, corrects: { year: 2025, quarter: 4 } });
+    expect(correction).toMatch(/memoriaalboeking op de factuurdatum, met het vierde kwartaal van 2025 als het kwartaal dat ze verbetert: /);
+    expect(correction).not.toContain('suppletie');
   });
 });

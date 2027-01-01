@@ -2,18 +2,22 @@ import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { CORRECTION_GRIDS, isCorrectionGrid } from '@/core/belgium/vat-correction';
 import { ManualEntryError, type ManualEntryErrorCode, buildManualEntryLines } from '@/core/manual-entry';
+import { type ClosedDates } from '@/core/reversal';
 import { type VatCodeDef } from '@/core/vat';
-import { quarterOf } from '@/core/vat-closing';
+import { quarterOf, quarterRange } from '@/core/vat-closing';
 import { insertJournalEntry } from '@/db/journal-store';
 import { accruals, bankAccounts, contacts, filedAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { checkAdvanceLines, refusePerson } from './advances';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf, requireCountry } from './country';
+import { entryDocumentSchema, loadEntryDocuments } from './entry-documents';
 import { bookReversal } from './journal';
 import { loadProfile } from './legal-form';
+import { loadClosedDates, reversalOf, reversalSchema } from './reversals';
 import { mutate, parseInput, read } from './run';
 import { appropriationWarning } from './unappropriated-result';
+import { type QuarterRef, correctedQuarterOf, placeVatOnQuarter, quarterInput, quarterRef, quarterSchema, recordVatCorrection, refuseUnnamedCorrection, requireCorrectableQuarter } from './vat-corrections';
 import { checkAccountFits, checkCodeIdsFit, loadVatPeriod } from './vat-period';
 
 /**
@@ -57,6 +61,8 @@ export const createManualEntryDraftInput = z
     date: z.iso.date(),
     description: z.string().trim().min(1).max(500),
     lines: lines.default([]),
+    /** The closed VAT quarter this entry corrects (B250). Without it the VAT counts in the quarter of the date. */
+    correctsQuarter: quarterInput.nullable().optional(),
     idempotencyKey,
   })
   .strict();
@@ -67,6 +73,8 @@ export const updateManualEntryDraftInput = z
     date: z.iso.date().optional(),
     description: z.string().trim().min(1).max(500).optional(),
     lines: lines.optional(),
+    /** Null: no longer a correction. Left out: unchanged. */
+    correctsQuarter: quarterInput.nullable().optional(),
     expectedVersion,
     idempotencyKey,
   })
@@ -99,16 +107,21 @@ export const manualEntrySchema = z.object({
   differenceCents: z.number().int(),
   /** The document the entry is based on (get_document); only there when it has one. */
   documentId: z.uuid().optional(),
+  correctsQuarter: quarterSchema.nullable().describe('Het afgesloten btw-kwartaal dat deze boeking verbetert. Null: de btw telt in het kwartaal van de boekdatum.'),
   journalEntryId: z.uuid().nullable(),
   entryNo: z.number().int().nullable(),
   /** Set once the posted entry is reversed (reverseManualEntry): the reversal and its date. */
   reversalEntryId: z.uuid().nullable(),
   reversedOn: z.string().nullable(),
+  reversalCorrectsQuarter: quarterSchema.nullable().describe('Het btw-kwartaal op de afgesloten aangifte waarvan de tegenboeking een correctie is. Null bij een gewone tegenboeking of zonder tegenboeking.'),
+  reversal: reversalSchema.nullable().describe('Wat tegenboeken in de app nu zou doen; via MCP kan dat niet. Null bij een concept en als er al is tegengeboekt.'),
   postedAt: z.string().nullable(),
   createdVia: z.string(),
   createdAt: z.string(),
   /** Changes with every write; send it back as expectedVersion to refuse a save based on an older version. */
   version: z.string(),
+  /** The papers behind it (B238). */
+  documents: z.array(entryDocumentSchema),
   warnings: z.array(warningSchema),
 });
 export const manualEntryWithPersonSchema = manualEntrySchema.extend({ lines: z.array(lineWithPersonSchema) });
@@ -118,6 +131,13 @@ type Row = typeof manualEntries.$inferSelect;
 
 /** Every write of a draft sets updatedAt. */
 const versionOf = (row: Row) => row.updatedAt.toISOString();
+
+const correctsQuarterOf = (row: Row): QuarterRef | null => (row.correctsPeriodStart ? quarterRef(quarterOf(row.correctsPeriodStart)) : null);
+
+/** What to store for a quarter in the input; refused at once when it cannot be corrected. Posting checks it again. */
+async function correctsPeriodStart(tx: Tx, ctx: Ctx, quarter: QuarterRef | null): Promise<string | null> {
+  return quarter && (await requireCorrectableQuarter(tx, ctx.administrationId, quarter)).start;
+}
 
 function normalizeLines(input: readonly z.output<typeof manualEntryLineInput>[]): ManualEntryLine[] {
   return input.map((l) => ({
@@ -133,10 +153,10 @@ function normalizeLines(input: readonly z.output<typeof manualEntryLineInput>[])
   }));
 }
 
-export async function manualEntryView(tx: Tx, ctx: Ctx, row: Row, warnings: { code: string; message: string }[] = []): Promise<ManualEntry> {
+export async function manualEntryView(tx: Tx, ctx: Ctx, row: Row, warnings: { code: string; message: string }[] = [], closed?: ClosedDates): Promise<ManualEntry> {
   const ls = z.array(lineWithPersonSchema).parse(row.lines);
   const [entry] = await tx
-    .select({ id: journalEntries.id, entryNo: journalEntries.entryNo })
+    .select({ id: journalEntries.id, entryNo: journalEntries.entryNo, date: journalEntries.date, vatDate: journalEntries.vatDate })
     .from(journalEntries)
     .where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.manualEntryId, row.id), sql`${journalEntries.reversesEntryId} is null`));
   const [reversal] = entry
@@ -156,14 +176,18 @@ export async function manualEntryView(tx: Tx, ctx: Ctx, row: Row, warnings: { co
     debitCents: Number(debit),
     differenceCents: diff === 0n ? 0 : Number(diff),
     ...(row.documentId ? { documentId: row.documentId } : {}),
+    correctsQuarter: correctsQuarterOf(row),
     journalEntryId: entry?.id ?? null,
     entryNo: entry?.entryNo ?? null,
     reversalEntryId: reversal?.id ?? null,
     reversedOn: reversal?.date ?? null,
+    reversalCorrectsQuarter: await correctedQuarterOf(tx, ctx.administrationId, reversal?.id ?? null),
+    reversal: entry && !reversal ? await reversalOf(tx, ctx, entry, 'boeking', closed) : null,
     postedAt: row.postedAt?.toISOString() ?? null,
     createdVia: row.createdVia,
     createdAt: row.createdAt.toISOString(),
     version: versionOf(row),
+    documents: await loadEntryDocuments(tx, ctx, { manualEntryId: row.id }),
     warnings,
   };
 }
@@ -297,8 +321,9 @@ export async function listManualEntries(ctx: Ctx, input: z.input<typeof listManu
       .orderBy(desc(manualEntries.id))
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
+    const closed = await loadClosedDates(tx, ctx);
     const items: ManualEntry[] = [];
-    for (const r of page) items.push(await manualEntryView(tx, ctx, r));
+    for (const r of page) items.push(await manualEntryView(tx, ctx, r, [], closed));
     return { items, nextCursor: rows.length > q.limit ? (page.at(-1)?.id ?? null) : null };
   });
 }
@@ -309,17 +334,17 @@ export async function createManualEntryDraft(ctx: Ctx, input: z.input<typeof cre
   const { idempotencyKey: key, ...data } = parseInput(createManualEntryDraftInput, input);
   const ls = normalizeLines(data.lines);
   return mutate(ctx, { action: 'manual_entry.create_draft', entityType: 'manual_entry', input: { ...data, lines: ls }, idempotencyKey: key }, async (tx) => {
-    const row = await insertManualEntryDraft(tx, ctx, { ...data, lines: ls });
+    const row = await insertManualEntryDraft(tx, ctx, { ...data, lines: ls, correctsPeriodStart: await correctsPeriodStart(tx, ctx, data.correctsQuarter ?? null) });
     return { result: await manualEntryView(tx, ctx, row), entityId: row.id, summary: { lines: ls.length } };
   });
 }
 
 /** Stores a draft inside the caller's transaction, after checking what its lines refer to. */
-export async function insertManualEntryDraft(tx: Tx, ctx: Ctx, input: { date: string; description: string; lines: ManualEntryLine[]; documentId?: string | null; opening?: boolean }): Promise<Row> {
+export async function insertManualEntryDraft(tx: Tx, ctx: Ctx, input: { date: string; description: string; lines: ManualEntryLine[]; documentId?: string | null; correctsPeriodStart?: string | null; opening?: boolean }): Promise<Row> {
   await loadRefs(tx, ctx, input.lines, input.opening);
   const [row] = await tx
     .insert(manualEntries)
-    .values({ administrationId: ctx.administrationId, date: input.date, description: input.description, lines: input.lines, documentId: input.documentId ?? null, createdByUserId: ctx.userId, createdVia: ctx.source })
+    .values({ administrationId: ctx.administrationId, date: input.date, description: input.description, lines: input.lines, documentId: input.documentId ?? null, correctsPeriodStart: input.correctsPeriodStart ?? null, createdByUserId: ctx.userId, createdVia: ctx.source })
     .returning();
   if (!row) throw new Error('manual entry insert returned nothing');
   return row;
@@ -347,12 +372,15 @@ export async function updateManualEntryDraft(ctx: Ctx, input: z.input<typeof upd
   const { idempotencyKey: key, id, expectedVersion: version, ...data } = parseInput(updateManualEntryDraftInput, input);
   const ls = data.lines ? normalizeLines(data.lines) : undefined;
   return mutate(ctx, { action: 'manual_entry.update_draft', entityType: 'manual_entry', input: { id, ...data, lines: ls, expectedVersion: version }, idempotencyKey: key }, async (tx) => {
-    await lockDraft(tx, ctx, id, version);
+    const before = await lockDraft(tx, ctx, id, version);
     await refusePaired(tx, ctx, id);
     if (ls) await loadRefs(tx, ctx, ls, (await openingOf(tx, ctx, id)) !== null);
+    // The same quarter again is no change: a draft can still be edited when that quarter was reopened since.
+    const corrects = data.correctsQuarter;
+    const unchanged = corrects === undefined || (corrects !== null && quarterRange(corrects.year, corrects.quarter).start === before.correctsPeriodStart);
     const [row] = await tx
       .update(manualEntries)
-      .set({ ...(data.date ? { date: data.date } : {}), ...(data.description ? { description: data.description } : {}), ...(ls ? { lines: ls } : {}), updatedAt: new Date() })
+      .set({ ...(data.date ? { date: data.date } : {}), ...(data.description ? { description: data.description } : {}), ...(ls ? { lines: ls } : {}), ...(unchanged ? {} : { correctsPeriodStart: await correctsPeriodStart(tx, ctx, corrects) }), updatedAt: new Date() })
       .where(and(eq(manualEntries.administrationId, ctx.administrationId), eq(manualEntries.id, id)))
       .returning();
     if (!row) throw notFound('Memoriaalboeking');
@@ -377,8 +405,8 @@ export const postManualEntryInput = z.object({ id: uuid, expectedVersion, idempo
 /**
  * Posts a draft: validates the lines (B31) and books them as one journal entry on the memoriaal date
  * (source 'manual'). The database refuses a date in a closed period, and VAT lines in a closed VAT
- * period (B21: corrections go into an open period). Returns warnings when a document ends up
- * overpaid.
+ * period; for a quarter whose return is closed in the app the refusal says how to correct it. With `correctsQuarter` on the draft it is a correction on that quarter, and its VAT date lies in
+ * the first quarter without a return (B250). Returns warnings when a document ends up overpaid.
  */
 export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManualEntryInput>): Promise<ManualEntry> {
   const { id, expectedVersion: version, idempotencyKey: key } = parseInput(postManualEntryInput, input);
@@ -387,13 +415,13 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
     await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const row = await lockDraft(tx, ctx, id, version);
     await refusePaired(tx, ctx, id);
-    const { posted, entry, warnings } = await postDraft(tx, ctx, row);
-    return { result: await manualEntryView(tx, ctx, posted, warnings), entityId: row.id, summary: { entryNo: entry.entryNo, lines: entry.lines } };
+    const { posted, entry, corrects, warnings } = await postDraft(tx, ctx, row);
+    return { result: await manualEntryView(tx, ctx, posted, warnings), entityId: row.id, summary: { entryNo: entry.entryNo, lines: entry.lines, ...(corrects ? { correctsQuarter: corrects } : {}) } };
   });
 }
 
 /** Books a locked draft inside the caller's transaction, which holds the period guard. */
-export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: Row; entry: { id: string; entryNo: number; lines: number }; warnings: { code: string; message: string }[] }> {
+export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: Row; entry: { id: string; entryNo: number; lines: number }; corrects: QuarterRef | null; warnings: { code: string; message: string }[] }> {
   const ls = z.array(lineWithPersonSchema).parse(row.lines);
   const refs = await loadRefs(tx, ctx, ls, (await openingOf(tx, ctx, row.id)) !== null);
   for (const s of refs.sales) if (s.status !== 'final') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een definitieve verkoopfactuur.');
@@ -423,11 +451,16 @@ export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: R
     throw e;
   }
   await checkAdvanceLines(tx, ctx, row.date, ls);
+  const corrects = correctsQuarterOf(row);
+  // The same lines as the database refuses in a closed VAT quarter.
+  const onVatAccount = (accountId: string) => ['vat_payable', 'vat_receivable'].includes(refs.accounts.find((a) => a.id === accountId)?.systemRole ?? '');
+  if (!corrects && built.some((l) => !!l.vatRubric || onVatAccount(l.accountId))) await refuseUnnamedCorrection(tx, ctx, { bookingDate: row.date, lines: built });
+  const placement = corrects ? await placeVatOnQuarter(tx, ctx, { quarter: corrects, bookingDate: row.date, lines: built }) : { vatDate: row.date, corrects: null };
   // Before the booking: what is on the account now, against what this takes from it.
   const resultWarning = await resultWarnings(tx, ctx, row);
   const entry = await insertJournalEntry(tx, ctx.administrationId, {
     date: row.date,
-    vatDate: row.date,
+    vatDate: placement.vatDate,
     description: row.description,
     sourceType: 'manual',
     manualEntryId: row.id,
@@ -445,6 +478,7 @@ export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: R
       purchaseDocumentId: l.purchaseDocumentId,
     })),
   });
+  await recordVatCorrection(tx, ctx, { entryId: entry.id, placement, lines: built });
   const [posted] = await tx
     .update(manualEntries)
     .set({ status: 'posted', postedAt: new Date(), postedByUserId: ctx.userId, updatedAt: new Date() })
@@ -452,28 +486,32 @@ export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: R
     .returning();
   const warnings = await overpaidWarnings(tx, ctx, refs);
   warnings.push(...(await suppletionWarnings(tx, ctx, posted!)), ...resultWarning);
-  return { posted: posted!, entry: { ...entry, lines: built.length }, warnings };
+  return { posted: posted!, entry: { ...entry, lines: built.length }, corrects, warnings };
 }
 
 /**
- * B21, B41, B78: the VAT of a memoriaal goes into the return of its own quarter. When it corrects an
- * earlier period and the memoriaal entries of the quarter change the VAT by more than EUR 1.000, that
- * takes a suppletion, and the same VAT may not be in the next return as well. The warning says how to
- * take it out, so it only shows while the quarter is open. A reversal in the same quarter has no effect.
+ * B21, B41, B250: without a corrected quarter the VAT of a memoriaal goes into the return of its own quarter.
+ * When it does correct an earlier return and the memoriaal entries of the quarter change the VAT by more than
+ * EUR 1.000, that takes a suppletion, and the same VAT may not be in the next return as well. The warning says
+ * how to take it out and book it on the right quarter, so it only shows while the quarter is open. A quarter without a
+ * return closed in the app cannot be corrected; that VAT goes straight to Btw-afdracht. An entry
+ * that names the quarter it corrects does not count: closing keeps it out by itself. A reversal with its
+ * VAT in the same quarter, which is where it goes while that is open (B242), has no effect.
  * Belgium has no suppletion: a correction always goes into the next return (BE16).
  */
 async function suppletionWarnings(tx: Tx, ctx: Ctx, row: Row): Promise<{ code: string; message: string }[]> {
   if (row.status !== 'posted' || (await countryOf(tx, ctx.administrationId)) !== 'NL') return [];
-  const r = await tx.execute<{ vat_date: string; reversal: boolean; vat: boolean; locked: boolean }>(sql`
+  const r = await tx.execute<{ vat_date: string; reversal: boolean; vat: boolean; locked: boolean; correction: boolean }>(sql`
     select e.vat_date::text as vat_date, e.reverses_entry_id is not null as reversal,
            exists (select 1 from journal_lines l where l.administration_id = e.administration_id and l.entry_id = e.id and l.vat_component = 'vat') as vat,
-           exists (select 1 from period_locks p where p.administration_id = e.administration_id and p.released_at is null and e.vat_date between p.start_date and p.end_date) as locked
+           exists (select 1 from period_locks p where p.administration_id = e.administration_id and p.released_at is null and e.vat_date between p.start_date and p.end_date) as locked,
+           exists (select 1 from vat_corrections c where c.administration_id = e.administration_id and c.entry_id = e.id) as correction
       from journal_entries e
      where e.administration_id = ${ctx.administrationId} and e.manual_entry_id = ${row.id}`);
   const original = r.rows.find((e) => !e.reversal);
   const reversal = r.rows.find((e) => e.reversal);
   const entry = reversal ?? original;
-  if (!original || !entry || !entry.vat || entry.locked) return [];
+  if (!original || !entry || !entry.vat || entry.locked || entry.correction) return [];
   if (reversal && quarterOf(reversal.vat_date).start === quarterOf(original.vat_date).start) return [];
   const effect = await quarterMemoriaalVatEffect(tx, ctx, entry.vat_date);
   if (effect <= SUPPLETION_THRESHOLD_CENTS && effect >= -SUPPLETION_THRESHOLD_CENTS) return [];
@@ -485,53 +523,58 @@ async function suppletionWarnings(tx: Tx, ctx: Ctx, row: Row): Promise<{ code: s
       code: 'suppletion',
       message:
         'De memoriaalboekingen van dit kwartaal veranderen de btw samen met meer dan EUR 1.000. Dat bedrag komt in de aangifte van dit kwartaal. ' +
-        'Corrigeren ze een tijdvak dat al is aangegeven, dan moet dat met een suppletie bij de Belastingdienst (B21) en mag het niet ook in deze aangifte. ' +
-        `${undo} Boek de correctie daarna zonder btw-codes, met het btw-bedrag op Btw-afdracht.`,
+        'Verbeteren ze een kwartaal dat al is aangegeven, dan moet dat met een suppletie bij de Belastingdienst (B21) en mag het niet ook in deze aangifte. ' +
+        `${undo} Is de aangifte over dat kwartaal in Daelder afgesloten, boek de correctie daarna opnieuw met btw-codes en kies daarbij het kwartaal dat ze verbetert. ` +
+        'Is het een geïmporteerd kwartaal of een van voor de start in Daelder, dan maak je de suppletie buiten Daelder: boek de correctie daarna zonder btw-codes, met het btw-bedrag op Btw-afdracht.',
     },
   ];
 }
 
-/** The net VAT effect (due minus deductible) of all memoriaal entries with a VAT date in the quarter of `date`. */
+/** The net VAT effect (due minus deductible) of all memoriaal entries with a VAT date in the quarter of `date`, without marked corrections. */
 async function quarterMemoriaalVatEffect(tx: Tx, ctx: Ctx, date: string): Promise<bigint> {
   const { start, end } = quarterOf(date);
   const r = await tx.execute<{ s: string }>(sql`
     select coalesce(-sum(l.amount_cents), 0)::text as s
       from journal_entries e join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
      where e.administration_id = ${ctx.administrationId} and e.manual_entry_id is not null and l.vat_component = 'vat'
-       and e.vat_date between ${start}::date and ${end}::date`);
+       and e.vat_date between ${start}::date and ${end}::date
+       and not exists (select 1 from vat_corrections c where c.administration_id = e.administration_id and c.entry_id = e.id)`);
   return BigInt(r.rows[0]?.s ?? '0');
 }
 
 // ===== Reverse =====
 
-export const reverseManualEntryInput = z.object({ id: uuid, date: z.iso.date(), idempotencyKey }).strict();
+export const reverseManualEntryInput = z.object({ id: uuid, date: z.iso.date(), vatCorrection: z.boolean().optional(), idempotencyKey }).strict();
 
 /**
  * Reverses a posted memoriaal: a journal entry with the opposite lines on `date`, which must lie in an
- * open period (the database refuses a closed one). The memoriaal stays posted and shows its reversal.
+ * open period (the database refuses a closed one). Its VAT goes out of the quarter of the memoriaal while
+ * that takes VAT (B242). When the return of that quarter is closed in the app, or the memoriaal is itself a correction,
+ * the reversal is a correction and refuses until `vatCorrection` is given (B254). The memoriaal stays posted and shows
+ * its reversal.
  * Not via MCP, like posting.
  */
 export async function reverseManualEntry(ctx: Ctx, input: z.input<typeof reverseManualEntryInput>): Promise<ManualEntry> {
-  const { idempotencyKey: key, ...data } = parseInput(reverseManualEntryInput, input);
-  return mutate(ctx, { action: 'manual_entry.reverse', entityType: 'manual_entry', input: data, idempotencyKey: key }, async (tx) => {
+  const { idempotencyKey: key, vatCorrection, ...data } = parseInput(reverseManualEntryInput, input);
+  return mutate(ctx, { action: 'manual_entry.reverse', entityType: 'manual_entry', input: { ...data, vatCorrection: vatCorrection || undefined }, idempotencyKey: key }, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const row = await load(tx, ctx, data.id, true);
     await refusePaired(tx, ctx, row.id);
     if (row.status !== 'posted') throw new ServiceError('validation', 'Alleen een definitieve memoriaalboeking kan worden tegengeboekt.');
-    const { reverses, entryNo } = await reversePosted(tx, ctx, row, data.date);
-    return { result: await manualEntryView(tx, ctx, row, await suppletionWarnings(tx, ctx, row)), entityId: row.id, summary: { reverses, entryNo } };
+    const { reverses, entryNo, correctsQuarter } = await reversePosted(tx, ctx, row, data.date, vatCorrection);
+    return { result: await manualEntryView(tx, ctx, row, await suppletionWarnings(tx, ctx, row)), entityId: row.id, summary: { reverses, entryNo, ...(correctsQuarter ? { correctsQuarter } : {}) } };
   });
 }
 
 /** Reverses a posted memoriaal inside the caller's transaction, which holds the period guard. */
-export async function reversePosted(tx: Tx, ctx: Ctx, row: Row, date: string): Promise<{ reverses: number; entryNo: number }> {
+export async function reversePosted(tx: Tx, ctx: Ctx, row: Row, date: string, vatCorrection?: boolean): Promise<{ reverses: number; entryNo: number; correctsQuarter: QuarterRef | null }> {
   const [original] = await tx
     .select()
     .from(journalEntries)
     .where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.manualEntryId, row.id), sql`${journalEntries.reversesEntryId} is null`));
   if (!original) throw new Error(`posted manual entry ${row.id} has no journal entry`);
-  const entry = await bookReversal(tx, ctx, original, date, `Tegenboeking memoriaal: ${row.description}`.slice(0, 500));
-  return { reverses: original.entryNo, entryNo: entry.entryNo };
+  const entry = await bookReversal(tx, ctx, original, { date, description: `Tegenboeking memoriaal: ${row.description}`.slice(0, 500), vatCorrection });
+  return { reverses: original.entryNo, entryNo: entry.entryNo, correctsQuarter: entry.correctsQuarter };
 }
 
 /** A document whose open amount now has the wrong sign (paid more than its total) gets a warning. */

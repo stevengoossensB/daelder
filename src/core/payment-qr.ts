@@ -1,5 +1,5 @@
 import { centsAsDecimal } from './money';
-import { EU_COUNTRIES } from './purchase';
+import { EU_COUNTRIES } from './vat-id';
 import { isValidIban } from './xaf';
 
 /** The last amount the standard allows, EUR 999,999,999.99. */

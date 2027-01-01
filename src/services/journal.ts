@@ -10,8 +10,10 @@ import { journalEntries, journalLines, ledgerAccounts, vatCodes } from '@/db/sch
 import { type Tx } from '@/db/types';
 import { checkAdvanceLines } from './advances';
 import { type Ctx, ServiceError, notFound } from './context';
+import { reversalOf, vatOfEntry } from './reversals';
 import { mutate, parseInput, read } from './run';
 import { userNames } from './user-names';
+import { type QuarterRef, placeReversal, quarterRef, recordVatCorrection } from './vat-corrections';
 
 const lineInput = z
   .object({
@@ -126,10 +128,17 @@ type EntryRow = typeof journalEntries.$inferSelect;
 
 /**
  * Books the reversal of `original` inside the caller's transaction: same lines with opposite sign,
- * dated in an open period (the database refuses a closed one). Refuses source types that have their
- * own correction path, closing entries, imported history and an entry that is already reversed.
+ * dated in an open period (the database refuses a closed one). VAT for a return goes out of the quarter it
+ * is in, or when that takes no VAT any more, out of the quarter of `date` (B242). When the return of that quarter is
+ * closed in the app, the reversal is a correction on it and refuses until `vatCorrection` is given (B254). Refuses source
+ * types that have their own correction path, closing entries, imported history and an entry that is already reversed.
  */
-export async function bookReversal(tx: Tx, ctx: Ctx, original: EntryRow, date: string, description?: string): Promise<{ id: string; entryNo: number }> {
+export async function bookReversal(
+  tx: Tx,
+  ctx: Ctx,
+  original: EntryRow,
+  { date, description, vatCorrection }: { date: string; description?: string; vatCorrection?: boolean },
+): Promise<{ id: string; entryNo: number; correctsQuarter: QuarterRef | null }> {
   if (date < original.date) throw new ServiceError('validation', 'Een tegenboeking kan niet eerder gedateerd zijn dan de oorspronkelijke boeking.');
   if (original.reversesEntryId) throw new ServiceError('validation', 'Een tegenboeking kan niet zelf worden tegengeboekt.');
   if (original.sourceType === 'sales_invoice') throw new ServiceError('validation', 'Corrigeer een verkoopfactuur met een creditfactuur.');
@@ -146,9 +155,12 @@ export async function bookReversal(tx: Tx, ctx: Ctx, original: EntryRow, date: s
   if (already) throw new ServiceError('conflict', `Deze boeking is al tegengeboekt (boeking ${already.entryNo}).`);
   const lines = await tx.select().from(journalLines).where(and(eq(journalLines.administrationId, ctx.administrationId), eq(journalLines.entryId, original.id))).orderBy(asc(journalLines.lineNo));
   await checkAdvanceLines(tx, ctx, date, lines.map((l) => ({ ...l, amountCents: -l.amountCents })), { reversal: true });
-  return insertJournalEntry(tx, ctx.administrationId, {
+  const { vatDate } = await reversalOf(tx, ctx, original, 'boeking');
+  const hasVat = (await vatOfEntry(tx, ctx, original.id)) === 'return';
+  const placement = await placeReversal(tx, ctx, { original, hasVat, vatDate: vatDate ?? date, bookingDate: date, vatCorrection });
+  const entry = await insertJournalEntry(tx, ctx.administrationId, {
     date,
-    vatDate: date,
+    vatDate: placement.vatDate,
     description: description ?? `Tegenboeking van boeking ${original.entryNo}`,
     sourceType: original.sourceType as JournalSourceType,
     reversesEntryId: original.id,
@@ -168,23 +180,25 @@ export async function bookReversal(tx: Tx, ctx: Ctx, original: EntryRow, date: s
       purchaseDocumentId: l.purchaseDocumentId,
     })),
   });
+  await recordVatCorrection(tx, ctx, { entryId: entry.id, placement, lines });
+  return { ...entry, correctsQuarter: placement.corrects && quarterRef(placement.corrects) };
 }
 
-/** Books the reversal of an entry: same lines with opposite sign, dated in an open period. */
+/** Books the reversal of an entry: same lines with opposite sign, dated in an open period. See `bookReversal` for `vatCorrection`. */
 export async function reverseJournalEntry(
   ctx: Ctx,
-  input: { entryId: string; date: string; description?: string; idempotencyKey?: string },
+  input: { entryId: string; date: string; description?: string; vatCorrection?: boolean; idempotencyKey?: string },
 ): Promise<{ id: string; entryNo: number }> {
-  const { idempotencyKey, ...data } = parseInput(
-    z.object({ entryId: z.uuid(), date: z.iso.date(), description: z.string().trim().min(1).max(500).optional(), idempotencyKey: z.string().min(1).max(200).optional() }).strict(),
+  const { idempotencyKey, vatCorrection, ...data } = parseInput(
+    z.object({ entryId: z.uuid(), date: z.iso.date(), description: z.string().trim().min(1).max(500).optional(), vatCorrection: z.boolean().optional(), idempotencyKey: z.string().min(1).max(200).optional() }).strict(),
     input,
   );
-  return mutate(ctx, { action: 'journal_entry.reverse', entityType: 'journal_entry', input: data, idempotencyKey }, async (tx) => {
+  return mutate(ctx, { action: 'journal_entry.reverse', entityType: 'journal_entry', input: { ...data, vatCorrection: vatCorrection || undefined }, idempotencyKey }, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(app.period_guard_key(${ctx.administrationId}::uuid))`);
     const [original] = await tx.select().from(journalEntries).where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.id, data.entryId)));
     if (!original) throw notFound('Journaalpost');
-    const entry = await bookReversal(tx, ctx, original, data.date, data.description);
-    return { result: entry, entityId: entry.id, summary: { reverses: original.id, entryNo: entry.entryNo } };
+    const { correctsQuarter, ...entry } = await bookReversal(tx, ctx, original, { date: data.date, description: data.description, vatCorrection });
+    return { result: entry, entityId: entry.id, summary: { reverses: original.id, entryNo: entry.entryNo, ...(correctsQuarter ? { correctsQuarter } : {}) } };
   });
 }
 

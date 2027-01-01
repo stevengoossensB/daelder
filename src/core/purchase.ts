@@ -6,6 +6,7 @@ import { type Cents, assertCents, divRoundHalfAwayFromZero, formatEuro, sumCents
 import { type PurchaseLine, StatedVatError, statedVatPerCode } from './postings';
 import { isIsoDate } from './sales-invoice';
 import { type VatCodeDef, documentVatTotals, vatOnBase } from './vat';
+import { EU_COUNTRIES, countryForVat } from './vat-id';
 import { type VatPeriod } from './vat-period';
 
 /**
@@ -223,10 +224,6 @@ export interface PurchaseWarning {
   bankTransactionId?: string;
 }
 
-export const EU_COUNTRIES: ReadonlySet<string> = new Set([
-  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
-]);
-
 /** B18: a simplified invoice (receipt) is valid up to EUR 100 incl. VAT. Warns, never blocks. */
 export const SIMPLIFIED_INVOICE_LIMIT_CENTS = 10000;
 
@@ -273,7 +270,7 @@ const SEPARATE_RETURN_END = ' Daelder maakt deze aangifte niet: vraag haar aan b
  * as read from the document: one of them abroad is enough, because a new contact starts as Dutch.
  */
 export function separateReturnWarning(input: { countries: readonly (string | null | undefined)[]; vatTreatment: VatTreatment | null; supplyType: ExtractionAnswer['supply_type'] }): PurchaseWarning | null {
-  const known = input.countries.filter((c): c is string => !!c);
+  const known = input.countries.map(countryForVat).filter((c) => c !== null);
   const reverse = input.vatTreatment === 'reverse_charge';
   const warning = (kind: keyof typeof SEPARATE_RETURN_TEXT): PurchaseWarning => ({ code: 'separate_vat_return', message: SEPARATE_RETURN_TEXT[kind] + SEPARATE_RETURN_END });
   if (input.vatTreatment === 'intra_community' || known.some((c) => c !== 'NL' && EU_COUNTRIES.has(c))) return warning('eu');
@@ -291,7 +288,7 @@ function findCode(codes: ReadonlyMap<string, VatCodeDef>, preferred: string, mat
 }
 
 function reverseChargeCode(e: ParsedExtraction, codes: ReadonlyMap<string, VatCodeDef>): { code: string | null; warning?: PurchaseWarning } {
-  const country = e.supplier.countryCode;
+  const country = countryForVat(e.supplier.countryCode);
   const rc = (c: VatCodeDef) => c.mechanism === 'reverse_charge';
   if (country === 'NL') return { code: findCode(codes, 'IVERL', (c) => rc(c) && c.baseRubric === '2a') };
   if (country && !EU_COUNTRIES.has(country)) {
@@ -457,7 +454,7 @@ export function proposePurchase(input: {
       actual = purchaseTotals(lines, codes).totalCents;
     } catch (err) {
       if (!(err instanceof StatedVatError)) throw err;
-      warnings.push({ code: 'totals_mismatch', message: 'Het btw-bedrag op een regel wijkt meer af dan een afrondingsverschil van de berekende btw. Controleer de btw.' });
+      warnings.push({ code: 'totals_mismatch', message: statedVatText(err) });
     }
     if (actual !== null && actual !== expected) {
       warnings.push({ code: 'totals_mismatch', message: `De regels tellen op tot ${formatEuro(actual)}, het stuk noemt ${formatEuro(expected)}: een verschil van ${formatEuro(Math.abs(expected - actual))}. Controleer de bedragen.` });
@@ -474,6 +471,16 @@ export function proposePurchase(input: {
 }
 
 // ===== Totals =====
+
+/** What to do about stated VAT that is outside the margin (B8a, B243). A larger difference cannot be rounding per line. */
+export function statedVatText(e: StatedVatError): string {
+  const start = 'Het btw-bedrag wijkt meer af dan een afrondingsverschil';
+  if (!e.difference) return `${start} van de berekende btw. Controleer de btw per regel.`;
+  const { vatCode, statedCents, computedCents, countExplains } = e.difference;
+  const difference = Math.abs(statedCents - computedCents);
+  const perLine = countExplains ? ' Rondt de leverancier de btw per regel af, vul dan in hoeveel regels van het stuk bij dit tarief horen.' : '';
+  return `${start}. Bij btw-code ${vatCode} staat ${formatEuro(statedCents)} op het stuk en is ${formatEuro(computedCents)} berekend: een verschil van ${formatEuro(difference)}. Controleer de btw.${perLine}`;
+}
 
 /** Subtotal, VAT (as stated, else computed) and total payable of a purchase document. */
 export function purchaseTotals(lines: readonly PurchaseLineDraft[], codes: ReadonlyMap<string, VatCodeDef>): { subtotalCents: Cents; vatCents: Cents; totalCents: Cents } {

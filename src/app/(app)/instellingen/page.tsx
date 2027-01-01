@@ -48,6 +48,11 @@ export default async function InstellingenPage() {
             <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/grootboekschema" />}>
               Grootboekschema
             </Button>
+            {administration.vatPeriod !== 'none' && (
+              <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/btw-codes" />}>
+                Btw-codes
+              </Button>
+            )}
             {mayChangeAi && (
               <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/ai" />}>
                 AI-instellingen

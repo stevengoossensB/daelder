@@ -9,11 +9,31 @@ import { type Ctx, NOT_SET_UP, RECENT_SIGN_IN_NEEDED, type ResolvedCtx, ServiceE
 import { type Action, READ_ONLY_ACTIONS, READ_ONLY_REFUSAL, can, refusal } from './permissions';
 
 const TRIGGER_MESSAGES: [RegExp, string][] = [
+  // Corrections on a closed VAT quarter (0042_vat_corrections.sql); before the generic patterns below.
+  [/cannot take corrections of more than/, 'De correcties op een kwartaal zijn per saldo meer dan EUR 1.000. Die gaan niet mee in een aangifte: daarvoor is een suppletie nodig.'],
+  [/must take every open correction/, 'De correcties op een kwartaal gaan samen in een aangifte of suppletie: allemaal, of geen.'],
+  [/can only take corrections on an earlier closed quarter/, 'In een aangifte gaan alleen correcties mee op een eerder kwartaal dat is afgesloten.'],
+  [/A VAT correction is declared once/, 'Deze correctie staat al in een aangifte of suppletie.'],
+  [/A VAT correction needs a line with a VAT rubric/, 'Een correctie op een btw-kwartaal heeft btw-codes nodig, ook op elke regel op Te betalen of Te vorderen btw.'],
+  [/VAT correction needs a closed quarter/, 'Van dit kwartaal is geen btw-aangifte afgesloten, dus een boeking kan het niet verbeteren.'],
+  [/VAT date .* of a VAT correction must lie in/, 'De btw van een correctie hoort in het eerste kwartaal waarvan nog geen aangifte is afgesloten.'],
+  [/cannot be reopened while a (supplementary|later) one/, 'Over dit kwartaal is een suppletie gemaakt. Die gaat voor: heropen eerst de laatste suppletie.'],
+  [/[Ss]upplementary VAT return \S+ needs the return of its quarter/, 'Van dit kwartaal is geen btw-aangifte afgesloten, dus er is geen suppletie over te maken.'],
+  [/[Ss]upplementary VAT return \S+ needs corrections/, 'Er staan geen correcties op dit kwartaal open, dus er is niets voor een suppletie.'],
+  [/closing entry of supplementary VAT return .* in an open period/, 'De boeking van een suppletie krijgt de datum van vandaag, en die ligt in een afgesloten periode.'],
+  [/supplementary VAT return needs the filing date/, 'Vul eerst de indieningsdatum in van de vorige aangifte of suppletie over dit kwartaal.'],
+  [/[Ss]upplementary VAT return/, 'De suppletie past niet bij de eerdere aangifte of bij de correcties op dit kwartaal.'],
+  [/reversal of entry .* must be a VAT correction/, 'De tegenboeking hoort een correctie te zijn op het kwartaal waarin de btw is aangegeven, en dat klopt niet.'],
+  [/VAT correction/, 'De correctie past niet bij de boeking of bij de aangifte.'],
   // Start with an opening balance (0031_opening_balance.sql); before the generic patterns below.
   [/VAT date .* lies before the opening balance/, 'Bij deze btw-code telt de leverdatum, en die ligt voor de beginbalans. De factuur hoort dus in een btw-aangifte van voor de start: verwerk hem in je vorige pakket. Klopt de leverdatum niet, pas hem dan aan.'],
   [/Opening balance refused: .* is not over/, 'Beginnen kan vanaf 1 januari na het jaar van de balans.'],
   [/lies before the opening balance/, 'Deze datum ligt voor de beginbalans. Wat daarvoor is gebeurd, zit al in de beginsaldi.'],
   [/Opening balance .* has .* (entries|line|document)/, 'De beginbalans is niet volledig of past niet bij de openstaande facturen.'],
+  // Phase 27 (0037_bank_duplicates.sql).
+  [/cannot be marked as a duplicate|bank_transactions_duplicate_check/, 'Als dubbel markeren kan alleen bij een transactie die niet is geboekt, naast een andere van dezelfde rekening, dag en bedrag die zelf wel telt.'],
+  // Phase 27 (0040_entry_documents.sql).
+  [/Document of (posted manual entry|booked bank transaction) .* stays/, 'Er is al geboekt met dit stuk erbij, dus het blijft bewaard.'],
   // Phase 15 (0021_foundation_or_association.sql); before the generic patterns below.
   [/foundation or association has no private booking/, 'Een stichting of vereniging heeft geen privé.'],
   [/account for advances needs a person/, 'Geef op wie dit heeft voorgeschoten.'],
@@ -60,7 +80,7 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
   [/Period of .* is closed/, 'De periode van deze boeking is afgesloten.'],
   [/not balanced|at least two lines/, 'De journaalpost is niet in balans.'],
   [/does not belong to the VAT code/, 'De rubriek hoort niet bij de btw-code van de regel.'],
-  [/is in use: a new rate/, 'Deze btw-code is al gebruikt; maak voor een ander tarief of andere rubrieken een nieuwe code.'],
+  [/is in use: a new rate/, 'Deze btw-code staat al in een boeking, dus het tarief en de rubrieken liggen vast. Maak een nieuwe btw-code met het andere tarief en archiveer deze.'],
   [/country and legal form cannot change/, 'Land en rechtsvorm kunnen niet meer veranderen zodra er boekingen zijn.'],
   [/has a rubric of another country/, 'De rubrieken van deze btw-code horen bij een ander land.'],
   [/cannot change/, 'Type en systeemrol van deze rekening kunnen niet meer veranderen.'],
@@ -76,6 +96,7 @@ const TRIGGER_MESSAGES: [RegExp, string][] = [
 const UNIQUE_MESSAGES: [RegExp, string][] = [
   [/contacts_customer_number_key/, 'Dit klantnummer is al in gebruik.'],
   [/products_product_number_key/, 'Dit productnummer is al in gebruik.'],
+  [/vat_codes_administration_id_code_key/, 'Er is al een btw-code met deze code, misschien een gearchiveerde. Kies een andere code.'],
   // Our own numbering came to a number that was imported (B204).
   [/sales_invoices_administration_id_number_key/, 'Dit factuurnummer bestaat al. Kies bij Instellingen een hoger volgend nummer of een ander nummerformaat.'],
 ];

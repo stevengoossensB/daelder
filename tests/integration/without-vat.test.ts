@@ -367,7 +367,7 @@ describe('without VAT returns', () => {
     expect(p.accounts.find((x) => x.xafId === '1500')!.suggestion).toBeNull();
     const { accountMapping, vatCodeMapping } = suggestedMapping(p);
     const receivable = (await asOwner<{ id: string }>(`select id from ledger_accounts where administration_id = $1 and system_role = 'vat_receivable'`, [b.administrationId])).rows[0]!.id;
-    const confirm = (id: string) => confirmLedgerImport(b.ctx, { documentId: p.documentId, accountMapping: { ...accountMapping, 1500: { kind: 'existing', ledgerAccountId: id } }, vatCodeMapping });
+    const confirm = (id: string) => confirmLedgerImport(b.ctx, { documentId: p.documentId, accountMapping: { ...accountMapping, 1500: { kind: 'existing', ledgerAccountId: id } }, vatCodeMapping, startsAtZero: true });
     await expect(confirm(receivable)).rejects.toMatchObject(NO_RETURNS);
     expect((await asOwner<{ n: number }>('select count(*)::int as n from journal_entries where administration_id = $1', [b.administrationId])).rows[0]!.n).toBe(0);
     // Another balance sheet account is the user's own choice, and shows up as that.

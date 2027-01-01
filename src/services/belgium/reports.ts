@@ -157,7 +157,7 @@ export async function getBelgianVatReport(ctx: Ctx, input: z.input<typeof belgia
   return read(ctx, async (tx) => {
     await requireCountry(tx, ctx, 'BE', ONLY);
     const books = await loadBooks(tx, ctx.administrationId);
-    const report = belgianVatReport(withAccountCodes(await loadLines(tx, ctx.administrationId, { vatDateFrom: p.from, vatDateTo: p.to, withRubric: true }), books), p);
+    const report = belgianVatReport(withAccountCodes(await loadLines(tx, ctx.administrationId, { vatPeriod: p, withRubric: true }), books), p);
     const intra = intraListing(await loadListingLines(tx, ctx.administrationId, p), p);
     const notices: { code: string; message: string }[] = [];
     if (includesYearEnd(p)) {

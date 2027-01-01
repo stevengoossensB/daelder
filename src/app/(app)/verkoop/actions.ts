@@ -112,10 +112,12 @@ export async function deleteDraft(id: string): Promise<ActionResult> {
 
 /**
  * Saves the draft first, then finalizes it. A refusal leaves the saved draft in place. `directReceipt` is
- * the question before a receipt counts twice; `confirmDirectReceipt` answers it with yes. `vatIdQuestion` is what VIES
- * says about the customer's VAT number, when that needs an answer; `confirmVatId` goes on.
+ * the question before a receipt counts twice; `confirmDirectReceipt` answers it with yes. `confirmedVatDate` is
+ * the VAT date that followed from what the screen showed. When the invoice corrects a closed VAT return, the result
+ * names the quarter in `vatCorrection` until that is confirmed with the option of the same name. Both can be needed. `vatIdQuestion` is what VIES says
+ * about the customer's VAT number, when that needs an answer; `confirmVatId` goes on.
  */
-export async function saveAndFinalize(id: string, v: DraftValues, version: string, confirmDirectReceipt?: boolean, confirmVatId?: boolean): Promise<ActionResult & { savedVersion?: string; directReceipt?: boolean; vatIdQuestion?: string }> {
+export async function saveAndFinalize(id: string, v: DraftValues, version: string, { confirmDirectReceipt, confirmedVatDate, vatCorrection, confirmVatId }: { confirmDirectReceipt?: boolean; confirmedVatDate?: string; vatCorrection?: boolean; confirmVatId?: boolean } = {}): Promise<ActionResult & { savedVersion?: string; directReceipt?: boolean; vatIdQuestion?: string }> {
   const saved = await saveDraft(id, v, version);
   if (!saved.ok) return saved;
   const ctx = await requireActionCtx();
@@ -127,7 +129,7 @@ export async function saveAndFinalize(id: string, v: DraftValues, version: strin
   let directReceipt = false;
   const result = await runAction(async () => {
     try {
-      await finalizeSalesInvoice(ctx, { id, expectedVersion: saved.data.version, confirmDirectReceipt });
+      await finalizeSalesInvoice(ctx, { id, expectedVersion: saved.data.version, confirmDirectReceipt, confirmedVatDate, vatCorrection });
     } catch (e) {
       directReceipt = e instanceof DirectReceiptError;
       throw e;

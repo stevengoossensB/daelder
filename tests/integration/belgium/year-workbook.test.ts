@@ -39,7 +39,7 @@ describe('the workbook of a year', () => {
     const { made, sheets: s } = await sheets(A.ctx, 2026);
     expect(made).toMatchObject({ exportKind: 'year_workbook_xlsx', originalFilename: 'daelder-boekhouding-2026.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', fileCount: 1 });
     expect(made.notices!.join()).toContain('nog niet afgesloten');
-    const { items } = await getTrialBalance(A.ctx, { from: '2026-01-01', to: '2026-12-31' });
+    const { items } = await getTrialBalance(A.ctx, { from: '2026-01-01', to: '2026-12-31', view: 'as_booked' });
     expect(s.Kolommenbalans!.slice(1, -1)).toEqual(items.map((a) => [a.code, a.name, decimal(a.openingBalanceCents), decimal(a.debitCents), decimal(a.creditCents), decimal(a.closingBalanceCents)]));
     const debit = decimal(items.reduce((n, a) => n + a.debitCents, 0));
     expect(s.Kolommenbalans!.at(-1)).toEqual(['', 'Totaal', '0.00', debit, debit, '0.00']);

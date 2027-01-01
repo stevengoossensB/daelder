@@ -3,6 +3,7 @@ import balans from '../../tests/fixtures/verwacht/balans.json';
 import btwOverzicht from '../../tests/fixtures/verwacht/btw-overzicht.json';
 import winstEnVerlies from '../../tests/fixtures/verwacht/winst-en-verlies.json';
 import {
+  type Period,
   type ReportAccount,
   type ReportLine,
   balanceSheet,
@@ -17,6 +18,7 @@ import {
   quarterOf,
   quarterPeriod,
   resolvePeriod,
+  vatCounting,
   vatReport,
   vatReturnDueDate,
   yearPeriod,
@@ -306,6 +308,69 @@ describe('VAT report', () => {
   });
 });
 
+describe('corrections on a closed quarter in the VAT report (B256)', () => {
+  const [Q1, Q3, Q4] = [1, 3, 4].map((q) => quarterPeriod(2026, q)) as [Period, Period, Period];
+  const over = (kind: 'return' | 'supplement', p: Period) => ({ kind, periodStart: p.from, periodEnd: p.to });
+  const onQ1 = (declaredIn: ReturnType<typeof over> | null) => ({ periodStart: Q1.from, declaredIn });
+
+  it.each([
+    ['an ordinary entry', '2026-08-10', null, { as: 'entry' }],
+    ['a correction in no return yet', '2026-08-10', onQ1(null), { as: 'open' }],
+    ['a correction in a supplement', '2026-08-10', onQ1(over('supplement', Q1)), { as: 'supplement' }],
+    ['along in the return of its own VAT date', '2026-08-10', onQ1(over('return', Q3)), { as: 'along', on: '2026-08-10', corrects: Q1.from }],
+    ['on the last day of that quarter', '2026-09-30', onQ1(over('return', Q3)), { as: 'along', on: '2026-09-30', corrects: Q1.from }],
+    ['along in a later return', '2026-08-10', onQ1(over('return', Q4)), { as: 'along', on: '2026-10-01', corrects: Q1.from }],
+    ['along in an earlier return', '2026-10-05', onQ1(over('return', Q3)), { as: 'along', on: '2026-07-01', corrects: Q1.from }],
+  ] as const)('%s', (_n, vatDate, correction, expected) => {
+    expect(vatCounting(vatDate, correction)).toEqual(expected);
+  });
+
+  /** EUR 100 with 21% VAT and a service of EUR 50 to an EU customer. */
+  const booking = (vatDate: string, declaredIn?: ReturnType<typeof over> | null) =>
+    entry(vatDate, [['1100', 17100], ['8000', -10000, { vatRubric: '1a', vatComponent: 'base' }], ['1500', -2100, { vatRubric: '1a', vatComponent: 'vat' }], ['8100', -5000, { vatRubric: '3b', vatComponent: 'base' }]]).map((l) => ({
+      ...l,
+      vatCounting: vatCounting(vatDate, declaredIn === undefined ? null : onQ1(declaredIn)),
+    }));
+  const figures = (r: ReturnType<typeof vatReport>) => [r.rubrics['1a'].vatCents, r.rubrics['3b'].baseCents, r.own.totalCents, r.corrections.totalCents, r.totalCents];
+
+  it('counts what went along in the quarter of that return, as its own part and without 3b (B253)', () => {
+    const own = booking('2026-08-01');
+    const along = booking('2026-08-10', over('return', Q3));
+    const later = booking('2026-08-11', over('return', Q4));
+    const lines = [...own, ...along, ...later];
+    const q3 = vatReport(lines, Q3);
+    expect(figures(q3)).toEqual([4200, 5000, 2100, 2100, 4200]);
+    expect(q3.correctionEntryIds).toEqual([along[0]!.entryId]);
+    expect(figures(vatReport(lines, Q4))).toEqual([2100, 0, 0, 2100, 2100]);
+    expect(figures(vatReport(lines, Q1))).toEqual([0, 0, 0, 0, 0]);
+    // Every range counts it once: the month of its VAT date, the first month of a later return, the year.
+    const month = (from: string, to: string) => vatReport(lines, { from: `2026-${from}`, to: `2026-${to}` }).totalCents;
+    expect([month('07-01', '07-31'), month('08-01', '08-31'), month('09-01', '09-30'), month('10-01', '10-31'), month('11-01', '12-31')]).toEqual([0, 4200, 0, 2100, 0]);
+    expect(figures(vatReport(lines, yearPeriod(2026)))).toEqual([6300, 5000, 2100, 4200, 6300]);
+  });
+
+  it('leaves out what is open or in a supplement', () => {
+    const lines = [...booking('2026-08-01'), ...booking('2026-08-10', null), ...booking('2026-08-11', over('supplement', Q1))];
+    for (const p of [Q3, yearPeriod(2026)]) expect(figures(vatReport(lines, p))).toEqual([2100, 5000, 2100, 0, 2100]);
+    expect(vatReport(lines, Q3).correctionEntryIds).toEqual([]);
+  });
+
+  it('the drill-down adds up to the rubric, in the order in which the lines count', () => {
+    const lines = [...booking('2026-10-02'), ...booking('2026-08-10', over('return', Q4))];
+    const r = vatReport(lines, Q4);
+    expect(drillDown(r, '1a', 'vat').map((l) => [l.vatDate, l.countsOn, l.reportedCents])).toEqual([['2026-08-10', '2026-10-01', 2100], ['2026-10-02', '2026-10-02', 2100]]);
+    expect(drillDown(r, '3b').map((l) => l.reportedCents)).toEqual([5000]);
+  });
+
+  it('a correction with only 3b that went along adds nothing, and is still named', () => {
+    const only3b = booking('2026-08-10', over('return', Q3)).filter((l) => l.vatRubric === '3b');
+    const r = vatReport(only3b, Q3);
+    expect(figures(r)).toEqual([0, 0, 0, 0, 0]);
+    expect(r.lines).toEqual([]);
+    expect(r.correctionEntryIds).toEqual([only3b[0]!.entryId]);
+  });
+});
+
 describe('ICP list (rubric 3b per customer)', () => {
   const customer = (vatId: string | null, name: string, contactId: string, countryCode = 'DE') => ({ vatId, name, contactId, countryCode });
   const l3b = (amountCents: number, vatDate: string, c: ReturnType<typeof customer> | null) => ({ amountCents, vatDate, vatRubric: '3b' as const, vatComponent: 'base' as const, customer: c });
@@ -383,7 +448,7 @@ describe('ledger account statement', () => {
   ];
 
   it('opening balance, lines in order with a running balance, totals and closing balance', () => {
-    const s = ledgerStatement('1000', lines, { from: '2026-01-01', to: '2026-01-31' });
+    const s = ledgerStatement({ id: '1000', type: 'asset' }, lines, { from: '2026-01-01', to: '2026-01-31' }, 'as_booked');
     expect(s.openingBalanceCents).toBe(50000);
     expect(s.lines.map((l) => [l.date, l.amountCents, l.balanceCents])).toEqual([
       ['2026-01-05', -300, 49700],
@@ -393,13 +458,13 @@ describe('ledger account statement', () => {
   });
 
   it('lines of other accounts are ignored', () => {
-    expect(ledgerStatement('4520', lines, yearPeriod(2026)).lines.map((l) => l.amountCents)).toEqual([300]);
+    expect(ledgerStatement({ id: '4520', type: 'expense' }, lines, yearPeriod(2026), 'as_booked').lines.map((l) => l.amountCents)).toEqual([300]);
   });
 
   it('the closing balances of all ledger accounts add up to 0 (property)', () => {
     for (const period of [quarterPeriod(2026, 1), { from: '2026-01-01', to: '2026-02-15' }, yearPeriod(2025)]) {
       const all = [...lines, ...TEST_LINES];
-      const sum = ACCOUNTS.reduce((a, acc) => a + ledgerStatement(acc.id, all, period).closingBalanceCents, 0);
+      const sum = ACCOUNTS.reduce((a, acc) => a + ledgerStatement(acc, all, period, 'as_booked').closingBalanceCents, 0);
       expect(sum).toBe(0);
     }
   });

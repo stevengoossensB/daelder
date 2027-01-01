@@ -5,13 +5,20 @@ import { BELGIAN_ACTION_LABELS } from './belgium/action-labels';
 import type { Ctx } from './context';
 import { loadProfile } from './legal-form';
 import { type Action, ROLES, ROLE_NAMES, type MembershipRole } from './permissions';
+import { changesOf, recordChangeSchema } from './record-changes';
 import { parseInput, read } from './run';
 import { userNames } from './user-names';
 
-/** Who did what (PLAN.md fase 12): every change is in the audit log, with the person and the channel. */
+/**
+ * Who did what (PLAN.md fase 12): every change is in the audit log, with the person and the channel, and with the old
+ * and new values of the master data that changed in the same transaction (B237).
+ */
 
-/** Written outside `mutate`: accepting an invitation (0018_access.sql), scripts/reopen.ts and scripts/read-only.ts. */
-type OtherAction = 'member.join' | 'fiscal_year.reopen' | 'vat_quarter.reopen' | 'vat_month.reopen' | 'administration.read_only_on' | 'administration.read_only_off';
+/**
+ * Written outside `mutate`: accepting an invitation (0018_access.sql), scripts/reopen.ts and scripts/read-only.ts, and
+ * by the database when master data changed without an audit row (0039_record_changes.sql).
+ */
+type OtherAction = 'master_data.change' | 'member.join' | 'fiscal_year.reopen' | 'vat_quarter.reopen' | 'vat_supplement.reopen' | 'vat_month.reopen' | 'administration.read_only_on' | 'administration.read_only_off';
 
 export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'export.request': 'Export gemaakt',
@@ -47,7 +54,11 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'bank_account.confirm_through': 'Bevestigd dat de bank is bijgewerkt',
   'bank_transaction.book': 'Banktransactie geboekt',
   'bank_transaction.reverse': 'Banktransactie tegengeboekt',
+  'bank_transaction.mark_duplicate': 'Banktransactie als dubbel gemarkeerd',
+  'bank_transaction.unmark_duplicate': 'Markering als dubbel weggehaald',
   'bank_transaction.confirm_proposals': 'Voorstellen van regels bevestigd',
+  'entry_document.attach': 'Stuk toegevoegd',
+  'entry_document.remove': 'Stuk weggehaald',
   'booking_rule.create': 'Boekingsregel gemaakt',
   'booking_rule.update': 'Boekingsregel gewijzigd',
   'booking_rule.delete': 'Boekingsregel verwijderd',
@@ -56,6 +67,8 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'journal_entry.reverse': 'Journaalpost tegengeboekt',
   'vat_quarter.close': 'Btw-kwartaal afgesloten',
   'vat_quarter.reopen': 'Btw-kwartaal heropend',
+  'vat_supplement.close': 'Btw-suppletie afgesloten',
+  'vat_supplement.reopen': 'Btw-suppletie heropend',
   'vat_return.set_filed_on': 'Datum van de aangifte vastgelegd',
   'fiscal_year.close': 'Boekjaar afgesloten',
   'fiscal_year.reopen': 'Boekjaar heropend',
@@ -105,6 +118,7 @@ export const ACTION_LABELS: Record<Action | OtherAction, string> = {
   'member.remove': 'Toegang ingetrokken',
   'member.join': 'Uitnodiging geaccepteerd',
   ...BELGIAN_ACTION_LABELS,
+  'master_data.change': 'Gegevens gewijzigd buiten de app om',
 };
 
 /** The same actions in a stichting or vereniging, where nothing is private (B147). */
@@ -117,13 +131,15 @@ export const auditLogItemSchema = z.object({
   id: z.uuid(),
   occurredAt: z.string(),
   actorName: z.string().nullable().describe('Wie het deed; null als de gebruiker niet bekend is.'),
-  source: z.enum(['ui', 'mcp', 'system']).describe('ui: in de app, mcp: via een gekoppelde app, system: met een script op de server.'),
+  source: z.enum(['ui', 'mcp', 'system']).describe('ui: in de app, mcp: via een gekoppelde app, system: met een script of een update op de server.'),
   oauthClientId: z.string().nullable().describe('De gekoppelde app, bij source mcp.'),
   action: z.string(),
   description: z.string(),
   details: z.string().nullable(),
   entityType: z.string(),
   entityId: z.string().nullable(),
+  changes: z.array(recordChangeSchema).describe('Wat er toen veranderde aan stamgegevens, zoals contacten, producten, rekeningen en bedrijfsgegevens. Leeg bij andere wijzigingen en bij wijzigingen van voor de update die dit ging bewaren.'),
+  changeCount: z.number().int().describe('Hoeveel gegevens er veranderden. Is dit meer dan er in changes staan, dan staat de rest in de export (record_changes.csv).'),
 });
 export type AuditLogItem = z.infer<typeof auditLogItemSchema>;
 
@@ -178,6 +194,7 @@ export async function listAuditLog(ctx: Ctx, input: z.input<typeof listAuditLogI
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
     const names = await userNames(tx, page.map((r) => r.actorUserId));
+    const changes = await changesOf(tx, ctx.administrationId, page.map((r) => r.id));
     const own = (await loadProfile(tx, ctx.administrationId)).advancesAccount ? ADVANCE_LABELS : {};
     const items = page.map((r) => ({
       id: r.id,
@@ -190,6 +207,7 @@ export async function listAuditLog(ctx: Ctx, input: z.input<typeof listAuditLogI
       details: detailsOf(r.summary),
       entityType: r.entityType,
       entityId: r.entityId,
+      ...(changes.get(r.id) ?? { changes: [], changeCount: 0 }),
     }));
     return { items, nextCursor: rows.length > q.limit ? page.at(-1)!.id : null };
   });

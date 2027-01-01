@@ -33,13 +33,22 @@ export const page = <T extends z.ZodType>(item: T) => z.object({ items: z.array(
 
 export const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
+/** The refusal of a booking on a closed VAT quarter that the user has not confirmed yet (B250). */
+const asksForVatCorrection = (e: ServiceError) => typeof e.details === 'object' && e.details !== null && 'vatCorrection' in e.details;
+const CONFIRM_VAT_CORRECTION = 'Niet geboekt. Leg dit voor aan de gebruiker en boek alleen na bevestiging opnieuw met vat_correction: true.';
+/** For every tool that books: the same field, with the same meaning. */
+export const vatCorrectionArg = z
+  .boolean()
+  .optional()
+  .describe('Alleen true na een weigering omdat het btw-kwartaal al is afgesloten, en alleen als de gebruiker heeft bevestigd dat de boeking een correctie op die aangifte wordt. De btw gaat dan niet naar het afgesloten kwartaal zelf: bij het afsluiten van het volgende kwartaal kiest de gebruiker of ze meegaat, en boven EUR 1.000 per saldo is een suppletie nodig.');
+
 export async function run<T extends object>(fn: () => Promise<T>) {
   try {
     const result = await fn();
     return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result as Record<string, unknown> };
   } catch (e) {
     if (e instanceof ServiceError) {
-      return { isError: true, content: [{ type: 'text' as const, text: `${e.code}: ${e.message}` }] };
+      return { isError: true, content: [{ type: 'text' as const, text: `${e.code}: ${e.message}${asksForVatCorrection(e) ? ` ${CONFIRM_VAT_CORRECTION}` : ''}` }] };
     }
     throw e;
   }

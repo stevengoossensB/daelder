@@ -1,5 +1,6 @@
 import { type Cents, formatEuro } from './money';
 import { formatDateNl, formatQuantity } from './sales-invoice';
+import { isReverseCharged } from './vat';
 
 /**
  * The language of a sales invoice (B196): only what is printed for or mailed to the customer. The app itself stays
@@ -36,6 +37,8 @@ interface Notation {
   quarter: (n: number) => string;
   /** The words for "btw verlegd", as in the VAT directive (art. 226, 11a). */
   reverseCharge: string | null;
+  /** The standard text about an exemption. The law asks only for some indication of it, so the Dutch words need not be there (B235). */
+  exempt: string | null;
   /** By the name the app gives a VAT code: a code that the user named keeps its name. */
   vatNames: Record<string, string>;
 }
@@ -51,6 +54,7 @@ const NOTATION: Record<InvoiceLanguage, Notation> = {
     date: null,
     quarter: (n) => `${n}e kwartaal`,
     reverseCharge: null,
+    exempt: null,
     vatNames: {},
   },
   en: {
@@ -63,6 +67,7 @@ const NOTATION: Record<InvoiceLanguage, Notation> = {
     date: (d, m, y) => `${d} ${m} ${y}`,
     quarter: (n) => `${['1st', '2nd', '3rd', '4th'][n - 1]} quarter`,
     reverseCharge: 'Reverse charge',
+    exempt: 'Exempt from VAT',
     vatNames: { 'Verkoop 0% binnenland': 'VAT 0%', 'Verkoop vrijgesteld': 'Exempt from VAT', 'Verkoop zonder btw': 'No VAT' },
   },
   de: {
@@ -75,6 +80,7 @@ const NOTATION: Record<InvoiceLanguage, Notation> = {
     date: (d, m, y) => `${d}. ${m} ${y}`,
     quarter: (n) => `${n}. Quartal`,
     reverseCharge: 'Steuerschuldnerschaft des Leistungsempfängers',
+    exempt: 'Steuerfrei',
     vatNames: { 'Verkoop 0% binnenland': `MwSt. 0${NBSP}%`, 'Verkoop vrijgesteld': 'Steuerfrei', 'Verkoop zonder btw': 'Ohne MwSt.' },
   },
   fr: {
@@ -87,6 +93,7 @@ const NOTATION: Record<InvoiceLanguage, Notation> = {
     date: (d, m, y) => `${d === 1 ? '1er' : d} ${m} ${y}`,
     quarter: (n) => `${n === 1 ? '1er' : `${n}e`} trimestre`,
     reverseCharge: 'Autoliquidation',
+    exempt: 'Exonéré de TVA',
     vatNames: { 'Verkoop 0% binnenland': `TVA 0${NBSP}%`, 'Verkoop vrijgesteld': 'Exonéré de TVA', 'Verkoop zonder btw': 'Sans TVA' },
   },
 };
@@ -131,14 +138,12 @@ export function countryName(language: InvoiceLanguage, code: string): string {
  * English, German and French, but says so only for services to other EU countries, so the Dutch words are always there.
  */
 export function vatNote(language: InvoiceLanguage, note: string | null): string | null {
-  const { reverseCharge } = NOTATION[language];
+  const { reverseCharge, exempt } = NOTATION[language];
+  if (exempt && /^vrijgesteld van btw\.?$/i.test(note?.trim() ?? '')) return exempt;
   if (reverseCharge && /^btw verlegd\.?$/i.test(note?.trim() ?? '')) return `${reverseCharge} (btw verlegd)`;
   // Words of the user stay as they are; what the law asks for is added when it is not in there.
   return note && isReverseCharged(note) && !/btw.*verlegd|verlegde btw/i.test(note) ? `${note.trim()} (btw verlegd)` : note;
 }
-
-/** Whether the text of a VAT code says that the VAT is reverse charged. A code of the user can say something else, such as an exemption. */
-export const isReverseCharged = (note: string | null | undefined): boolean => /verlegd|reverse charge|steuerschuldnerschaft|autoliquidation/i.test(note ?? '');
 
 /** The name of a VAT code that has no text of its own on the invoice. */
 export const vatCodeLabel = (language: InvoiceLanguage, name: string): string => {

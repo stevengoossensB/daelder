@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { requireSessionCtx } from '@/lib/session';
 import { getTrialBalance } from '@/services/reports';
-import { FilterForm, Money, ReportHeader, YearSelect, formatDateNl, parseYear, qs } from '../shared';
+import { FilterForm, LedgerViewField, LedgerViewNote, Money, ReportHeader, YearSelect, formatDateNl, ledgerViewParam, parseLedgerView, parseYear, qs } from '../shared';
 
 export const metadata: Metadata = { title: 'Kolommenbalans' };
 
@@ -11,16 +11,22 @@ export default async function TrialBalancePage({ searchParams }: { searchParams:
   const sp = await searchParams;
   const ctx = await requireSessionCtx();
   const year = parseYear(sp);
-  const tb = await getTrialBalance(ctx, { year });
-  const sum = (f: (i: (typeof tb.items)[number]) => number) => tb.items.reduce((a, i) => a + f(i), 0);
+  const view = parseLedgerView(sp);
+  const tb = await getTrialBalance(ctx, { year, view });
+  const earlier = tb.earlierYearsResult;
+  const sum = (f: (i: NonNullable<typeof earlier>) => number) => [...tb.items, ...(earlier ? [earlier] : [])].reduce((a, i) => a + f(i), 0);
   const mid = '@max-xl/main:hidden';
   return (
     <div className="max-w-6xl">
       <ReportHeader title={`Kolommenbalans, ${year}`} description={`Van ${formatDateNl(tb.period.from)} tot en met ${formatDateNl(tb.period.to)}. Bedragen in EUR.`}>
         <FilterForm>
           <YearSelect year={year} />
+          <LedgerViewField view={view} />
         </FilterForm>
       </ReportHeader>
+      <LedgerViewNote view={view} closingEntries={tb.closingEntries} otherHref={`/rapporten/kolommenbalans${qs({ jaar: year, weergave: view === 'as_booked' ? undefined : 'geboekt' })}`}>
+        {earlier && 'Het resultaat van eerdere jaren die nog niet waren afgesloten staat op een eigen regel. '}
+      </LedgerViewNote>
       <Table data-testid="trial-balance">
         <TableHeader>
           <TableRow>
@@ -42,7 +48,7 @@ export default async function TrialBalancePage({ searchParams }: { searchParams:
           {tb.items.map((i) => (
             <TableRow key={i.accountId}>
               <TableCell className="whitespace-normal">
-                <Link className="underline-offset-4 hover:underline" href={`/rapporten/grootboekkaart${qs({ rekening: i.accountId, jaar: year })}`}>
+                <Link className="underline-offset-4 hover:underline" href={`/rapporten/grootboekkaart${qs({ rekening: i.accountId, jaar: year, weergave: ledgerViewParam(view) })}`}>
                   {i.code} {i.name}
                 </Link>
               </TableCell>
@@ -52,6 +58,15 @@ export default async function TrialBalancePage({ searchParams }: { searchParams:
               <TableCell className="text-right"><Money cents={i.closingBalanceCents} bare /></TableCell>
             </TableRow>
           ))}
+          {earlier && (
+            <TableRow data-testid="tb-earlier-years">
+              <TableCell className="whitespace-normal">Resultaat eerdere jaren (nog niet afgesloten)</TableCell>
+              <TableCell className={`text-right ${mid}`}><Money cents={earlier.openingBalanceCents} bare /></TableCell>
+              <TableCell className={`text-right ${mid}`}><Money cents={earlier.debitCents} bare /></TableCell>
+              <TableCell className={`text-right ${mid}`}><Money cents={earlier.creditCents} bare /></TableCell>
+              <TableCell className="text-right"><Money cents={earlier.closingBalanceCents} bare /></TableCell>
+            </TableRow>
+          )}
         </TableBody>
         <TableFooter>
           <TableRow>

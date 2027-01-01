@@ -15,7 +15,10 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
   nooit apart bijgehouden.
 - Geld is altijd integer centen. Btw afronden per factuur, niet per regel.
 - Definitieve stukken zijn onveranderlijk. Corrigeren gaat via een creditfactuur of
-  een tegenboeking. Afgesloten perioden accepteren geen boekingen.
+  een tegenboeking. Afgesloten perioden accepteren geen boekingen. Hoort de btw van een
+  boeking in een kwartaal waarvan de aangifte al is afgesloten, dan wordt ze na een bevestiging
+  een correctie op die aangifte: het kwartaal blijft dicht, en de btw gaat mee in de volgende
+  aangifte of in een suppletie (punt 11).
   Heropenen kan alleen met een script (B65-B68), niet in de app en niet via MCP.
   Een administratie verwijderen kan alleen in haar geheel (punt 16), nooit een deel ervan.
 - Multi-tenant datamodel. De tenant is de administratie. Tabellen: users,
@@ -73,7 +76,8 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
 7. Bank: import van CAMT.053 (xml, ook in de zip die een bank geeft) en CSV (van ING, begin met
    de bestanden in fixtures/, en van bunq). Een vast scherm helpt bij het bijwerken: tot welke dag de bank bij is, hoe je
    het bestand bij je eigen bank downloadt, en of het saldo aansluit. De app herinnert eraan. Idempotent: hetzelfde of een overlappend bestand opnieuw importeren
-   geeft geen dubbele transacties. Per transactie: koppelen aan een openstaande
+   geeft geen dubbele transacties. Staat een betaling er door twee formaten toch dubbel in, dan markeert de gebruiker er een als dubbel:
+   die blijft bewaard en telt niet mee. Per transactie: koppelen aan een openstaande
    factuur of bon (suggesties op bedrag, naam, factuurnummer in omschrijving),
    direct boeken op een grootboekrekening, of markeren als prive (bij een vof of maatschap:
    van welke vennoot; bij een bv: rekening-courant aandeelhouder). Een stichting of vereniging
@@ -81,15 +85,18 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
    en terugbetalen via de bank haalt die schuld eraf. Boekingsregels:
    "tegenpartij bevat X > boek op rekening Y met btw-code Z".
    Voor Belgische banken ook CODA, de csv van KBC/CBC en Belfius, de Excel-export van Argenta en
-   de pdf-uitgavenstaat van een Belfius-kredietkaart, rechtstreeks naar de database.
+   de pdf-uitgavenstaat van een Belfius-kredietkaart, rechtstreeks naar de database. Bij elke banktransactie en elke
+   memoriaalboeking kunnen stukken, zoals een contract, brief of berekening. Toevoegen kan altijd,
+   weghalen alleen zolang er niets mee is geboekt.
 8. Rapporten per periode: btw-overzicht per rubriek met drill-down naar de
    onderliggende boekingen, winst-en-verliesrekening, balans, openstaande posten,
-   grootboekkaart per rekening. Bij een vof of maatschap ook het kapitaal per vennoot: begin,
+   grootboekkaart per rekening en kolommenbalans (allebei voor afsluiting, of zoals
+   geboekt). Bij een vof of maatschap ook het kapitaal per vennoot: begin,
    stortingen, opnamen, winstaandeel en eind. Bij een stichting of vereniging heet de
    winst-en-verliesrekening staat van baten en lasten, en laten de openstaande posten per persoon
    zien wat nog terug te betalen is.
-9. Export: alle tabellen als CSV, alle documenten als zip, jaaroverzicht als pdf,
-   auditfile (XAF 4.0) per boekjaar.
+9. Export: alle tabellen als CSV, alle documenten als zip (met een lijst die zegt bij welke
+   boeking een stuk hoort), jaaroverzicht als pdf, auditfile (XAF 4.0) per boekjaar.
 10. Dashboard: te betalen/te ontvangen btw dit kwartaal, onverwerkte transacties,
     bonnen zonder transactie, openstaande facturen.
 11. Periode afsluiten (kwartaal na aangifte, jaar na jaarafsluiting). Bij een bv daarna de
@@ -99,15 +106,27 @@ zijn zonder dat de gebruiker journaalposten hoeft te begrijpen.
     aan te passen zijn. De verdeling is samen altijd precies het resultaat. Bij een stichting of
     vereniging gaat het resultaat naar het vrije vermogen; bestemmingsreserves en -fondsen verandert
     de jaarafsluiting niet. Wie ze wil wijzigen, boekt dat zelf, meestal met een memoriaal.
+    Een fout in een afgesloten btw-aangifte verbeter je met een correctie: een inkoopstuk,
+    verkoopfactuur, bankboeking, memoriaalboeking of tegenboeking die zegt welk kwartaal ze
+    verbetert. Bij het afsluiten van het volgende kwartaal vraagt de app per verbeterd kwartaal
+    of de correcties meegaan, als ze samen hooguit EUR 1.000 btw zijn. Is het meer, of wil je
+    niet wachten, dan maakt de app de cijfers voor een suppletie over dat kwartaal: alle
+    rubrieken zoals ze hadden moeten zijn, wat eerder is aangegeven en het verschil. Die sluit
+    je af zoals een kwartaal. Rubriek 3b van een correctie blijft bij het kwartaal van de fout,
+    voor de brief aan de Belastingdienst en de correctie in de opgaaf ICP. Alleen voor kwartalen
+    waarvan de aangifte in Daelder is afgesloten, tot vijf jaar na het jaar van het kwartaal.
 12. MCP-server op /mcp (Streamable HTTP, stateless, OAuth 2.1 via Better Auth, scopes
     read en write). UI en MCP-tools roepen dezelfde functies in src/services aan;
     geen logica in de tools zelf. Lezen: transacties, documenten, facturen,
     btw-overzicht, rapporten, open posten, grootboekrekeningen. Schrijven:
-    factuurconcept, contact, bon uploaden, bankbestand importeren, transactie boeken,
-    boekingsregel. Niet via MCP: factuur definitief maken, factuur mailen
-    (wat er is gemaild is wel te lezen), periode afsluiten of heropenen, beginnen met een auditfile of
+    factuurconcept, contact, bon uploaden, bankbestand importeren, transactie boeken of als dubbel markeren,
+    boekingsregel, een stuk bij een memoriaalboeking of banktransactie doen of weer weghalen. Een boeking
+    die een correctie op een afgesloten btw-aangifte wordt, vraagt ook via MCP een uitdrukkelijke bevestiging
+    in de aanroep, en de AI vraagt die eerst aan de gebruiker. Niet via MCP: factuur definitief maken, factuur mailen
+    (wat er is gemaild is wel te lezen), periode of suppletie afsluiten of heropenen, beginnen met een auditfile of
     beginbalans, verwijderen, instellingen, mensen en rollen beheren, je eigen passkeys, wachtwoord en herstel, een
-    administratie op alleen-lezen zetten, en de beheerkoppeling. Elke mutatie komt in een audit log met bron (ui/mcp);
+    administratie op alleen-lezen zetten, en de beheerkoppeling. Elke mutatie komt in een audit log met bron (ui/mcp),
+    en bij stamgegevens (zoals contacten, producten, rekeningen en bedrijfsgegevens) met de oude en de nieuwe waarde;
     write-tools accepteren een idempotency key.
 13. Toegang voor anderen: de eigenaar nodigt per administratie iemand uit met een link (7 dagen
     geldig, een keer te gebruiken, in te trekken), wijzigt de rol en

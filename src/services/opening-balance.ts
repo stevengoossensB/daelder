@@ -304,7 +304,7 @@ async function linkedBanks(tx: Tx, ctx: Ctx, start: string) {
   const known = await tx.execute<{ bank_account_id: string; cents: string }>(sql`
     select distinct on (i.bank_account_id) i.bank_account_id,
            (i.opening_balance_cents + (select coalesce(sum(t.amount_cents), 0) from bank_transactions t
-              where t.administration_id = i.administration_id and t.bank_account_id = i.bank_account_id and t.booking_date >= i.period_start and t.booking_date < ${start}::date))::text as cents
+              where t.administration_id = i.administration_id and t.bank_account_id = i.bank_account_id and t.duplicate_of_id is null and t.booking_date >= i.period_start and t.booking_date < ${start}::date))::text as cents
       from bank_imports i
      where i.administration_id = ${ctx.administrationId} and i.opening_balance_cents is not null and i.warnings = '[]'::jsonb
        and i.period_start <= ${start}::date and i.period_end >= ${start}::date - 1

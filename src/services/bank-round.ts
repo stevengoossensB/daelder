@@ -9,7 +9,9 @@ import { addDays } from '@/core/sales-invoice';
 import { today as todayInNl } from '@/core/today';
 import { bankAccounts, bankImports, ledgerAccounts } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
+import { type BankBooks, differenceCauseShape, loadBankBooks } from './bank-balance';
 import { countProposals, lockedThroughDate } from './bank';
+import { loadPossibleDuplicates } from './bank-duplicates';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf } from './country';
 import { mutate, parseInput, read } from './run';
@@ -42,9 +44,20 @@ export const bankRoundAccountSchema = z.object({
       z.object({ status: z.literal('mismatch'), from: date, to: date, differenceCents: z.number().int() }),
       z.object({ status: z.literal('unknown') }),
     ])
-    .describe('Of alles aansluit op de saldi van de bank. Bij mismatch is from t/m to de periode die opnieuw gedownload moet worden.'),
+    .describe('Of alles aansluit op de saldi van de bank. Bij mismatch is from t/m to de periode die opnieuw gedownload moet worden, in één bestand met hele dagen of als zip van de bank.'),
+  ledger: z
+    .discriminatedUnion('status', [
+      z.object({ status: z.literal('ok'), date, ledgerCents: z.number().int(), unbookedCents: z.number().int() }),
+      z.object({ status: z.literal('mismatch'), date, bankCents: z.number().int(), ledgerCents: z.number().int(), unbookedCents: z.number().int(), differenceCents: z.number().int(), ...differenceCauseShape }),
+      z.object({ status: z.literal('unknown') }),
+    ])
+    .describe('Of het saldo van de bank gelijk is aan dat van haar grootboekrekening (ledgerCents) plus de transacties die nog niet zijn geboekt (unbookedCents). differenceCents is wat de bank meer heeft. unknown zolang balance niet ok is, of als het laatste bestand eindigt voor de start van de boekhouding.'),
   unprocessedCount: z.number().int(),
   proposalCount: z.number().int().nullable().describe('Onverwerkte transacties met een voorstel (boekingsregel of open factuur of bon); null als het er te veel zijn om te tellen.'),
+  possibleDuplicateCount: z.number().int().describe('Onverwerkte transacties die misschien dubbel zijn ingelezen (possibleDuplicateOfId in list_bank_transactions). Kijk daar bij een mismatch eerst naar.'),
+  firstPossibleDuplicateId: z.uuid().nullable().describe('De oudste daarvan.'),
+  bookedTwiceCount: z.number().int().describe('Geboekte transacties die misschien dubbel zijn ingelezen, terwijl de andere ook is geboekt: de betaling staat dan twee keer in de boekhouding. Kijk ook daar bij een mismatch eerst naar.'),
+  firstBookedTwiceId: z.uuid().nullable().describe('De oudste daarvan; get_bank_transaction geeft de andere in otherTransaction.'),
   guide: z.object({ name: z.string(), steps: z.array(z.string()), note: z.string().nullable(), url: z.string().nullable() }).describe('Hoe je het bestand bij deze bank downloadt.'),
 });
 export type BankRoundAccount = z.infer<typeof bankRoundAccountSchema>;
@@ -119,17 +132,22 @@ async function loadRound(tx: Tx, ctx: Ctx): Promise<{ accounts: AccountRow[]; im
   return { accounts: rows.map((r) => r.a), importsOf, dueOf, belgian };
 }
 
+/** On the day up to which the files connect (B230). */
+function ledgerCheck(books: BankBooks, id: string, files: readonly ImportRow[], balance: BalanceCheck): BankRoundAccount['ledger'] {
+  const c = balance.status === 'ok' ? books.compare(id, files, balance.date) : null;
+  if (!c || c.bankCents === null || c.differenceCents === null) return { status: 'unknown' };
+  const { date, bankCents, ledgerCents, unbookedCents, differenceCents } = c;
+  const cause = books.causeOf(c);
+  return cause ? { status: 'mismatch', date, bankCents, ledgerCents, unbookedCents, differenceCents, ...cause } : { status: 'ok', date, ledgerCents, unbookedCents };
+}
+
 export async function getBankRound(ctx: Ctx): Promise<{ items: BankRoundAccount[] }> {
-  const { accounts, importsOf, dueOf, belgian, days, unprocessed } = await read(ctx, async (tx) => {
-    const round = await loadRound(tx, ctx);
-    const totals = await tx.execute<{ id: string; date: string; cents: string; open: number }>(sql`
-      select bank_account_id as id, booking_date::text as date, sum(amount_cents)::text as cents,
-             (count(*) filter (where journal_entry_id is null))::int as open
-        from bank_transactions where administration_id = ${ctx.administrationId}
-       group by bank_account_id, booking_date`);
-    const days = groupBy(totals.rows, (r) => r.id);
-    return { ...round, days, unprocessed: (id: string) => (days.get(id) ?? []).reduce((n, d) => n + d.open, 0) };
-  });
+  const { accounts, importsOf, dueOf, belgian, books, hints } = await read(ctx, async (tx) => ({
+    ...(await loadRound(tx, ctx)),
+    books: await loadBankBooks(tx, ctx),
+    hints: await loadPossibleDuplicates(tx, ctx),
+  }));
+  const duplicatesOf = groupBy([...hints].map(([id, { other, bookedTwice }]) => ({ id, bookedTwice, bankAccountId: other.bankAccountId })), (h) => h.bankAccountId);
   const proposals = await countProposals(ctx);
   const yesterday = addDays(todayInNl(), -1);
   const guide = (iban: string, from: string | null) => {
@@ -141,7 +159,10 @@ export async function getBankRound(ctx: Ctx): Promise<{ items: BankRoundAccount[
       const files = importsOf(a.id);
       const through = updatedThrough(files, a.confirmedThrough);
       const fileThrough = updatedThrough(files, null);
-      const balance: BalanceCheck = checkBalance(files, (days.get(a.id) ?? []).map((d) => ({ date: d.date, cents: Number(d.cents) })));
+      const balance: BalanceCheck = checkBalance(files, books.daysOf(a.id));
+      const duplicates = duplicatesOf.get(a.id) ?? [];
+      const unprocessed = duplicates.filter((d) => !d.bookedTwice);
+      const bookedTwice = duplicates.filter((d) => d.bookedTwice);
       return {
         id: a.id,
         iban: a.iban,
@@ -152,8 +173,13 @@ export async function getBankRound(ctx: Ctx): Promise<{ items: BankRoundAccount[
         reminder: a.updateReminder as UpdateReminder,
         due: dueOf(a),
         balance,
-        unprocessedCount: unprocessed(a.id),
+        ledger: ledgerCheck(books, a.id, files, balance),
+        unprocessedCount: books.daysOf(a.id).reduce((n, d) => n + d.unbookedCount, 0),
         proposalCount: proposals ? (proposals.get(a.id) ?? 0) : null,
+        possibleDuplicateCount: unprocessed.length,
+        firstPossibleDuplicateId: unprocessed[0]?.id ?? null,
+        bookedTwiceCount: bookedTwice.length,
+        firstBookedTwiceId: bookedTwice[0]?.id ?? null,
         // From the last day of the files: that day may not have been over, and too much does no harm. When something is
         // missing before that, from there.
         guide: guide(a.iban, balance.status === 'mismatch' ? balance.from : (fileThrough ?? a.importStartDate)),

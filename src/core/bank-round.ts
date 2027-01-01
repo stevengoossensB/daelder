@@ -1,3 +1,4 @@
+import { longDate } from './bank-guides';
 import { type Cents } from './money';
 import { quarterOf, quarterPeriod } from './reports';
 import { addDays } from './sales-invoice';
@@ -39,17 +40,24 @@ export type BalanceCheck =
   | { status: 'mismatch'; from: string; to: string; differenceCents: Cents }
   | { status: 'unknown' };
 
-/**
- * Whether everything that is stored connects with the balances of all files (B220): the opening balance of the
- * oldest file plus the stored transactions must give the opening balance of every later file, and the closing
- * balance of the last one. Of several statements of one day, one may also open where another one ends. The first
- * file that does not fit shows where something is missing. `days` has the total of the stored transactions per day.
- */
-export function checkBalance(imports: readonly RoundImport[], days: readonly { date: string; cents: Cents }[]): BalanceCheck {
+type DayTotals = readonly { date: string; cents: Cents }[];
+
+interface Walk {
+  check: BalanceCheck;
+  /** The first day of the oldest file. */
+  firstDay: string;
+  /** The last day up to which the stored transactions are proven by a balance of a file. */
+  connectedThrough: string;
+  /** The balance at the end of a day, from the oldest file and the stored transactions. */
+  balanceAt: (date: string) => Cents;
+}
+
+/** Goes through the files from old to new (see `checkBalance`); null without a file with balances. */
+function walk(imports: readonly RoundImport[], days: DayTotals): Walk | null {
   const files = imports
     .flatMap(({ openingBalanceCents: opening, closingBalanceCents: closing, ...i }) => (opening === null || closing === null ? [] : [{ ...i, opening, closing }]))
     .sort((a, b) => (a.periodStart < b.periodStart ? -1 : a.periodStart > b.periodStart ? 1 : a.periodEnd < b.periodEnd ? -1 : a.periodEnd > b.periodEnd ? 1 : 0));
-  if (files.length === 0) return { status: 'unknown' };
+  if (files.length === 0) return null;
   /** Opens in the middle of its first day, where another statement of that day ends. */
   const goesOn = (f: (typeof files)[number]) => files.some((g) => g !== f && g.periodEnd === f.periodStart && g.closing === f.opening);
   const first = files.find((f) => f.periodStart === files[0]!.periodStart && !goesOn(f)) ?? files[0]!;
@@ -80,21 +88,103 @@ export function checkBalance(imports: readonly RoundImport[], days: readonly { d
     return closings.includes(0) ? 0 : closings.at(-1)!;
   };
 
+  const done = (check: BalanceCheck, connectedThrough: string): Walk => ({ check, firstDay: first.periodStart, connectedThrough, balanceAt: (date) => before(addDays(date, 1)) });
+
   let known = first;
+  // The last day up to which a balance of a file was equal to the stored transactions. A file that goes on is let
+  // through without that, so the first day of the file that is `known` is not enough: what is wrong can be before it.
+  let proven = addDays(first.periodStart, -1);
   for (const f of files) {
     const difference = f.opening - before(f.periodStart);
     if (difference !== 0 && !goesOn(f)) {
       const short = f.periodStart > known.periodEnd ? shortAt(known.periodEnd) : 0;
-      if (short !== 0) return { status: 'mismatch', from: known.periodStart, to: known.periodEnd, differenceCents: short };
+      if (short !== 0) return done({ status: 'mismatch', from: addDays(proven, 1), to: known.periodEnd, differenceCents: short }, proven);
       // Missing in between, or, when this file starts inside an earlier one, before this file in that one.
       const between = f.periodStart > known.periodEnd;
-      return { status: 'mismatch', from: between ? known.periodEnd : known.periodStart, to: between ? addDays(f.periodStart, -1) : f.periodStart, differenceCents: difference };
+      return done(
+        { status: 'mismatch', from: between ? known.periodEnd : addDays(proven, 1), to: between ? addDays(f.periodStart, -1) : f.periodStart, differenceCents: difference },
+        between ? known.periodEnd : proven,
+      );
     }
+    if (difference === 0 && addDays(f.periodStart, -1) > proven) proven = addDays(f.periodStart, -1);
     if (f.periodEnd >= known.periodEnd) known = f;
   }
   const short = shortAt(known.periodEnd);
-  if (short !== 0) return { status: 'mismatch', from: known.periodStart, to: known.periodEnd, differenceCents: short };
-  return { status: 'ok', date: known.periodEnd, balanceCents: before(addDays(known.periodEnd, 1)) };
+  if (short !== 0) return done({ status: 'mismatch', from: addDays(proven, 1), to: known.periodEnd, differenceCents: short }, proven);
+  return done({ status: 'ok', date: known.periodEnd, balanceCents: before(addDays(known.periodEnd, 1)) }, known.periodEnd);
+}
+
+/**
+ * Whether everything that is stored connects with the balances of all files (B220): the opening balance of the
+ * oldest file plus the stored transactions must give the opening balance of every later file, and the closing
+ * balance of the last one. Of several statements of one day, one may also open where another one ends. The first
+ * file that does not fit shows where something is missing. `days` has the total of the stored transactions per day.
+ */
+export function checkBalance(imports: readonly RoundImport[], days: DayTotals): BalanceCheck {
+  return walk(imports, days)?.check ?? { status: 'unknown' };
+}
+
+const balanceOn = (w: Walk | null, date: string): Cents | null => (w && date >= addDays(w.firstDay, -1) && date <= w.connectedThrough ? w.balanceAt(date) : null);
+
+/**
+ * The balance according to the bank at the end of a day (B230). Null when that is not known: no file with a balance,
+ * the files do not connect up to that day, or the day is not in them. The day before the first file is: it opens with it.
+ */
+export function bankBalanceOn(imports: readonly RoundImport[], days: DayTotals, date: string): Cents | null {
+  return balanceOn(walk(imports, days), date);
+}
+
+export interface LedgerComparison {
+  date: string;
+  /** Null when it is not known; then there is no difference either. */
+  bankCents: Cents | null;
+  ledgerCents: Cents;
+  /** Stored transactions that are not booked yet: not in the ledger, and no difference. */
+  unbookedCents: Cents;
+  /** What the bank has more than the ledger and the unbooked transactions together. */
+  differenceCents: Cents | null;
+  /** Only with a difference: whether it was already there on `firstDay`, or arose after it. */
+  since: 'start' | 'later' | null;
+  /** The first day that can be compared: that of the oldest file, or of the opening balance when that is later. */
+  firstDay: string | null;
+}
+
+/**
+ * The balance of the bank against that of its ledger account at the end of `date` (B230). `startedOn` is the first
+ * day after the opening balance or the auditfile: transactions from before it are in there, and can never be booked.
+ */
+export function compareWithLedger(input: {
+  imports: readonly RoundImport[];
+  days: readonly { date: string; cents: Cents; unbookedCents: Cents }[];
+  ledger: DayTotals;
+  date: string;
+  startedOn: string | null;
+}): LedgerComparison {
+  const { imports, days, ledger, date, startedOn } = input;
+  const files = walk(imports, days);
+  const on = (day: string) => {
+    const bankCents = balanceOn(files, day);
+    const ledgerCents = ledger.reduce((sum, l) => (l.date <= day ? sum + l.cents : sum), 0);
+    const unbookedCents = days.reduce((sum, d) => (d.date <= day && (startedOn === null || d.date >= startedOn) ? sum + d.unbookedCents : sum), 0);
+    return { bankCents, ledgerCents, unbookedCents, differenceCents: bankCents === null ? null : bankCents - ledgerCents - unbookedCents };
+  };
+  const result = { date, ...on(date) };
+  if (!files || !result.differenceCents) return { ...result, since: null, firstDay: null };
+  const start = startedOn !== null && startedOn > files.firstDay ? startedOn : files.firstDay;
+  const firstDay = start < date ? start : date;
+  return { ...result, since: on(firstDay).differenceCents === 0 ? 'later' : 'start', firstDay };
+}
+
+/** What to do about a difference. `startedOn` as in `compareWithLedger`: with an opening balance or auditfile no other one can come (B198). */
+export function ledgerAdvice({ since, firstDay, startedOn }: { since: 'start' | 'later'; firstDay: string; startedOn: string | null }): string {
+  const day = longDate(firstDay);
+  if (since === 'later') return `Op ${day} klopte het nog. Kijk of er daarna een transactie dubbel in staat.`;
+  const already = `Het verschil was er op ${day} al`;
+  if (startedOn === null) return `${already}: het beginsaldo ontbreekt, of transacties van daarvoor zijn niet ingelezen. Vul de beginbalans in bij Instellingen, Boekhouding importeren, of lees de eerdere bankbestanden in.`;
+  const fixed = 'Het beginsaldo van een bankrekening kan niet meer worden gewijzigd in de app.';
+  return firstDay <= startedOn
+    ? `${already}: het beginsaldo in je boekhouding klopt niet. ${fixed}`
+    : `${already}: transacties van daarvoor zijn niet ingelezen, of het beginsaldo in je boekhouding klopt niet. Lees eerst de eerdere bankbestanden in. ${fixed}`;
 }
 
 // ===== Reminder =====

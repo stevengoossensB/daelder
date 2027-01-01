@@ -1,5 +1,6 @@
 import { type Page, expect, test } from './test';
 import { CAMT_FIXTURE, ingCsv } from '../helpers/bank';
+import { camtBytes } from '../helpers/camt';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 
 // Bank: from an imported file to a booked journal entry with only the keyboard, then the other keys
@@ -251,6 +252,80 @@ test('direct booking books the highlighted VAT code, and nothing when no code ma
   expect(await journalLine(page, 'Te vorderen btw')).toEqual({ debit: 'EUR 9,00', credit: '' });
 });
 
+test('a VAT code that asks the VAT id of the customer is not offered for a receipt or in a rule (B245)', async ({ page }) => {
+  await signUp(page);
+  const csv = ingCsv('NL61TEST0009999995', [
+    { date: `${YEAR}-03-05`, amountCents: 100_000, name: 'Kunde GmbH', iban: 'NL02TEST0000000088', description: 'Rechnung' },
+    { date: `${YEAR}-03-06`, amountCents: -10_000, name: 'Cloud Ltd', iban: 'NL02TEST0000000099', description: 'Hosting' },
+  ]);
+  await importFile(page, 'ing.csv', 'text/csv', csv);
+  await page.getByRole('button', { name: /Transacties verwerken/ }).click();
+  const vat = page.getByRole('combobox', { name: 'Btw-code' });
+  const option = (code: string) => page.getByRole('option', { name: new RegExp(`^${code} - `) });
+
+  await expect(page.getByTestId('tx-amount')).toHaveText('EUR 1.000,00');
+  await page.keyboard.press('d');
+  await expect(page.getByTestId('direct-invoice-codes')).toContainText('Maak dan een verkoopfactuur en koppel de ontvangst daaraan.');
+  await vat.focus();
+  await expect(option('V21')).toBeVisible();
+  for (const code of ['VEUD', 'VVERL']) await expect(option(code)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  // Money going out keeps the codes for a service from abroad, without the text about an invoice.
+  await page.getByTestId('tx-row').filter({ hasText: 'Cloud Ltd' }).click();
+  await expect(page.getByTestId('tx-amount')).toHaveText('EUR -100,00');
+  await page.getByRole('button', { name: /Direct boeken/ }).click();
+  await expect(page.getByTestId('direct-form')).toBeVisible();
+  await expect(page.getByTestId('direct-invoice-codes')).toHaveCount(0);
+  await vat.focus();
+  await expect(option('IEUD')).toBeVisible();
+
+  await page.goto('/bank/regels');
+  const codes = page.getByRole('combobox', { name: 'Btw-code' }).locator('option');
+  await expect(codes.filter({ hasText: 'V21 - ' })).toHaveCount(1);
+  await expect(codes.filter({ hasText: /VEUD|VVERL/ })).toHaveCount(0);
+});
+
+test('a rule from before with such a VAT code says what to do, is not booked, and keeps its code on the form until it is changed (B245)', async ({ page }) => {
+  const administration = await signUp(page);
+  await page.goto('/bank/regels');
+  await page.getByLabel('Naam', { exact: true }).fill('Duitse klant');
+  await page.getByLabel('Waarde', { exact: true }).fill('Kunde');
+  await page.getByRole('combobox', { name: 'Grootboekrekening' }).selectOption({ label: '8000 - Omzet' });
+  await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+  const row = page.getByTestId('rule-row').filter({ hasText: 'Duitse klant' });
+  await expect(row).toHaveCount(1);
+  const changed = await ownerQuery<{ id: string }>(
+    `update booking_rules r set vat_code_id = c.id from vat_codes c, administrations a
+      where a.name = $1 and r.administration_id = a.id and c.administration_id = a.id and c.code = 'VEUD' returning r.id`,
+    [administration],
+  );
+  expect(changed).toHaveLength(1);
+
+  await importFile(page, 'ing.csv', 'text/csv', ingCsv('NL61TEST0009999994', [{ date: `${YEAR}-03-05`, amountCents: 100_000, name: 'Kunde GmbH', iban: 'NL02TEST0000000088', description: 'Rechnung' }]));
+  await page.getByRole('button', { name: /Transacties verwerken/ }).click();
+  await expect(page.getByTestId('proposal-refusal')).toContainText('Dit voorstel kan niet worden geboekt. Btw-code VEUD vraagt het btw-id van de klant');
+  await expect(page.getByTestId('rule-proposal')).not.toContainText('Enter boekt dit voorstel');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-sonner-toast]')).toContainText('Maak een verkoopfactuur');
+  await expect(page.getByTestId('tx-row')).toHaveCount(1);
+  // The direct form does not take the code over.
+  await page.keyboard.press('d');
+  await expect(page.getByRole('combobox', { name: 'Btw-code' })).not.toHaveValue(/VEUD/);
+
+  await page.goto('/bank/regels');
+  await row.getByRole('button', { name: 'Wijzigen' }).click();
+  const code = page.getByRole('combobox', { name: 'Btw-code' });
+  await expect(code.locator('option:checked')).toHaveText('VEUD - Verkoop diensten EU, btw verlegd');
+  await expect(page.getByText('Maak een verkoopfactuur voor deze klant')).toBeVisible();
+  await page.getByRole('button', { name: 'Regel opslaan' }).click();
+  await expect(page.getByTestId('form-error')).toContainText('btw-id van de klant');
+  await code.selectOption({ label: 'V21 - Verkoop 21%' });
+  await page.getByRole('button', { name: 'Regel opslaan' }).click();
+  await expect(row).toContainText('(V21)');
+});
+
 test('a rule proposes, "Bevestig alle voorstellen" books with the VAT warning, and an account can be archived', async ({ page }) => {
   await signUp(page);
   await page.goto('/bank/regels');
@@ -304,4 +379,167 @@ test('a key pressed at the moment a transaction appears counts', async ({ page }
   });
   await page.keyboard.press('ArrowDown');
   await expect(page.getByTestId('direct-form')).toBeVisible();
+});
+
+test('a payment from a csv and a CAMT file: the round points at it, and marked as a duplicate it does not count', async ({ page }) => {
+  const administration = await signUp(page);
+  const account = 'NL61TEST0009999999';
+  const payment = { date: `${YEAR}-02-03`, amountCents: -2500, name: 'Cloudhost Noord', description: 'Hosting februari' };
+  // The CAMT file does not give the IBAN, so the import cannot see that it is the same payment.
+  await importFile(page, 'feb.csv', 'text/csv', ingCsv(account, [{ ...payment, iban: 'NL02XBNK0000000001' }], 0));
+  await importFile(page, 'feb.xml', 'application/xml', camtBytes({ account, from: `${YEAR}-02-01`, to: `${YEAR}-02-28`, openingCents: 0, txs: [payment] }));
+  await expect(page.getByTestId('unprocessed-count')).toHaveText('2 onverwerkt');
+
+  await page.goto('/bank/bijwerken');
+  const mismatch = page.getByTestId('round-mismatch');
+  await expect(mismatch).toContainText('Er staat misschien 1 transactie dubbel in. Kijk daar eerst naar.');
+  await expect(mismatch).not.toContainText('Er mist iets');
+  await mismatch.getByRole('link').click();
+
+  // The link opens the one that was stored later.
+  const rows = page.getByTestId('tx-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(rows.nth(1).getByTestId('duplicate-label')).toHaveText('Mogelijk dubbel');
+  await expect(rows.nth(0).getByTestId('duplicate-label')).toHaveCount(0);
+  await expect(page.getByTestId('possible-duplicate')).toContainText(`Cloudhost Noord, Hosting februari van 03-02-${YEAR}, EUR -25,00 (nog niet geboekt)`);
+  await page.getByRole('button', { name: 'Markeer als dubbel' }).click();
+  await expect(page.getByTestId('duplicate-form')).toContainText(`Is dit dezelfde betaling als Cloudhost Noord, Hosting februari van 03-02-${YEAR}, EUR -25,00?`);
+  await expect(page.getByTestId('duplicate-final')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Annuleren' }).click();
+  await expect(page.getByTestId('duplicate-form')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Markeer als dubbel' }).click();
+  await page.getByRole('button', { name: 'Ja, het is een dubbele' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'Bank, nog 1 te verwerken' })).toBeVisible();
+
+  await page.goto('/bank/bijwerken');
+  await expect(page.getByTestId('round-balance')).toHaveText('Saldo klopt');
+  await expect(mismatch).toHaveCount(0);
+
+  // It is kept among the processed ones, and can come back.
+  await page.goto('/bank/verwerken');
+  await page.getByRole('tab', { name: 'Verwerkt', exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByTestId('duplicate-label')).toHaveText('Dubbel, telt niet mee');
+  await expect(page.getByTestId('tx-duplicate')).toContainText('Deze transactie telt niet mee: ze is een dubbele van Cloudhost Noord');
+  await page.getByRole('button', { name: 'Toch niet dubbel' }).click();
+  await expect(page.getByTestId('tx-empty')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Bank, nog 2 te verwerken' })).toBeVisible();
+
+  // In a closed year the mark cannot go again, and the screen says so beforehand.
+  await ownerQuery("insert into period_locks (administration_id, kind, start_date, end_date) select id, 'full', $2, $3 from administrations where name = $1", [administration, `${YEAR}-01-01`, `${YEAR}-02-28`]);
+  await page.goto('/bank/verwerken');
+  await rows.nth(1).click();
+  await page.getByRole('button', { name: 'Markeer als dubbel' }).click();
+  await expect(page.getByTestId('duplicate-final')).toContainText('Dit is definitief');
+  await page.getByRole('button', { name: 'Ja, het is een dubbele' }).click();
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Verwerkt', exact: true }).click();
+  await expect(page.getByTestId('tx-duplicate')).toContainText('De markering kan er niet meer af');
+  await expect(page.getByRole('button', { name: 'Toch niet dubbel' })).toHaveCount(0);
+});
+
+test('without a hint the user chooses the other transaction and marks this one as a duplicate', async ({ page }) => {
+  await signUp(page);
+  const account = 'NL61TEST0009999999';
+  const payment = { date: `${YEAR}-02-03`, amountCents: -2500, name: 'Cloudhost Noord', description: 'Hosting februari' };
+  // Both files give an IBAN, and another one: the import sees two payments.
+  await importFile(page, 'een.csv', 'text/csv', ingCsv(account, [{ ...payment, iban: 'NL02XBNK0000000001' }, { ...payment, date: `${YEAR}-02-04`, name: 'Bakker Zuid' }], 0));
+  await importFile(page, 'twee.csv', 'text/csv', ingCsv(account, [{ ...payment, name: 'Cloudhost', iban: 'NL02XBNK0000000002' }], 0));
+
+  await page.goto('/bank/verwerken');
+  const rows = page.getByTestId('tx-row');
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId('duplicate-label')).toHaveCount(0);
+  const start = page.getByRole('button', { name: 'Dit is een dubbele' });
+  // The only payment of its day has nothing to choose from.
+  await rows.nth(2).click();
+  await expect(page.getByTestId('tx-counterparty')).toHaveText('Bakker Zuid');
+  await expect(start).toHaveCount(0);
+
+  await rows.nth(1).click();
+  await expect(page.getByTestId('possible-duplicate')).toHaveCount(0);
+  await start.click();
+  const choice = page.getByTestId('duplicate-candidates');
+  await expect(choice).toBeFocused();
+  await expect(choice).toContainText('Het kunnen ook twee echte betalingen zijn');
+  const candidate = page.getByTestId('duplicate-candidate');
+  await expect(candidate).toHaveCount(1);
+  await expect(candidate).toContainText('Cloudhost Noord, Hosting februari');
+  await expect(candidate).toContainText('NL02XBNK0000000001 · nog niet geboekt · uit een ander bestand (een.csv)');
+  // Escape goes back, and while the question is open no key books.
+  await page.keyboard.press('Escape');
+  await expect(choice).toHaveCount(0);
+  await start.click();
+  await candidate.click();
+  const question = page.getByTestId('duplicate-form');
+  await expect(question).toBeFocused();
+  await expect(question).toContainText(`Is dit dezelfde betaling als Cloudhost Noord, Hosting februari van 03-02-${YEAR}, EUR -25,00?`);
+  await page.keyboard.press('p');
+  await page.setViewportSize({ width: 375, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: 'Ja, het is een dubbele' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByRole('heading', { name: 'Bank, nog 2 te verwerken' })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Verwerkt', exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByTestId('tx-duplicate')).toContainText('ze is een dubbele van Cloudhost Noord, Hosting februari');
+});
+
+test('a payment that is booked twice: the round and the transaction say so, and reversed it can be marked', async ({ page }) => {
+  await signUp(page);
+  const account = 'NL61TEST0009999999';
+  const payment = { date: `${YEAR}-02-03`, amountCents: -2500, name: 'Cloudhost Noord', description: 'Hosting februari' };
+  await importFile(page, 'feb.csv', 'text/csv', ingCsv(account, [{ ...payment, iban: 'NL02XBNK0000000001' }], 0));
+  await importFile(page, 'feb.xml', 'application/xml', camtBytes({ account, from: `${YEAR}-02-01`, to: `${YEAR}-02-28`, openingCents: 0, txs: [payment] }));
+  await page.goto('/bank/verwerken');
+  const rows = page.getByTestId('tx-row');
+  await expect(rows).toHaveCount(2);
+  for (const left of [1, 0]) {
+    await page.getByRole('button', { name: /^Privé/ }).click();
+    await expect(rows).toHaveCount(left);
+  }
+
+  await page.goto('/bank/bijwerken');
+  const mismatch = page.getByTestId('round-mismatch');
+  await expect(mismatch).toContainText('Er is misschien 1 betaling twee keer geboekt. Kijk daar eerst naar.');
+  await expect(mismatch).not.toContainText('Er mist iets');
+  await expect(mismatch).not.toContainText('dubbel in');
+  await mismatch.getByRole('link').click();
+
+  // The link opens the one that was stored later, among the processed ones.
+  await expect(page.getByRole('tab', { name: 'Verwerkt', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByTestId('duplicate-label')).toHaveText('Mogelijk dubbel geboekt');
+  const notice = page.getByTestId('booked-twice');
+  await expect(notice).toContainText('Deze betaling lijkt twee keer te zijn ingelezen en geboekt.');
+  await expect(notice).toContainText('Boek deze boeking dan tegen.');
+  await expect(page.getByRole('button', { name: 'Markeer als dubbel' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Dit is een dubbele' })).toHaveCount(0);
+  const later = page.url();
+
+  // To the other one, which has the IBAN and no notice of its own, and back.
+  await notice.getByRole('link').click();
+  await expect(page.getByTestId('tx-detail')).toContainText('NL02XBNK0000000001');
+  expect(page.url()).not.toBe(later);
+  await expect(page.getByTestId('journal-entry')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await page.goBack();
+  await expect(notice).toBeVisible();
+
+  await page.getByRole('button', { name: 'Tegenboeken' }).click();
+  await page.getByRole('button', { name: 'Tegenboeking bevestigen' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByTestId('duplicate-label')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Onverwerkt', exact: true }).click();
+  await expect(page.getByTestId('possible-duplicate')).toContainText('(geboekt)');
+  await page.getByRole('button', { name: 'Markeer als dubbel' }).click();
+  await page.getByRole('button', { name: 'Ja, het is een dubbele' }).click();
+  await expect(page.getByTestId('tx-empty')).toBeVisible();
+  await page.goto('/bank/bijwerken');
+  await expect(page.getByTestId('round-balance')).toHaveText('Saldo klopt');
+  await expect(mismatch).toHaveCount(0);
 });

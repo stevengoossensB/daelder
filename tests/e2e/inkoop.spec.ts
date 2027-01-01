@@ -259,3 +259,80 @@ test('leaving the app while files still wait asks first, and another page of the
     expect(row!.n).toBe('3');
   }).toPass({ timeout: 30_000 });
 });
+
+test('reversing proposes the date of the booking, and today with an explanation once its quarter is closed (B242)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  const booking = page.getByTestId('journal-entry');
+  const dates = (id: string) => ownerQuery<{ date: string; vat_date: string }>('select date::text, vat_date::text from journal_entries where purchase_document_id = $1 and reverses_entry_id is not null', [id]);
+
+  const first = await upload(page, generatedPdf(), 'open.pdf');
+  await page.getByRole('button', { name: 'Boeken', exact: true }).click();
+  await expect(booking).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Tegenboeken' }).click();
+  const form = page.getByTestId('reverse-form');
+  await expect(form.getByLabel('Datum tegenboeking')).toHaveValue('2026-03-02');
+  await expect(page.getByTestId('reverse-notice')).toHaveCount(0);
+  // A later date moves the entry, not the VAT.
+  await form.getByLabel('Datum tegenboeking').fill('2026-04-05');
+  await form.getByRole('button', { name: 'Tegenboeking bevestigen' }).click();
+  await expect(page).not.toHaveURL(new RegExp(first), { timeout: 20_000 });
+  expect(await dates(first)).toEqual([{ date: '2026-04-05', vat_date: '2026-03-02' }]);
+
+  // Booked again, and the quarter closed.
+  await page.getByRole('button', { name: 'Boeken', exact: true }).click();
+  await expect(booking).toBeVisible({ timeout: 20_000 });
+  const second = page.url().split('/').pop()!;
+  await page.goto('/rapporten/periodes?jaar=2026');
+  await page.getByTestId('close-quarter-1').click();
+  await page.getByRole('button', { name: 'Ja, kwartaal afsluiten' }).click();
+  await expect(page.getByTestId('quarter-status-1')).toHaveText('Btw afgesloten', { timeout: 20_000 });
+  await page.goto(`/inkoop/${second}`);
+  await page.getByRole('button', { name: 'Tegenboeken' }).click();
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  await expect(form.getByLabel('Datum tegenboeking')).toHaveValue(today);
+  await expect(page.getByTestId('reverse-notice')).toContainText('De tegenboeking wordt een correctie op die aangifte.');
+  await page.screenshot({ path: test.info().outputPath('reverse-notice.png'), fullPage: true });
+  await form.getByRole('button', { name: 'Tegenboeking bevestigen' }).click();
+  await expect(page.getByTestId('warnings')).toContainText('Dit concept vervangt een stuk waarvan de tegenboeking een correctie is op de aangifte over het eerste kwartaal van 2026.', { timeout: 20_000 });
+  // The VAT of a correction counts in the first quarter without a return (B250).
+  expect(await dates(second)).toEqual([{ date: today, vat_date: '2026-06-30' }]);
+});
+
+test('VAT rounded per line asks for the number of lines on the document, an ordinary line does not (B243)', async ({ page }) => {
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  const id = await upload(page, generatedPdf(), 'per-regel.pdf');
+  const count = page.getByLabel('Aantal regels op het stuk bij regel 1');
+  await expect(page.getByTestId('total-vat')).toHaveText('EUR 21,00');
+  await expect(count).toHaveCount(0);
+
+  // 4 x EUR 12,50 at 21%, rounded per line.
+  await page.getByLabel('Bedrag excl. btw regel 1').fill('50,00');
+  await page.getByLabel('Btw-bedrag regel 1').fill('10,52');
+  await expect(page.getByTestId('document-line-counts')).toContainText('een verschil van EUR 0,02');
+  await page.screenshot({ path: test.info().outputPath('line-count.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Boeken', exact: true }).click();
+  await expect(page.getByTestId('form-error')).toContainText('Rondt de leverancier de btw per regel af', { timeout: 20_000 });
+  await count.fill('4');
+  await expect(page.getByTestId('total-total')).toHaveText('EUR 60,52');
+  await expect(count).toBeVisible();
+  await page.getByRole('button', { name: 'Boeken', exact: true }).click();
+  await expect(page.getByTestId('journal-entry')).toBeVisible({ timeout: 20_000 });
+  expect(await journalLine(page, 'Te vorderen btw')).toEqual({ debit: 'EUR 10,52', credit: '' });
+  await expect(page.getByTestId('purchase-line')).toContainText('Staat voor 4 regels van het stuk.');
+  expect(await ownerQuery('select document_line_count from purchase_document_lines where purchase_document_id = $1', [id])).toEqual([{ document_line_count: 4 }]);
+});
+
+test('VAT that is far off is no rounding: the message stays, without the question about lines (B243)', async ({ page }) => {
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  await upload(page, generatedPdf(), 'verkeerd.pdf');
+  await page.getByLabel('Btw-bedrag regel 1').fill('90,00');
+  await expect(page.getByTestId('document-line-counts')).toContainText('een verschil van EUR 69,00. Controleer de btw.');
+  await expect(page.getByLabel('Aantal regels op het stuk bij regel 1')).toHaveCount(0);
+});

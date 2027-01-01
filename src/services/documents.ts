@@ -8,7 +8,7 @@ import { getStorage, storageKey } from '@/lib/storage';
 import { type Ctx, notFound } from './context';
 import { parseInput, read } from './run';
 
-export type DocumentKind = 'purchase' | 'sales_pdf' | 'bank_file' | 'ledger_file' | 'logo' | 'export' | 'vat_correction' | 'peppol';
+export type DocumentKind = 'purchase' | 'sales_pdf' | 'bank_file' | 'ledger_file' | 'logo' | 'export' | 'attachment' | 'vat_correction' | 'peppol';
 
 export const documentSchema = z.object({
   id: z.uuid(),

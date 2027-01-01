@@ -84,7 +84,8 @@ test('a bv, from the first setup to appropriating the result', async ({ page }) 
   await expect(page.getByTestId('year-status')).not.toContainText(/privé|aandeelhouder:/i);
 
   await page.goto('/');
-  await expect(page.getByTestId('company-notices')).toContainText('nog niet bestemd');
+  await expect(page.getByTestId('company-notices')).toContainText(`Het resultaat van ${YEAR} is nog niet bestemd.`);
+  await expect(page.getByTestId('company-notices')).toContainText(`31 juli ${YEAR + 1}`);
 
   // Appropriate the result: a dividend with withholding, the rest to the reserves
   await page.goto(`/rapporten/periodes?jaar=${YEAR}`);

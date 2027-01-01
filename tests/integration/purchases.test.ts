@@ -344,7 +344,7 @@ describe('booking: journal entries per case (PLAN.md 7)', () => {
     await uploadAndBook(t, us('A1', '2025-04-02', '2025-03-31'), { account: '4210' });
     expect((await getVatReport(t.ctx, { year: 2025, quarter: 1 })).rubrics['4a']).toEqual({ baseCents: 5000, vatCents: 1050 });
     await closeVatQuarter(t.ctx, { year: 2025, quarter: 1 });
-    await expect(uploadAndBook(t, us('A2', '2025-04-03', '2025-03-30'), { account: '4210' })).rejects.toThrow('hoort bij de leverdatum 30-03-2025, en de btw van die periode is al afgesloten');
+    await expect(uploadAndBook(t, us('A2', '2025-04-03', '2025-03-30'), { account: '4210' })).rejects.toMatchObject({ details: { vatCorrection: { year: 2025, quarter: 1 } } });
     await updateAdministration(t.ctx, { bookkeepingStartDate: '2025-01-01' });
     await expect(uploadAndBook(t, us('A4', '2025-04-03', '2024-12-31'), { account: '4210' })).rejects.toThrow('voor de start van je boekhouding');
     await uploadAndBook(t, us('A3', '2025-04-04', null), { account: '4210' });

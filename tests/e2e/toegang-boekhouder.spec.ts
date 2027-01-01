@@ -6,6 +6,38 @@ import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, regi
 
 const YEAR = new Date().getFullYear() - 1;
 
+test('a changed contact shows the old and the new value in "Wie deed wat"', async ({ page }) => {
+  const { administration } = await newOwner(page);
+  await page.goto('/contacten/nieuw');
+  await page.getByLabel('Bedrijfsnaam').fill('Bakkerij Voorbeeld');
+  await page.getByLabel('Plaats').fill('Utrecht');
+  await page.getByRole('button', { name: 'Contact aanmaken' }).click();
+  await expect(page).toHaveURL(/\/contacten$/, { timeout: 20_000 });
+  await page.getByRole('link', { name: 'Bakkerij Voorbeeld' }).click();
+  await expect(page).toHaveURL(/\/contacten\/[0-9a-f-]{36}$/, { timeout: 20_000 });
+  // A click before the page is active sends the form the browser's own way.
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Plaats').fill('Gouda');
+  await page.getByRole('button', { name: 'Contact opslaan' }).click();
+  await expect(page.getByText('Contact opgeslagen.')).toBeVisible({ timeout: 20_000 });
+
+  await page.goto('/instellingen/activiteit');
+  const changed = page.getByTestId('activity-item').filter({ hasText: 'Contact gewijzigd' });
+  await expect(changed.getByTestId('activity-change')).toContainText('Contact Bakkerij Voorbeeld');
+  await expect(changed.getByTestId('activity-change')).toContainText(/Plaats: Utrecht .*Gouda/);
+  await expect(page.getByTestId('activity-item').filter({ hasText: 'Contact aangemaakt' }).getByTestId('activity-change')).toHaveCount(0);
+
+  // Not by the app: two contacts in one go are folded.
+  await ownerQuery(`insert into contacts (administration_id, company_name) select id, 'Tweede' from administrations where name = $1`, [administration]);
+  await ownerQuery(`update contacts c set city = 'Delft' from administrations a where a.id = c.administration_id and a.name = $1`, [administration]);
+  await page.reload();
+  const outside = page.getByTestId('activity-item').first();
+  await expect(outside).toContainText('Gegevens gewijzigd buiten de app om');
+  await outside.getByText('2 gegevens veranderd').click();
+  await expect(outside.getByTestId('activity-change').filter({ hasText: 'Contact Tweede' })).toContainText(/Plaats: leeg .*Delft/);
+  await expectNoSidewaysScroll(page);
+});
+
 test('an owner invites a bookkeeper, who closes a VAT quarter, and sees that they did', async ({ page, browser }) => {
   test.slow();
   const { administration } = await newOwner(page);

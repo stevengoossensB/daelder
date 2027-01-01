@@ -1,4 +1,5 @@
 import { type Page, expect, test } from './test';
+import { draftInvoice, prepareInvoicing } from './bookkeeping';
 import { invite, invitedPerson, joinWithNewPasskey, newOwner, newPerson } from './access';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 import { shot } from './mail/helpers';
@@ -397,4 +398,63 @@ test('an outdated draft screen does not overwrite a newer change', async ({ page
   await expect(page.getByTestId('form-success')).toHaveText('Concept opgeslagen.');
   const stored = await ownerQuery(`select delivery_date::text as delivery_date, reference, notes from sales_invoices where id = $1`, [page.url().split('/').pop()]);
   expect(stored).toEqual([{ delivery_date: `${YEAR}-06-10`, reference: 'PO-1', notes: 'Nieuw scherm' }]);
+});
+
+test('before an invoice is final, it says in which quarter late VAT goes (B232, B250) and that a VAT id is of another country (B234)', async ({ page, context }) => {
+  test.slow();
+  const { administration, registrationPath } = createUserWithAdministration();
+  await addVirtualAuthenticator(page);
+  await registerAndSignIn(page, registrationPath, administration);
+  await prepareInvoicing(page);
+  const year = YEAR - 1;
+  const late = page.getByTestId('confirm-notice');
+  const start = `Deze factuur is te laat: bij een levering op 10-01-${year} moest hij uiterlijk op 15-02-${year} zijn verstuurd.`;
+
+  // The first quarter is open: the VAT goes there. The text follows the dates as they are typed.
+  await draftInvoice(page, `${year}-04-02`);
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page.getByTestId('confirm-finalize')).toBeVisible();
+  await expect(late).toHaveCount(0);
+  await page.getByLabel('Leverdatum').fill(`${year}-01-10`);
+  await expect(late).toHaveText(`${start} De btw komt daarom in het eerste kwartaal van ${year}, niet in het tweede kwartaal van ${year}.`);
+  await page.getByRole('button', { name: 'Ja, definitief maken' }).click();
+  await expect(page.getByTestId('invoice-number')).toHaveText(`${year}-0001`, { timeout: 20_000 });
+  await expect(page.getByTestId('vat-date')).toHaveText(`15-02-${year}`);
+
+  // The quarter is closed in another tab while the second draft is open: what was confirmed no longer holds.
+  await draftInvoice(page, `${year}-04-02`);
+  await page.getByLabel('Leverdatum').fill(`${year}-01-10`);
+  const other = await context.newPage();
+  await other.goto(`/rapporten/periodes?jaar=${year}`);
+  await other.getByTestId('close-quarter-1').click();
+  await other.getByRole('button', { name: 'Ja, kwartaal afsluiten' }).click();
+  await expect(other.getByTestId('quarter-status-1')).toHaveText('Btw afgesloten', { timeout: 20_000 });
+  await other.close();
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await page.getByRole('button', { name: 'Ja, definitief maken' }).click();
+  await expect(page.getByTestId('form-error')).toContainText('intussen een btw-kwartaal afgesloten', { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Nieuwste versie laden' }).click();
+  await expect(page.getByLabel('Leverdatum')).toHaveValue(`${year}-01-10`);
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(late).toHaveText(
+    `${start} De btw hoort in het eerste kwartaal van ${year}, en die aangifte is al afgesloten. Definitief maken boekt daarom een correctie op die aangifte. Of die mee kan in de volgende aangifte of dat er een suppletie nodig is, blijkt bij het afsluiten van het kwartaal.`,
+  );
+  await shot(page, 'late-factuur');
+  await page.getByRole('button', { name: 'Ja, definitief maken' }).click();
+  await expect(page.getByTestId('invoice-number')).toHaveText(`${year}-0002`, { timeout: 20_000 });
+  await expect(page.getByTestId('vat-correction-note')).toHaveText(`Correctie op de btw-aangifte over Q1 ${year}`);
+  await expect(page.getByTestId('vat-date')).toHaveCount(0);
+
+  // A customer in Germany with a French VAT id.
+  await page.goto('/contacten');
+  await page.getByRole('link', { name: 'Klant BV' }).click();
+  await page.getByLabel('Land', { exact: true }).fill('DE');
+  await page.getByLabel('Btw-id').fill('FR12345678901');
+  await page.getByRole('button', { name: 'Contact opslaan' }).click();
+  await expect(page.getByTestId('form-success')).toBeVisible();
+  await draftInvoice(page, `${year}-10-02`);
+  await page.getByLabel('Btw-code regel 1').selectOption({ label: 'VEUD - Verkoop diensten EU, btw verlegd' });
+  await page.getByRole('button', { name: 'Definitief maken' }).click();
+  await expect(page.getByTestId('confirm-notice')).toHaveText('Het btw-id van de klant begint met FR, maar de klant zit in Duitsland. In de ICP-opgave komt het btw-id FR12345678901. Controleer of dat klopt.');
+  await shot(page, 'btw-id-ander-land');
 });

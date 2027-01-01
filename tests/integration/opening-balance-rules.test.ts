@@ -392,7 +392,7 @@ describe('after the start', () => {
   });
 
   it('closes, reopens and closes the start year again; the opening balance stays as it was', async () => {
-    const before = await getTrialBalance(T.ctx, { year: 2025 });
+    const before = await getTrialBalance(T.ctx, { year: 2025, view: 'as_booked' });
     for (const quarter of [1, 2, 3, 4]) await closeVatQuarter(T.ctx, { year: 2025, quarter });
     await closeFiscalYear(T.ctx, { year: 2025 });
     const { db, close } = ownerDb(ownerUrl());
@@ -401,7 +401,7 @@ describe('after the start', () => {
     } finally {
       await close();
     }
-    expect((await getTrialBalance(T.ctx, { year: 2025 })).items.map((i) => i.closingBalanceCents)).toEqual(before.items.map((i) => i.closingBalanceCents));
+    expect((await getTrialBalance(T.ctx, { year: 2025, view: 'as_booked' })).items.map((i) => i.closingBalanceCents)).toEqual(before.items.map((i) => i.closingBalanceCents));
     await closeFiscalYear(T.ctx, { year: 2025 });
     // The service of 100 is in the result, so in the capital.
     expect(await balances(T.ctx, '2026-01-01')).toEqual({ '1000': 500000, '1100': 22100, '1550': -20000, '1600': -12100, '0500': -490000 });

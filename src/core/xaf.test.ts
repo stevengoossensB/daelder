@@ -13,6 +13,7 @@ import {
   buildOpeningEntry,
   buildTransactionEntries,
   deriveOpenItems,
+  missingOpeningBalance,
   movesResultOfEarlierYears,
   parseXaf,
   parseXafAmount,
@@ -21,7 +22,7 @@ import {
   usedAccountIds,
   validateMapping,
 } from './xaf';
-import { miniXaf as yearFile } from '../../tests/helpers/mini-xaf';
+import { type MiniTx, miniXaf as yearFile } from '../../tests/helpers/mini-xaf';
 
 // PLAN.md fase 6: the XAF import. The auditfiles in tests/fixtures/xaf have the structure of a Moneybird
 // export with invented figures; verwacht.json holds the Moneybird reports that belong to them, calculated
@@ -481,5 +482,70 @@ describe('result of an earlier year that the file itself takes off (B79)', () =>
     // Nothing old in the opening balance, or an opening balance during the year, which counts in that year.
     expect(moves([['1300', 1000], ['0500', -1000]], [toEquity])).toBe(false);
     expect(moves(old, [toEquity], '2025-04-01')).toBe(false);
+  });
+});
+
+describe('an auditfile without an opening balance (B248)', () => {
+  const sale: MiniTx = { date: '2024-05-20', lines: [['1300', 1000], ['8000', -1000]] };
+  const missing = (opening?: [string, number][], txs: MiniTx[] = [sale]) => missingOpeningBalance(parseXaf(yearFile({ year: 2024, opening, txs })));
+  const confirmation = 'Aan het begin van boekjaar 2024 stond er niets op de balans, of de beginbalans staat als gewone boeking in dit bestand.';
+
+  it('sees a file that has none, and says what that means and what to do', () => {
+    expect(missing()).toEqual({
+      warning: 'In deze auditfile staat geen beginbalans. Staat die er ook niet als gewone boeking in, dan beginnen na de import alle saldi op de balans op nul, ook die van de bank, debiteuren, crediteuren en het eigen vermogen. Dat klopt alleen als er aan het begin van boekjaar 2024 niets op de balans stond, bijvoorbeeld omdat je in dat jaar bent begonnen. Bestond je onderneming of organisatie al eerder, exporteer de auditfile dan opnieuw uit je vorige pakket, met de beginbalans erbij.',
+      confirmation,
+      refusal: `In deze auditfile staat geen beginbalans. Vink eerst aan: "${confirmation}" Bestond je onderneming of organisatie al eerder, exporteer de auditfile dan opnieuw uit je vorige pakket, met de beginbalans erbij.`,
+      afterImport: 'In deze auditfile staat geen beginbalans. Stond die er ook niet als gewone boeking in, dan zijn alle saldi op de balans op nul begonnen, ook die van de bank, debiteuren, crediteuren en het eigen vermogen. Dat klopt alleen als er aan het begin van boekjaar 2024 niets op de balans stond, bijvoorbeeld omdat je in dat jaar bent begonnen. De import is niet ongedaan te maken. Ontbreekt er een saldo, dan kun je dat alleen nog met een memoriaalboeking toevoegen, en bij een bankrekening kan dat niet.',
+    });
+    expect(missingOpeningBalance(parseXaf(yearFile({ year: 2025, txs: [{ ...sale, date: '2025-05-20' }] })))!.warning).toContain('van boekjaar 2025');
+  });
+
+  it('counts an opening balance without a balance as none', () => {
+    const zero = 'De beginbalans in deze auditfile heeft op geen enkele balansrekening een saldo';
+    expect(missing([])!.warning).toMatch(/^In deze auditfile staat geen beginbalans\. /);
+    expect(missing([['1300', 0], ['0500', 0]])!.warning.startsWith(zero)).toBe(true);
+    // Lines that cancel out on the same account.
+    expect(missing([['1300', 500], ['1300', -500]])!.refusal.startsWith(zero)).toBe(true);
+    // Only revenue and costs: there was an earlier year, and what is confirmed is still true or false for it.
+    const old = missing([['8000', -500], ['4000', 500]])!;
+    expect(old.afterImport.startsWith(zero)).toBe(true);
+    expect(old.refusal).toContain(`Vink eerst aan: "${confirmation}"`);
+    expect(old.confirmation).toBe(confirmation);
+  });
+
+  it('is quiet about a real opening balance, also when one account is zero', () => {
+    expect(missing([['1300', 500], ['0500', -500]])).toBeNull();
+    expect(missing([['1300', 500], ['0500', -500], ['1600', 0]])).toBeNull();
+    expect(missing([['1300', 500], ['8000', -500]])).toBeNull();
+    expect(missingOpeningBalance(parseXaf(xaf40))).toBeNull();
+    expect(missingOpeningBalance(parseXaf(xaf32))).toBeNull();
+  });
+
+  it('knows an opening balance that is booked as an entry, in a journal of type O or in period 0', () => {
+    const day = '2024-01-01';
+    const lines: MiniTx['lines'] = [['1300', 500], ['0500', -500]];
+    expect(missing(undefined, [{ date: day, lines, journalType: 'O' }, sale])).toBeNull();
+    expect(missing(undefined, [{ date: day, lines, journalType: 'M', period: 0 }, sale])).toBeNull();
+    // Also next to an empty element.
+    expect(missing([['1300', 0]], [{ date: day, lines, journalType: 'O' }, sale])).toBeNull();
+    // An ordinary entry on the first day says nothing.
+    expect(missing(undefined, [{ date: day, lines, journalType: 'M', period: 1 }, sale])).not.toBeNull();
+  });
+
+  it('does not take other entries in such a journal or period for an opening balance', () => {
+    const lines: MiniTx['lines'] = [['1300', 500], ['0500', -500]];
+    // Later in the year.
+    expect(missing(undefined, [{ date: '2024-12-31', lines, journalType: 'O' }, sale])).not.toBeNull();
+    expect(missing(undefined, [{ date: '2024-05-20', lines, period: 0 }, { ...sale, period: 5 }])).not.toBeNull();
+    // A file in which every entry has period 0.
+    expect(missing(undefined, [{ date: '2024-01-01', lines, period: 0 }, { ...sale, period: 0 }])).not.toBeNull();
+  });
+
+  it('counts such entries without a balance as none', () => {
+    const day = '2024-01-01';
+    const zero = /^De beginbalans in deze auditfile heeft op geen enkele balansrekening een saldo\./;
+    expect(missing(undefined, [{ date: day, lines: [['4000', 500], ['8000', -500]], journalType: 'O' }, sale])!.warning).toMatch(zero);
+    // Taken back in the same journal.
+    expect(missing(undefined, [{ date: day, lines: [['1300', 500], ['0500', -500]], journalType: 'O' }, { date: day, lines: [['1300', -500], ['0500', 500]], journalType: 'O' }, sale])!.warning).toMatch(zero);
   });
 });

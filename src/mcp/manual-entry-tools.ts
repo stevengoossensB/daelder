@@ -49,6 +49,13 @@ const toLines = (ls: (z.infer<typeof lineInput> & { contact_id?: string | null }
     ...(l.contact_id ? { contactId: l.contact_id } : {}),
   }));
 
+const correctsQuarter = z
+  .object({ year: z.number().int().min(2000).max(2999), quarter: z.number().int().min(1).max(4) })
+  .strict()
+  .nullable()
+  .optional()
+  .describe('Alleen als de boeking een btw-aangifte verbetert die in Daelder al is afgesloten: het kwartaal van die aangifte. Dan zijn btw-codes nodig, en kiest de gebruiker bij het afsluiten van het volgende kwartaal of de correctie meegaat; boven EUR 1.000 per saldo is een suppletie nodig. Weglaten of null: de btw telt in het kwartaal van de boekdatum. Is de aangifte over dat kwartaal in Daelder al afgesloten, dan kan de gebruiker het concept zo niet definitief maken.');
+
 export function registerManualEntryTools(server: McpServer, ctx: Ctx, { advancesAccount }: LegalFormProfile): void {
   const entrySchema = advancesAccount ? manualEntryWithPersonSchema : manualEntrySchema;
   const line = advancesAccount ? lineWithPersonInput : lineInput;
@@ -74,7 +81,7 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx, { advances
     'get_manual_entry',
     {
       title: 'Memoriaalboeking',
-      description: 'Een memoriaalboeking met regels, status, journaalpost en eventuele tegenboeking.',
+      description: 'Een memoriaalboeking met regels, status, journaalpost, eventuele tegenboeking en de stukken erbij (documents; een bestand openen met get_document, een stuk toevoegen met request_document_upload).',
       inputSchema: z.object({ id: uuid }).strict(),
       outputSchema: entrySchema,
       annotations: readOnly,
@@ -87,7 +94,7 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx, { advances
     {
       title: 'Btw-kwartaal',
       description:
-        'De btw-aangifte van een kwartaal per rubriek, exact en afgerond op hele euro\'s in het voordeel van de ondernemer (B9), met het te betalen bedrag en het afrondingsverschil. Voor een afgesloten kwartaal de vastgelegde aangifte; voor een open kwartaal wat afsluiten zou vastleggen en wat het tegenhoudt. Afsluiten kan alleen in de app. Niet in een administratie zonder btw-aangifte.',
+        'De btw-aangifte van een kwartaal per rubriek, exact en afgerond op hele euro\'s in het voordeel van de ondernemer (B9), met het te betalen bedrag en het afrondingsverschil. Voor een afgesloten kwartaal de vastgelegde aangifte; voor een open kwartaal wat afsluiten zou vastleggen en wat het tegenhoudt. Correcties op eerdere, al afgesloten kwartalen staan er apart bij: waitingCorrections wachten op deze aangifte, met per kwartaal of ze mee mogen; includedCorrections zijn meegenomen; openCorrections staan nog open op dit kwartaal, met de uiterste dag voor een suppletie. Is termPassed true, dan is het kwartaal te lang geleden om nog zeker te corrigeren: geef termNotice door aan de gebruiker. supplement heeft dan de cijfers voor het suppletieformulier als die nu wordt gemaakt, supplements de afgesloten suppleties, en rubric3b wat er bij een gewijzigde rubriek 3b in de brief aan het Central Liaison Office moet. Een kwartaal of suppletie afsluiten en de indieningsdatum invullen kan alleen in de app. Niet in een administratie zonder btw-aangifte.',
       inputSchema: z.object({ year: z.number().int().min(2000).max(2999), quarter: z.number().int().min(1).max(4) }).strict(),
       outputSchema: vatQuarterSchema,
       annotations: readOnly,
@@ -106,6 +113,7 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx, { advances
           date: z.iso.date().optional().describe('Boekdatum (jjjj-mm-dd), in een open periode.'),
           description: z.string().min(1).max(500).optional(),
           lines: z.array(line).max(100).optional().describe('Vervangt alle regels.'),
+          corrects_quarter: correctsQuarter,
           expected_version: z.string().max(50).optional().describe('version uit get_manual_entry: weigert als het concept daarna is gewijzigd.'),
           idempotency_key: idempotencyKey,
         })
@@ -116,7 +124,7 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx, { advances
     (a) =>
       run(() => {
         requireWrite(ctx);
-        return updateManualEntryDraft(ctx, { id: a.id, date: a.date, description: a.description, lines: a.lines ? toLines(a.lines) : undefined, expectedVersion: a.expected_version, idempotencyKey: a.idempotency_key });
+        return updateManualEntryDraft(ctx, { id: a.id, date: a.date, description: a.description, lines: a.lines ? toLines(a.lines) : undefined, correctsQuarter: a.corrects_quarter, expectedVersion: a.expected_version, idempotencyKey: a.idempotency_key });
       }),
   );
 
@@ -125,12 +133,13 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx, { advances
     {
       title: 'Memoriaalboeking (concept)',
       description:
-        'Maakt een concept-memoriaalboeking, bijvoorbeeld een correctie van een bankboeking in een afgesloten periode: een andere rekening of btw-code, of een betaling naar een andere factuur of bon verplaatsen (Debiteuren- of Crediteurenregels met verwijzing naar het stuk). Er wordt niets geboekt: de gebruiker controleert het concept en maakt het definitief in de app. Datum in een open periode.',
+        'Maakt een concept-memoriaalboeking, bijvoorbeeld een correctie van een bankboeking in een afgesloten periode: een andere rekening of btw-code, of een betaling naar een andere factuur of bon verplaatsen (Debiteuren- of Crediteurenregels met verwijzing naar het stuk). Met corrects_quarter verbetert de boeking een btw-aangifte die al is afgesloten. Heeft een regel een btw-code of staat ze op een btw-rekening, en ligt de datum in een kwartaal waarvan de aangifte in Daelder al is afgesloten, dan is de boeking zonder corrects_quarter niet definitief te maken. Vraag de gebruiker dan eerst of ze die aangifte verbetert: zo ja, geef corrects_quarter mee; zo nee, neem een datum in een open kwartaal. Er wordt niets geboekt: de gebruiker controleert het concept en maakt het definitief in de app. Datum in een open periode.',
       inputSchema: z
         .object({
           date: z.iso.date().describe('Boekdatum (jjjj-mm-dd), in een open periode.'),
           description: z.string().min(1).max(500),
           lines: z.array(line).min(1).max(100).describe('Regels; debet en credit moeten bij het definitief maken gelijk zijn.'),
+          corrects_quarter: correctsQuarter,
           idempotency_key: idempotencyKey,
         })
         .strict(),
@@ -144,6 +153,7 @@ export function registerManualEntryTools(server: McpServer, ctx: Ctx, { advances
           date: a.date,
           description: a.description,
           lines: toLines(a.lines),
+          correctsQuarter: a.corrects_quarter,
           idempotencyKey: a.idempotency_key,
         });
       }),

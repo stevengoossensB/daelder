@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STANDARD_VAT_CODES } from './seed-data';
-import { documentVatTotals, vatCodeMap, vatFromGross, vatOnBase } from './vat';
+import { documentVatTotals, isReverseCharged, isReverseChargedSale, saleHasRate, vatCodeMap, vatFromGross, vatOnBase } from './vat';
 
 const codes = vatCodeMap(STANDARD_VAT_CODES);
 
@@ -114,7 +114,23 @@ describe('standard VAT codes (PLAN.md paragraph 7)', () => {
     for (const c of STANDARD_VAT_CODES) {
       const needs = c.code === 'VVERL' || c.code === 'VEUD';
       expect(c.requiresCustomerVatId).toBe(needs);
-      expect(Boolean(c.invoiceNote)).toBe(needs);
+      expect(isReverseChargedSale(c), c.code).toBe(needs);
+      expect(isReverseCharged(c.invoiceNote), c.code).toBe(needs);
     }
+  });
+
+  it('VVRIJ says on the invoice that it is exempt; no other code has a text (B235)', () => {
+    expect(STANDARD_VAT_CODES.filter((c) => c.invoiceNote).map((c) => [c.code, c.invoiceNote])).toEqual([['VVERL', 'Btw verlegd'], ['VEUD', 'Btw verlegd'], ['VVRIJ', 'Vrijgesteld van btw']]);
+  });
+
+  it('a sale has a rate only when it is taxed, also at the zero rate (B235)', () => {
+    expect(STANDARD_VAT_CODES.filter((c) => c.direction === 'sales').map((c) => [c.code, saleHasRate(c)])).toEqual([['V21', true], ['V9', true], ['V0', true], ['VVERL', false], ['VEUD', false], ['VVRIJ', false], ['VGEEN', false]]);
+  });
+
+  it('an own code follows its rubric: export in 3a has no rate column, an own zero rate in 1e has (B235)', () => {
+    const v0 = STANDARD_VAT_CODES.find((c) => c.code === 'V0')!;
+    expect(saleHasRate({ ...v0, baseRubric: '3a' })).toBe(false);
+    expect(saleHasRate({ ...v0, requiresCustomerVatId: false })).toBe(true);
+    expect(saleHasRate({ ...v0, requiresCustomerVatId: true })).toBe(false);
   });
 });
