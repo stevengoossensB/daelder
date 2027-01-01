@@ -3,6 +3,7 @@ import { type AnnualAccounts, COMPANY_FORMS, shownRubrics, taxonomyVersion } fro
 import { CONSOLIDATION, fullLineTables, fullNotes } from './annual-accounts-full';
 import { FULL_TEXTS, type NoteDef } from './nbb-full';
 import { SECTION_NAMES, rubricDims } from './nbb-rubrics';
+import { token, xbrlInstance } from './xbrl-instance';
 
 /**
  * Writes the annual accounts as an XBRL instance for the filing application of the National Bank
@@ -10,45 +11,16 @@ import { SECTION_NAMES, rubricDims } from './nbb-rubrics';
  * coordinates follow Komptine (AGPL-3.0-or-later, https://github.com/Komptine/komptine).
  */
 
-const ROOT = 'http://www.nbb.be/be/fr/cbso';
 const MODELS = { micro: { capital: 'm07', no_capital: 'm87' }, abridged: { capital: 'm01', no_capital: 'm81' }, full: { capital: 'm02', no_capital: 'm82' } } as const;
-const ENUMS = ['atc', 'ccy', 'cty', 'lgf', 'nmt'];
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-/** A token: no line breaks or double spaces. */
-const token = (s: string) => s.replace(/\s+/g, ' ').trim();
-const decimal = (c: Cents) => `${c < 0 ? '-' : ''}${Math.trunc(Math.abs(c) / 100)}.${String(Math.abs(c) % 100).padStart(2, '0')}`;
+/** Functions with a code in the taxonomy (fct); any other goes in as text. */
+const FUNCTIONS: Record<string, string> = {
+  'voorzitter van de raad van bestuur': 'm10', 'ondervoorzitter van de raad van bestuur': 'm11', bestuurder: 'm13', 'gedelegeerd bestuurder': 'm14', 'bestuurder-zaakvoerder': 'm20', zaakvoerder: 'm30', vennoot: 'm40', vereffenaar: 'm80',
+};
 
 export function annualAccountsXbrl(a: AnnualAccounts): string {
   const { input } = a;
-  const version = taxonomyVersion(a.year);
-  const contexts = new Map<string, string>();
-  const facts: string[] = [];
-  const domains = new Set<string>();
-
-  /** A typed dimension names the person or company a fact is about; `open` is the number of a line. */
-  const context = (dims: string, typed: Record<string, string> = {}): string => {
-    const members = dims.split(' ').sort();
-    const key = JSON.stringify([members, typed]);
-    const known = contexts.get(key);
-    if (known) return /id="([^"]+)"/.exec(known)![1]!;
-    const id = `c${contexts.size + 1}`;
-    for (const m of members) domains.add(m.split(':')[0]!);
-    const scenario =
-      members.map((m) => `<xbrldi:explicitMember dimension="dim:${m.split(':')[0]}">${m}</xbrldi:explicitMember>`).join('') +
-      Object.entries(typed).map(([dim, v]) => `<xbrldi:typedMember dimension="dim:${dim}">${dim === 'open' ? `<open:id>${v}</open:id>` : `<open:str>${esc(token(v))}</open:str>`}</xbrldi:typedMember>`).join('');
-    contexts.set(key, `<context id="${id}"><entity><identifier scheme="http://www.fgov.be">${esc(a.enterpriseNumber)}</identifier></entity><period><instant>${a.year}-12-31</instant></period><scenario>${scenario}</scenario></context>`);
-    return id;
-  };
-  const fact = (name: string, dims: string, value: string, typed?: Record<string, string>, attributes = '') => {
-    if (value !== '') facts.push(`<${name} contextRef="${context(dims, typed)}" id="f${facts.length + 1}"${attributes}>${esc(value)}</${name}>`);
-  };
-  const units = new Map([['EUR', 'iso4217:EUR']]);
-  const numeric = (name: string, dims: string, value: string, unit: string, measure: string, typed?: Record<string, string>) => {
-    units.set(unit, measure);
-    fact(name, dims, value, typed, ` decimals="INF" unitRef="${unit}"`);
-  };
-  const money = (name: string, dims: string, cents: Cents, typed?: Record<string, string>, currency = 'EUR') => numeric(name, dims, decimal(cents), currency, `iso4217:${currency}`, typed);
+  const { fact, numeric, money, write } = xbrlInstance({ enterpriseNumber: a.enterpriseNumber, year: a.year, version: taxonomyVersion(a.year) });
   const amount = (dims: string, cents: Cents, kind: { signed?: boolean; negative?: boolean } = {}) => cents !== 0 && money(`met:am${kind.negative ? 3 : kind.signed ? 2 : 1}`, dims, cents);
   const count = (type: NoteDef['type'], dims: string, n: number, typed?: Record<string, string>) => {
     if (type.startsWith('am')) money(`met:${type}`, dims, n, typed);
@@ -83,7 +55,12 @@ export function annualAccountsXbrl(a: AnnualAccounts): string {
   for (const d of input.directors) {
     const typed = { afnp: d.firstName, annp: d.lastName };
     const at = 'bas:m31 part:m2 psn:m12';
-    fact('met:str2', 'bas:m28 dcl:m27 part:m2 psn:m12', token(d.function), typed);
+    // The first mandate of this person; the member beside it (dcl:m27) would be a profession.
+    const mandate = { ...typed, open: '1' };
+    const code = FUNCTIONS[token(d.function).toLowerCase()];
+    fact(code ? 'fct-enum:list1' : 'met:str2', 'bas:m115 dcl:m6 part:m2 psn:m12', code ? `fct:${code}` : token(d.function), mandate);
+    fact('met:dte1', 'bas:m115 mmt:m1 part:m2 psn:m12', d.mandateFrom ?? '', mandate);
+    fact('met:dte1', 'bas:m115 mmt:m2 part:m2 psn:m12', d.mandateTo ?? '', mandate);
     fact('atc-enum:list1', `${at} dcl:m7`, 'atc:m001', typed);
     fact('met:str2', `${at} ctc:m1`, token(d.street), typed);
     fact('met:str2', `${at} ctc:m2`, token(d.number), typed);
@@ -169,16 +146,5 @@ export function annualAccountsXbrl(a: AnnualAccounts): string {
   fact('met:str1', 'bas:m108 part:m6 typ:m2', input.otherInformation.trim());
 
   const model = MODELS[input.modelSize][a.capital];
-  const ns = [
-    ...[...domains].sort().map((d) => `xmlns:${d}="${ROOT}/dict/dom/${d}"`),
-    ...ENUMS.flatMap((e) => [`xmlns:${e}="${ROOT}/dict/dom/${e}"`, `xmlns:${e}-enum="${ROOT}/${version}/enum/${e}-enum"`]),
-  ].join(' ');
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:met="${ROOT}/dict/met" xmlns:dim="${ROOT}/dict/dim" xmlns:open="${ROOT}/dict/dom/open" ${ns} xml:lang="nl">
-<link:schemaRef xlink:type="simple" xlink:href="${ROOT}/fws/${version}/mod/${model}/${model}-a.xsd"/>
-${[...contexts.values()].join('\n')}
-${[...units].map(([id, measure]) => `<unit id="${id}"><measure>${measure}</measure></unit>`).join('\n')}
-${facts.join('\n')}
-</xbrl>
-`;
+  return write(`${model}/${model}-a`);
 }

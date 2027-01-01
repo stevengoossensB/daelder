@@ -31,7 +31,7 @@ const LINES: Record<string, Action[]> = {
     'tax_advice.save', 'vat_correction.create_draft',
   ],
   'België: registers, gegevens voor aangiften, btw-periode afsluiten; jaarcontrole uitleggen in beide landen (BE45)': [
-    'accrual.post', 'accrual.reverse', 'vat_period.close', 'annual_accounts.save', 'car.assign_costs', 'car.save', 'car.set_benefit', 'corporate_tax.save',
+    'accrual.post', 'accrual.reverse', 'vat_period.close', 'annual_accounts.save', 'filing_contact.save', 'car.assign_costs', 'car.save', 'car.set_benefit', 'corporate_tax.save',
     'currency.create_account', 'currency.statement', 'expertm.import', 'expertm.list_paid', 'expertm.upload', 'fee_slips.accounts', 'fee_slips.decide', 'fee_slips.identity', 'fee_slips.identity_delete',
     'filed_accounts.delete', 'filed_accounts.import', 'fixed_asset.create', 'fixed_asset.delete', 'loan.create', 'loan.delete', 'loan.reschedule', 'payroll.explain', 'payroll.no_wages', 'sales_invoice.import', 'sales_invoice.send_peppol',
     'year_check.explain', 'year_check.withdraw', 'vat_check.explain', 'vat_check.withdraw',

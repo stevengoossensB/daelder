@@ -28,7 +28,7 @@ export default async function InstellingenPage() {
   const ctx = await requireSessionCtx();
   const [administration, numbering, recordNumbering, logoId, vatPeriodFixed] = await Promise.all([getAdministration(ctx), getInvoiceNumbering(ctx), getRecordNumbering(ctx), getLogoDocumentId(ctx), isVatPeriodFixed(ctx)]);
   const carVat = administration.bookkeepingCountry === 'BE' ? await getCarVat(ctx) : null;
-  const [mayChange, mayRevoke, mayImport, mayChangePartners, mayChangeAi, mayChangeMail, mayMail, partners] = await Promise.all([sessionCan('administration.update'), sessionCan('member.remove'), sessionCan('ledger_file.upload'), sessionCan('partner.update'), sessionCan('ai_settings.save'), sessionCan('mail_settings.save'), invoiceMailAvailable(ctx), listPartners(ctx)]);
+  const [mayChange, mayRevoke, mayImport, mayChangePartners, mayChangeAi, mayChangeMail, mayMail, partners, mayFileContact] = await Promise.all([sessionCan('administration.update'), sessionCan('member.remove'), sessionCan('ledger_file.upload'), sessionCan('partner.update'), sessionCan('ai_settings.save'), sessionCan('mail_settings.save'), invoiceMailAvailable(ctx), listPartners(ctx), sessionCan('filing_contact.save')]);
   const frozen = administration.readOnlySince !== undefined;
   return (
     <div className="flex max-w-4xl flex-col">
@@ -61,6 +61,11 @@ export default async function InstellingenPage() {
             {mayChange && administration.bookkeepingCountry === 'BE' && (
               <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/peppol" />}>
                 Peppol
+              </Button>
+            )}
+            {mayFileContact && administration.bookkeepingCountry === 'BE' && (
+              <Button variant="outline" nativeButton={false} render={<Link href="/instellingen/aangiften" />}>
+                Contactpersoon voor aangiften
               </Button>
             )}
             {mayChangeMail && (

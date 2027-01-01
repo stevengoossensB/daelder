@@ -12,7 +12,7 @@ import { consume } from '@/lib/rate-limit';
 import { signDocumentUrl } from '@/lib/signed-url';
 import { getStorage } from '@/lib/storage';
 import { createZip, type ZipEntry } from '@/lib/zip';
-import { annualAccountsFile, getAnnualAccounts } from './belgium/annual-accounts';
+import { annualAccountsFile, annualAccountsPackage, getAnnualAccounts } from './belgium/annual-accounts';
 import { intervatFile } from './belgium/intervat';
 import { yearWorkbook } from './belgium/year-workbook';
 import { auditfileName, buildAdministrationAuditfile } from './auditfile';
@@ -30,7 +30,7 @@ import { mutate, parseInput, read, requirePermission } from './run';
  * user uploads there, and the books of a year as an Excel workbook for the accountant (BE82).
  */
 
-export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'auditfile_xaf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing', 'annual_accounts_xbrl', 'annual_accounts_pdf', 'year_workbook_xlsx'] as const;
+export const EXPORT_KINDS = ['tables_csv', 'documents_zip', 'year_overview_pdf', 'auditfile_xaf', 'intervat_vat_return', 'intervat_intra_listing', 'intervat_client_listing', 'annual_accounts_xbrl', 'annual_accounts_zip', 'annual_accounts_pdf', 'year_workbook_xlsx'] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 /** Files for Intervat about one VAT period. */
@@ -191,11 +191,12 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
   if (wait) throw new ServiceError('rate_limited', `Je hebt veel exports achter elkaar gemaakt. Probeer het over ${Math.ceil(wait / 60)} minuten opnieuw.`);
   const today = todayInNetherlands();
   // Work that does not need the transaction is done before it: files from storage, the PDF.
-  let prepared: { files?: ZipEntry[]; pdf?: Uint8Array; xml?: { filename: string; xml: string } } = {};
+  let prepared: { files?: ZipEntry[]; pdf?: Uint8Array; xml?: { filename: string; xml: string }; zip?: { filename: string; files: ZipEntry[] } } = {};
   if (q.kind === 'documents_zip') prepared = { files: await documentsZip(ctx) };
   if (q.kind === 'year_overview_pdf') prepared = { pdf: await renderYearOverviewPdf(ctx, q.year!) };
   if (q.kind.startsWith('intervat_')) prepared = { xml: await intervatFile(ctx, q) };
   if (q.kind === 'annual_accounts_xbrl') prepared = { xml: await annualAccountsFile(ctx, q.year!) };
+  if (q.kind === 'annual_accounts_zip') prepared = { zip: await annualAccountsPackage(ctx, q.year!) };
   if (q.kind === 'annual_accounts_pdf') prepared = { pdf: await renderPdf(renderAnnualAccountsHtml(await getAnnualAccounts(ctx, { year: q.year! }))) };
   const stored = await mutate(ctx, { action: 'export.request', entityType: 'document', input: q, idempotencyKey: key }, async (tx) => {
     let file: { filename: string; mimeType: string; bytes: Uint8Array; count: number; notices?: string[] };
@@ -205,6 +206,8 @@ export async function requestExport(ctx: Ctx, input: z.input<typeof requestExpor
     } else if (q.kind === 'documents_zip') {
       const files = prepared.files!;
       file = { filename: `daelder-documenten-${today}.zip`, mimeType: ZIP, bytes: createZip(files), count: files.length };
+    } else if (prepared.zip) {
+      file = { filename: prepared.zip.filename, mimeType: ZIP, bytes: createZip(prepared.zip.files), count: prepared.zip.files.length };
     } else if (prepared.xml) {
       file = { filename: prepared.xml.filename, mimeType: 'application/xml', bytes: Buffer.from(prepared.xml.xml, 'utf8'), count: 1 };
     } else if (q.kind === 'auditfile_xaf') {

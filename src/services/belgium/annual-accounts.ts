@@ -1,12 +1,13 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  type AnnualAccounts, type AnnualAccountsInput, type AssetLine, COMPANY_FORMS, COMPANY_FORM_CODES, COURTS, DEFAULT_INPUT, type EntryLine, type Figures, LAST_KNOWN_YEAR, MODEL_SIZES, type YearBooks, assetNotes, bookFigures, detailOf, filingWarnings, missingForFiling, shownRubrics, sizeLimitsExceeded, smallFromFull, splitAddress, withoutReversed,
+  type AnnualAccounts, type AnnualAccountsInput, type AssetLine, COMPANY_FORMS, COMPANY_FORM_CODES, COURTS, DEFAULT_INPUT, type EntryLine, type Figures, LAST_KNOWN_YEAR, MODEL_SIZES, type YearBooks, assetNotes, taxonomyVersion, bookFigures, detailOf, filingWarnings, missingForFiling, shownRubrics, sizeLimitsExceeded, smallFromFull, splitAddress, withoutReversed,
 } from '@/core/belgium/annual-accounts';
 import {
   CONSOLIDATION_CODES, type FullEntryLine, type FullInput, type FullLine, type FullNotes, type NoteValues, bookNotes, completePrior, fullLineTables, fullNotes, fullNotesOf, isDerived, isFullRubric, isLineTable, isNoteCode, isTextNote, priorGaps,
 } from '@/core/belgium/annual-accounts-full';
 import { annualAccountsXbrl } from '@/core/belgium/annual-accounts-xbrl';
+import { contactXbrl, vendorXbrl } from '@/core/belgium/filing-contact';
 import { normalizeEnterpriseNumber } from '@/core/belgium/identifiers';
 import { FULL_NOTE_SECTIONS, FULL_TEXTS } from '@/core/belgium/nbb-full';
 import { type AccountBalance, SECTION_NAMES, balanceRubrics } from '@/core/belgium/nbb-rubrics';
@@ -16,6 +17,7 @@ import { type Ctx, ServiceError } from '../context';
 import { mutate, parseInput, read } from '../run';
 import { requireBelgianCompany } from './company';
 import { loadFiledFigures } from './filed-accounts';
+import { loadFilingContact } from './filing-contact';
 import { debtOverFiveYears } from './loans';
 import { loadEarlierYearInput, loadYearInput, saveYearInput } from './year-inputs';
 
@@ -82,7 +84,7 @@ export const annualAccountsInputSchema = z
     toDirectorsCents: amount,
     toEmployeesCents: amount,
     toOthersCents: amount,
-    directors: z.array(z.object({ firstName: word(100), lastName: word(100), function: word(100), ...address, country }).strict()).max(50),
+    directors: z.array(z.object({ firstName: word(100), lastName: word(100), function: word(100), ...address, country, mandateFrom: z.iso.date().nullable().optional(), mandateTo: z.iso.date().nullable().optional() }).strict()).max(50),
     valuationRules: word(50_000),
     otherInformation: word(50_000),
     full: fullSchema,
@@ -367,10 +369,29 @@ export async function saveAnnualAccounts(ctx: Ctx, input: z.input<typeof saveAnn
   });
 }
 
+/** What the National Bank accepts in a file name: letters without accents, digits, spaces, dots, dashes and underscores. */
+const plainName = (s: string) => s.normalize('NFD').replace(/[^A-Za-z0-9 ._-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'jaarrekening';
+
+/**
+ * The accounts, the contact person if there is one, and the program that made them: three files the filing application
+ * of the National Bank takes together in one zip (BE120).
+ */
+export async function annualAccountsPackage(ctx: Ctx, year: number): Promise<{ filename: string; files: { name: string; data: Uint8Array }[] }> {
+  const { xml, accounts } = await annualAccountsFile(ctx, year);
+  const contact = await read(ctx, (tx) => loadFilingContact(tx, ctx));
+  const of = { enterpriseNumber: accounts.enterpriseNumber, year, version: taxonomyVersion(year) };
+  const name = plainName(accounts.name);
+  const file = (part: string, text: string) => ({ name: `${name}-${part}.xbrl`, data: Buffer.from(text, 'utf8') });
+  return {
+    filename: `jaarrekening-${accounts.enterpriseNumber}-${year}.zip`,
+    files: [file('data', xml), ...(contact ? [file('contact', contactXbrl(contact, of))] : []), file('vendor', vendorXbrl(of))],
+  };
+}
+
 /** The file for the filing application of the National Bank. */
-export async function annualAccountsFile(ctx: Ctx, year: number): Promise<{ filename: string; xml: string }> {
+export async function annualAccountsFile(ctx: Ctx, year: number): Promise<{ filename: string; xml: string; accounts: AnnualAccounts }> {
   parseInput(yearInput, { year });
   const { view, accounts } = await read(ctx, (tx) => load(tx, ctx, year));
   if (view.missing.length > 0) throw new ServiceError('validation', `De jaarrekening is nog niet volledig: ${view.missing.join(' ')}`);
-  return { filename: `jaarrekening-${accounts.enterpriseNumber}-${year}.xbrl`, xml: annualAccountsXbrl(accounts) };
+  return { filename: `jaarrekening-${accounts.enterpriseNumber}-${year}.xbrl`, xml: annualAccountsXbrl(accounts), accounts };
 }

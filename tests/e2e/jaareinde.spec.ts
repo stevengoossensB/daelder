@@ -225,6 +225,33 @@ test('the full model of the annual accounts', async ({ page }) => {
   await expect(page.getByTestId('annual-accounts-missing')).toContainText('Deelneming Voorbeeld Dochter');
 });
 
+test('the contact person for filings is saved, offered with the accounts and taken away', async ({ page }) => {
+  await belgianAdministration(page, YEAR);
+  await page.goto('/instellingen');
+  await page.getByRole('button', { name: 'Contactpersoon voor aangiften' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contactpersoon voor aangiften');
+  await page.waitForLoadState('networkidle');
+  const fields = { 'Kantoor of onderneming': 'Voorbeeld Accountants', Voornaam: 'An', Naam: 'Voorbeeld', Functie: 'Accountant', Straat: 'Dorp', Huisnummer: '2', Postcode: '9000', Gemeente: 'Gent', 'E-mailadres': 'an@voorbeeld.example', Telefoonnummer: '09 000 00 00' };
+  for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByLabel('Dit kantoor dient mijn btw-aangiften').check();
+  await page.getByRole('button', { name: 'Bewaren' }).click();
+  await expect(page.getByTestId('filing-contact-form').getByRole('alert')).toContainText('ondernemingsnummer', { timeout: 20_000 });
+  await page.getByLabel('Ondernemingsnummer', { exact: true }).fill('0123.456.749');
+  await page.getByRole('button', { name: 'Bewaren' }).click();
+  await expect(page.getByTestId('filing-contact-remove')).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(page.getByLabel('Kantoor of onderneming')).toHaveValue('Voorbeeld Accountants');
+  await expect(page.getByLabel('Dit kantoor dient mijn btw-aangiften')).toBeChecked();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/contactpersoon.png`, fullPage: true });
+  await page.goto(`/rapporten/jaareinde/jaarrekening?jaar=${YEAR}`);
+  await expect(page.getByRole('button', { name: 'Pakket voor de Nationale Bank (zip)' })).toBeDisabled();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/jaarrekening.png` });
+  await page.goto('/instellingen/aangiften');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Contactpersoon weghalen' }).click();
+  await expect(page.getByLabel('Kantoor of onderneming')).toHaveValue('', { timeout: 20_000 });
+});
+
 /** The tax rates are known for this year; the mocked reading of a document has a date in it. */
 const TAX_YEAR = 2026;
 

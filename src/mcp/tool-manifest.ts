@@ -117,6 +117,8 @@ export const TOOL_MANIFEST = {
   create_opening_balance_draft: { phase: 0, access: 'write' },
   get_annual_accounts: { phase: 0, access: 'read' },
   set_annual_accounts_details: { phase: 0, access: 'write' },
+  get_filing_contact: { phase: 0, access: 'read' },
+  set_filing_contact: { phase: 0, access: 'write' },
   list_cars: { phase: 0, access: 'read' },
   get_corporate_tax: { phase: 0, access: 'read' },
   set_corporate_tax_details: { phase: 0, access: 'write' },

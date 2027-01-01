@@ -126,6 +126,17 @@ describe('the file', () => {
     expect(xml.match(/<met:str2 [^>]*>9000</g)).toHaveLength(2);
   });
 
+  it('gives the function of a director its code, or its text, with the dates of the mandate', () => {
+    const [d] = input.directors;
+    const xml = annualAccountsXbrl(accounts({ input: { ...input, directors: [{ ...d!, mandateFrom: '2021-04-01', mandateTo: '2025-06-30' }, { ...d!, firstName: 'Bo', function: 'Beheerder' }] } }));
+    expect(xml).toMatch(/<fct-enum:list1 [^>]*>fct:m13</);
+    expect(xml).toMatch(/<met:str2 [^>]*>Beheerder</);
+    expect(xml).toMatch(/<met:dte1 [^>]*>2021-04-01</);
+    expect(xml).toMatch(/<met:dte1 [^>]*>2025-06-30</);
+    expect(xml).not.toContain('dcl:m27');
+    expect(missingForFiling(accounts({ input: { ...input, directors: [{ ...d!, mandateFrom: '2025-04-01', mandateTo: '2024-06-30' }] } }), []).join()).toContain('eindigt voor het begint');
+  });
+
   it('declares every prefix it uses and refers only to contexts that exist', () => {
     const xml = annualAccountsXbrl(accounts({ input: { ...input, modelSize: 'abridged', employees: 3, discloseTurnover: true } }));
     const root = parseXml(xml);
