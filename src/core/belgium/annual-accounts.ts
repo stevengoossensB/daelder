@@ -48,6 +48,9 @@ export interface Director extends Address {
   function: string;
   /** ISO country code. */
   country: string;
+  /** Start and end of the mandate; not in what was saved before BE121. */
+  mandateFrom?: string | null;
+  mandateTo?: string | null;
 }
 
 /** What the user fills in for one financial year. Empty text and null mean: not answered yet. */
@@ -403,6 +406,7 @@ export function missingForFiling(a: AnnualAccounts, unmapped: readonly AccountBa
     const who = `bestuurder ${`${d.firstName} ${d.lastName}`.trim() || i + 1}`;
     if (!d.firstName.trim() || !d.lastName.trim() || !d.function.trim()) out.push(`Vul voornaam, naam en functie in van ${who}.`);
     place(d, who);
+    if (d.mandateFrom && d.mandateTo && d.mandateTo < d.mandateFrom) out.push(`Het mandaat van ${who} eindigt voor het begint.`);
     if (d.country === 'BE' && d.postalCode.trim() && !/^\d{4}$/.test(d.postalCode.trim())) out.push(`De postcode van ${who} is geen Belgische postcode.`);
   });
   const names = input.directors.map((d) => `${d.firstName}|${d.lastName}`.toLowerCase());

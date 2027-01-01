@@ -41,6 +41,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   list_filed_accounts: {},
   list_peppol_documents: {},
   get_annual_accounts: { year: 2025 },
+  get_filing_contact: {},
   list_cars: { year: 2025 },
   get_corporate_tax: { year: 2025 },
   list_fee_slips: { year: 2025 },

@@ -1,7 +1,9 @@
 import '../../helpers/storage';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { parseFiledAccounts } from '../../../src/core/belgium/filed-accounts';
-import { annualAccountsFile, getAnnualAccounts, saveAnnualAccounts } from '../../../src/services/belgium/annual-accounts';
+import { annualAccountsFile, annualAccountsPackage, getAnnualAccounts, saveAnnualAccounts } from '../../../src/services/belgium/annual-accounts';
+import { getFilingContact, saveFilingContact } from '../../../src/services/belgium/filing-contact';
+import { intervatFile } from '../../../src/services/belgium/intervat';
 import { importFiledAccounts, listFiledAccounts } from '../../../src/services/belgium/filed-accounts';
 import { closeVatPeriod } from '../../../src/services/belgium/closing';
 import { closeFiscalYear } from '../../../src/services/closing';
@@ -23,6 +25,10 @@ async function memo(date: string, lines: [string, number][]) {
   const draft = await createManualEntryDraft(A.ctx, { date, description: 'Memoriaal', lines: await Promise.all(lines.map(async ([code, amountCents]) => ({ ledgerAccountId: await accountId(A.administrationId, code), amountCents }))) });
   return postManualEntry(A.ctx, { id: draft.id });
 }
+const CONTACT = {
+  office: 'Voorbeeld Accountants', enterpriseNumber: 'BE 0123.456.749', firstName: 'Bo', lastName: 'Voorbeeld', position: 'Accountant', street: 'Dorp', number: '3', postalCode: '9000', city: 'Gent',
+  email: 'bo@voorbeeld.example', phone: '09 000 00 00', filesVat: true,
+};
 const DETAILS = {
   address: { street: 'Voorbeeldstraat', number: '1', postalCode: '9000', city: 'Gent' },
   court: 'Gent, afdeling Gent' as const,
@@ -83,6 +89,22 @@ describe('the figures', () => {
     const stored = await requestExport(A.ctx, { kind: 'annual_accounts_xbrl', year: 2025 });
     expect(stored).toMatchObject({ originalFilename: file.filename, mimeType: 'application/xml' });
     expect((await requestExport(A.ctx, { kind: 'annual_accounts_pdf', year: 2025 })).mimeType).toBe('application/pdf');
+    // The package: with the contact person once there is one.
+    const names = async () => {
+      const zip = await requestExport(A.ctx, { kind: 'annual_accounts_zip', year: 2025 });
+      expect(zip).toMatchObject({ originalFilename: `jaarrekening-${NUMBER}-2025.zip`, mimeType: 'application/zip' });
+      return (await annualAccountsPackage(A.ctx, 2025)).files.map((f) => f.name);
+    };
+    expect(await names()).toEqual(['Jaarrekening A-data.xbrl', 'Jaarrekening A-vendor.xbrl']);
+    await expect(saveFilingContact(A.ctx, { contact: { ...CONTACT, email: 'geen' } })).rejects.toThrow('e-mailadres');
+    await asOwner('update administrations set vat_id = $2 where id = $1', [A.administrationId, `BE${NUMBER}`]);
+    await saveFilingContact(A.ctx, { contact: CONTACT });
+    expect(await names()).toEqual(['Jaarrekening A-data.xbrl', 'Jaarrekening A-contact.xbrl', 'Jaarrekening A-vendor.xbrl']);
+    expect((await intervatFile(A.ctx, { kind: 'intervat_vat_return', year: 2025, quarter: 4 })).xml).toContain('<Name>Voorbeeld Accountants</Name>');
+    expect(await getFilingContact(B.ctx)).toEqual({ contact: null });
+    await saveFilingContact(A.ctx, { contact: null });
+    expect(await getFilingContact(A.ctx)).toEqual({ contact: null });
+    expect((await intervatFile(A.ctx, { kind: 'intervat_vat_return', year: 2025, quarter: 4 })).xml).not.toContain('Representative');
     // Next year starts from these answers, without the ones that belong to one year.
     expect((await getAnnualAccounts(A.ctx, { year: 2026 })).input).toMatchObject({ court: DETAILS.court, directors: DETAILS.directors, approvedOn: null, debtOverFiveYearsCents: null });
     expect((await getAnnualAccounts(A.ctx, { year: 2026 })).prior).toBe('books');

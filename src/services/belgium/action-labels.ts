@@ -7,6 +7,7 @@ export const BELGIAN_ACTION_LABELS: Record<BelgianAction | 'vat_month.reopen', s
   'accrual.post': 'Boeking over twee jaren definitief gemaakt',
   'accrual.reverse': 'Boeking over twee jaren tegengeboekt',
   'administration.set_car_vat': 'Btw-aftrek voor auto’s gewijzigd',
+  'filing_contact.save': 'Contactpersoon voor aangiften gewijzigd',
   'annual_accounts.save': 'Gegevens voor de jaarrekening gewijzigd',
   'car.assign_costs': 'Autokosten toegewezen',
   'car.save': 'Auto opgeslagen',

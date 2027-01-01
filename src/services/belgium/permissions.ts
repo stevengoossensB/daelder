@@ -36,6 +36,7 @@ export const BELGIAN_PERMISSIONS = {
   'expertm.list_paid': 'bookkeeper',
   // The registers and what is filled in for the filings of a year
   'annual_accounts.save': 'bookkeeper',
+  'filing_contact.save': 'bookkeeper',
   'car.assign_costs': 'bookkeeper',
   'car.save': 'bookkeeper',
   'car.set_benefit': 'bookkeeper',

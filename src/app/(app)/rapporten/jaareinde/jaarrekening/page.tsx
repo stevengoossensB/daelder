@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ActionForm } from '@/components/action-form';
 import { DownloadExport } from '@/components/download-export';
@@ -54,13 +55,13 @@ function Figures({ v }: { v: AnnualAccountsView }) {
 }
 
 function DirectorFields({ d, i }: { d?: AnnualAccountsInput['directors'][number]; i: number }) {
-  const field = (name: keyof AnnualAccountsInput['directors'][number], label: string, fallback = '') => (
-    <Field label={label} htmlFor={`director${i}-${name}`}><Input id={`director${i}-${name}`} name={`director${i}.${name}`} defaultValue={d?.[name] ?? fallback} maxLength={200} /></Field>
+  const field = (name: keyof AnnualAccountsInput['directors'][number], label: string, fallback = '', type = 'text') => (
+    <Field label={label} htmlFor={`director${i}-${name}`}><Input id={`director${i}-${name}`} name={`director${i}.${name}`} type={type} defaultValue={d?.[name] ?? fallback} maxLength={200} /></Field>
   );
   return (
     <fieldset className="flex flex-col gap-4 rounded-lg border border-rule p-4">
       <legend className="px-1">{d ? `${d.firstName} ${d.lastName}` : 'Bestuurder toevoegen'}</legend>
-      <div className={PAIR}>{field('firstName', 'Voornaam')}{field('lastName', 'Naam')}{field('function', 'Functie', 'Bestuurder')}{field('street', 'Straat')}{field('number', 'Huisnummer')}{field('postalCode', 'Postcode')}{field('city', 'Gemeente')}{field('country', 'Land (code)', 'BE')}</div>
+      <div className={PAIR}>{field('firstName', 'Voornaam')}{field('lastName', 'Naam')}{field('function', 'Functie', 'Bestuurder')}{field('street', 'Straat')}{field('number', 'Huisnummer')}{field('postalCode', 'Postcode')}{field('city', 'Gemeente')}{field('country', 'Land (code)', 'BE')}{field('mandateFrom', 'Begin van het mandaat (optioneel)', '', 'date')}{field('mandateTo', 'Einde van het mandaat (optioneel)', '', 'date')}</div>
     </fieldset>
   );
 }
@@ -135,7 +136,7 @@ export default async function JaarrekeningPage({ searchParams }: { searchParams:
       {v.missing.length > 0 ? (
         <Alert data-testid="annual-accounts-missing"><AlertDescription><p>Dit ontbreekt nog voor het bestand:</p><ul className="mt-2 list-disc pl-5">{v.missing.map((m) => <li key={m}>{m}</li>)}</ul></AlertDescription></Alert>
       ) : (
-        <p data-testid="annual-accounts-ready">Alles is ingevuld. Laad het bestand op in de toepassing van de Nationale Bank; die controleert het voor je betaalt.</p>
+        <p data-testid="annual-accounts-ready">Alles is ingevuld. Laad het pakket op in de toepassing van de Nationale Bank; die controleert het voor je betaalt.</p>
       )}
       {(v.warnings.length > 0 || v.sizeLimitsExceeded > 1) && (
         <ul className="mt-4 list-disc pl-5 text-sm" data-testid="annual-accounts-warnings">
@@ -144,9 +145,13 @@ export default async function JaarrekeningPage({ searchParams }: { searchParams:
         </ul>
       )}
       <div className="mt-6 flex flex-wrap gap-4">
-        <DownloadExport kind="annual_accounts_xbrl" year={year} label="Bestand voor de Nationale Bank (xbrl)" disabled={v.missing.length > 0} variant="default" />
+        <DownloadExport kind="annual_accounts_zip" year={year} label="Pakket voor de Nationale Bank (zip)" disabled={v.missing.length > 0} variant="default" />
+        <DownloadExport kind="annual_accounts_xbrl" year={year} label="Alleen de jaarrekening (xbrl)" disabled={v.missing.length > 0} />
         <DownloadExport kind="annual_accounts_pdf" year={year} label="Leesbare versie (pdf)" />
       </div>
+      <p className="mt-4 text-sm text-muted-foreground">
+        In het pakket zitten de jaarrekening, het gebruikte programma en, als je die invult, je <Link href="/instellingen/aangiften" className="text-foreground underline underline-offset-4">contactpersoon voor aangiften</Link>.
+      </p>
       <Details v={v} />
       {v.prior && <p className="mt-10 text-sm text-muted-foreground">{PRIOR[v.prior]}</p>}
       <Figures v={v} />

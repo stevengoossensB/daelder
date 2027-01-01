@@ -139,14 +139,14 @@ test('an asset, an invoice over two years and the yearly check', async ({ page }
   await page.waitForLoadState('networkidle');
   await expect(page.getByTestId('dividend-item')).toContainText('definitief in de boeken');
   await page.getByText('Dividend toekennen en roerende voorheffing berekenen').click();
-  await page.getByLabel('Toegekend of betaalbaar gesteld op').fill('2026-07-01');
+  await page.getByLabel('Toegekend of betaalbaar gesteld op').fill(`${YEAR + 1}-01-01`);
   await page.getByLabel('Gewoon dividend').fill('10.000,00');
   await page.getByLabel('Vaststelling van het bestuursorgaan').fill('Genoeg geld voor de volgende twaalf maanden.');
   await page.getByLabel('Vastgesteld door').fill('Voorbeeld Bestuurder');
-  await page.getByLabel('Vastgesteld op').fill('2026-06-30');
+  await page.getByLabel('Vastgesteld op').fill(`${YEAR + 1}-01-01`);
   await page.getByTestId('grant-form').getByRole('button', { name: 'Boeking klaarzetten' }).click();
   await expect(page.getByTestId('dividend-273a')).toContainText('3.000,00', { timeout: 20_000 });
-  await expect(page.getByTestId('dividend-273a')).toContainText('16-07-2026');
+  await expect(page.getByTestId('dividend-273a')).toContainText(`16-01-${YEAR + 1}`);
   await page.getByText('Verslag en notulen (ontwerp)').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Verslag downloaden' }).click()]);
   expect(download.suggestedFilename()).toBe(`verslag-${YEAR}-12-31.txt`);
@@ -223,6 +223,33 @@ test('the full model of the annual accounts', async ({ page }) => {
   await expect(page.locator('[name="l.6.14-9.0.amount"]')).toHaveValue('1.250,00');
   await expect(page.locator('[name="part0.direct"]')).toHaveValue('60,00');
   await expect(page.getByTestId('annual-accounts-missing')).toContainText('Deelneming Voorbeeld Dochter');
+});
+
+test('the contact person for filings is saved, offered with the accounts and taken away', async ({ page }) => {
+  await belgianAdministration(page, YEAR);
+  await page.goto('/instellingen');
+  await page.getByRole('button', { name: 'Contactpersoon voor aangiften' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contactpersoon voor aangiften');
+  await page.waitForLoadState('networkidle');
+  const fields = { 'Kantoor of onderneming': 'Voorbeeld Accountants', Voornaam: 'An', Naam: 'Voorbeeld', Functie: 'Accountant', Straat: 'Dorp', Huisnummer: '2', Postcode: '9000', Gemeente: 'Gent', 'E-mailadres': 'an@voorbeeld.example', Telefoonnummer: '09 000 00 00' };
+  for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByLabel('Dit kantoor dient mijn btw-aangiften').check();
+  await page.getByRole('button', { name: 'Bewaren' }).click();
+  await expect(page.getByTestId('filing-contact-form').getByRole('alert')).toContainText('ondernemingsnummer', { timeout: 20_000 });
+  await page.getByLabel('Ondernemingsnummer', { exact: true }).fill('0123.456.749');
+  await page.getByRole('button', { name: 'Bewaren' }).click();
+  await expect(page.getByTestId('filing-contact-remove')).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(page.getByLabel('Kantoor of onderneming')).toHaveValue('Voorbeeld Accountants');
+  await expect(page.getByLabel('Dit kantoor dient mijn btw-aangiften')).toBeChecked();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/contactpersoon.png`, fullPage: true });
+  await page.goto(`/rapporten/jaareinde/jaarrekening?jaar=${YEAR}`);
+  await expect(page.getByRole('button', { name: 'Pakket voor de Nationale Bank (zip)' })).toBeDisabled();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/jaarrekening.png` });
+  await page.goto('/instellingen/aangiften');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Contactpersoon weghalen' }).click();
+  await expect(page.getByLabel('Kantoor of onderneming')).toHaveValue('', { timeout: 20_000 });
 });
 
 /** The tax rates are known for this year; the mocked reading of a document has a date in it. */

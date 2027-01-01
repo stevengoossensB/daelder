@@ -61,7 +61,7 @@ export async function saveAnnualAccountsAction(form: FormData): Promise<ActionRe
     const has = (name: string) => form.get(name) !== null;
     const directors = Array.from({ length: Math.min(Number(text(form, 'directorRows')) || 0, 50) }, (_, i) => {
       const f = (name: string) => text(form, `director${i}.${name}`);
-      return { firstName: f('firstName'), lastName: f('lastName'), function: f('function'), street: f('street'), number: f('number'), postalCode: f('postalCode'), city: f('city'), country: f('country').toUpperCase() || 'BE' };
+      return { firstName: f('firstName'), lastName: f('lastName'), function: f('function'), street: f('street'), number: f('number'), postalCode: f('postalCode'), city: f('city'), country: f('country').toUpperCase() || 'BE', mandateFrom: f('mandateFrom') || null, mandateTo: f('mandateTo') || null };
     }).filter((d) => d.firstName || d.lastName);
     const saved = await saveAnnualAccounts(ctx, {
       year: Number(text(form, 'year')),

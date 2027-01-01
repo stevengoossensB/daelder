@@ -22,6 +22,17 @@ export interface Declarant {
   email: string | null;
 }
 
+/** Who files for the declarant: the accountant (BE120). */
+export interface Representative {
+  enterpriseNumber: string;
+  name: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  email: string;
+  phone: string;
+}
+
 const COMMON = 'http://www.minfin.fgov.be/InputCommon';
 
 // Control characters are not allowed in XML 1.0 at all.
@@ -57,12 +68,31 @@ const issuedBy = (vatId: string) => (vatIdCountry(vatId) === 'GR' ? 'EL' : vatId
 const periodXml = (p: Pick<VatPeriod, 'kind' | 'year' | 'number'>) =>
   `<ns2:Period><ns2:${p.kind === 'month' ? 'Month' : 'Quarter'}>${p.number}</ns2:${p.kind === 'month' ? 'Month' : 'Quarter'}><ns2:Year>${p.year}</ns2:Year></ns2:Period>`;
 
-const envelope = (root: string, count: string, body: string) =>
-  `<?xml version="1.0" encoding="UTF-8"?>\n<ns2:${root} xmlns="${COMMON}" xmlns:ns2="http://www.minfin.fgov.be/${root}" ${count}="1">${body}</ns2:${root}>\n`;
+/** The number of the declarant and the period, at most 14 characters: 099999992226K2 for a quarter, 09999999222605 for a month. */
+const referenceOf = (d: Declarant, year: number, period: string) => `${(d.vatId ?? '').replace(/\D/g, '')}${String(year % 100).padStart(2, '0')}${period}`;
+const periodReference = (d: Declarant, p: Pick<VatPeriod, 'kind' | 'year' | 'number'>) => referenceOf(d, p.year, p.kind === 'month' ? String(p.number).padStart(2, '0') : `K${p.number}`);
+
+function representativeXml(r: Representative, reference: string): string {
+  const field = (name: string, value: string, max: number) => `<${name}>${esc(value.trim().slice(0, max))}</${name}>`;
+  return (
+    `<ns2:Representative><RepresentativeID issuedBy="BE" identificationType="NVAT">${esc(r.enterpriseNumber)}</RepresentativeID>${field('Name', r.name, 200)}${field('Street', r.street, 200)}` +
+    `${field('PostCode', r.postalCode, 15)}${field('City', r.city, 184)}<CountryCode>BE</CountryCode>${field('EmailAddress', r.email, 254)}${field('Phone', r.phone, 20)}</ns2:Representative>` +
+    `<ns2:RepresentativeReference>${reference}</ns2:RepresentativeReference>`
+  );
+}
+
+/** One return or listing, with who files it in front and its reference on it. */
+function envelope(root: string, count: string, reference: string, representative: Representative | null | undefined, item: { name: string; attributes?: string; body: string }): string {
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n<ns2:${root} xmlns="${COMMON}" xmlns:ns2="http://www.minfin.fgov.be/${root}" ${count}="1">${representative ? representativeXml(representative, reference) : ''}` +
+    `<ns2:${item.name} SequenceNumber="1"${item.attributes ?? ''} DeclarantReference="${reference}">${item.body}</ns2:${item.name}></ns2:${root}>\n`
+  );
+}
 
 /** The periodic VAT return. Refused when a grid is negative: the form has no minus sign. */
 export function vatReturnXml(input: {
   declarant: Declarant;
+  representative?: Representative | null;
   period: VatPeriod;
   totals: GridTotals;
   /** Ask for the refund of the credit in grid 72. */
@@ -82,14 +112,19 @@ export function vatReturnXml(input: {
   return envelope(
     'VATConsignment',
     'VATDeclarationsNbr',
-    `<ns2:VATDeclaration SequenceNumber="1">${declarantXml(input.declarant)}${periodXml(input.period)}<ns2:Data>` +
+    periodReference(input.declarant, input.period),
+    input.representative,
+    {
+      name: 'VATDeclaration',
+      body: `${declarantXml(input.declarant)}${periodXml(input.period)}<ns2:Data>` +
       amounts.map(([g, c]) => `<ns2:Amount GridNumber="${Number(g)}">${intervatAmount(c)}</ns2:Amount>`).join('') +
-      `</ns2:Data><ns2:ClientListingNihil>${yes(input.clientListingNihil)}</ns2:ClientListingNihil><ns2:Ask Restitution="${yes(input.askRefund)}" Payment="NO"/></ns2:VATDeclaration>`,
+      `</ns2:Data><ns2:ClientListingNihil>${yes(input.clientListingNihil)}</ns2:ClientListingNihil><ns2:Ask Restitution="${yes(input.askRefund)}" Payment="NO"/>`,
+    },
   );
 }
 
 /** The intra-Community listing of a period. An empty listing is not filed. */
-export function intraListingXml(input: { declarant: Declarant; period: VatPeriod; listing: IntraListing }): string {
+export function intraListingXml(input: { declarant: Declarant; representative?: Representative | null; period: VatPeriod; listing: IntraListing }): string {
   const rows = input.listing.items.filter((r) => r.amountCents !== 0);
   if (rows.length === 0) throw new IntervatError('Er zijn geen intracommunautaire handelingen in deze periode; dan hoef je geen opgave in te dienen.');
   const missing = rows.filter((r) => !isIntraVatId(r.vatId));
@@ -98,35 +133,44 @@ export function intraListingXml(input: { declarant: Declarant; period: VatPeriod
   return envelope(
     'IntraConsignment',
     'IntraListingsNbr',
-    `<ns2:IntraListing SequenceNumber="1" ClientsNbr="${rows.length}" AmountSum="${intervatAmount(total)}">${declarantXml(input.declarant)}${periodXml(input.period)}` +
+    periodReference(input.declarant, input.period),
+    input.representative,
+    {
+      name: 'IntraListing',
+      attributes: ` ClientsNbr="${rows.length}" AmountSum="${intervatAmount(total)}"`,
+      body: `${declarantXml(input.declarant)}${periodXml(input.period)}` +
       rows
         .map(
           (r, i) =>
             `<ns2:IntraClient SequenceNumber="${i + 1}"><ns2:CompanyVATNumber issuedBy="${issuedBy(r.vatId!)}">${esc(r.vatId!.slice(2))}</ns2:CompanyVATNumber>` +
             `<ns2:Code>${r.code}</ns2:Code><ns2:Amount>${intervatAmount(r.amountCents)}</ns2:Amount></ns2:IntraClient>`,
         )
-        .join('') +
-      '</ns2:IntraListing>',
+        .join(''),
+    },
   );
 }
 
 /** The annual listing of Belgian VAT-registered customers. */
-export function clientListingXml(input: { declarant: Declarant; listing: ClientListing }): string {
+export function clientListingXml(input: { declarant: Declarant; representative?: Representative | null; listing: ClientListing }): string {
   const { listing } = input;
   if (listing.items.length === 0) throw new IntervatError('Er zijn geen klanten voor de klantenlisting. Duid dat aan in de laatste btw-aangifte van het jaar.');
   if (listing.invalidVatIds.length > 0) throw new IntervatError(`Het btw-nummer klopt niet bij: ${listing.invalidVatIds.map((r) => r.name ?? r.vatId).join(', ')}.`);
   return envelope(
     'ClientListingConsignment',
     'ClientListingsNbr',
-    `<ns2:ClientListing SequenceNumber="1" ClientsNbr="${listing.items.length}" TurnOverSum="${intervatAmount(listing.turnoverCents)}" VATAmountSum="${intervatAmount(listing.vatCents)}">` +
-      `${declarantXml(input.declarant)}<ns2:Period>${listing.year}</ns2:Period>` +
+    referenceOf(input.declarant, listing.year, 'KL'),
+    input.representative,
+    {
+      name: 'ClientListing',
+      attributes: ` ClientsNbr="${listing.items.length}" TurnOverSum="${intervatAmount(listing.turnoverCents)}" VATAmountSum="${intervatAmount(listing.vatCents)}"`,
+      body: `${declarantXml(input.declarant)}<ns2:Period>${listing.year}</ns2:Period>` +
       listing.items
         .map(
           (r, i) =>
             `<ns2:Client SequenceNumber="${i + 1}"><ns2:CompanyVATNumber issuedBy="BE">${r.vatId.slice(2)}</ns2:CompanyVATNumber>` +
             `<ns2:TurnOver>${intervatAmount(r.turnoverCents)}</ns2:TurnOver><ns2:VATAmount>${intervatAmount(r.vatCents)}</ns2:VATAmount></ns2:Client>`,
         )
-        .join('') +
-      '</ns2:ClientListing>',
+        .join(''),
+    },
   );
 }
