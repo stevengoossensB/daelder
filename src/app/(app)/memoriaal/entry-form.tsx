@@ -39,7 +39,7 @@ interface LineState {
   vatCodeId: string;
   /** "S:<id>" for a sales invoice, "P:<id>" for a purchase document, "" for none. */
   ref: string;
-  /** The person on the account for advances, "" for none. */
+  /** The customer, with a VAT code that asks for one, or the person on the account for advances; "" for none. */
   contactId: string;
 }
 
@@ -142,6 +142,10 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
 
   const roleOf = (accountId: string) => options.accounts.find((a) => a.id === accountId)?.role ?? null;
 
+  const codeAsksCustomer = (vatCodeId: string) => options.vatCodes.some((c) => c.id === vatCodeId && c.needsCustomer);
+  /** Whether a line asks for the customer instead of a document. Such a code does not fit on these three accounts. */
+  const asksCustomer = (l: LineState) => codeAsksCustomer(l.vatCodeId) && !['debtors', 'creditors', 'advances_payable'].includes(roleOf(l.accountId) ?? '');
+
   // A chosen quarter stays visible, also when it was reopened since or the last line with VAT is gone.
   const quarters = corrects && !options.correctableQuarters.some((q) => vatQuarterLabel(q) === vatQuarterLabel(corrects)) ? [corrects, ...options.correctableQuarters] : options.correctableQuarters;
   const askQuarter = !posted && withVat && (corrects !== null || (quarters.length > 0 && lines.some((l) => l.vatCodeId || VAT_ACCOUNT_ROLES.has(roleOf(l.accountId)))));
@@ -165,8 +169,9 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
           amountCents: lineCents(l) ?? 0,
           description: l.description.trim() || null,
           ...(isGrid(l.vatCodeId) ? { vatCodeId: null, vatGrid: l.vatCodeId === 'G:61' ? ('61' as const) : ('62' as const) } : { vatCodeId: l.vatCodeId || null }),
-          salesInvoiceId: l.ref.startsWith('S:') ? l.ref.slice(2) : null,
-          purchaseDocumentId: l.ref.startsWith('P:') ? l.ref.slice(2) : null,
+          // The form shows no document on a line that asks for the customer.
+          salesInvoiceId: !asksCustomer(l) && l.ref.startsWith('S:') ? l.ref.slice(2) : null,
+          purchaseDocumentId: !asksCustomer(l) && l.ref.startsWith('P:') ? l.ref.slice(2) : null,
           ...(l.contactId ? { contactId: l.contactId } : {}),
         })),
     };
@@ -298,7 +303,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             <TableHead className={`${HEAD} w-[12%] text-end`}>Credit (EUR)</TableHead>
             <TableHead className={HEAD}>Omschrijving</TableHead>
             {withVat && <TableHead className={`${HEAD} w-[14%]`}>Btw-code</TableHead>}
-            <TableHead className={`${HEAD} w-[17%]`}>{options.people ? 'Verwijzing of persoon' : 'Verwijzing'}</TableHead>
+            <TableHead className={`${HEAD} w-[17%]`}>{new Intl.ListFormat('nl', { type: 'disjunction' }).format(['Verwijzing', ...(withVat ? ['klant'] : []), ...(options.people ? ['persoon'] : [])])}</TableHead>
             {!locked && <TableHead className="w-11 px-0"><span className="sr-only">Verwijderen</span></TableHead>}
           </TableRow>
         </TableHeader>
@@ -309,6 +314,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
             const needsSales = role === 'debtors';
             const needsPurchase = role === 'creditors';
             const people = role === 'advances_payable' ? options.people : null;
+            const ofCustomer = asksCustomer(l);
             return (
               <TableRow key={l.key} data-testid="entry-line" className="grid grid-cols-6 gap-px border-b-2 border-input bg-border hover:bg-border @3xl/main:table-row @3xl/main:border-b @3xl/main:border-border @3xl/main:bg-transparent @3xl/main:hover:bg-transparent">
                 <TableCell className={`${LINE_CELL} col-span-6`}>
@@ -337,7 +343,7 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                 {withVat && (
                   <TableCell className={`${LINE_CELL} col-span-6 @xl/main:col-span-3`}>
                     <LineLabel>Btw-code</LineLabel>
-                    <NativeSelect className={CELL_FIELD} aria-label={`Btw-code regel ${n}`} value={l.vatCodeId} onChange={(e) => patch(l.key, { vatCodeId: e.target.value })} disabled={locked}>
+                    <NativeSelect className={CELL_FIELD} aria-label={`Btw-code regel ${n}`} value={l.vatCodeId} onChange={(e) => patch(l.key, { vatCodeId: e.target.value, ...(codeAsksCustomer(e.target.value) === codeAsksCustomer(l.vatCodeId) ? {} : { ref: '', contactId: '' }) })} disabled={locked}>
                       <option value="">Geen</option>
                       {selectableCodes(options.vatCodes, l.vatCodeId).map((c) => (
                         <option key={c.id} value={c.id}>
@@ -354,7 +360,20 @@ export function EntryForm({ entry, options }: { entry: ManualEntry | null; optio
                   </TableCell>
                 )}
                 <TableCell className={`${LINE_CELL} ${withVat ? (locked ? 'col-span-6 @xl/main:col-span-3' : 'col-span-5 @xl/main:col-span-2') : locked ? 'col-span-6' : 'col-span-5'}`}>
-                  {people ? (
+                  {ofCustomer ? (
+                    <>
+                      <LineLabel>Klant</LineLabel>
+                      <NativeSelect className={CELL_FIELD} aria-label={`Klant regel ${n}`} value={l.contactId} onChange={(e) => patch(l.key, { contactId: e.target.value })} disabled={locked}>
+                        <option value="">{locked ? 'Zonder klant' : 'Kies een klant'}</option>
+                        {options.customers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      {!locked && !l.contactId && <p className="px-3 pb-2 text-xs text-destructive">{options.customers.length === 0 ? 'Er zijn nog geen klanten. Maak eerst een contact aan.' : 'Klant verplicht bij deze btw-code.'}</p>}
+                    </>
+                  ) : people ? (
                     <>
                       <LineLabel>Persoon</LineLabel>
                       <NativeSelect className={CELL_FIELD} aria-label={`Persoon regel ${n}`} value={l.contactId} onChange={(e) => patch(l.key, { contactId: e.target.value })} disabled={locked}>

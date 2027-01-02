@@ -50,6 +50,10 @@ export const isReverseCharged = (note: string | null | undefined): boolean => /v
 export const isReverseChargedSale = (def: Pick<VatCodeDef, 'direction' | 'baseRubric' | 'requiresCustomerVatId'>): boolean =>
   def.direction === 'sales' && (def.baseRubric === '3b' || (def.baseRubric === '1e' && def.requiresCustomerVatId));
 
+/** Whether a sale with this code needs the customer's VAT id: a code with the mark, and always rubric 3b, which the ICP return lists per VAT id (B245). */
+export const needsCustomerVatId = (def: Pick<VatCodeDef, 'direction' | 'baseRubric' | 'requiresCustomerVatId'>): boolean =>
+  def.direction === 'sales' && (def.requiresCustomerVatId || def.baseRubric === '3b');
+
 /** Whether a sale is taxed at a rate, the zero rate included. Reverse charge, an exemption and no VAT have none (B235). */
 export const saleHasRate = (def: Pick<VatCodeDef, 'direction' | 'mechanism' | 'baseRubric' | 'requiresCustomerVatId'>): boolean =>
   def.mechanism === 'charged' || (def.baseRubric === '1e' && !isReverseChargedSale(def));

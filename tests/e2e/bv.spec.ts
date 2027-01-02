@@ -76,6 +76,8 @@ test('a bv, from the first setup to appropriating the result', async ({ page }) 
 
   await page.goto(`/rapporten/periodes?jaar=${YEAR}`);
   await expect(page.getByTestId('annual-accounts-terms')).toContainText('Termijnen jaarrekening');
+  await expect(page.getByTestId('annual-accounts-terms')).toContainText(`Deponeren zonder uitstel, als alle aandeelhouders ook bestuurder zijn08-06-${YEAR + 1}`);
+  await expect(page.getByTestId('annual-accounts-terms')).toContainText('De eerste vier data gelden zonder uitstel.');
   await expect(page.getByRole('link', { name: 'Resultaat bestemmen' })).toHaveCount(0);
   await page.getByTestId('close-year').click();
   await page.getByRole('button', { name: 'Ja, jaar afsluiten' }).click();

@@ -225,7 +225,7 @@ describe('the notice about the annual accounts (B249)', () => {
   it('names last year and its terms, closed or not', async () => {
     const ctx = await bv('Vorig jaar open');
     await profit(ctx, 2024, 5000);
-    const expected = /^Het resultaat van 2024 is nog niet bestemd\. Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2025 zijn vastgesteld .*8 november 2025; in andere gevallen uiterlijk 31 december 2025\./;
+    const expected = /^Het resultaat van 2024 is nog niet bestemd\. Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2025 zijn vastgesteld .*zonder uitstel uiterlijk 8 juni 2025 en met uitstel uiterlijk 8 november 2025\. In andere gevallen is deponeren met uitstel uiterlijk 31 december 2025\./;
     expect(await notice(ctx, '2024-12-31')).toBeNull();
     expect(await notice(ctx, '2025-02-01')).toMatch(expected);
     await closeFiscalYear(ctx, { year: 2024 });
@@ -240,7 +240,7 @@ describe('the notice about the annual accounts (B249)', () => {
       await closeFiscalYear(ctx, { year });
     }
     const both = await notice(ctx, '2026-02-01');
-    expect(both).toMatch(/^Het resultaat van 2024 is nog niet bestemd\. Dat van 2025 ook niet\. De termijnen voor de jaarrekening van 2024 zijn voorbij\. Zonder uitstel moest ze uiterlijk 31 juli 2025 .*8 november 2025.*31 december 2025/);
+    expect(both).toMatch(/^Het resultaat van 2024 is nog niet bestemd\. Dat van 2025 ook niet\. De termijnen voor de jaarrekening van 2024 zijn voorbij\. Zonder uitstel moest ze uiterlijk 31 juli 2025 .*8 juni 2025.*8 november 2025.*31 december 2025/);
     expect(both).not.toMatch(/moet |2026/);
 
     await appropriate(ctx, 2024, '2026-02-02');

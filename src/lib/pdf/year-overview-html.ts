@@ -5,6 +5,7 @@ import type { ResultWords } from '@/core/legal-form-profiles';
 import { formatEuro } from '@/core/money';
 import { type AccountAmount, type BalanceSheet, type PeriodStatus, type ProfitAndLoss, RUBRIC_LABELS, type ResultAllocation } from '@/core/reports';
 import { formatDateNl } from '@/core/sales-invoice';
+import { type OutsideReturn } from '@/core/split-quarter';
 import { type Rubric } from '@/core/vat';
 import { type OpenCorrections } from '@/core/vat-correction';
 
@@ -35,12 +36,14 @@ export interface YearOverviewView {
   profitAndLoss: ProfitAndLoss;
   balanceSheet: BalanceSheet;
   /** Empty when the administration files no VAT returns; then the page about VAT is left out. */
-  vatQuarters: { quarter: number; rubrics: Record<Rubric, { baseCents: number; vatCents: number }>; due5aCents: number; input5bCents: number; totalCents: number; correctionsTotalCents: number }[];
+  vatQuarters: { quarter: number; rubrics: Record<Rubric, { baseCents: number; vatCents: number }>; due5aCents: number; input5bCents: number; totalCents: number; correctionsTotalCents: number; hasCorrections: boolean; importedTotalCents: number; hasImported: boolean; outsideReturn: OutsideReturn | null }[];
   /** Belgian administration: VAT per period, by grid. Then `vatQuarters` is empty. */
   vatPeriods?: BelgianVatColumn[];
   supplements: { year: number; quarter: number; supplementNo: number; payableCents: number; filedOn: string | null }[];
   /** `netVatCents` is over the corrections of the year; `onQuarter` over all that is open on the corrected quarter. */
   openCorrections: { year: number; quarter: number; netVatCents: number; entries: readonly unknown[]; onQuarter: OpenCorrections }[];
+  /** The same for the corrections on the quarters of the year with a VAT date after it. */
+  laterCorrections: YearOverviewView['openCorrections'];
   periodStatus: PeriodStatus & { vatPeriods?: VatPeriodStatus[] };
   /** Only in a vof or maatschap. */
   partnerCapital?: PartnerCapitalPrint;
@@ -162,17 +165,20 @@ function supplementTable(supplements: YearOverviewView['supplements']): string {
 }
 
 /** The corrections that are in no return or supplement yet (B256). */
-function openCorrectionsTable(open: YearOverviewView['openCorrections']): string {
+function openCorrectionsTable(open: YearOverviewView['openCorrections'], heading: string, note: string): string {
   if (open.length === 0) return '';
   const what = ({ verdict, joinsQuarter, supplementDueDate }: OpenCorrections) => {
     if (verdict === 'supplement') return `suppletie nodig, uiterlijk ${esc(formatDateNl(supplementDueDate!))}`;
     return verdict === 'may_join' ? `kan mee in de aangifte over ${quarterName(joinsQuarter!)}` : 'verandert geen bedrag in een aangifte';
   };
-  // After the last day to correct the quarter: what to ask before declaring anything (B250).
-  const terms = [...new Set(open.flatMap((c) => c.onQuarter.termNotice ?? []))].map((text) => `\n<p class="note">${esc(text)}</p>`).join('');
-  return `<h3>Correcties die nog niet zijn aangegeven</h3>
+  return `<h3>${heading}</h3>
 <table class="open-corrections">${open.map((c) => `<tr><td>Op ${quarterName(c)} (${c.entries.length} ${c.entries.length === 1 ? 'boeking' : 'boekingen'})</td><td>${what(c.onQuarter)}</td><td class="num">${toPayOrBack(c.netVatCents)}</td></tr>`).join('')}</table>
-<p class="note">Deze correcties zitten niet in de bedragen per kwartaal.</p>${terms}`;
+<p class="note">${note}</p>`;
+}
+
+/** After the last day to correct a quarter: what to ask before declaring anything (B250). */
+function termNotes(open: YearOverviewView['openCorrections']): string {
+  return [...new Set(open.flatMap((c) => c.onQuarter.termNotice ?? []))].map((text) => `\n<p class="note">${esc(text)}</p>`).join('');
 }
 
 /** A self-contained HTML page (no external resources) that Chromium prints to A4. */
@@ -181,7 +187,8 @@ export function renderYearOverviewHtml(v: YearOverviewView): string {
   const b = v.balanceSheet;
   const status = (q: number) => {
     const s = v.periodStatus.quarters[q - 1];
-    return s?.fullLocked ? 'afgesloten (jaar)' : s?.vatLocked ? 'aangifte afgesloten' : 'open';
+    if (s?.state === 'imported') return 'geïmporteerd';
+    return s?.fullLocked ? 'afgesloten (jaar)' : s?.vatLocked ? 'aangifte afgesloten' : s?.state === 'before_start' ? 'voor de start' : 'open';
   };
   const vatHead = v.vatQuarters.map((q) => `<th class="num">K${q.quarter}</th>`).join('');
   const vatRows = VAT_ROWS.map(([label, pick]) => {
@@ -189,10 +196,16 @@ export function renderYearOverviewHtml(v: YearOverviewView): string {
     const year = v.vatQuarters.reduce((a, q) => a + pick(q), 0);
     return `<tr><td>${esc(label)}</td>${cells}<td class="num">${eur(year)}</td></tr>`;
   }).join('');
-  const withCorrections = v.vatQuarters.some((q) => q.correctionsTotalCents !== 0);
-  const correctionsRow = withCorrections
-    ? `<tr><td class="muted">Waarvan correcties op eerdere kwartalen</td>${v.vatQuarters.map((q) => `<td class="num muted">${eur(q.correctionsTotalCents)}</td>`).join('')}<td class="num muted">${eur(v.vatQuarters.reduce((a, q) => a + q.correctionsTotalCents, 0))}</td></tr>`
-    : '';
+  /** A part of the totals above it, shown when it has an amount in any rubric, also when its VAT adds up to zero. */
+  const partRow = (label: string, shown: boolean, pick: (q: YearOverviewView['vatQuarters'][number]) => number) =>
+    shown
+      ? `<tr><td class="muted">${label}</td>${v.vatQuarters.map((q) => `<td class="num muted">${eur(pick(q))}</td>`).join('')}<td class="num muted">${eur(v.vatQuarters.reduce((a, q) => a + pick(q), 0))}</td></tr>`
+      : '';
+  const correctionsRow = partRow('Waarvan correcties op eerdere kwartalen', v.vatQuarters.some((q) => q.hasCorrections), (q) => q.correctionsTotalCents);
+  const importedRow = partRow('Waarvan uit de auditfile', v.vatQuarters.some((q) => q.hasImported), (q) => q.importedTotalCents);
+  // Of a quarter that was imported in part: which days are not in its return.
+  const split = v.vatQuarters.filter((q) => q.outsideReturn?.reason === 'imported');
+  const importedNotes = split.map((q) => `\n<p class="note">Kwartaal ${q.quarter}: ${esc(q.outsideReturn!.message)}</p>`).join('');
   return `<!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><title>Jaaroverzicht ${v.year}</title>
 <style>
@@ -262,11 +275,13 @@ ${v.vatPeriods ? `<div class="vat">${belgianVatSection(v, v.vatPeriods)}</div>` 
   <tr><th>Rubriek</th>${vatHead}<th class="num">Jaar</th></tr>
   ${vatRows}
   ${correctionsRow}
+  ${importedRow}
   <tr><td class="muted">Status</td>${v.vatQuarters.map((q) => `<td class="num muted">${esc(status(q.quarter))}</td>`).join('')}<td></td></tr>
 </table>
-<p class="note">De aangifte zelf rondt af op hele euro's (B9); dit overzicht toont de exacte bedragen uit de administratie. Rubrieken 1c, 1d, 3a en 3c worden niet ondersteund.</p>
+<p class="note">De aangifte zelf rondt af op hele euro's (B9); dit overzicht toont de exacte bedragen uit de administratie. Rubrieken 1c, 1d, 3a en 3c worden niet ondersteund.</p>${importedNotes}
 ${supplementTable(v.supplements)}
-${openCorrectionsTable(v.openCorrections)}
+${openCorrectionsTable(v.openCorrections, 'Correcties die nog niet zijn aangegeven', 'Deze correcties zitten niet in de bedragen per kwartaal.')}
+${openCorrectionsTable(v.laterCorrections, `Later geboekt op kwartalen van ${v.year}, nog niet aangegeven`, `Deze correcties hebben een btw-datum na ${v.year}. Ze zijn hier alleen ter informatie en tellen in geen btw-bedrag van dit overzicht mee.`)}${termNotes([...v.openCorrections, ...v.laterCorrections])}
 </div>`}
 </body></html>`;
 }

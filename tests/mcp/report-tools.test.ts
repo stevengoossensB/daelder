@@ -3,6 +3,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ownerDb } from '../../src/db/admin';
 import { bookTestAdministration } from '../../src/db/seed';
+import { closePdfBrowser } from '../../src/lib/pdf/render';
 import { TOOL_MANIFEST } from '../../src/mcp/tool-manifest';
 import { closeVatQuarter } from '../../src/services/closing';
 import { readDocument } from '../../src/services/documents';
@@ -14,7 +15,8 @@ import btwOverzicht from '../fixtures/verwacht/btw-overzicht.json';
 import winstEnVerlies from '../fixtures/verwacht/winst-en-verlies.json';
 import { accountId, asOwner, createTenant, ownerUrl, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { startWith, typedInvoice } from '../helpers/opening-balance';
+import { completeSeller, dutchCustomer, euCustomerId, finalInvoice } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 import { parseCsv, readZip } from '../helpers/zip';
 
@@ -69,6 +71,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close();
+  await closePdfBrowser();
 });
 
 describe('report tools with the real MCP client', () => {
@@ -213,7 +216,7 @@ describe('report tools with the real MCP client', () => {
       const lines = [
         { ledgerAccountId: await accountId(T.administrationId, '0510'), amountCents: vatCents + euCents },
         { ledgerAccountId: await accountId(T.administrationId, '1500'), amountCents: -vatCents, vatCodeId: await vatCodeId(T.administrationId, 'V21') },
-        ...(euCents ? [{ ledgerAccountId: await accountId(T.administrationId, '8000'), amountCents: -euCents, vatCodeId: await vatCodeId(T.administrationId, 'VEUD') }] : []),
+        ...(euCents ? [{ ledgerAccountId: await accountId(T.administrationId, '8000'), amountCents: -euCents, vatCodeId: await vatCodeId(T.administrationId, 'VEUD'), contactId: await euCustomerId(T.ctx) }] : []),
       ];
       await postManualEntry(T.ctx, { id: (await createManualEntryDraft(T.ctx, { date, description: 'Correctie', lines, correctsQuarter: q1 })).id });
     };
@@ -225,7 +228,7 @@ describe('report tools with the real MCP client', () => {
 
     await correct('2025-05-10', 8400, 9000);
     const waits = { ...q1, count: 1, netVatCents: 8400, verdict: 'may_join', joinsQuarter: q2, correctableThrough: '2030-12-31', termPassed: false, termNotice: null, message: expect.stringContaining('Bij het afsluiten van Q2 2025 kies je') };
-    expect(await report(q2)).toMatchObject({ totalCents: 0, includedCorrections: [], openCorrections: [{ ...q1, netVatCents: 8400, onQuarter: waits }], icp: { totalCents: 0, corrections: [{ ...q1, servicesCents: 9000 }] } });
+    expect(await report(q2)).toMatchObject({ totalCents: 0, includedCorrections: [], openCorrections: [{ ...q1, netVatCents: 8400, onQuarter: waits }], icp: { totalCents: 0, corrections: [{ ...q1, vatId: 'DE123456789', servicesCents: 9000 }] } });
     expect(await call(client, 'get_dashboard', { date: '2025-06-15' })).toMatchObject({ vat: { totalCents: 0 }, vatCorrections: [waits] });
     expect(await call(client, 'get_period_status', { year: 2025 })).toMatchObject({ quarters: [{ openCorrections: waits, supplementCount: 0 }, { openCorrections: null }, {}, {}] });
 
@@ -264,6 +267,23 @@ describe('report tools with the real MCP client', () => {
     // The export is audited with its source.
     const audit = await asOwner<{ source: string; action: string }>('select source, action from audit_log where administration_id = $1 and entity_id = $2', [A.administrationId, exp.id]);
     expect(audit.rows).toEqual([{ source: 'mcp', action: 'export.request' }]);
+    await client.close();
+  });
+
+  it('request_export makes the pdf of a final invoice that has none, and names an imported invoice in notices', async () => {
+    const T = await createTenant('MCP Documenten');
+    await completeSeller(T.ctx, 'MCP Documenten');
+    await startWith(T.ctx, 2025, { '1000': 100000, '1100': 121000, '0500': -221000 }, { sales: [typedInvoice('F2024-0040', 121000)] });
+    const invoice = await finalInvoice(T.ctx, (await dutchCustomer(T.ctx)).id);
+    const client = await connect(T, 'read write');
+    const exp = await call<{ id: string; fileCount: number; notices: string[] }>(client, 'request_export', { kind: 'documents_zip', idempotency_key: 'documenten' });
+    expect(exp).toMatchObject({ fileCount: 3, notices: [expect.stringContaining('uit je vorige pakket en zit niet in de zip: F2024-0040.'), expect.stringContaining('niet-in-de-export.txt')] });
+    const files = [...readZip((await readDocument(T.ctx, exp.id)).bytes).keys()];
+    expect(files.filter((f) => f.startsWith('documenten/sales_pdf/'))).toEqual([expect.stringContaining(invoice.number!)]);
+    // The same key gives the same export, with the same notices.
+    expect(await call(client, 'request_export', { kind: 'documents_zip', idempotency_key: 'documenten' })).toMatchObject({ id: exp.id, notices: exp.notices });
+    const { pdfDocumentId } = await call<{ pdfDocumentId: string }>(client, 'get_sales_invoice', { id: invoice.id });
+    expect(await call(client, 'get_document', { id: pdfDocumentId })).toMatchObject({ kind: 'sales_pdf', salesInvoiceId: invoice.id });
     await client.close();
   });
 });

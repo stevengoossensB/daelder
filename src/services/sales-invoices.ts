@@ -24,6 +24,7 @@ import { type InvoiceTextValues, draftNumber, fillInvoiceText, unknownPlaceholde
 import { INVOICE_LANGUAGES, type InvoiceLanguage } from '@/core/invoice-language';
 import { invoiceLabelsFor } from '@/core/belgium/invoice-language';
 import { directReceiptMessage, directReceiptWindow, findDirectReceipt } from '@/core/purchase-duplicates';
+import { MAKE_PDFS_MS } from '@/core/missing-pdfs';
 import { printedPaymentLink } from '@/core/payment-link';
 import { type VatCodeDef, type VatTotal, saleHasRate, vatCodeMap } from '@/core/vat';
 import { quarterOf, quarterRange } from '@/core/vat-closing';
@@ -785,6 +786,7 @@ export class DirectReceiptError extends ServiceError {
  * `confirmedVatDate` is the VAT date the user saw: refused when a quarter was closed or reopened since (B232).
  * When the return of the quarter where its VAT belongs is closed, the invoice is a correction on it, with its own date,
  * and refuses until `vatCorrection` is given (B250). A credit note is never a correction.
+ * The caller then has the PDF made with `keepSalesInvoicePdf`, after the commit, so that the invoice is final whatever becomes of it.
  */
 export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expectedVersion?: string; confirmDirectReceipt?: boolean; confirmedVatDate?: string; vatCorrection?: boolean }): Promise<SalesInvoice> {
   const { id, expectedVersion, confirmDirectReceipt, confirmedVatDate, vatCorrection } = parseInput(z.object({ id: z.uuid(), expectedVersion: z.string().max(50).optional(), confirmDirectReceipt: z.boolean().optional(), confirmedVatDate: z.iso.date().optional(), vatCorrection: z.boolean().optional() }).strict(), input);
@@ -903,7 +905,7 @@ export async function finalizeSalesInvoice(ctx: Ctx, input: { id: string; expect
       perCode: printedVat(totals.perCode, defs),
       credited: creditedRef,
       ...(adm.vatPeriod === 'none' ? { withoutVat: true as const } : {}),
-      // The PDF is made when somebody first opens or mails it, and the unit of a product can change before that.
+      // The PDF is made after this, sometimes much later, and the unit of a product can change before that.
       units: await loadUnits(tx, ctx, inv, lineRows),
     };
     const format = adm.invoiceNumberFormat;
@@ -1123,21 +1125,27 @@ export function invoicePdfFilename(v: { kind: string; number: string | null; lan
 
 /**
  * The PDF of an invoice. A final invoice is rendered once from its snapshot and stored as a document;
- * later calls return the stored file. A draft is rendered as a preview and not stored.
+ * later calls return the stored file. A draft is rendered as a preview and not stored. An imported invoice has none (B200).
  */
 export async function getSalesInvoicePdf(ctx: Ctx, id: string): Promise<{ filename: string; bytes: Uint8Array; documentId: string | null }> {
   const iid = parseInput(z.uuid(), id);
   const found = await read(ctx, async (tx) => {
+    const [inv] = await tx
+      .select({ kind: salesInvoices.kind, number: salesInvoices.number, language: salesInvoices.language, isImported: salesInvoices.isImported, salesImportId: salesInvoices.salesImportId, ledgerImportId: salesInvoices.ledgerImportId })
+      .from(salesInvoices)
+      .where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
+    if (!inv) throw notFound('Factuur');
     const [doc] = await tx
       .select({ id: documents.id, key: documents.storageKey })
       .from(documents)
       .where(and(eq(documents.administrationId, ctx.administrationId), eq(documents.salesInvoiceId, iid), eq(documents.kind, 'sales_pdf')));
     const view = doc ? null : await invoiceView(tx, ctx, iid);
-    const [inv] = await tx.select({ kind: salesInvoices.kind, number: salesInvoices.number, language: salesInvoices.language, salesImportId: salesInvoices.salesImportId, ledgerImportId: salesInvoices.ledgerImportId }).from(salesInvoices).where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.id, iid)));
-    if (!inv) throw notFound('Factuur');
     // The customer got the PDF of the old program; one made here would look like it but is another document.
-    if (!doc && (inv.salesImportId || inv.ledgerImportId)) throw new ServiceError('validation', 'Deze factuur komt uit een vorig programma en haar pdf is niet mee ingelezen.');
-    return { doc, view, inv, country: await countryOf(tx, ctx.administrationId) };
+    const country = await countryOf(tx, ctx.administrationId);
+    if (!doc && (inv.isImported || inv.salesImportId || inv.ledgerImportId)) {
+      throw new ServiceError('validation', country === 'BE' || inv.salesImportId ? 'Deze factuur komt uit een vorig programma en haar pdf is niet mee ingelezen.' : 'Deze factuur is gemaakt in je vorige pakket, dus Daelder heeft er geen pdf van. Het origineel staat in dat pakket.');
+    }
+    return { doc, view, inv, country };
   });
   const filename = invoicePdfFilename(found.inv, found.country);
   if (found.doc) return { filename, bytes: await getStorage().get(found.doc.key), documentId: found.doc.id };
@@ -1155,4 +1163,44 @@ export async function getSalesInvoicePdf(ctx: Ctx, id: string): Promise<{ filena
     if (e instanceof ServiceError && e.code === 'conflict') return getSalesInvoicePdf(ctx, iid);
     throw e;
   }
+}
+
+/**
+ * Makes and stores the PDF of a final invoice that has none yet. For after the commit of `finalizeSalesInvoice` and for the
+ * export: a failure is logged and returned as false, and the next export tries again.
+ */
+export async function keepSalesInvoicePdf(ctx: Ctx, id: string): Promise<boolean> {
+  try {
+    await getSalesInvoicePdf(ctx, id);
+    return true;
+  } catch (e) {
+    console.error(`Pdf of sales invoice ${id}: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+/** The final invoices of which no PDF is stored, oldest first. `isImported`: made in the previous package, so there never is one. */
+export async function loadInvoicesWithoutPdf(tx: Tx, ctx: Ctx): Promise<{ id: string; number: string; kind: 'invoice' | 'credit_note'; invoiceDate: string; customer: string; isImported: boolean }[]> {
+  const rows = await tx
+    .select({ id: salesInvoices.id, number: salesInvoices.number, kind: salesInvoices.kind, invoiceDate: salesInvoices.invoiceDate, buyer: salesInvoices.buyerSnapshot, isImported: sql<boolean>`${salesInvoices.isImported} or ${salesInvoices.salesImportId} is not null` })
+    .from(salesInvoices)
+    .leftJoin(documents, and(eq(documents.administrationId, salesInvoices.administrationId), eq(documents.salesInvoiceId, salesInvoices.id), eq(documents.kind, 'sales_pdf')))
+    .where(and(eq(salesInvoices.administrationId, ctx.administrationId), eq(salesInvoices.status, 'final'), isNull(documents.id)))
+    .orderBy(asc(salesInvoices.invoiceDate), asc(salesInvoices.id));
+  return rows.map(({ buyer, ...r }) => ({ ...r, number: r.number!, kind: r.kind as 'invoice' | 'credit_note', customer: (buyer as BuyerSnapshot).companyName }));
+}
+
+/**
+ * Makes the PDFs that are not there yet, one by one and for `MAKE_PDFS_MS` at most, but always one. Returns the ids of
+ * the invoices for which that failed.
+ */
+export async function makeMissingInvoicePdfs(ctx: Ctx): Promise<Set<string>> {
+  const failed = new Set<string>();
+  const until = performance.now() + MAKE_PDFS_MS;
+  for (const inv of await read(ctx, (tx) => loadInvoicesWithoutPdf(tx, ctx))) {
+    if (inv.isImported) continue;
+    if (!(await keepSalesInvoicePdf(ctx, inv.id))) failed.add(inv.id);
+    if (performance.now() >= until) break;
+  }
+  return failed;
 }

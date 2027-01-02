@@ -93,6 +93,50 @@ describe('a correction row', () => {
   });
 });
 
+describe('a quarter that is closed again while an open correction has a later VAT date', () => {
+  let T: Tenant;
+  let later: string;
+  beforeAll(async () => {
+    T = await closedBooks('Opnieuw gesloten BV');
+    later = await keep(T, (c) => addCorrection(c, T, onQ1(purchase(8400), '2024-08-10')));
+    const { vatReturnId } = await getVatQuarter(T.ctx, { year: 2024, quarter: 2 });
+    await keep(T, (c) => reopenReturn(c, T, vatReturnId!), 'owner');
+  });
+  const again = (corrections: string[], payableCents: number) => (c: pg.Client) => closeQuarter(c, T, { over: 'q2', corrections, payableCents });
+
+  it('does not take it along, and closes without it', async () => {
+    expect(await attempt(T, again([later], -8400))).toMatch(/cannot take a correction with a VAT date after its period/);
+    expect(await attempt(T, again([], 0))).toBe('allowed');
+  });
+
+  it('takes the ones up to its last day along, all or none', async () => {
+    const early = async (c: pg.Client, vatDate: string) => {
+      const id = await addCorrection(c, T, onQ1(purchase(2100), vatDate));
+      await settle(c);
+      return id;
+    };
+    expect(await attempt(T, async (c) => again([await early(c, '2024-06-30')], -2100)(c))).toBe('allowed');
+    const one = await attempt(T, async (c) => {
+      await early(c, '2024-04-01');
+      await again([await early(c, '2024-05-01')], -2100)(c);
+    });
+    expect(one).toMatch(/must take every open correction/);
+  });
+
+  it('leaves its reversal with it, which has a VAT date in the reopened quarter', async () => {
+    const reversal = async (c: pg.Client) => {
+      const id = await addCorrection(c, T, { ...onQ1(purchase(-8400, -10000), '2024-06-30'), reverses: later });
+      await settle(c);
+      return id;
+    };
+    expect(await attempt(T, async (c) => again([await reversal(c)], 8400)(c))).toMatch(/cannot take a correction with a VAT date after its period/);
+    expect(await attempt(T, async (c) => {
+      await reversal(c);
+      await again([], 0)(c);
+    })).toBe('allowed');
+  });
+});
+
 describe('where a correction is declared', () => {
   let T: Tenant;
   let correction: string;
@@ -128,7 +172,7 @@ describe('where a correction is declared', () => {
       const late = await addCorrection(c, T, onQ1(sale(2100), '2025-01-01'));
       await declare(c, T, [late], id);
     });
-    expect(message).toMatch(/VAT accounts are not 0 for its period/);
+    expect(message).toMatch(/cannot take a correction with a VAT date after its period/);
   });
 
   it('is only cleared by reopening, and nothing else about a correction changes, for the owner role either', async () => {

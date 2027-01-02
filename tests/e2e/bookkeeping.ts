@@ -20,6 +20,16 @@ export async function prepareInvoicing(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/contacten$/);
 }
 
+/** Creates the customer "Kunde GmbH" in Germany, with a VAT id. */
+export async function createEuCustomer(page: Page): Promise<void> {
+  await page.goto('/contacten/nieuw');
+  await page.getByLabel('Bedrijfsnaam').fill('Kunde GmbH');
+  await page.getByLabel('Land', { exact: true }).fill('DE');
+  await page.getByLabel('Btw-id').fill('DE123456789');
+  await page.getByRole('button', { name: 'Contact aanmaken' }).click();
+  await expect(page).toHaveURL(/\/contacten$/);
+}
+
 /** Creates a draft invoice of 2 x EUR 100,00 at 21% dated `date`; returns its id. The draft is saved, not final. */
 export async function draftInvoice(page: Page, date: string): Promise<string> {
   await page.goto('/verkoop/nieuw');

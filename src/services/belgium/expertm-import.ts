@@ -17,6 +17,7 @@ import {
   suggestedYears,
   vatHistory,
 } from '@/core/belgium/expertm';
+import { splitPeriodWarning } from '@/core/belgium/split-period';
 import { isValidEnterpriseNumber, isValidVatId, normalizeEnterpriseNumber } from '@/core/belgium/identifiers';
 import { seriesValue } from '@/core/belgium/sales-import';
 import { closesAtYearEnd } from '@/core/legal-form-profiles';
@@ -320,8 +321,10 @@ async function warningsFor(tx: Tx, ctx: Ctx, d: ExpertmDossier, p: ExpertmPlan, 
   const out: string[] = [];
   const open = d.years.filter((y) => !y.closed && y.id >= first && y.to <= p.periodEnd && y.from >= p.periodStart);
   if (open.length > 0) out.push(`Boekjaar ${open.map((y) => y.label).join(', ')} is in Expert/M nog niet afgesloten. Wat je boekhouder daar later nog wijzigt, komt niet in Daelder.`);
-  const [adm] = await tx.select({ number: administrations.enterpriseNumber }).from(administrations).where(eq(administrations.id, ctx.administrationId));
+  const [adm] = await tx.select({ number: administrations.enterpriseNumber, vatPeriod: administrations.vatPeriod }).from(administrations).where(eq(administrations.id, ctx.administrationId));
   if (!adm?.number || !d.vat) out.push(`Daelder kon niet nagaan of dit dossier van deze onderneming is. Volgens het bestand is het van ${d.companyName ?? 'een onbekende onderneming'}.`);
+  const split = adm && adm.vatPeriod !== 'none' ? splitPeriodWarning(p.periodEnd, adm.vatPeriod === 'month' ? 'month' : 'quarter') : null;
+  if (split) out.push(split);
   out.push(...p.notes);
   for (const code of p.accounts.filter((a) => a.code.startsWith('0')).map((a) => a.code)) out.push(`Rekening ${code} is een rekening buiten balans (klasse 0). Ze komt als actief op de balans; de tegenrekening houdt haar in evenwicht.`);
   const [draft] = await tx.select({ id: filedAccounts.id }).from(filedAccounts).where(and(eq(filedAccounts.administrationId, ctx.administrationId), sql`${filedAccounts.openingEntryId} is not null`)).limit(1);

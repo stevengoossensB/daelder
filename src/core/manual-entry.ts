@@ -1,7 +1,11 @@
+import { belgianCustomerRefusal } from './belgium/customer';
 import { type CorrectionGrid } from './belgium/vat-correction';
+import { type BookkeepingCountry } from './countries';
 import { type JournalLineDraft, validateJournalLines } from './journal';
 import { type Cents } from './money';
-import { type VatCodeDef } from './vat';
+import { normalizeVatId } from './reports';
+import { type PartyForInvoice, customerRefusal } from './sales-invoice';
+import { type VatCodeDef, needsCustomerVatId } from './vat';
 
 /**
  * Memoriaal (manual entry) lines (PLAN.md 5.4, B31). The user picks an account, an amount and
@@ -9,7 +13,8 @@ import { type VatCodeDef } from './vat';
  * so a manual entry keeps the same invariants as every other posting:
  * - the VAT accounts hold exactly the VAT of the rubrics (what the VAT closing relies on), apart from a
  *   VAT transfer between the VAT accounts and Btw-afdracht (B38);
- * - debtors and creditors lines refer to the invoice or document they belong to (open items).
+ * - debtors and creditors lines refer to the invoice or document they belong to (open items);
+ * - a sale that needs the customer's VAT id names the customer, and the line keeps that VAT id for the ICP return.
  */
 
 export interface ManualAccount {
@@ -27,12 +32,16 @@ export interface ManualLineSpec {
   vatGrid?: CorrectionGrid | null;
   salesInvoiceId?: string | null;
   purchaseDocumentId?: string | null;
-  /** The person who is owed the amount, only on the account for advances (B147). */
+  /** The person who is owed the amount, on the account for advances (B147), or the customer of a VAT code that needs their VAT id. */
   contactId?: string | null;
+  /** The contact of `contactId` as it is now; only read for a customer. */
+  customer?: Pick<PartyForInvoice, 'name' | 'countryCode' | 'vatId'> | null;
 }
 
 export interface ManualJournalLine extends JournalLineDraft {
   contactId?: string;
+  /** Only on a line with a VAT code that needs it. */
+  customerVatId?: string;
   salesInvoiceId: string | null;
   purchaseDocumentId: string | null;
 }
@@ -49,8 +58,11 @@ export type ManualEntryErrorCode =
   | 'correction_on_wrong_account'
   | 'correction_on_wrong_side'
   | 'correction_with_vat_code'
-  | 'contact_on_wrong_account';
+  | 'contact_on_wrong_account'
+  | 'customer_missing'
+  | 'customer_vat_id';
 
+/** For `customer_missing` and `customer_vat_id` the message is the Dutch text for the user. */
 export class ManualEntryError extends Error {
   constructor(
     public readonly code: ManualEntryErrorCode,
@@ -75,7 +87,7 @@ export function isVatTransfer(lines: readonly { systemRole: string | null; hasVa
 }
 
 /** Builds the journal lines of a memoriaal; throws ManualEntryError on the first invalid line. */
-export function buildManualEntryLines(specs: readonly ManualLineSpec[]): ManualJournalLine[] {
+export function buildManualEntryLines(specs: readonly ManualLineSpec[], country: BookkeepingCountry = 'NL'): ManualJournalLine[] {
   const transfer = isVatTransfer(specs.map((s) => ({ systemRole: s.account.systemRole, hasVat: !!s.vatCode || !!s.vatGrid })));
   const lines = specs.map((s, i): ManualJournalLine => {
     const role = s.account.systemRole;
@@ -93,8 +105,9 @@ export function buildManualEntryLines(specs: readonly ManualLineSpec[]): ManualJ
     }
 
     const contactId = s.contactId ?? null;
-    if (contactId && role !== 'advances_payable') throw fail('contact_on_wrong_account', 'Only a line on the account for advances names a person');
     const code = s.vatCode ?? null;
+    const ofCustomer = code !== null && needsCustomerVatId(code);
+    if (contactId && !ofCustomer && role !== 'advances_payable') throw fail('contact_on_wrong_account', 'Only a line on the account for advances or with a code that needs a customer names a contact');
     let vatRubric: JournalLineDraft['vatRubric'] = null;
     let vatComponent: JournalLineDraft['vatComponent'] = null;
     if (s.vatGrid) {
@@ -119,6 +132,13 @@ export function buildManualEntryLines(specs: readonly ManualLineSpec[]): ManualJ
       vatRubric = code.baseRubric;
       vatComponent = vatRubric ? 'base' : null;
     }
+    let customerVatId: string | null = null;
+    if (ofCustomer) {
+      if (!contactId || !s.customer) throw fail('customer_missing', `Btw-code ${code.code} vraagt het ${country === 'BE' ? 'btw-nummer' : 'btw-id'} van de klant. Kies bij deze regel de klant.`);
+      const refusal = country === 'BE' ? belgianCustomerRefusal(code, s.customer) : customerRefusal(code, s.customer);
+      if (refusal) throw fail('customer_vat_id', refusal);
+      customerVatId = normalizeVatId(s.customer.vatId);
+    }
     return {
       accountId: s.account.id,
       amountCents: s.amountCents,
@@ -127,6 +147,7 @@ export function buildManualEntryLines(specs: readonly ManualLineSpec[]): ManualJ
       vatRubric,
       vatComponent,
       ...(contactId ? { contactId } : {}),
+      ...(customerVatId ? { customerVatId } : {}),
       salesInvoiceId,
       purchaseDocumentId,
     };

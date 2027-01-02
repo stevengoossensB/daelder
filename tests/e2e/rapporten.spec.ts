@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { readZip } from '../helpers/zip';
 import { expect, test } from './test';
 import { bookInvoice, prepareInvoicing } from './bookkeeping';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
@@ -84,14 +86,18 @@ test('reports, drill-down, exports and dashboard', async ({ page }) => {
   await expect(page.getByTestId('quarter-status-1')).toHaveText('Open');
   await expect(page.getByTestId('close-quarter-1')).toBeVisible();
 
-  // Exports: CSV zip and documents zip download non-empty files
+  // Making the invoice final kept its pdf, without anybody opening it.
+  await expect.poll(async () => (await ownerQuery("select id from documents where sales_invoice_id = $1 and kind = 'sales_pdf'", [invoiceId])).length, { timeout: 20_000 }).toBe(1);
+
+  // Exports: CSV zip and documents zip download files with something in them
   await page.goto('/rapporten/export');
   for (const name of ['Alle tabellen als CSV (zip)', 'Alle documenten als zip']) {
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]);
     expect(download.suggestedFilename()).toMatch(/\.zip$/);
-    const path = await download.path();
-    const { statSync } = await import('node:fs');
-    expect(statSync(path).size).toBeGreaterThan(0);
+    const files = [...readZip(readFileSync(await download.path())).keys()];
+    expect(files.length).toBeGreaterThan(0);
+    if (name === 'Alle documenten als zip') expect(files.filter((f) => f.startsWith('documenten/sales_pdf/'))).toHaveLength(1);
+    await expect(page.getByTestId('export-notices')).toHaveCount(0);
   }
   const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Jaaroverzicht als pdf' }).click()]);
   expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);

@@ -1,4 +1,5 @@
 import { type Cents } from '../money';
+import { type QuarterBooks, type QuarterState, quarterState } from '../quarter-state';
 import { type Period, type PeriodLockInput, type ReportLine, type VatReturnInput, assertPeriod, locksCover } from '../reports';
 import { type VatComponent, type VatTag } from '../vat';
 import { type Grid, type GridTotals, gridContributions, sumGrids } from './grids';
@@ -85,13 +86,15 @@ export interface VatPeriodStatus extends VatPeriod {
   fullLocked: boolean;
   vatReturn: VatReturnInput | null;
   returnDueDate: string;
+  /** Who closes it: the same rule as closing itself. */
+  state: QuarterState;
 }
 
 /**
  * Per VAT period of a year (four quarters, twelve months, or a mix in a year in which the business
  * switched): VAT lock, full lock and the VAT return. The counterpart of periodStatus in ../reports.
  */
-export function vatPeriodStatus(periods: readonly VatPeriod[], locks: readonly PeriodLockInput[], returns: readonly VatReturnInput[]): VatPeriodStatus[] {
+export function vatPeriodStatus(periods: readonly VatPeriod[], locks: readonly PeriodLockInput[], returns: readonly VatReturnInput[], { imports, start }: Pick<QuarterBooks, 'imports' | 'start'> = { imports: [], start: null }): VatPeriodStatus[] {
   return periods.map((v) => {
     const p = { from: v.start, to: v.end };
     return {
@@ -100,6 +103,7 @@ export function vatPeriodStatus(periods: readonly VatPeriod[], locks: readonly P
       fullLocked: locksCover(locks.filter((l) => l.kind === 'full'), p),
       vatReturn: returns.find((r) => r.periodStart === v.start && r.periodEnd === v.end) ?? null,
       returnDueDate: belgianVatReturnDueDate(v),
+      state: quarterState(v, { locks, imports, start, vatStart: null }),
     };
   });
 }

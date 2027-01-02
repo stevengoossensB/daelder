@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { directCodeRefusal } from '@/core/bank-booking';
 import { hasPrivateBooking } from '@/core/legal-form-profiles';
 import { today } from '@/core/today';
+import { shiftDate } from '@/core/vat-closing';
 import { isCorrectable } from '@/core/vat-correction';
 import { belongsInVatReturn } from '@/core/vat-period';
 import { allLedgerAccounts, allVatCodes } from '@/lib/lookups';
@@ -51,7 +52,10 @@ export default async function VerwerkenPage({ searchParams }: { searchParams: Pr
   const BLOCKED = new Set(['debtors', 'creditors', 'vat_payable', 'vat_receivable', 'advances_payable']);
   const direct = ledger.filter((a) => !a.archived && !bankLedgerIds.has(a.id) && !(a.systemRole && BLOCKED.has(a.systemRole)));
   // A closed fiscal year takes no entry at all, so nothing there can become a correction either.
-  const correctable = closedVatRanges.filter((q) => q.isReturn && isCorrectable(q.to, today()) && !closedVatRanges.some((r) => !r.isReturn && r.from <= q.from && q.to <= r.to));
+  const correctable = closedVatRanges
+    .filter((q) => q.isReturn && isCorrectable(q.to, today()) && !closedVatRanges.some((r) => !r.isReturn && r.from <= q.from && q.to <= r.to))
+    // Nor can anything up to the end of an import that stops inside the quarter; only an imported period has a first day.
+    .map((q) => ({ from: [q.from, ...closedVatRanges.filter((r) => !r.isReturn && r.from && q.from <= r.to && r.to < q.to).map((r) => shiftDate(r.to, 1))].sort().at(-1)!, to: q.to }));
   return (
     <ProcessFlow
       // A link from one transaction to another starts again with that one.

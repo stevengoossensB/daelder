@@ -14,6 +14,7 @@ import { accountId, asOwner, createTenant, inAppTransaction, ownerUrl, vatCodeId
 import { importAuditfile } from '../helpers/ledger-import';
 import { miniXaf } from '../helpers/mini-xaf';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
+import { euCustomerId } from '../helpers/sales';
 import { declaredIn } from '../helpers/vat-corrections';
 
 // docs/voorstel-suppletie.md, points 1 to 3 and 7: booking a correction on a closed VAT quarter from a purchase or a
@@ -44,7 +45,7 @@ async function memoDraft(t: Tenant, date: string, lines: Line[], correctsQuarter
     date,
     description: 'Correctie',
     correctsQuarter,
-    lines: await Promise.all(lines.map(async ([account, amountCents, code]) => ({ ledgerAccountId: await accountId(t.administrationId, account), amountCents, ...(code ? { vatCodeId: await vatCodeId(t.administrationId, code) } : {}) }))),
+    lines: await Promise.all(lines.map(async ([account, amountCents, code]) => ({ ledgerAccountId: await accountId(t.administrationId, account), amountCents, ...(code ? { vatCodeId: await vatCodeId(t.administrationId, code) } : {}), ...(code === 'VEUD' ? { contactId: await euCustomerId(t.ctx) } : {}) }))),
   });
 }
 const memo = async (...args: Parameters<typeof memoDraft>) => postManualEntry(args[0].ctx, { id: (await memoDraft(...args)).id });

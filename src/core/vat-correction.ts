@@ -1,7 +1,7 @@
 import { type Cents, formatEuro, sumCents } from './money';
 import { type IcpLine, type IcpList, type IcpRow, type Period, icpList } from './reports';
 import { formatDateNl } from './sales-invoice';
-import { RUBRICS } from './vat';
+import { RUBRICS, type Rubric } from './vat';
 import { quarterOf, shiftDate } from './vat-closing';
 import { type ClosedVatRange, vatClosedOn } from './vat-period';
 import { type RubricLine, sumByRubric } from './vat-report';
@@ -75,6 +75,14 @@ export function vatCalendar(ranges: readonly ClosedVatRange[]): VatCalendar {
   };
 }
 
+/**
+ * The quarter whose return can take corrections along that count from `countsFrom` (B251): the first without a return, or
+ * the later one of that day. After a quarter was reopened the first can lie before their VAT date.
+ */
+export function joiningQuarter(firstWithoutReturn: { start: string }, countsFrom: string): ReturnType<typeof quarterOf> {
+  return quarterOf(countsFrom > firstWithoutReturn.start ? countsFrom : firstWithoutReturn.start);
+}
+
 /** The last day for the supplement: eight weeks after the first open correction was booked (B252). */
 export function supplementDueDate(firstBookedOn: string): string {
   return shiftDate(firstBookedOn, 56);
@@ -120,7 +128,7 @@ export interface OpenCorrections extends CorrectionBalance, CorrectionTerm {
   quarter: number;
   /** The number of corrections. */
   count: number;
-  /** The quarter whose return they may go along in; null for `supplement`. */
+  /** The quarter whose return can take all of them along; null for `supplement`. */
   joinsQuarter: { year: number; quarter: number } | null;
   /** The last day for a supplement; null for `nothing_to_declare`. */
   supplementDueDate: string | null;
@@ -139,6 +147,21 @@ export function openCorrectionsText(c: OpenCorrections): string {
       ? `Dat is meer dan EUR 1.000, dus er is een suppletie nodig: uiterlijk ${formatDateNl(c.supplementDueDate!)}, of eerder als je de fout eerder zag.`
       : `Bij het afsluiten van ${label(c.joinsQuarter)} kies je of die ${one ? 'meegaat' : 'meegaan'} in die aangifte. Je kunt er ook een suppletie van maken.`
   }${term}`;
+}
+
+/** The rubrics whose base is what was bought: reverse charge, and goods and services from abroad. */
+const PURCHASE_RUBRICS: readonly Rubric[] = ['2a', '4a', '4b'];
+
+/**
+ * What a correction changes in one rubric, in Dutch. `joinedOn`, for a correction that goes along in the return of a
+ * later quarter: the day it counts from. Rubric 3b is never in such a return, but on the ICP list of that day (B262).
+ */
+export function rubricEffectText({ rubric, baseCents, vatCents }: { rubric: Rubric; baseCents: Cents; vatCents: Cents }, joinedOn?: string): string {
+  const base = PURCHASE_RUBRICS.includes(rubric) ? 'inkoop' : 'omzet';
+  const amounts = [baseCents !== 0 && `${base} ${formatEuro(baseCents)}`, vatCents !== 0 && `btw ${formatEuro(vatCents)}`].filter(Boolean).join(', ');
+  if (rubric !== '3b' || joinedOn === undefined) return `${rubric}: ${amounts}`;
+  const { year, quarter } = quarterOf(joinedOn);
+  return `${rubric}: ${amounts}, niet in deze aangifte maar op de ICP-lijst van Q${quarter} ${year}`;
 }
 
 // ===== Rubric 3b and the ICP return =====
@@ -179,17 +202,28 @@ export function icpCorrections(lines: readonly IcpCorrectionLine[]): IcpCorrecti
 }
 
 export interface IcpReturn extends IcpList {
-  /** For rubric 2a: the corrections with a VAT date in the period. Not in `items` and the totals. */
+  /** For rubric 2a: the corrections that count from a day in the period. Not in `items` and the totals. */
   corrections: IcpCorrectionRow[];
 }
 
+/** A line for the list of a period; `corrects` is null for an ordinary entry. */
+export interface IcpReturnLine extends IcpLine {
+  corrects: {
+    /** The first day of the quarter whose 3b it changes. */
+    periodStart: string;
+    /** The day the correction counts from: its VAT date, or for a reversal not before that of the entry it reverses (`app.vat_correction_counts_from`). */
+    countsFrom: string;
+  } | null;
+}
+
 /**
- * The ICP list of a period (B253). `corrects` is the first day of the quarter whose 3b a line changes, or null for an
- * ordinary entry. A line of a correction is not in the list itself, but apart for rubric 2a, whether or not the
- * correction is declared: the ICP return follows the day it was booked, not the VAT return.
+ * The ICP list of a period (B253). A line of a correction is not in the list itself, but apart for rubric 2a, on the list
+ * of the day it counts from (B262): the quarter whose return can take it along, so a correction and its reversal are on
+ * the same list. Where the correction is declared, and whether the corrected quarter is reopened in the meantime, makes
+ * no difference.
  */
-export function icpReturn(lines: readonly (IcpLine & { corrects: string | null })[], period: Period): IcpReturn {
+export function icpReturn(lines: readonly IcpReturnLine[], period: Period): IcpReturn {
   const inList = lines.filter((l) => l.corrects === null);
-  const corrections = lines.flatMap((l) => (l.corrects !== null && l.vatDate >= period.from && l.vatDate <= period.to ? [{ ...l, periodStart: l.corrects }] : []));
+  const corrections = lines.flatMap(({ corrects, ...l }) => (corrects && corrects.countsFrom >= period.from && corrects.countsFrom <= period.to ? [{ ...l, periodStart: corrects.periodStart }] : []));
   return { ...icpList(inList, period), corrections: icpCorrections(corrections) };
 }

@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { vatPeriodName } from '@/core/belgium/periods';
 import { vatQuarterLabel } from '@/components/vat-correction';
+import { netVatText } from '@/components/vat-correction-list';
 import { longDate } from '@/core/bank-guides';
 import { formatEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
@@ -170,7 +171,18 @@ export default async function DashboardPage() {
               Bekijk het btw-rapport
             </Link>
           </p>
-          {prev && !prev.vatLocked && (
+          {vat.state === 'imported' && (
+            <p className="mt-2 text-muted-foreground" data-testid="vat-imported">
+              {belgian ? 'Deze periode is geïmporteerd. De btw-aangifte erover hoort bij je vorige programma.' : 'Dit kwartaal komt uit de auditfile. De btw-aangifte erover hoort bij je vorige pakket.'}
+            </p>
+          )}
+          {vat.outsideReturn && (
+            <p className="mt-2 text-warning" data-testid="vat-outside-return">
+              {vat.outsideReturn.message}
+              {vat.importedTotalCents !== 0 && ` Volgens de auditfile gaat het om ${netVatText(vat.importedTotalCents)}.`}
+            </p>
+          )}
+          {prev?.state === 'open' && (
             <p className="mt-2 text-warning" data-testid="vat-previous-open">
               {prev.month ? `De btw-aangifte van ${vatPeriodName({ kind: 'month', number: prev.month })}` : `Kwartaal ${prev.quarter}`} {prev.year} is nog niet afgesloten (aangifte uiterlijk {formatDateNl(prev.returnDueDate)}).
             </p>

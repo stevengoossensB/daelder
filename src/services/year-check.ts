@@ -14,7 +14,7 @@ import { registerAgainstLedger } from './belgium/fixed-assets';
 import { loanFindings } from './belgium/loans';
 import { loadVatPeriods } from './belgium/periods';
 import { loadTurnoverCheck } from './belgium/turnover-check';
-import { bookkeepingStart, isLocked, periodCounts } from './closing';
+import { bookkeepingStart, isLocked, loadQuarterBooks, periodCounts } from './closing';
 import { type Ctx, ServiceError } from './context';
 import { countryOf } from './country';
 import { countWithoutDocument } from './payment-documents';
@@ -119,7 +119,7 @@ export async function loadYearFacts(tx: Tx, ctx: Ctx, y: number): Promise<YearFa
   const [first, last] = [`${y}-01-01`, `${y}-12-31`];
   const start = await bookkeepingStart(tx, ctx);
   const until = today() < last ? today() : last;
-  const counts = await periodCounts(tx, ctx, first, last);
+  const counts = await periodCounts(tx, ctx, await loadQuarterBooks(tx, ctx), first, last);
   const suspense = await roleBalance(tx, ctx, 'suspense', until);
   const transfers = await roleBalance(tx, ctx, 'transfers', until);
   const hasVatReturns = (await loadVatPeriod(tx, ctx.administrationId)) !== 'none';

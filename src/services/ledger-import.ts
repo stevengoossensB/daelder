@@ -4,6 +4,7 @@ import { type ResultWords, closesAtYearEnd } from '@/core/legal-form-profiles';
 import { formatEuro } from '@/core/money';
 import { addDays } from '@/core/sales-invoice';
 import { type AccountType, type SystemRole } from '@/core/seed-data';
+import { splitQuarterWarning } from '@/core/split-quarter';
 import { type VatCodeDef } from '@/core/vat';
 import { VAT_ACCOUNT_ROLES, belongsInVatReturn } from '@/core/vat-period';
 import {
@@ -326,6 +327,12 @@ function closingWarnings(file: XafFile, mapping: ImportMapping, result: ResultWo
   ];
 }
 
+/** Said in the preview and after the import of a file that stops inside a VAT quarter (B258). */
+function splitQuarter(file: XafFile, filesVat: boolean): string[] {
+  const warning = filesVat ? splitQuarterWarning(file.header.endDate) : null;
+  return warning ? [warning] : [];
+}
+
 /** Why the file cannot be imported into this administration at all. */
 async function blockersFor(tx: Tx, ctx: Ctx, file: XafFile): Promise<{ code: 'conflict' | 'validation'; message: string }[]> {
   const out: { code: 'conflict' | 'validation'; message: string }[] = [];
@@ -427,7 +434,7 @@ async function buildPreview(tx: Tx, ctx: Ctx, doc: typeof documents.$inferSelect
   const roleOf = (xafAccountId: string) => targetRoles.get(accounts.get(xafAccountId) ?? '') ?? null;
   const problems = validateMapping(file, mapping);
   const missingOpening = missingOpeningBalance(file);
-  warnings.unshift(...(missingOpening ? [missingOpening.warning] : []), ...closingWarnings(file, mapping, profile.words.result));
+  warnings.unshift(...(missingOpening ? [missingOpening.warning] : []), ...closingWarnings(file, mapping, profile.words.result), ...splitQuarter(file, withoutVat === null));
   warnings.push(...firstOf(problems.map((p) => `Voorstel: ${p.message}`)));
   let openItems: LedgerImportPreview['openItems'] = [];
   if (problems.length === 0) {
@@ -919,6 +926,7 @@ export async function confirmLedgerImport(ctx: Ctx, input: z.input<typeof confir
     const warnings = [
       ...(missingOpening ? [missingOpening.afterImport] : []),
       ...closingWarnings(file, mapping, (await loadProfile(tx, ctx.administrationId)).words.result),
+      ...splitQuarter(file, (await loadVatPeriod(tx, ctx.administrationId)) !== 'none'),
       ...firstOf(vatNotes(file, mapping)),
       ...firstOf(open.unallocated.map(unallocatedWarning)),
       ...skippedBanks,

@@ -46,7 +46,7 @@ function WaitingGroup({ group: g, closing, answer, missing, onAnswer }: { group:
   return (
     <div className="flex flex-col gap-2" data-testid={testId}>
       <h3 className="font-semibold">Correcties op {vatQuarterLabel(g)}</h3>
-      <CorrectionEntries entries={g.entries} />
+      <CorrectionEntries entries={g.entries} along />
       <p className="font-semibold">Per saldo {netVatText(g.netVatCents)}.</p>
       <TermNotice text={g.termNotice} />
       {g.verdict === 'supplement' ? (

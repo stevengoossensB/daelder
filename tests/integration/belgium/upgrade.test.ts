@@ -21,6 +21,8 @@ const FORMER = [['0015_belgium', 1794430489000], ['0016_belgian_bank_files', 179
 const [COMPANY, SOLE] = ['01a2b000-0000-7000-8000-000000000001', '01a2b000-0000-7000-8000-000000000002'];
 /** Accounts that later Belgian migrations add to every Belgian administration (BE30). */
 const NEW_ACCOUNTS = ['211009', '491000', '580100', '641000', '655000', '741000'];
+/** Lines from before 0049: the new column stays empty on them. */
+const withCustomerVatId = (lines: readonly unknown[]) => lines.map((l) => ({ row: { ...(l as { row: object }).row, customer_vat_id: null } }));
 const TABLES = ['journal_entries', 'journal_lines', 'vat_codes', 'vat_returns', 'fiscal_year_closings', 'period_locks', 'contacts'];
 
 describe.each([
@@ -95,7 +97,7 @@ describe.each([
     const vatReturns = before.vat_returns!.map((r) => ({ row: { ...(r as { row: object }).row, kind: 'return', prior_payable_cents: null, supplement_no: null } }));
     const vatCodes = (before.vat_codes as { row: { code: string; invoice_note: string | null } }[]).map(({ row }) => ({ row: row.code === 'VVRIJ' && !row.invoice_note ? { ...row, invoice_note: 'Vrijgesteld van btw' } : row }));
     // Only the flat rate for cars is new (BE27), once for each Belgian administration.
-    expect({ ...after, vat_codes: after.vat_codes!.filter((c) => !added.includes(c as never)) }).toEqual({ ...before, contacts, vat_returns: vatReturns, vat_codes: vatCodes });
+    expect({ ...after, vat_codes: after.vat_codes!.filter((c) => !added.includes(c as never)) }).toEqual({ ...before, contacts, journal_lines: withCustomerVatId(before.journal_lines!), vat_returns: vatReturns, vat_codes: vatCodes });
     expect(added.map((c) => c.row)).toEqual([COMPANY, SOLE].map((id) => expect.objectContaining({ administration_id: id, name: 'Aankoop 21%, btw 35% aftrekbaar (auto, forfait)', deductible_bps: 3500, base_rubric: 'IN', deduction_rubric: '59', archived_at: null })));
   });
 
@@ -190,7 +192,7 @@ describe('an update with legal forms that only one of the two series knows (BE46
       { form: 'sole_proprietorship', period: 'month', done: true },
       { form: 'company', period: 'quarter', done: false },
     ]);
-    expect(await books()).toEqual(before);
+    expect(await books()).toEqual(withCustomerVatId(before));
     expect(await rows('select id, code, system_role from ledger_accounts order by id')).toEqual(accounts);
     expect(await rows(`select to_regclass('app.parked_administrations')::text as t`)).toEqual([{ t: null }]);
     // The same checks as in a database that had both series from the start.

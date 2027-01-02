@@ -39,8 +39,8 @@ export async function findRegularReturn(tx: Tx, administrationId: string, period
 }
 
 /** A closing that was reopened since no longer answers a repeated call with the same idempotency key. */
-export async function vatReturnCounts(tx: Tx, r: { vatReturnId: string | null }): Promise<boolean> {
-  const rows = await tx.select({ id: vatReturns.id }).from(vatReturns).where(and(eq(vatReturns.id, r.vatReturnId!), isNull(vatReturns.reopenedAt)));
+export async function vatReturnCounts(tx: Tx, administrationId: string, r: { vatReturnId: string | null }): Promise<boolean> {
+  const rows = await tx.select({ id: vatReturns.id }).from(vatReturns).where(and(eq(vatReturns.administrationId, administrationId), eq(vatReturns.id, r.vatReturnId!), isNull(vatReturns.reopenedAt)));
   return rows.length > 0;
 }
 

@@ -5,7 +5,7 @@ import { buildResultAppropriation } from './result-appropriation';
 
 describe('annualAccountsDates', () => {
   it('gives the terms of a calendar year (B87)', () => {
-    expect(annualAccountsDates(2025)).toEqual({ prepareBy: '2026-05-31', adoptBy: '2026-07-31', fileBy: '2026-08-08', fileByAllDirectors: '2026-11-08', latestFileBy: '2026-12-31' });
+    expect(annualAccountsDates(2025)).toEqual({ prepareBy: '2026-05-31', adoptBy: '2026-07-31', fileBy: '2026-08-08', fileByAllDirectorsWithoutExtension: '2026-06-08', fileByAllDirectors: '2026-11-08', latestFileBy: '2026-12-31' });
   });
 });
 
@@ -188,23 +188,43 @@ describe('annualAccountsNotice (B249)', () => {
   });
 
   it('names the year and its terms while they are ahead', () => {
-    for (const date of ['2026-01-01', '2026-07-31']) {
+    for (const date of ['2026-01-01', '2026-06-08']) {
       expect(annualAccountsNotice([2025], date)).toEqual({
         code: 'annual_accounts',
-        message: 'Het resultaat van 2025 is nog niet bestemd. Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2026 zijn vastgesteld en binnen acht dagen daarna zijn gedeponeerd bij KVK. Zijn alle aandeelhouders ook bestuurder, dan is deponeren met uitstel uiterlijk 8 november 2026; in andere gevallen uiterlijk 31 december 2026. Je statuten kunnen anders bepalen.',
+        message: 'Het resultaat van 2025 is nog niet bestemd. Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2026 zijn vastgesteld en binnen acht dagen daarna zijn gedeponeerd bij KVK. Zijn alle aandeelhouders ook bestuurder, dan is ondertekenen meestal vaststellen: deponeren is dan zonder uitstel uiterlijk 8 juni 2026 en met uitstel uiterlijk 8 november 2026. In andere gevallen is deponeren met uitstel uiterlijk 31 december 2026. Je statuten kunnen anders bepalen.',
       });
     }
   });
 
+  it('puts each term for a bv whose shareholders are all directors in the past once it is over', () => {
+    const ahead = 'Zijn alle aandeelhouders ook bestuurder, dan is ondertekenen meestal vaststellen: deponeren is dan zonder uitstel uiterlijk 8 juni 2026 en met uitstel uiterlijk 8 november 2026. In andere gevallen is deponeren met uitstel uiterlijk 31 december 2026.';
+    const extensionAhead = 'Zijn alle aandeelhouders ook bestuurder, dan is ondertekenen meestal vaststellen: deponeren was dan zonder uitstel uiterlijk 8 juni 2026 en is met uitstel uiterlijk 8 november 2026. In andere gevallen is deponeren met uitstel uiterlijk 31 december 2026.';
+    const bothOver = 'Zijn alle aandeelhouders ook bestuurder, dan is ondertekenen meestal vaststellen: deponeren was dan zonder uitstel uiterlijk 8 juni 2026 en met uitstel uiterlijk 8 november 2026. In andere gevallen is deponeren met uitstel uiterlijk 31 december 2026.';
+    const allOver = 'Waren alle aandeelhouders ook bestuurder, dan was ondertekenen meestal vaststellen: deponeren was dan zonder uitstel uiterlijk 8 juni 2026 en met uitstel uiterlijk 8 november 2026. In andere gevallen was deponeren met uitstel uiterlijk 31 december 2026.';
+    const cases: [string, string][] = [
+      ['2026-06-08', ahead],
+      ['2026-06-09', extensionAhead],
+      ['2026-07-31', extensionAhead],
+      ['2026-08-01', extensionAhead],
+      ['2026-11-08', extensionAhead],
+      ['2026-11-09', bothOver],
+      ['2026-12-31', bothOver],
+      ['2027-01-01', allOver],
+    ];
+    for (const [date, sentences] of cases) expect([date, message([2025], date)]).toEqual([date, expect.stringContaining(` ${sentences} Je statuten kunnen anders bepalen.`)]);
+  });
+
+  it('keeps the term without an extension ahead until 31 July', () => {
+    expect(message([2025], '2026-07-31')).toContain('Zonder uitstel moet de jaarrekening uiterlijk 31 juli 2026 zijn vastgesteld');
+    expect(message([2025], '2026-08-01')).toContain('De termijn om de jaarrekening zonder uitstel vast te stellen is voorbij: dat was 31 juli 2026.');
+  });
+
   it('says which terms are over and which are not, during the year after', () => {
-    expect(message([2025], '2026-08-01')).toBe('Het resultaat van 2025 is nog niet bestemd. De termijn om de jaarrekening zonder uitstel vast te stellen is voorbij: dat was 31 juli 2026. Deponeren bij KVK moet binnen acht dagen na het vaststellen. Zijn alle aandeelhouders ook bestuurder, dan is deponeren met uitstel uiterlijk 8 november 2026; in andere gevallen uiterlijk 31 december 2026. Je statuten kunnen anders bepalen. Daelder weet niet of de jaarrekening al is vastgesteld of gedeponeerd.');
-    expect(message([2025], '2026-11-08')).toContain('dan is deponeren met uitstel uiterlijk 8 november 2026; in andere gevallen uiterlijk');
-    expect(message([2025], '2026-11-09')).toContain('dan was deponeren met uitstel uiterlijk 8 november 2026; in andere gevallen is dat uiterlijk 31 december 2026.');
-    expect(message([2025], '2026-12-31')).toContain('in andere gevallen is dat uiterlijk 31 december 2026.');
+    expect(message([2025], '2026-08-01')).toBe('Het resultaat van 2025 is nog niet bestemd. De termijn om de jaarrekening zonder uitstel vast te stellen is voorbij: dat was 31 juli 2026. Deponeren bij KVK moet binnen acht dagen na het vaststellen. Zijn alle aandeelhouders ook bestuurder, dan is ondertekenen meestal vaststellen: deponeren was dan zonder uitstel uiterlijk 8 juni 2026 en is met uitstel uiterlijk 8 november 2026. In andere gevallen is deponeren met uitstel uiterlijk 31 december 2026. Je statuten kunnen anders bepalen. Daelder weet niet of de jaarrekening al is vastgesteld of gedeponeerd.');
   });
 
   it('says that all terms are over, and what they were', () => {
-    expect(message([2024], '2026-02-01')).toBe('Het resultaat van 2024 is nog niet bestemd. De termijnen voor de jaarrekening van 2024 zijn voorbij. Zonder uitstel moest ze uiterlijk 31 juli 2025 zijn vastgesteld en binnen acht dagen daarna zijn gedeponeerd bij KVK. Waren alle aandeelhouders ook bestuurder, dan was deponeren met uitstel uiterlijk 8 november 2025; in andere gevallen was dat uiterlijk 31 december 2025. Je statuten kunnen anders bepalen. Daelder weet niet of de jaarrekening al is vastgesteld of gedeponeerd.');
+    expect(message([2024], '2026-02-01')).toBe('Het resultaat van 2024 is nog niet bestemd. De termijnen voor de jaarrekening van 2024 zijn voorbij. Zonder uitstel moest ze uiterlijk 31 juli 2025 zijn vastgesteld en binnen acht dagen daarna zijn gedeponeerd bij KVK. Waren alle aandeelhouders ook bestuurder, dan was ondertekenen meestal vaststellen: deponeren was dan zonder uitstel uiterlijk 8 juni 2025 en met uitstel uiterlijk 8 november 2025. In andere gevallen was deponeren met uitstel uiterlijk 31 december 2025. Je statuten kunnen anders bepalen. Daelder weet niet of de jaarrekening al is vastgesteld of gedeponeerd.');
   });
 
   it('names the later years in the same notice', () => {

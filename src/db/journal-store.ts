@@ -26,6 +26,8 @@ export interface StoredLineInput {
   contactId?: string | null;
   salesInvoiceId?: string | null;
   purchaseDocumentId?: string | null;
+  /** The VAT id of `contactId` at the moment of booking, for a manual entry whose VAT code needs it. */
+  customerVatId?: string | null;
 }
 
 /** Next number of a gapless sequence, row-locked in the caller's transaction. */
@@ -108,6 +110,7 @@ export async function insertJournalEntry(
     contactId: l.contactId ?? null,
     salesInvoiceId: l.salesInvoiceId ?? null,
     purchaseDocumentId: l.purchaseDocumentId ?? null,
+    customerVatId: l.customerVatId ?? null,
   }));
   if (rows.length === 0) throw new Error('journal entry without lines');
   // Postgres takes 65,535 values in one statement; the balance is checked at the end of the transaction.

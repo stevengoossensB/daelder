@@ -1,13 +1,15 @@
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isAppropriation } from '@/core/belgium/appropriation';
 import { vatPeriodName, vatPeriodsToClose } from '@/core/belgium/periods';
 import { FIRST_ENTRY_YEAR } from '@/core/journal';
-import { VatClosingError, buildVatClosing, buildYearClosing, quarterOf, quarterRange, quartersToClose, shiftDate } from '@/core/vat-closing';
+import { QUARTER_STATES, type QuarterBooks, type QuarterState, bookableFrom, openQuarters, quarterState } from '@/core/quarter-state';
+import { outsideReturn, ownVatInImportedQuarterText } from '@/core/split-quarter';
+import { VatClosingError, buildVatClosing, buildYearClosing, quarterOf, quarterRange, shiftDate } from '@/core/vat-closing';
 import { DistributionError, MAX_PARTNERS, type PartnerAccountRef, type PartnerAmount, type PartnerBalance, buildPartnershipClosing } from '@/core/partners';
 import { today } from '@/core/today';
 import { insertJournalEntry } from '@/db/journal-store';
-import { fiscalYearClosings, journalEntries, periodLocks, profitDistributions, vatReturns } from '@/db/schema/public';
+import { fiscalYearClosings, journalEntries, ledgerImports, periodLocks, profitDistributions, vatReturns } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
 import { loadVatPeriods } from './belgium/periods';
 import { type Ctx, ServiceError, notFound } from './context';
@@ -69,6 +71,15 @@ export const closingBlockersSchema = z.object({
 });
 export type ClosingBlockers = z.infer<typeof closingBlockersSchema>;
 
+export const outsideReturnSchema = z.object({ reason: z.enum(['imported', 'before_start']), through: z.string().describe('De laatste dag die niet in deze aangifte zit.'), message: z.string() });
+
+export const ownVatSchema = z.object({
+  count: z.number().int().describe('Aantal boekingen.'),
+  netVatCents: z.number().int().describe('Verschuldigde btw min voorbelasting, in centen. Positief is te betalen.'),
+  message: z.string().describe('Wat er staat en wat de gebruiker ermee doet.'),
+});
+export type OwnVat = z.infer<typeof ownVatSchema>;
+
 export const vatQuarterSchema = z.object({
   year: z.number().int(),
   quarter: z.number().int(),
@@ -88,6 +99,15 @@ export const vatQuarterSchema = z.object({
   closedAt: z.string().nullable(),
   blockers: closingBlockersSchema.nullable(),
   canClose: z.boolean(),
+  state: z
+    .enum(QUARTER_STATES)
+    .describe('open: af te sluiten in Daelder zodra het kwartaal voorbij is en blockers leeg is. closed: afgesloten in Daelder. imported: de laatste dag van het kwartaal komt uit de geïmporteerde auditfile, dus de aangifte is met het vorige pakket gedaan; het kwartaal is hier niet af te sluiten, en vatReturn en blockers zijn null. before_start: het kwartaal ligt voor de start van de boekhouding.'),
+  outsideReturn: outsideReturnSchema
+    .nullable()
+    .describe('Alleen bij state open of closed: als het eerste deel van het kwartaal, of het hele kwartaal, niet in deze aangifte zit, omdat het uit de auditfile komt of voor de start van de boekhouding ligt: vatReturn is dan niet de hele aangifte. Geef message door voordat de gebruiker aangifte doet.'),
+  ownVatNotDeclared: ownVatSchema
+    .nullable()
+    .describe('Alleen bij state imported: de eigen boekingen met btw in dit kwartaal, van voor de geïmporteerde periode. Het kwartaal is met het vorige pakket aangegeven, dus die btw zit in geen aangifte van Daelder. Geef message door. Null als er geen zijn.'),
   /**
    * The start of the bookkeeping used for closing: the earliest of the setting and the first entry
    * (B40). Quarters before it need no return; null when nothing is booked and no start is set.
@@ -96,7 +116,7 @@ export const vatQuarterSchema = z.object({
   parts: vatReturnPartsSchema.nullable().describe('Exact per rubriek: het kwartaal zelf en de meegenomen correcties op eerdere kwartalen, samen vatReturn. Null als er geen aangifte is, of als ze is afgesloten voordat Daelder correcties bijhield.'),
   waitingCorrections: z
     .array(openCorrectionGroupSchema.extend({ choiceNeeded: z.boolean().describe('Bij het afsluiten kiest de gebruiker of deze correcties meegaan.') }))
-    .describe('Alleen bij het eerste kwartaal zonder aangifte: de open correcties per eerder, afgesloten kwartaal. Met choiceNeeded tellen ze niet mee in vatReturn zolang er niet is gekozen.'),
+    .describe('Alleen bij het eerste kwartaal zonder aangifte: de open correcties per eerder, afgesloten kwartaal. Ze gaan per kwartaal allemaal mee of geen: telt een correctie op een kwartaal pas na de laatste dag van dit kwartaal, dan wachten ze samen op de aangifte over dat latere kwartaal en staat dat kwartaal hier niet. Met choiceNeeded tellen ze niet mee in vatReturn zolang er niet is gekozen.'),
   includedCorrections: z.array(correctionGroupSchema).describe('Alleen bij een afgesloten kwartaal: de correcties op eerdere kwartalen die in deze aangifte zijn meegenomen.'),
   openCorrections: openCorrectionGroupSchema.nullable().describe('Alleen bij een afgesloten kwartaal: de correcties op dit kwartaal die nog in geen aangifte of suppletie staan.'),
   supplement: openSupplementSchema.nullable().describe('Alleen bij een afgesloten kwartaal met openCorrections waarvan iets in een aangifte komt (verdict supplement of may_join): de cijfers voor het suppletieformulier als de suppletie nu wordt gemaakt, met al die correcties. Nog niet vastgelegd.'),
@@ -138,21 +158,30 @@ export async function isLocked(tx: Tx, ctx: Ctx, date: string, kinds: ('vat' | '
   return (r.rows[0]?.n ?? 0) > 0;
 }
 
-/**
- * Whether every day of [from, to] lies in a VAT or full lock, in an imported period (B39) or before the
- * start of the bookkeeping (N2, B60): an imported year that starts mid-quarter is covered that way.
- */
-async function isCovered(tx: Tx, ctx: Ctx, from: string, to: string, start: string | null): Promise<boolean> {
-  const r = await tx.execute<{ covered: boolean }>(sql`
-    select coalesce((select range_agg(daterange(s, e, '[]')) from (
-        select start_date as s, end_date as e from period_locks
-         where administration_id = ${ctx.administrationId} and released_at is null and kind in ('vat', 'full')
-        union all
-        select period_start, period_end from ledger_imports where administration_id = ${ctx.administrationId}
-        union all
-        select '-infinity'::date, ${start}::date - 1 where ${start}::date is not null
-      ) x) @> daterange(${from}::date, ${to}::date, '[]'), false) as covered`);
-  return r.rows[0]?.covered === true;
+/** Whether `date` lies in a closed fiscal year. */
+async function isYearLocked(tx: Tx, ctx: Ctx, date: string): Promise<boolean> {
+  const rows = await tx
+    .select({ id: periodLocks.id })
+    .from(periodLocks)
+    .where(and(eq(periodLocks.administrationId, ctx.administrationId), isNull(periodLocks.releasedAt), eq(periodLocks.kind, 'full'), lte(periodLocks.startDate, date), gte(periodLocks.endDate, date)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** What decides per quarter whether it is closed here, by the previous package or not at all. */
+export async function loadQuarterBooks(tx: Tx, ctx: Ctx): Promise<QuarterBooks> {
+  const locks = await tx
+    .select({ startDate: periodLocks.startDate, endDate: periodLocks.endDate })
+    .from(periodLocks)
+    .where(and(eq(periodLocks.administrationId, ctx.administrationId), isNull(periodLocks.releasedAt)));
+  const imports = await tx.select({ from: ledgerImports.periodStart, to: ledgerImports.periodEnd, format: ledgerImports.format }).from(ledgerImports).where(eq(ledgerImports.administrationId, ctx.administrationId));
+  const r = await tx.execute<{ vat_start: string | null }>(sql`
+    select least(a.bookkeeping_start_date,
+                 (select min(e.vat_date) from journal_entries e
+                   where e.administration_id = a.id and e.ledger_import_id is null and e.vat_date < a.bookkeeping_start_date
+                     and exists (select 1 from journal_lines l where l.administration_id = e.administration_id and l.entry_id = e.id and l.vat_rubric is not null)))::text as vat_start
+      from administrations a where a.id = ${ctx.administrationId} and a.bookkeeping_start_date is not null`);
+  return { locks, imports, start: await bookkeepingStart(tx, ctx), vatStart: r.rows[0]?.vat_start ?? null };
 }
 
 /**
@@ -168,9 +197,33 @@ export async function bookkeepingStart(tx: Tx, ctx: Ctx): Promise<string | null>
 }
 
 /** A closing that was reopened since no longer answers a repeated call with the same idempotency key. */
-async function yearClosingCounts(tx: Tx, c: FiscalYearClosing): Promise<boolean> {
-  const rows = await tx.select({ id: fiscalYearClosings.id }).from(fiscalYearClosings).where(and(eq(fiscalYearClosings.id, c.id), isNull(fiscalYearClosings.reopenedAt)));
+async function yearClosingCounts(tx: Tx, administrationId: string, c: FiscalYearClosing): Promise<boolean> {
+  const rows = await tx.select({ id: fiscalYearClosings.id }).from(fiscalYearClosings).where(and(eq(fiscalYearClosings.administrationId, administrationId), eq(fiscalYearClosings.id, c.id), isNull(fiscalYearClosings.reopenedAt)));
   return rows.length > 0;
+}
+
+/**
+ * The VAT of entries of its own in a quarter that was filed with the previous package: an auditfile that starts inside the
+ * quarter leaves room for entries before it, made before the database refused those (B259). No return here holds them.
+ * Left out are transfers to Btw-afdracht, and an entry with its reversal in the same quarter.
+ */
+export async function loadOwnVat(tx: Tx, administrationId: string, { start, end }: { start: string; end: string }): Promise<OwnVat | null> {
+  const r = await tx.execute<{ count: number; net: string }>(sql`
+    select count(distinct e.id)::int as count,
+           coalesce(-sum(l.amount_cents) filter (where l.vat_component = 'vat' or (l.vat_rubric is null and a.system_role in ('vat_payable', 'vat_receivable'))), 0)::text as net
+      from journal_entries e
+      join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
+      join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
+     where e.administration_id = ${administrationId} and e.vat_date between ${start}::date and ${end}::date
+       and e.ledger_import_id is null and e.source_type not in ('vat_return', 'year_close')
+       and (l.vat_rubric is not null or a.system_role in ('vat_payable', 'vat_receivable'))
+       and not app.is_vat_transfer(e.administration_id, e.id)
+       and not exists (select 1 from journal_entries x
+                        where x.administration_id = e.administration_id and (x.reverses_entry_id = e.id or x.id = e.reverses_entry_id)
+                          and x.vat_date between ${start}::date and ${end}::date)`);
+  const { count, net } = r.rows[0]!;
+  const netVatCents = Number(net) || 0;
+  return count === 0 ? null : { count, netVatCents, message: ownVatInImportedQuarterText({ count, netVatCents }) };
 }
 
 interface QuarterComputation {
@@ -183,19 +236,20 @@ interface QuarterComputation {
 
 /**
  * What closing the quarter would file: its own entries, without those that correct another quarter, plus the
- * corrections that go along (B251). Corrections wait for the first quarter without a return only.
+ * corrections that go along (B251). Corrections wait for the first quarter without a return only. Once a quarter was
+ * reopened, a correction can count from a day after it: then all corrections on the same quarter wait for the return of
+ * that later quarter (B261). Imported entries are left out, with
+ * a rubric or not: the previous package files their VAT, and their balance stays on the VAT accounts.
  */
-async function computeQuarter(tx: Tx, ctx: Ctx, y: number, q: number, choices: readonly CorrectionChoice[] = []): Promise<QuarterComputation> {
+async function computeQuarter(tx: Tx, ctx: Ctx, books: QuarterBooks, y: number, q: number, choices: readonly CorrectionChoice[] = []): Promise<QuarterComputation> {
   const { start, end } = quarterRange(y, q);
   const accounts = await loadVatAccounts(tx, ctx);
-  const counts = await periodCounts(tx, ctx, start, end);
-  const startDate = await bookkeepingStart(tx, ctx);
-  const prevEnd = shiftDate(start, -1);
-  const prev = quarterOf(prevEnd);
-  const previousOpen = startDate !== null && startDate <= prevEnd && !(await isLocked(tx, ctx, prevEnd, ['vat', 'full']));
+  const counts = await periodCounts(tx, ctx, books, start, end);
+  const prev = quarterOf(shiftDate(start, -1));
+  const previousOpen = books.start !== null && quarterState(prev, books) === 'open';
 
   const first = await firstQuarterWithoutReturn(tx, ctx.administrationId);
-  const waiting = first?.start === start ? await loadOpenCorrections(tx, ctx.administrationId) : [];
+  const waiting = first?.start === start ? await loadOpenCorrections(tx, ctx.administrationId, { through: end }) : [];
   const chosen = chooseCorrections(waiting, choices);
   const lines = await tx.execute<VatLineRow>(sql`
     select l.amount_cents::text as amount_cents, l.vat_rubric, l.vat_component, a.system_role
@@ -203,6 +257,7 @@ async function computeQuarter(tx: Tx, ctx: Ctx, y: number, q: number, choices: r
       join journal_lines l on l.administration_id = e.administration_id and l.entry_id = e.id
       join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id
      where e.administration_id = ${ctx.administrationId} and e.vat_date between ${start}::date and ${end}::date
+       and e.ledger_import_id is null
        and (l.vat_rubric is not null or a.system_role in ('vat_payable', 'vat_receivable'))
        and not exists (select 1 from vat_corrections c where c.administration_id = e.administration_id and c.entry_id = e.id)
        and not exists (select 1 from vat_returns s where s.administration_id = e.administration_id and s.id = e.vat_return_id and s.kind = 'supplement')
@@ -228,7 +283,7 @@ async function computeQuarter(tx: Tx, ctx: Ctx, y: number, q: number, choices: r
       draftPurchaseDocuments: counts.drafts,
       previousQuarterOpen: previousOpen ? { year: prev.year, quarter: prev.quarter } : null,
       notEnded: end >= today(),
-      beforeBookkeepingStart: startDate !== null && end < startDate,
+      beforeBookkeepingStart: quarterState({ start, end }, books) === 'before_start',
       vatAccountsMismatch: mismatch,
       draftSalesInvoices: counts.draftSales,
       draftManualEntries: counts.draftManual,
@@ -240,9 +295,12 @@ async function computeQuarter(tx: Tx, ctx: Ctx, y: number, q: number, choices: r
  * What blocks closing a period (B32, B40): unprocessed bank transactions in it (also of archived bank
  * accounts) and draft purchase documents dated in it or without any date. Draft sales invoices and
  * memoriaal entries are counted but do not block: they can be re-dated, and the database refuses a
- * date in a closed period when they are finalized or posted.
+ * date in a closed period when they are finalized or posted. Days up to the end of an import are not counted (B258):
+ * nothing can be booked on them, so what is dated there is no work that is left.
  */
-export async function periodCounts(tx: Tx, ctx: Ctx, start: string, end: string): Promise<{ bank: number; drafts: number; draftSales: number; draftManual: number }> {
+export async function periodCounts(tx: Tx, ctx: Ctx, books: QuarterBooks, periodStart: string, end: string): Promise<{ bank: number; drafts: number; draftSales: number; draftManual: number }> {
+  const from = bookableFrom(books.imports);
+  const start = from !== null && from > periodStart ? from : periodStart;
   const r = await tx.execute<{ bank: number; drafts: number; draft_sales: number; draft_manual: number }>(sql`
     select
       (select count(*)::int from bank_transactions t
@@ -276,11 +334,18 @@ function blockerMessage(b: ClosingBlockers): string {
   return `Dit kwartaal kan nog niet worden afgesloten: ${parts.join('; ')}.`;
 }
 
+/** Why a quarter takes no closing at all, whatever is still to be done in it. */
+const NOT_CLOSABLE: Record<Exclude<QuarterState, 'open' | 'before_start'>, (quarter: string) => string> = {
+  closed: (quarter) => `${quarter} is al afgesloten.`,
+  imported: (quarter) => `${quarter} komt uit de auditfile en is al afgesloten: de btw-aangifte erover heb je met je vorige pakket gedaan.`,
+};
+
 async function closedView(tx: Tx, ctx: Ctx, r: VatReturnRow): Promise<VatQuarter> {
   const q = quarterOf(r.periodStart);
   const [entry] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(and(eq(journalEntries.administrationId, ctx.administrationId), eq(journalEntries.vatReturnId, r.id), isNull(journalEntries.reversesEntryId)));
   const { roundingCents, parts, vatReturn } = storedReturn(r);
   const [open] = await loadOpenCorrections(tx, ctx.administrationId, { periodStart: r.periodStart });
+  const books = await loadQuarterBooks(tx, ctx);
   return {
     year: q.year,
     quarter: q.quarter,
@@ -296,7 +361,10 @@ async function closedView(tx: Tx, ctx: Ctx, r: VatReturnRow): Promise<VatQuarter
     closedAt: r.createdAt.toISOString(),
     blockers: null,
     canClose: false,
-    bookkeepingStart: await bookkeepingStart(tx, ctx),
+    state: 'closed',
+    outsideReturn: outsideReturn(q, books),
+    ownVatNotDeclared: null,
+    bookkeepingStart: books.start,
     parts: parts ?? null,
     waitingCorrections: [],
     includedCorrections: await loadDeclaredCorrections(tx, ctx.administrationId, r.id),
@@ -328,26 +396,31 @@ export async function getVatQuarter(ctx: Ctx, input: z.input<typeof vatQuarterIn
     const { start, end } = quarterRange(q.year, q.quarter);
     const closed = await findRegularReturn(tx, ctx.administrationId, start);
     if (closed) return closedView(tx, ctx, closed);
-    const c = await computeQuarter(tx, ctx, q.year, q.quarter, q.corrections);
-    const fullyLocked = await isLocked(tx, ctx, end, ['full']);
+    const books = await loadQuarterBooks(tx, ctx);
+    const state = quarterState({ start, end }, books);
+    // Nothing to compute for an imported quarter: its return is not here, and nothing in it can be solved.
+    const c = state === 'imported' ? null : await computeQuarter(tx, ctx, books, q.year, q.quarter, q.corrections);
     return {
       year: q.year,
       quarter: q.quarter,
       periodStart: start,
       periodEnd: end,
       vatReturnId: null,
-      closed: fullyLocked,
-      vatReturn: c.closing?.vatReturn ?? null,
-      payableCents: c.closing?.payableCents ?? null,
-      roundingCents: c.closing?.roundingCents ?? null,
+      closed: await isYearLocked(tx, ctx, end),
+      vatReturn: c?.closing?.vatReturn ?? null,
+      payableCents: c?.closing?.payableCents ?? null,
+      roundingCents: c?.closing?.roundingCents ?? null,
       journalEntryId: null,
       filedOn: null,
       closedAt: null,
-      blockers: c.blockers,
-      canClose: !fullyLocked && !hasBlockers(c.blockers),
-      bookkeepingStart: await bookkeepingStart(tx, ctx),
-      parts: c.closing?.parts ?? null,
-      waitingCorrections: c.waiting.map(({ group }) => ({ ...group, choiceNeeded: group.verdict === 'may_join' })),
+      blockers: c?.blockers ?? null,
+      canClose: c !== null && state === 'open' && !hasBlockers(c.blockers),
+      state,
+      outsideReturn: outsideReturn({ start, end }, books),
+      ownVatNotDeclared: state === 'imported' ? await loadOwnVat(tx, ctx.administrationId, { start, end }) : null,
+      bookkeepingStart: books.start,
+      parts: c?.closing?.parts ?? null,
+      waitingCorrections: (c?.waiting ?? []).map(({ group }) => ({ ...group, choiceNeeded: group.verdict === 'may_join' })),
       includedCorrections: [],
       openCorrections: null,
       supplement: null,
@@ -437,18 +510,18 @@ export const closeVatQuarterInput = z
  */
 export async function closeVatQuarter(ctx: Ctx, input: z.input<typeof closeVatQuarterInput>): Promise<VatQuarter> {
   const { idempotencyKey: key, ...data } = parseInput(closeVatQuarterInput, input);
-  return mutate(ctx, { action: 'vat_quarter.close', entityType: 'vat_return', input: data, idempotencyKey: key, stillHolds: vatReturnCounts }, async (tx) => {
+  return mutate(ctx, { action: 'vat_quarter.close', entityType: 'vat_return', input: data, idempotencyKey: key, stillHolds: (tx, r) => vatReturnCounts(tx, ctx.administrationId, r) }, async (tx) => {
     await requireCountry(tx, ctx, 'NL', ONLY);
     // First, before any booking or row lock: no booking of this administration runs until commit.
     await lockPeriods(tx);
     await requireVatReturns(tx, ctx.administrationId);
     const { start, end } = quarterRange(data.year, data.quarter);
     const existing = await findRegularReturn(tx, ctx.administrationId, start);
-    if (existing || (await isLocked(tx, ctx, start, ['vat', 'full'])) || (await isLocked(tx, ctx, end, ['vat', 'full']))) {
-      throw new ServiceError('conflict', `Q${data.quarter} ${data.year} is al afgesloten.`);
-    }
+    const books = await loadQuarterBooks(tx, ctx);
+    const refused = existing ? 'closed' : quarterState({ start, end }, books);
+    if (refused === 'closed' || refused === 'imported') throw new ServiceError('conflict', NOT_CLOSABLE[refused](`Q${data.quarter} ${data.year}`));
     if (data.filedOn) assertFilingDate(data.filedOn, end, 'return');
-    const c = await computeQuarter(tx, ctx, data.year, data.quarter, data.corrections);
+    const c = await computeQuarter(tx, ctx, books, data.year, data.quarter, data.corrections);
     if (hasBlockers(c.blockers) || !c.closing) throw new ServiceError('validation', blockerMessage(c.blockers), c.blockers);
     const { undecided, along } = c.chosen;
     if (undecided.length > 0) {
@@ -512,39 +585,35 @@ export const closeFiscalYearInput = z
  */
 export async function closeFiscalYear(ctx: Ctx, input: z.input<typeof closeFiscalYearInput>): Promise<FiscalYearClosing> {
   const { idempotencyKey: key, ...data } = parseInput(closeFiscalYearInput, input);
-  return mutate(ctx, { action: 'fiscal_year.close', entityType: 'fiscal_year_closing', input: data, idempotencyKey: key, stillHolds: yearClosingCounts }, async (tx) => {
+  return mutate(ctx, { action: 'fiscal_year.close', entityType: 'fiscal_year_closing', input: data, idempotencyKey: key, stillHolds: (tx, c) => yearClosingCounts(tx, ctx.administrationId, c) }, async (tx) => {
     await lockPeriods(tx);
     const first = `${data.year}-01-01`;
     const last = `${data.year}-12-31`;
     const [existing] = await tx.select({ id: fiscalYearClosings.id }).from(fiscalYearClosings).where(and(eq(fiscalYearClosings.administrationId, ctx.administrationId), eq(fiscalYearClosings.year, data.year), isNull(fiscalYearClosings.reopenedAt)));
-    if (existing || (await isLocked(tx, ctx, last, ['full'])) || (await isLocked(tx, ctx, first, ['full']))) throw new ServiceError('conflict', `Boekjaar ${data.year} is al afgesloten.`);
+    if (existing || (await isYearLocked(tx, ctx, last)) || (await isYearLocked(tx, ctx, first))) throw new ServiceError('conflict', `Boekjaar ${data.year} is al afgesloten.`);
     if (last >= today()) throw new ServiceError('validation', `Boekjaar ${data.year} is nog niet voorbij.`);
-    const start = await bookkeepingStart(tx, ctx);
+    const books = await loadQuarterBooks(tx, ctx);
+    const { start } = books;
     // Without a start (nothing booked, no setting) an empty year can be closed, like its quarters.
     if (start !== null && last < start) throw new ServiceError('validation', `Boekjaar ${data.year} ligt voor de start van de boekhouding.`);
     // Nothing may be left that can only be booked in this year (B40): after the full lock it never could.
-    const counts = await periodCounts(tx, ctx, first, last);
+    const counts = await periodCounts(tx, ctx, books, first, last);
     const blocking: string[] = [];
     if (counts.bank > 0) blocking.push(`${counts.bank} onverwerkte banktransactie(s) in het jaar (ook van gearchiveerde rekeningen)`);
     if (counts.drafts > 0) blocking.push(`${counts.drafts} conceptbon(nen) in het jaar of zonder datum`);
     if (blocking.length > 0) throw new ServiceError('validation', `Boekjaar ${data.year} kan nog niet worden afgesloten: ${blocking.join('; ')}.`, counts);
     // The previous year must be closed (full lock), unless it lies entirely before the start (B40).
     const prevEnd = shiftDate(first, -1);
-    if (start !== null && prevEnd >= start && !(await isLocked(tx, ctx, prevEnd, ['full']))) throw new ServiceError('validation', `Sluit eerst boekjaar ${data.year - 1} af.`);
+    if (start !== null && prevEnd >= start && !(await isYearLocked(tx, ctx, prevEnd))) throw new ServiceError('validation', `Sluit eerst boekjaar ${data.year - 1} af.`);
 
     const country = await countryOf(tx, ctx.administrationId);
     // Without VAT returns there are no quarters to close first (B82).
-    const open: string[] = [];
     if (country === 'BE') {
-      for (const p of vatPeriodsToClose(await loadVatPeriods(tx, ctx, data.year), start)) {
-        if (!(await isCovered(tx, ctx, p.start, p.end, start))) open.push(vatPeriodName(p));
-      }
-      if (open.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-perioden af: ${open.join(', ')} ${data.year}.`, { openPeriods: open });
+      const periods = vatPeriodsToClose(await loadVatPeriods(tx, ctx, data.year), start).filter((p) => quarterState(p, books) === 'open').map(vatPeriodName);
+      if (periods.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-perioden af: ${periods.join(', ')} ${data.year}.`, { openPeriods: periods });
     }
-    const quarters = country === 'BE' || (await loadVatPeriod(tx, ctx.administrationId)) === 'none' ? [] : quartersToClose(data.year, start);
-    for (const q of quarters) {
-      if (!(await isCovered(tx, ctx, q.start, q.end, start))) open.push(`Q${q.quarter}`);
-    }
+    const quarters = country === 'BE' || (await loadVatPeriod(tx, ctx.administrationId)) === 'none' ? [] : openQuarters(data.year, books);
+    const open = quarters.map((q) => `Q${q.quarter}`);
     if (open.length > 0) throw new ServiceError('validation', `Sluit eerst de btw-kwartalen af: ${open.join(', ')} ${data.year}.`, { openQuarters: open });
 
     const balancesOn = async (date: string) => {

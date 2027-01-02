@@ -10,8 +10,10 @@ import {
   icpReturn,
   interestFreeThrough,
   isCorrectable,
+  joiningQuarter,
   openCorrectionsText,
   rubric3bOfQuarter,
+  rubricEffectText,
   supplementDueDate,
   vatCalendar,
 } from './vat-correction';
@@ -149,7 +151,8 @@ describe('icpCorrections (B253: rubric 2a of the ICP return)', () => {
 
 describe('icpReturn (B253: the list of a period with the lines for rubric 2a)', () => {
   const customer = { vatId: 'DE123456789', name: 'Kunde GmbH', contactId: 'c1', countryCode: 'DE' };
-  const l3b = (reported: number, vatDate: string, corrects: string | null) => ({ amountCents: -reported, vatDate, vatRubric: '3b', vatComponent: 'base', customer, corrects }) as const;
+  const l3b = (reported: number, vatDate: string, periodStart: string | null, countsFrom = vatDate) =>
+    ({ amountCents: -reported, vatDate, vatRubric: '3b', vatComponent: 'base', customer, corrects: periodStart === null ? null : { periodStart, countsFrom } }) as const;
   const lines = [l3b(40000, '2026-07-10', null), l3b(-15000, '2026-08-01', '2026-01-01'), l3b(5000, '2026-09-30', '2026-04-01'), l3b(7000, '2026-10-01', '2026-01-01')];
   const list = (from: string, to: string) => {
     const r = icpReturn(lines, { from, to });
@@ -160,6 +163,45 @@ describe('icpReturn (B253: the list of a period with the lines for rubric 2a)', 
     expect(list('2026-07-01', '2026-09-30')).toEqual([[40000], 40000, [[1, 'DE123456789', -15000], [2, 'DE123456789', 5000]]]);
     expect(list('2026-10-01', '2026-12-31')).toEqual([[], 0, [[1, 'DE123456789', 7000]]]);
     expect(list('2026-01-01', '2026-03-31')).toEqual([[], 0, []]);
+  });
+
+  it('a reversal is on the list of the correction it reverses, also when its own VAT date lies in an earlier quarter', () => {
+    const pair = [l3b(1250000, '2026-08-10', '2026-01-01'), l3b(-1250000, '2026-06-30', '2026-01-01', '2026-08-10'), l3b(5000, '2026-06-30', '2026-01-01', '2026-08-10')];
+    const of = (from: string, to: string) => icpReturn(pair, { from, to }).corrections.map((c) => [c.quarter, c.servicesCents]);
+    expect([of('2026-04-01', '2026-06-30'), of('2026-07-01', '2026-09-30')]).toEqual([[], [[1, 5000]]]);
+  });
+
+  it('a correction is on the list of the day it counts from, and never on that of the quarter it corrects', () => {
+    const only = (vatDate: string) => (from: string, to: string) => icpReturn([l3b(12500, vatDate, '2026-04-01')], { from, to }).corrections.map((c) => [c.quarter, c.servicesCents]);
+    for (const vatDate of ['2026-07-01', '2026-08-01', '2026-09-30']) {
+      expect([only(vatDate)('2026-04-01', '2026-06-30'), only(vatDate)('2026-07-01', '2026-09-30'), only(vatDate)('2026-10-01', '2026-12-31')], vatDate).toEqual([[], [[2, 12500]], []]);
+    }
+  });
+});
+
+describe('joiningQuarter (B251)', () => {
+  it.each([
+    ['in the first quarter without a return', '2026-04-01', '2026-05-10', 2],
+    ['before it: left open at an earlier closing', '2026-07-01', '2026-05-10', 3],
+    ['after it: an earlier quarter was reopened', '2026-04-01', '2026-08-10', 3],
+    ['in the next year', '2026-10-01', '2027-01-01', 1],
+  ] as const)('the last VAT date lies %s', (_n, start, countsFrom, quarter) => {
+    expect(joiningQuarter({ start }, countsFrom)).toMatchObject({ quarter, year: countsFrom === '2027-01-01' ? 2027 : 2026 });
+  });
+});
+
+describe('rubricEffectText', () => {
+  it('names a base as turnover or as what was bought', () => {
+    const text = (rubric: '1a' | '2a' | '3b' | '4a' | '4b' | '5b', baseCents: number, vatCents: number) => rubricEffectText({ rubric, baseCents, vatCents });
+    expect(text('1a', 40000, 8400)).toBe('1a: omzet EUR 400,00, btw EUR 84,00');
+    for (const r of ['2a', '4a', '4b'] as const) expect(text(r, 100000, 21000)).toBe(`${r}: inkoop EUR 1.000,00, btw EUR 210,00`);
+    expect(text('5b', 0, 8400)).toBe('5b: btw EUR 84,00');
+    expect(text('3b', 12500, 0)).toBe('3b: omzet EUR 125,00');
+  });
+
+  it('of a correction that goes along, says that 3b is not in the return but on the ICP list (B253)', () => {
+    expect(rubricEffectText({ rubric: '3b', baseCents: 12500, vatCents: 0 }, '2026-08-05')).toBe('3b: omzet EUR 125,00, niet in deze aangifte maar op de ICP-lijst van Q3 2026');
+    expect(rubricEffectText({ rubric: '1a', baseCents: 40000, vatCents: 8400 }, '2026-08-05')).toBe('1a: omzet EUR 400,00, btw EUR 84,00');
   });
 });
 

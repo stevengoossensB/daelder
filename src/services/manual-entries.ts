@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { CORRECTION_GRIDS, isCorrectionGrid } from '@/core/belgium/vat-correction';
 import { ManualEntryError, type ManualEntryErrorCode, buildManualEntryLines } from '@/core/manual-entry';
 import { type ClosedDates } from '@/core/reversal';
-import { type VatCodeDef } from '@/core/vat';
+import { type VatCodeDef, needsCustomerVatId } from '@/core/vat';
 import { quarterOf, quarterRange } from '@/core/vat-closing';
 import { insertJournalEntry } from '@/db/journal-store';
 import { accruals, bankAccounts, contacts, filedAccounts, journalEntries, ledgerAccounts, manualEntries, purchaseDocuments, salesInvoices, vatCodes } from '@/db/schema/public';
 import { type Tx } from '@/db/types';
-import { checkAdvanceLines, refusePerson } from './advances';
+import { NO_PERSON_HERE, checkAdvanceLines } from './advances';
 import { type Ctx, ServiceError, notFound } from './context';
 import { countryOf, requireCountry } from './country';
 import { entryDocumentSchema, loadEntryDocuments } from './entry-documents';
@@ -46,7 +46,7 @@ export const manualEntryLineInput = z
     salesInvoiceId: uuid.nullable().optional(),
     /** Required on a Crediteuren line: the purchase document the amount belongs to. */
     purchaseDocumentId: uuid.nullable().optional(),
-    /** Only in a stichting or vereniging, on the account for advances: the person who is owed the amount (B147). */
+    /** The customer, with a VAT code that needs their VAT id. In a stichting or vereniging also the person on the account for advances (B147). */
     contactId: uuid.nullable().optional(),
   })
   .strict();
@@ -88,10 +88,9 @@ export const manualEntryLineSchema = z.object({
   vatGrid: z.enum(CORRECTION_GRIDS).optional().describe('Alleen bij een btw-regularisatie (België): rooster 61 of 62.'),
   salesInvoiceId: z.uuid().nullable(),
   purchaseDocumentId: z.uuid().nullable(),
+  contactId: z.uuid().optional().describe('De klant, bij een btw-code die het btw-id van de klant vraagt. In een stichting of vereniging ook de persoon, op de rekening voor voorgeschoten bedragen.'),
 });
-/** In a stichting or vereniging a line can name a person; the MCP tools of other legal forms do not know the field. */
-const lineWithPersonSchema = manualEntryLineSchema.extend({ contactId: z.uuid().optional().describe('Alleen op de rekening voor voorgeschoten bedragen: de persoon.') });
-export type ManualEntryLine = z.infer<typeof lineWithPersonSchema>;
+export type ManualEntryLine = z.infer<typeof manualEntryLineSchema>;
 
 const warningSchema = z.object({ code: z.string(), message: z.string() });
 
@@ -124,8 +123,7 @@ export const manualEntrySchema = z.object({
   documents: z.array(entryDocumentSchema),
   warnings: z.array(warningSchema),
 });
-export const manualEntryWithPersonSchema = manualEntrySchema.extend({ lines: z.array(lineWithPersonSchema) });
-export type ManualEntry = z.infer<typeof manualEntryWithPersonSchema>;
+export type ManualEntry = z.infer<typeof manualEntrySchema>;
 
 type Row = typeof manualEntries.$inferSelect;
 
@@ -148,13 +146,13 @@ function normalizeLines(input: readonly z.output<typeof manualEntryLineInput>[])
     ...(l.vatGrid ? { vatGrid: l.vatGrid } : {}),
     salesInvoiceId: l.salesInvoiceId ?? null,
     purchaseDocumentId: l.purchaseDocumentId ?? null,
-    // Only when given, so what is stored and compared for other legal forms stays the same.
+    // Only when given, so what is stored and compared for lines without a contact stays the same.
     ...(l.contactId ? { contactId: l.contactId } : {}),
   }));
 }
 
 export async function manualEntryView(tx: Tx, ctx: Ctx, row: Row, warnings: { code: string; message: string }[] = [], closed?: ClosedDates): Promise<ManualEntry> {
-  const ls = z.array(lineWithPersonSchema).parse(row.lines);
+  const ls = z.array(manualEntryLineSchema).parse(row.lines);
   const [entry] = await tx
     .select({ id: journalEntries.id, entryNo: journalEntries.entryNo, date: journalEntries.date, vatDate: journalEntries.vatDate })
     .from(journalEntries)
@@ -226,9 +224,15 @@ async function loadRefs(tx: Tx, ctx: Ctx, ls: readonly ManualEntryLine[], openin
   const purchases = purchaseIds.length
     ? await tx.select({ id: purchaseDocuments.id, status: purchaseDocuments.status, invoiceNumber: purchaseDocuments.invoiceNumber, contactId: purchaseDocuments.contactId, totalCents: purchaseDocuments.totalCents }).from(purchaseDocuments).where(and(eq(purchaseDocuments.administrationId, adm), inArray(purchaseDocuments.id, purchaseIds)))
     : [];
-  const people = contactIds.length ? await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.administrationId, adm), inArray(contacts.id, contactIds))) : [];
-  if (contactIds.length > 0) refusePerson(await loadProfile(tx, adm), { contactId: contactIds[0]! });
-  for (const id of contactIds) if (!people.some((p) => p.id === id)) throw new ServiceError('validation', 'Een persoon van de memoriaalboeking bestaat niet in deze administratie.');
+  const people = contactIds.length
+    ? await tx.select({ id: contacts.id, name: contacts.companyName, countryCode: contacts.countryCode, vatId: contacts.vatId }).from(contacts).where(and(eq(contacts.administrationId, adm), inArray(contacts.id, contactIds)))
+    : [];
+  // A customer can be named in every legal form; anybody else is a person who paid in advance. Posting checks the account.
+  const noCustomer = ls.findIndex((l) => l.contactId && !codes.some((c) => c.id === l.vatCodeId && needsCustomerVatId(toDef(c))));
+  if (noCustomer >= 0 && !(await loadProfile(tx, adm)).advancesAccount) {
+    throw new ServiceError('validation', `Regel ${noCustomer + 1}: ${CUSTOMER_ON_WRONG_LINE}`, { code: 'contact_on_wrong_account', line: noCustomer });
+  }
+  for (const id of contactIds) if (!people.some((p) => p.id === id)) throw new ServiceError('validation', 'Een contact van de memoriaalboeking bestaat niet in deze administratie.');
   const bankLedgers = new Set((await tx.select({ id: bankAccounts.ledgerAccountId }).from(bankAccounts).where(eq(bankAccounts.administrationId, adm))).map((r) => r.id));
   for (const id of accountIds) if (!accounts.some((a) => a.id === id)) throw new ServiceError('validation', 'Een grootboekrekening van de memoriaalboeking bestaat niet in deze administratie.');
   for (const id of codeIds) if (!codes.some((c) => c.id === id)) throw new ServiceError('validation', 'Een btw-code van de memoriaalboeking bestaat niet in deze administratie.');
@@ -240,7 +244,7 @@ async function loadRefs(tx: Tx, ctx: Ctx, ls: readonly ManualEntryLine[], openin
   for (const id of purchaseIds) if (!purchases.some((p) => p.id === id)) throw new ServiceError('validation', 'Een inkoopstuk van de memoriaalboeking bestaat niet in deze administratie.');
   // Only the opening balance from filed annual accounts sets the first balance of a bank account.
   for (const id of accountIds) if (bankLedgers.has(id) && !opening) throw new ServiceError('validation', 'De grootboekrekening van een bankrekening wordt alleen via de banktransacties geboekt, niet met een memoriaalboeking.');
-  return { accounts, codes, sales, purchases };
+  return { accounts, codes, sales, purchases, people };
 }
 
 export function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
@@ -263,7 +267,10 @@ export function toDef(c: typeof vatCodes.$inferSelect): VatCodeDef {
 /** B21: up to EUR 1.000 VAT difference a correction goes into the next return; above it, a suppletion. */
 const SUPPLETION_THRESHOLD_CENTS = 100000n;
 
-const ERROR_MESSAGES: Record<ManualEntryErrorCode, string> = {
+const CUSTOMER_ON_WRONG_LINE = `Alleen een regel met een btw-code die het btw-id van de klant vraagt, noemt een klant. ${NO_PERSON_HERE}`;
+
+/** The other codes have their Dutch text in the error itself. */
+const ERROR_MESSAGES: Record<Exclude<ManualEntryErrorCode, 'customer_missing' | 'customer_vat_id'>, string> = {
   invalid_entry: 'De memoriaalboeking moet minstens twee regels hebben, geen regel van 0 en in balans zijn (debet is credit).',
   vat_account_needs_vat_code: 'Een regel op Te betalen of Te vorderen btw heeft een btw-code nodig; daaruit volgt de rubriek van de aangifte.',
   vat_code_not_for_account: 'Deze btw-code past niet bij de rekening van de regel.',
@@ -275,7 +282,7 @@ const ERROR_MESSAGES: Record<ManualEntryErrorCode, string> = {
   correction_on_wrong_account: 'Rooster 61 hoort op Verschuldigde btw en rooster 62 op Terugvorderbare btw.',
   correction_on_wrong_side: 'Rooster 61 boek je credit en rooster 62 debet. Is de regularisatie in het voordeel van de ander, kies dan het andere rooster.',
   correction_with_vat_code: 'Een regularisatie in rooster 61 of 62 heeft geen btw-code.',
-  contact_on_wrong_account: 'Alleen een regel op de rekening voor voorgeschoten bedragen noemt een persoon.',
+  contact_on_wrong_account: 'Alleen een regel op de rekening voor voorgeschoten bedragen noemt een persoon, en alleen een regel met een btw-code die het btw-id van de klant vraagt een klant.',
 };
 
 // ===== Read =====
@@ -297,7 +304,7 @@ export async function getManualEntry(ctx: Ctx, id: string): Promise<ManualEntry>
 
 /** For a bv: whether the entry takes from Onverdeeld resultaat what is there (B117). */
 async function resultWarnings(tx: Tx, ctx: Ctx, row: Row): Promise<{ code: string; message: string }[]> {
-  const w = await appropriationWarning(tx, ctx, row.date, z.array(lineWithPersonSchema).parse(row.lines));
+  const w = await appropriationWarning(tx, ctx, row.date, z.array(manualEntryLineSchema).parse(row.lines));
   return w ? [w] : [];
 }
 
@@ -406,7 +413,8 @@ export const postManualEntryInput = z.object({ id: uuid, expectedVersion, idempo
  * Posts a draft: validates the lines (B31) and books them as one journal entry on the memoriaal date
  * (source 'manual'). The database refuses a date in a closed period, and VAT lines in a closed VAT
  * period; for a quarter whose return is closed in the app the refusal says how to correct it. With `correctsQuarter` on the draft it is a correction on that quarter, and its VAT date lies in
- * the first quarter without a return (B250). Returns warnings when a document ends up overpaid.
+ * the first quarter without a return (B250). A line with a code that needs the customer's VAT id names the customer and
+ * keeps that VAT id; the reversal copies it without asking again. Returns warnings when a document ends up overpaid.
  */
 export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManualEntryInput>): Promise<ManualEntry> {
   const { id, expectedVersion: version, idempotencyKey: key } = parseInput(postManualEntryInput, input);
@@ -422,7 +430,7 @@ export async function postManualEntry(ctx: Ctx, input: z.input<typeof postManual
 
 /** Books a locked draft inside the caller's transaction, which holds the period guard. */
 export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: Row; entry: { id: string; entryNo: number; lines: number }; corrects: QuarterRef | null; warnings: { code: string; message: string }[] }> {
-  const ls = z.array(lineWithPersonSchema).parse(row.lines);
+  const ls = z.array(manualEntryLineSchema).parse(row.lines);
   const refs = await loadRefs(tx, ctx, ls, (await openingOf(tx, ctx, row.id)) !== null);
   for (const s of refs.sales) if (s.status !== 'final') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een definitieve verkoopfactuur.');
   for (const p of refs.purchases) if (p.status !== 'booked') throw new ServiceError('validation', 'Een memoriaalregel kan alleen verwijzen naar een geboekt inkoopstuk, niet naar een concept of een tegengeboekt stuk.');
@@ -440,13 +448,15 @@ export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: R
           salesInvoiceId: l.salesInvoiceId,
           purchaseDocumentId: l.purchaseDocumentId,
           contactId: l.contactId,
+          customer: l.contactId ? refs.people.find((p) => p.id === l.contactId) : null,
         };
       }),
+      await countryOf(tx, ctx.administrationId),
     );
   } catch (e) {
     if (e instanceof ManualEntryError) {
       const where = e.line === null ? '' : `Regel ${e.line + 1}: `;
-      throw new ServiceError('validation', `${where}${ERROR_MESSAGES[e.code]}`, { code: e.code, line: e.line });
+      throw new ServiceError('validation', `${where}${e.code === 'customer_missing' || e.code === 'customer_vat_id' ? e.message : ERROR_MESSAGES[e.code]}`, { code: e.code, line: e.line });
     }
     throw e;
   }
@@ -476,6 +486,7 @@ export async function postDraft(tx: Tx, ctx: Ctx, row: Row): Promise<{ posted: R
       contactId: l.salesInvoiceId ? refs.sales.find((s) => s.id === l.salesInvoiceId)!.contactId : l.purchaseDocumentId ? (refs.purchases.find((p) => p.id === l.purchaseDocumentId)!.contactId ?? null) : (l.contactId ?? null),
       salesInvoiceId: l.salesInvoiceId,
       purchaseDocumentId: l.purchaseDocumentId,
+      customerVatId: l.customerVatId ?? null,
     })),
   });
   await recordVatCorrection(tx, ctx, { entryId: entry.id, placement, lines: built });

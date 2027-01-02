@@ -7,7 +7,7 @@ import { closeVatQuarter, setVatReturnFiledOn } from '../../src/services/closing
 import { closeVatSupplement } from '../../src/services/vat-supplement';
 import { accountId, asOwner, createTenant, vatCodeId } from '../helpers/db';
 import { startAppServer } from '../helpers/http-server';
-import { completeSeller, dutchCustomer, finalInvoice } from '../helpers/sales';
+import { completeSeller, dutchCustomer, finalInvoice, germanCustomer } from '../helpers/sales';
 import { signAccessToken } from '../helpers/tokens';
 
 // PLAN.md 8, fase 6: create_manual_entry_draft with the real MCP client. Posting a memoriaal and
@@ -125,6 +125,31 @@ describe('manual entry tools with the real MCP client', () => {
     expect(tools.find((t) => t.name === 'create_manual_entry_draft')!.description).toMatch(/zonder corrects_quarter niet definitief te maken\. Vraag de gebruiker dan eerst/);
     await postManualEntry(C.ctx, { id: d.id });
     expect(await call(client, 'get_vat_quarter', q2)).toMatchObject({ payableCents: 0, waitingCorrections: [{ ...q1, entries: [{ manualEntryId: d.id }], choiceNeeded: true }] });
+    await client.close();
+  });
+
+  it('a line with a code for EU services names the customer, and no other line takes one', async () => {
+    const C = await createTenant('MCP Memoriaal klant');
+    const client = await connect(C);
+    const { tools } = await client.listTools();
+    for (const name of ['create_manual_entry_draft', 'update_manual_entry_draft']) expect(tools.find((t) => t.name === name)!.description).toContain('contact_id');
+    const customer = (await germanCustomer(C.ctx)).id;
+    const [deposits, revenue] = [await accountId(C.administrationId, '0510'), await accountId(C.administrationId, '8000')];
+    const line = async (code: string, contact_id?: string) => ({ ledger_account_id: revenue, amount_cents: -50000, vat_code_id: await vatCodeId(C.administrationId, code), ...(contact_id ? { contact_id } : {}) });
+    const args = async (...l: Parameters<typeof line>) => ({ date: '2026-05-01', description: 'Dienst naar Duitsland', lines: [{ ledger_account_id: deposits, amount_cents: 50000 }, await line(...l)] });
+    type WithContact = { id: string; lines: { contactId?: string }[] };
+
+    expect(await callError(client, 'create_manual_entry_draft', { ...(await args('V0', customer)), idempotency_key: 'me-k0' })).toMatch(/Regel 2: Alleen een regel met een btw-code die het btw-id van de klant vraagt.*Laat contact_id op deze regel weg/);
+    const d = await call<WithContact>(client, 'create_manual_entry_draft', { ...(await args('VEUD')), idempotency_key: 'me-k1' });
+    expect(d.lines.map((l) => l.contactId)).toEqual([undefined, undefined]);
+    await expect(postManualEntry(C.ctx, { id: d.id })).rejects.toThrow('Regel 2: Btw-code VEUD vraagt het btw-id van de klant.');
+    expect(await callError(client, 'update_manual_entry_draft', { id: d.id, lines: (await args('V0', customer)).lines, idempotency_key: 'me-k2' })).toContain('contact_id');
+    const updated = await call<WithContact>(client, 'update_manual_entry_draft', { id: d.id, lines: (await args('VEUD', customer)).lines, idempotency_key: 'me-k3' });
+    expect(updated.lines.map((l) => l.contactId)).toEqual([undefined, customer]);
+    await postManualEntry(C.ctx, { id: d.id });
+    expect(await call<WithContact>(client, 'get_manual_entry', { id: d.id })).toMatchObject({ status: 'posted', lines: [{}, { contactId: customer }] });
+    expect((await call<{ items: WithContact[] }>(client, 'list_manual_entries', {})).items[0]!.lines[1]).toMatchObject({ contactId: customer });
+    expect(await call(client, 'get_vat_report', { year: 2026, quarter: 2 })).toMatchObject({ icp: { items: [{ vatId: 'DE123456789', contactId: customer, servicesCents: 50000 }], missingVatIdCents: 0 } });
     await client.close();
   });
 
