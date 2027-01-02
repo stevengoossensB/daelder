@@ -1,5 +1,6 @@
 import { EITHER_SIDE_ROLES } from './ledger-chart';
 import { type Cents } from './money';
+import { type QuarterBooks, type QuarterState, openQuarters, quarterState } from './quarter-state';
 import { type AccountType } from './seed-data';
 import { type Rubric, type VatComponent, type VatTag, isDutchRubric } from './vat';
 import { type RubricTotals, reportedCents, sumByRubric } from './vat-report';
@@ -30,6 +31,8 @@ export interface ReportLine {
   vatDate: string;
   /** How the entry counts in the VAT report; without it like an ordinary entry. */
   vatCounting?: VatCounting;
+  /** The entry comes from an auditfile: no return made here holds its VAT. */
+  imported?: boolean;
   sourceType: string;
   /** Set on the closing entry of a fiscal year closing (PLAN.md 5.6). */
   fiscalYearClosingId?: string | null;
@@ -459,19 +462,26 @@ export interface VatDrillLine extends ReportLine {
 
 export interface VatReport extends RubricTotals {
   period: Period;
-  /** The two parts of the totals: the entries of the period, and the corrections that went along in its returns. */
+  /** The three parts of the totals: the entries of the period, the corrections that went along in its returns, and what comes from an auditfile. */
   own: RubricTotals;
   corrections: RubricTotals;
+  imported: RubricTotals;
+  /** `own` and `corrections` together: what the returns made here hold. */
+  declared: RubricTotals;
   /** The corrections that went along, also those that add no amount because they only have rubric 3b. */
   correctionEntryIds: string[];
   /** Every line that counts in the period: the drill-down. */
   lines: VatDrillLine[];
 }
 
+/** An imported line counts on its VAT date: what the previous package declared is no correction in a return made here. */
+const countingOf = (l: ReportLine): VatCounting => (l.imported ? undefined : l.vatCounting) ?? { as: 'entry' };
+
 /**
  * The VAT return of a period with exact amounts (whole-euro rounding, B9, belongs to the VAT closing). An ordinary
- * entry counts on its VAT date and a correction as its `vatCounting` says (B256), without its rubric 3b (B253). So the
- * report over a closed quarter is its return. The drill-down of each rubric adds up to its amount.
+ * entry counts on its VAT date and a correction as its `vatCounting` says (B256), without its rubric 3b (B253). So
+ * `declared` over a closed quarter is its return; imported lines are in the totals and a part of their own. The
+ * drill-down of each rubric adds up to its amount.
  */
 export function vatReport(lines: readonly ReportLine[], period: Period): VatReport {
   assertPeriod(period);
@@ -479,7 +489,7 @@ export function vatReport(lines: readonly ReportLine[], period: Period): VatRepo
   const along = new Set<string>();
   for (const l of lines) {
     if (!l.vatRubric || !isDutchRubric(l.vatRubric) || !l.vatComponent) continue;
-    const counting = l.vatCounting ?? { as: 'entry' };
+    const counting = countingOf(l);
     if (counting.as === 'open' || counting.as === 'supplement') continue;
     const countsOn = counting.as === 'along' ? counting.on : l.vatDate;
     if (!inPeriod(countsOn, period)) continue;
@@ -490,12 +500,14 @@ export function vatReport(lines: readonly ReportLine[], period: Period): VatRepo
     selected.push({ ...l, vatRubric: l.vatRubric, vatComponent: l.vatComponent, countsOn, reportedCents: reportedCents(l) });
   }
   selected.sort((a, b) => (a.countsOn !== b.countsOn ? (a.countsOn < b.countsOn ? -1 : 1) : a.entryNo !== b.entryNo ? a.entryNo - b.entryNo : a.lineNo - b.lineNo));
-  const isAlong = (l: ReportLine) => l.vatCounting?.as === 'along';
+  const isAlong = (l: ReportLine) => countingOf(l).as === 'along';
   return {
     period,
     ...sumByRubric(selected),
-    own: sumByRubric(selected.filter((l) => !isAlong(l))),
+    own: sumByRubric(selected.filter((l) => !isAlong(l) && !l.imported)),
     corrections: sumByRubric(selected.filter(isAlong)),
+    imported: sumByRubric(selected.filter((l) => l.imported)),
+    declared: sumByRubric(selected.filter((l) => !l.imported)),
     correctionEntryIds: [...along],
     lines: selected,
   };
@@ -802,11 +814,15 @@ export interface QuarterStatus {
   fullLocked: boolean;
   vatReturn: VatReturnInput | null;
   returnDueDate: string;
+  /** Who closes it: the same rule as closing itself. */
+  state: QuarterState;
 }
 
 export interface PeriodStatus {
   year: number;
   yearClosed: { closedAt: string } | null;
+  /** The quarters that are still to be closed before the year can be. */
+  quartersToClose: number[];
   quarters: QuarterStatus[];
 }
 
@@ -831,8 +847,10 @@ export function periodStatus(
   locks: readonly PeriodLockInput[],
   returns: readonly VatReturnInput[],
   closings: readonly { year: number; closedAt: string }[],
+  { imports, start }: Pick<QuarterBooks, 'imports' | 'start'> = { imports: [], start: null },
 ): PeriodStatus {
   const closing = closings.find((c) => c.year === year);
+  const books: QuarterBooks = { locks, imports, start, vatStart: null };
   const quarters = ([1, 2, 3, 4] as const).map((quarter) => {
     const p = quarterPeriod(year, quarter);
     return {
@@ -843,7 +861,8 @@ export function periodStatus(
       fullLocked: locksCover(locks.filter((l) => l.kind === 'full'), p),
       vatReturn: returns.find((r) => r.periodStart === p.from) ?? null,
       returnDueDate: vatReturnDueDate(year, quarter),
+      state: quarterState({ start: p.from, end: p.to }, books),
     };
   });
-  return { year, yearClosed: closing ? { closedAt: closing.closedAt } : null, quarters };
+  return { year, yearClosed: closing ? { closedAt: closing.closedAt } : null, quartersToClose: closing ? [] : openQuarters(year, books).map((q) => q.quarter), quarters };
 }

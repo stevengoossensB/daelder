@@ -52,7 +52,7 @@ export function ExportPanel({ years, defaultYear, withVat, resultTitle, belgian 
       </section>
       <section className="flex flex-col gap-3 border-t border-rule pt-4 pb-8">
         <h2 className="text-lg">Alle documenten</h2>
-        <p className="text-sm text-muted-foreground">Facturen, bonnen en bankbestanden zoals ze zijn bewaard, met een overzichtslijst.</p>
+        <p className="text-sm text-muted-foreground">Facturen, bonnen en bankbestanden zoals ze zijn bewaard, met een overzichtslijst. Is van een definitieve verkoopfactuur nog geen pdf gemaakt, dan gebeurt dat eerst. Dat kan een halve minuut duren.</p>
         <div>
           <Button type="button" variant="outline" disabled={busy !== null} onClick={() => go('documents_zip')}>
             {busy === 'documents_zip' ? 'Bezig...' : 'Alle documenten als zip'}

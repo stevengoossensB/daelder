@@ -107,7 +107,7 @@ describe.each([
   });
 
   it('gives the terms for the accounts, and the notice only before the appropriation', async () => {
-    expect((await callTool<PeriodStatusView>(client, 'get_period_status', { year: 2025 })).annualAccounts).toEqual({ prepareBy: '2026-05-31', adoptBy: '2026-07-31', fileBy: '2026-08-08', fileByAllDirectors: '2026-11-08', latestFileBy: '2026-12-31' });
+    expect((await callTool<PeriodStatusView>(client, 'get_period_status', { year: 2025 })).annualAccounts).toEqual({ prepareBy: '2026-05-31', adoptBy: '2026-07-31', fileBy: '2026-08-08', fileByAllDirectorsWithoutExtension: '2026-06-08', fileByAllDirectors: '2026-11-08', latestFileBy: '2026-12-31' });
     const codes = async (date: string) => (await callTool<DashboardView>(client, 'get_dashboard', { date })).notices!.map((n) => n.code);
     expect(await codes('2026-02-01')).toEqual(['annual_accounts']);
     expect(await codes('2026-06-01')).toEqual([]);
@@ -128,7 +128,7 @@ describe('the notice of get_dashboard about the annual accounts (B249)', () => {
       await closeFiscalYear(ctx, { year });
     }
     const { notices } = await callTool<DashboardView>(client, 'get_dashboard', { date: '2026-02-01' });
-    expect(notices).toEqual([{ code: 'annual_accounts', message: expect.stringMatching(/^Het resultaat van 2024 is nog niet bestemd\. Dat van 2025 ook niet\. De termijnen voor de jaarrekening van 2024 zijn voorbij\. .*31 juli 2025.*8 november 2025.*31 december 2025/) }]);
+    expect(notices).toEqual([{ code: 'annual_accounts', message: expect.stringMatching(/^Het resultaat van 2024 is nog niet bestemd\. Dat van 2025 ook niet\. De termijnen voor de jaarrekening van 2024 zijn voorbij\. .*31 juli 2025.*8 juni 2025.*8 november 2025.*31 december 2025/) }]);
     await client.close();
   });
 });

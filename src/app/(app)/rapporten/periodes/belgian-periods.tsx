@@ -108,7 +108,8 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
   const [canClosePeriod, canCloseYear, canSetFiledOn] = await Promise.all([sessionCan('vat_period.close'), sessionCan('fiscal_year.close'), sessionCan('vat_return.set_filed_on')]);
-  const allVatLocked = periods.every((p) => p.vatLocked);
+  const allVatLocked = periods.every((p) => p.state !== 'open');
+  const yearWarnings = [...status.warnings, ...status.clearingBalances.map((c) => c.message)];
 
   return (
     <div className="max-w-5xl">
@@ -122,7 +123,8 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
           const d = details[i]!;
           const id = idOf(p);
           const ref = { kind: p.kind, year: p.year, number: p.number };
-          const label = p.fullLocked ? 'Jaar afgesloten' : p.vatLocked ? 'Btw afgesloten' : 'Open';
+          const imported = p.state === 'imported';
+          const label = imported ? 'Geïmporteerd' : p.fullLocked ? 'Jaar afgesloten' : p.vatLocked ? 'Btw afgesloten' : p.state === 'before_start' ? 'Voor de start' : 'Open';
           const grids = d.vatReturn?.grids;
           return (
             <section key={id} className="flex flex-col gap-3 border-t border-rule pt-4 pb-8" data-testid={`period-${id}`} aria-label={capital(vatPeriodName(p))}>
@@ -130,10 +132,12 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
                 <h2 className="text-lg">
                   {capital(vatPeriodName(p))} <span className="text-sm font-normal text-muted-foreground">({formatDateNl(p.start)} - {formatDateNl(p.end)})</span>
                 </h2>
-                <Badge variant={p.vatLocked || p.fullLocked ? 'secondary' : 'outline'} data-testid={`period-status-${id}`}>
+                <Badge variant={p.state !== 'open' ? 'secondary' : 'outline'} data-testid={`period-status-${id}`}>
                   {label}
                 </Badge>
               </div>
+              {imported && <p className="text-sm text-muted-foreground">Deze periode is geïmporteerd. De btw-aangifte erover heb je met je vorige programma gedaan, dus hier is niets af te sluiten.</p>}
+              {d.outsideReturn && <p className="text-sm font-semibold text-warning" data-testid={`outside-return-${id}`}>{d.outsideReturn.message}</p>}
               {d.vatReturn && (
                 <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
                   <dt>Verschuldigde btw (XX)</dt>
@@ -154,7 +158,7 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
               {d.closed && d.vatReturnId && grids && (
                 <IntervatButtons period={ref} credit={(d.payableCents ?? 0) < 0} lastOfYear={p.end.endsWith('-12-31')} hasIntra={grids['44'] !== 0 || grids['46'] !== 0 || grids['48'] !== 0} />
               )}
-              {!d.closed && !p.vatLocked && (
+              {!d.closed && !p.vatLocked && !imported && (
                 <>
                   <p className="text-sm text-muted-foreground">Uiterste aangiftedatum: {formatDateNl(p.returnDueDate)}.</p>
                   {d.blockers && <Blockers b={d.blockers} id={id} label={vatPeriodLabel(p)} />}
@@ -202,7 +206,7 @@ export async function BelgianPeriods({ ctx, year }: { ctx: Ctx; year: number }) 
                 </Link>
               </p>
             )}
-            {canCloseYear && <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} warnings={status.clearingBalances.map((c) => c.message)} />}
+            {canCloseYear && <CloseYearButton year={year} disabled={false} explanation={words.closingExplanation} warnings={yearWarnings} />}
           </>
         )}
         <Reopenings items={status.reopenings.filter((r) => r.kind === 'year')} />

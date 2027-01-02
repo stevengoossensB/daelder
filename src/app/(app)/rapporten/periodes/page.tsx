@@ -192,8 +192,7 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
   const check = await getVatCheck(ctx, { year });
   const { items: closings } = await listFiscalYearClosings(ctx);
   const yearClosing = closings.find((c) => c.year === year) ?? null;
-  const yearWarnings = status.clearingBalances.map((c) => c.message);
-  const allVatLocked = status.quarters.every((q) => q.vatLocked);
+  const yearWarnings = [...status.warnings, ...status.clearingBalances.map((c) => c.message)];
   // What a vof or maatschap divides when the year is closed, with the proposal on percentage.
   const division = profile.hasPartners && !status.yearClosed ? await getPartnerCapital(ctx, { year }) : null;
   const [canCloseQuarter, canCloseSupplement, canCloseYear, canSetFiledOn, canAppropriate] = await Promise.all([
@@ -222,19 +221,24 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
         <div className="grid gap-x-10 @3xl/main:grid-cols-2" data-testid="period-quarters">
           {status.quarters.map((q) => {
             const d = details[q.quarter - 1]!;
-            const open = !d.closed && !q.vatLocked;
+            const imported = q.state === 'imported';
+            const open = !imported && !d.closed && !q.vatLocked;
             const figures: QuarterFigures = { vatReturn: d.vatReturn, payableCents: d.payableCents, roundingCents: d.roundingCents, parts: d.parts };
-            const label = q.fullLocked ? 'Jaar afgesloten' : q.vatLocked ? 'Btw afgesloten' : 'Open';
+            const beforeStart = q.state === 'before_start';
+            const label = imported ? 'Geïmporteerd' : q.fullLocked ? 'Jaar afgesloten' : q.vatLocked ? 'Btw afgesloten' : beforeStart ? 'Voor de start' : 'Open';
             return (
               <section key={q.quarter} id={`kwartaal-${q.quarter}`} className="flex scroll-mt-20 flex-col md:scroll-mt-4 gap-3 border-t border-rule pt-4 pb-8" data-testid={`quarter-${q.quarter}`} aria-label={`Kwartaal ${q.quarter}`}>
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-lg">
                     Kwartaal {q.quarter} <span className="text-sm font-normal text-muted-foreground">({formatDateNl(q.from)} - {formatDateNl(q.to)})</span>
                   </h2>
-                  <Badge variant={q.vatLocked || q.fullLocked ? 'secondary' : 'outline'} data-testid={`quarter-status-${q.quarter}`}>
+                  <Badge variant={imported || beforeStart || q.vatLocked || q.fullLocked ? 'secondary' : 'outline'} data-testid={`quarter-status-${q.quarter}`}>
                     {label}
                   </Badge>
                 </div>
+                {imported && <p className="text-sm text-muted-foreground">Dit kwartaal komt uit de auditfile. De btw-aangifte erover heb je met je vorige pakket gedaan, dus hier is niets af te sluiten.</p>}
+                {d.ownVatNotDeclared && <p className="text-sm font-semibold text-warning" data-testid={`own-vat-${q.quarter}`}>{d.ownVatNotDeclared.message}</p>}
+                {d.outsideReturn && <p className="text-sm font-semibold text-warning" data-testid={`outside-return-${q.quarter}`}>{d.outsideReturn.message}</p>}
                 {!open && <ReturnFigures quarter={q.quarter} figures={figures} />}
                 {d.closed && d.closedAt && (
                   <p className="text-sm text-muted-foreground">
@@ -313,7 +317,20 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
         )}
         {!status.yearClosed && (
           <>
-            {!allVatLocked && <p className="text-sm text-muted-foreground">Het jaar sluit pas als alle kwartalen vanaf de start van de boekhouding zijn afgesloten.</p>}
+            {status.quartersToClose.length > 0 && (
+              <p className="text-sm text-muted-foreground" data-testid="year-quarters-to-close">
+                Het jaar sluit pas als {status.quartersToClose.length === 1 ? 'kwartaal' : 'de kwartalen'} {new Intl.ListFormat('nl').format(status.quartersToClose.map(String))} {status.quartersToClose.length === 1 ? 'is' : 'zijn'} afgesloten.
+              </p>
+            )}
+            {status.warnings.length > 0 && (
+              <ul className="flex flex-col gap-2 text-sm font-semibold text-warning" data-testid="year-warnings">
+                {status.warnings.map((w) => (
+                  <li key={w} className="wrap-anywhere">
+                    {w}
+                  </li>
+                ))}
+              </ul>
+            )}
             <BankBalances items={status.bankBalances} testId="bank-balances-year" />
             <ClearingBalances items={status.clearingBalances} year={year} testId="clearing-balances-year" />
             {canCloseYear &&
@@ -342,13 +359,15 @@ export default async function PeriodesPage({ searchParams }: { searchParams: Pro
               <dd className="text-right">{formatDateNl(terms.adoptBy)}</dd>
               <dt>Deponeren bij KVK, bij vaststelling op die laatste dag</dt>
               <dd className="text-right">{formatDateNl(terms.fileBy)}</dd>
+              <dt>Deponeren zonder uitstel, als alle aandeelhouders ook bestuurder zijn</dt>
+              <dd className="text-right">{formatDateNl(terms.fileByAllDirectorsWithoutExtension)}</dd>
               <dt>Deponeren met uitstel, als alle aandeelhouders ook bestuurder zijn</dt>
               <dd className="text-right">{formatDateNl(terms.fileByAllDirectors)}</dd>
               <dt>Deponeren met uitstel, in andere gevallen</dt>
               <dd className="text-right">{formatDateNl(terms.latestFileBy)}</dd>
             </dl>
             <p className="text-muted-foreground">
-              De eerste drie data gelden zonder uitstel. Dit is een signaal, geen advies; je statuten kunnen anders bepalen. Opstellen en deponeren doe je buiten Daelder.
+              De eerste vier data gelden zonder uitstel. Dit is een signaal, geen advies; je statuten kunnen anders bepalen. Opstellen en deponeren doe je buiten Daelder.
             </p>
           </div>
         )}

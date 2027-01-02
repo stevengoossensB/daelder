@@ -26,11 +26,11 @@ export interface PersonInput {
 
 export const newPersonNameField = z.string().trim().min(1).max(200);
 
-const NOT_HERE = 'Een persoon opgeven die iets voorschoot kan alleen bij een stichting of vereniging.';
+export const NO_PERSON_HERE = 'Een persoon opgeven die iets voorschoot kan alleen bij een stichting of vereniging.';
 
 /** The account for advances of a form that has one. */
 export async function advancesAccount(tx: Tx, administrationId: string, profile: LegalFormProfile): Promise<string> {
-  if (!profile.advancesAccount) throw new ServiceError('validation', NOT_HERE);
+  if (!profile.advancesAccount) throw new ServiceError('validation', NO_PERSON_HERE);
   const [row] = await tx.select({ id: ledgerAccounts.id }).from(ledgerAccounts).where(and(eq(ledgerAccounts.administrationId, administrationId), eq(ledgerAccounts.systemRole, profile.advancesAccount)));
   if (!row) throw missingAccount('voor voorgeschoten bedragen', false);
   return row.id;
@@ -38,7 +38,7 @@ export async function advancesAccount(tx: Tx, administrationId: string, profile:
 
 /** Refuses a person for a legal form that books on an owner. */
 export function refusePerson(profile: LegalFormProfile, input: PersonInput): void {
-  if (!profile.advancesAccount && (input.contactId || input.newPersonName)) throw new ServiceError('validation', NOT_HERE);
+  if (!profile.advancesAccount && (input.contactId || input.newPersonName)) throw new ServiceError('validation', NO_PERSON_HERE);
 }
 
 /** Who paid in advance; a new name becomes a contact that is no customer and no supplier. */

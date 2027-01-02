@@ -17,6 +17,11 @@ export interface AnnualAccountsDates {
   adoptBy: string;
   /** Filing within 8 days after adoption. */
   fileBy: string;
+  /**
+   * Filing when every shareholder is a director too, without an extension: signing by all directors is the adoption
+   * then (BW 2:210 lid 5), so the 2 months for the shareholders do not apply. 5 months and 8 days after the year.
+   */
+  fileByAllDirectorsWithoutExtension: string;
   /** Filing when every shareholder is a director too, with the longest extension: 10 months and 8 days after the year. */
   fileByAllDirectors: string;
   /** With the longest extension: 12 months after the year. */
@@ -26,7 +31,14 @@ export interface AnnualAccountsDates {
 /** The terms for the accounts of a fiscal year that is a calendar year. */
 export function annualAccountsDates(year: number): AnnualAccountsDates {
   const y = String(year + 1).padStart(4, '0');
-  return { prepareBy: `${y}-05-31`, adoptBy: `${y}-07-31`, fileBy: `${y}-08-08`, fileByAllDirectors: `${y}-11-08`, latestFileBy: `${y}-12-31` };
+  return {
+    prepareBy: `${y}-05-31`,
+    adoptBy: `${y}-07-31`,
+    fileBy: `${y}-08-08`,
+    fileByAllDirectorsWithoutExtension: `${y}-06-08`,
+    fileByAllDirectors: `${y}-11-08`,
+    latestFileBy: `${y}-12-31`,
+  };
 }
 
 /**
@@ -94,22 +106,31 @@ export function annualAccountsNotice(years: readonly (number | null)[], date: st
     return notice('Op Onverdeeld resultaat blijft een bedrag staan dat bij geen jaar in de boeken past. Daelder kan daarom niet zien van welk jaar er nog een resultaat moet worden bestemd, en noemt geen termijnen voor de jaarrekening.');
   }
   const d = annualAccountsDates(year);
-  const [adoptBy, allDirectors, latest] = [d.adoptBy, d.fileByAllDirectors, d.latestFileBy].map(longDate);
+  const [adoptBy, allDirectors, allDirectorsExtended, latest] = [d.adoptBy, d.fileByAllDirectorsWithoutExtension, d.fileByAllDirectors, d.latestFileBy].map(longDate);
   const others = later.filter((y) => y !== null).map(String);
   const start = [`Het resultaat van ${year} is nog niet bestemd.`, others.length > 0 ? `Dat van ${new Intl.ListFormat('nl').format(others)} ook niet.` : ''];
   const statutes = 'Je statuten kunnen anders bepalen.';
-  const extended = `Zijn alle aandeelhouders ook bestuurder, dan is deponeren met uitstel uiterlijk ${allDirectors}; in andere gevallen uiterlijk ${latest}.`;
+  // Each date in the present tense up to and including the day itself.
+  const allOver = date > d.latestFileBy;
+  const filing =
+    date <= d.fileByAllDirectorsWithoutExtension
+      ? `is dan zonder uitstel uiterlijk ${allDirectors} en met uitstel`
+      : `was dan zonder uitstel uiterlijk ${allDirectors} en ${date <= d.fileByAllDirectors ? 'is ' : ''}met uitstel`;
+  const byShareholders = [
+    `${allOver ? 'Waren' : 'Zijn'} alle aandeelhouders ook bestuurder, dan ${allOver ? 'was' : 'is'} ondertekenen meestal vaststellen: deponeren ${filing} uiterlijk ${allDirectorsExtended}.`,
+    `In andere gevallen ${allOver ? 'was' : 'is'} deponeren met uitstel uiterlijk ${latest}.`,
+  ];
   if (date <= d.adoptBy) {
-    return notice(...start, `Zonder uitstel moet de jaarrekening uiterlijk ${adoptBy} zijn vastgesteld en binnen acht dagen daarna zijn gedeponeerd bij KVK.`, extended, statutes);
+    return notice(...start, `Zonder uitstel moet de jaarrekening uiterlijk ${adoptBy} zijn vastgesteld en binnen acht dagen daarna zijn gedeponeerd bij KVK.`, ...byShareholders, statutes);
   }
   // The app only knows the appropriation (B119), so a term that is over does not mean it was missed.
   const unknown = 'Daelder weet niet of de jaarrekening al is vastgesteld of gedeponeerd.';
-  if (date <= d.latestFileBy) {
+  if (!allOver) {
     return notice(
       ...start,
       // Filing is still in time in the first eight days, for accounts adopted on the last one.
       `De termijn om de jaarrekening zonder uitstel vast te stellen is voorbij: dat was ${adoptBy}. Deponeren bij KVK moet binnen acht dagen na het vaststellen.`,
-      date <= d.fileByAllDirectors ? extended : `Zijn alle aandeelhouders ook bestuurder, dan was deponeren met uitstel uiterlijk ${allDirectors}; in andere gevallen is dat uiterlijk ${latest}.`,
+      ...byShareholders,
       statutes,
       unknown,
     );
@@ -117,7 +138,7 @@ export function annualAccountsNotice(years: readonly (number | null)[], date: st
   return notice(
     ...start,
     `De termijnen voor de jaarrekening van ${year} zijn voorbij. Zonder uitstel moest ze uiterlijk ${adoptBy} zijn vastgesteld en binnen acht dagen daarna zijn gedeponeerd bij KVK.`,
-    `Waren alle aandeelhouders ook bestuurder, dan was deponeren met uitstel uiterlijk ${allDirectors}; in andere gevallen was dat uiterlijk ${latest}.`,
+    ...byShareholders,
     statutes,
     unknown,
   );

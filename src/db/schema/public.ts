@@ -471,6 +471,8 @@ export const journalLines = pgTable(
     contactId: uuid('contact_id'),
     salesInvoiceId: uuid('sales_invoice_id'),
     purchaseDocumentId: uuid('purchase_document_id'),
+    // On a line of a manual entry whose VAT code needs it: the VAT id of the contact when the entry was posted (0049).
+    customerVatId: text('customer_vat_id'),
   },
   (t) => [
     unique('journal_lines_administration_id_id_key').on(t.administrationId, t.id),
@@ -504,6 +506,7 @@ export const journalLines = pgTable(
       'journal_lines_rubric_requires_component_and_code',
       sql`(${t.vatRubric} is null and ${t.vatComponent} is null) or (${t.vatRubric} is not null and ${t.vatComponent} is not null and (${t.vatCodeId} is not null or (${t.vatComponent} = 'vat' and ${t.vatRubric} in ('61', '62'))))`,
     ),
+    check('journal_lines_customer_vat_id_check', sql`${t.customerVatId} is null or (${t.contactId} is not null and ${t.vatCodeId} is not null)`),
   ],
 );
 

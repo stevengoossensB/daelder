@@ -178,6 +178,7 @@ export async function bookReversal(
       contactId: l.contactId,
       salesInvoiceId: l.salesInvoiceId,
       purchaseDocumentId: l.purchaseDocumentId,
+      customerVatId: l.customerVatId,
     })),
   });
   await recordVatCorrection(tx, ctx, { entryId: entry.id, placement, lines });

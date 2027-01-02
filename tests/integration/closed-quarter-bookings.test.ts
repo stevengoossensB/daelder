@@ -17,7 +17,7 @@ import { accountId, asOwner, createTenant, ownerUrl, vatCodeId } from '../helper
 import { importAuditfile } from '../helpers/ledger-import';
 import { miniXaf } from '../helpers/mini-xaf';
 import { answer, extractorAnswers, pdfBytes } from '../helpers/purchases';
-import { completeSeller, draft, dutchCustomer, germanCustomer } from '../helpers/sales';
+import { completeSeller, draft, dutchCustomer, euCustomerId, germanCustomer } from '../helpers/sales';
 import { type RawLine, addEntry, attempt, declaredIn, euSale, insertCorrection, sale } from '../helpers/vat-corrections';
 
 // docs/voorstel-suppletie.md, points 1 and 5: a reversal, a bank booking and a sales invoice as a correction on a VAT
@@ -44,7 +44,7 @@ async function memo(t: Tenant, date: string, lines: Line[], correctsQuarter?: Qu
     date,
     description: 'Correctie',
     correctsQuarter,
-    lines: await Promise.all(lines.map(async ([account, amountCents, code]) => ({ ledgerAccountId: await accountId(t.administrationId, account), amountCents, ...(code ? { vatCodeId: await vatCodeId(t.administrationId, code) } : {}) }))),
+    lines: await Promise.all(lines.map(async ([account, amountCents, code]) => ({ ledgerAccountId: await accountId(t.administrationId, account), amountCents, ...(code ? { vatCodeId: await vatCodeId(t.administrationId, code) } : {}), ...(code === 'VEUD' ? { contactId: await euCustomerId(t.ctx) } : {}) }))),
   });
   return postManualEntry(t.ctx, { id: d.id });
 }

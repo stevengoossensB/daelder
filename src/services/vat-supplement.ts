@@ -221,7 +221,7 @@ export const closeVatSupplementInput = quarterInput.extend({ idempotencyKey: z.s
 /** Why there is nothing for a supplement in corrections that change no amount of a return. */
 function nothingToDeclare(group: OpenCorrectionGroup): string {
   const q = quarterLabel(group);
-  const processed = 'De correcties tellen als verwerkt zodra je het volgende kwartaal afsluit.';
+  const processed = `De correcties tellen als verwerkt zodra je ${quarterLabel(group.joinsQuarter!)} afsluit.`;
   return group.rubrics.length > 0
     ? `De correcties op ${q} veranderen alleen rubriek 3b. Daarvoor is geen suppletie nodig: stuur alleen een brief aan het Central Liaison Office. ${processed}`
     : `De correcties op ${q} heffen elkaar op, dus een suppletie is niet nodig. ${processed}`;
@@ -244,7 +244,7 @@ function notFiled(blocked: NonNullable<OpenSupplement['blockedBy']>, quarter: Qu
  */
 export async function closeVatSupplement(ctx: Ctx, input: z.input<typeof closeVatSupplementInput>): Promise<VatSupplement> {
   const { idempotencyKey: key, ...data } = parseInput(closeVatSupplementInput, input);
-  return mutate(ctx, { action: 'vat_supplement.close', entityType: 'vat_return', input: data, idempotencyKey: key, stillHolds: vatReturnCounts }, async (tx) => {
+  return mutate(ctx, { action: 'vat_supplement.close', entityType: 'vat_return', input: data, idempotencyKey: key, stillHolds: (tx, r) => vatReturnCounts(tx, ctx.administrationId, r) }, async (tx) => {
     // First, before any booking or row lock: no correction is booked between the figures and the commit.
     await lockPeriods(tx);
     await requireVatReturns(tx, ctx.administrationId);

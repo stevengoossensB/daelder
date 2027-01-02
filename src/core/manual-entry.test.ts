@@ -130,3 +130,68 @@ describe('VAT transfer (B38): rubric-less lines on the VAT accounts, only betwee
     expect(isVatTransfer([{ systemRole: 'vat_payable', hasVat: false }, { systemRole: null, hasVat: false }])).toBe(false);
   });
 });
+
+describe('a line with a sales code that asks for the VAT id of the customer', () => {
+  const berlin = { name: 'Kunde GmbH', countryCode: 'DE', vatId: 'de 123.456.789' };
+  const gouda = { name: 'Klant BV', countryCode: 'NL', vatId: 'NL123456789B01' };
+  const sale = (vatCode: VatCodeDef, customer?: { name: string; countryCode: string | null; vatId: string | null }, amountCents = -100) =>
+    buildManualEntryLines([{ account: A.equity, amountCents: -amountCents }, { account: A.revenue, amountCents, vatCode, ...(customer ? { contactId: 'c1', customer } : {}) }]);
+  const refusal = (...args: Parameters<typeof sale>) => {
+    try {
+      sale(...args);
+    } catch (e) {
+      const { code: reason, line, message } = e as ManualEntryError;
+      return { reason, line, message };
+    }
+    return null;
+  };
+
+  it('keeps the customer and their VAT id, without spaces and dots, also on a line that takes back', () => {
+    for (const cents of [-100, 100]) {
+      const [other, line] = sale(code('VEUD'), berlin, cents);
+      expect(line).toMatchObject({ vatRubric: '3b', vatComponent: 'base', contactId: 'c1', customerVatId: 'DE123456789' });
+      expect(other).not.toHaveProperty('customerVatId');
+    }
+    expect(sale(code('VVERL'), gouda)[1]).toMatchObject({ vatRubric: '1e', contactId: 'c1', customerVatId: 'NL123456789B01' });
+  });
+
+  it('is refused without a customer, and says which code asks for one', () => {
+    for (const c of ['VEUD', 'VVERL']) expect(refusal(code(c))).toEqual({ reason: 'customer_missing', line: 1, message: `Btw-code ${c} vraagt het btw-id van de klant. Kies bij deze regel de klant.` });
+  });
+
+  it('is refused when the customer has no VAT id', () => {
+    for (const vatId of [null, ' . ']) expect(refusal(code('VEUD'), { ...berlin, vatId })).toEqual({ reason: 'customer_vat_id', line: 1, message: 'Btw-code VEUD vraagt het btw-id van de klant, en bij Kunde GmbH staat er geen. Vul het in bij het contact.' });
+    expect(refusal(code('VVERL'), { ...gouda, vatId: null })?.message).toContain('bij Klant BV staat er geen');
+  });
+
+  it.each([
+    ['the EU code with a Dutch VAT id', 'VEUD', { ...berlin, vatId: 'NL123456789B01' }, /ander EU-land\. NL123456789B01 is dat niet/],
+    ['the EU code with a VAT id that cannot be right', 'VEUD', { ...berlin, vatId: 'DE12' }, /DE12 is dat niet/],
+    ['the EU code with a Greek VAT id that starts with GR', 'VEUD', { ...berlin, countryCode: 'GR', vatId: 'GR123456789' }, /begint met EL/],
+    ['the EU code with a customer in the Netherlands', 'VEUD', { ...berlin, countryCode: 'NL' }, /klant in een ander EU-land/],
+    ['the EU code with a customer outside the EU', 'VEUD', { ...berlin, countryCode: 'CH', vatId: 'CHE123456789' }, /klant in een ander EU-land/],
+    ['the domestic code with a VAT id of another country', 'VVERL', berlin, /met NL begint/],
+    ['the domestic code with a VAT id that cannot be right', 'VVERL', { ...gouda, vatId: 'NL12' }, /geldig Nederlands btw-id/],
+  ])('follows the rules of a sales invoice: %s', (_n, c, customer, message) => {
+    expect(refusal(code(c), customer)).toEqual({ reason: 'customer_vat_id', line: 1, message: expect.stringMatching(message) });
+  });
+
+  it('also a code of the user with the mark, and rubric 3b without it', () => {
+    expect(refusal({ ...code('V0'), code: 'EIGEN', requiresCustomerVatId: true })).toMatchObject({ reason: 'customer_missing', message: expect.stringContaining('EIGEN') });
+    expect(refusal({ ...code('VEUD'), requiresCustomerVatId: false })).toMatchObject({ reason: 'customer_missing' });
+    expect(refusal({ ...code('VEUD'), requiresCustomerVatId: false }, { ...berlin, vatId: null })).toMatchObject({ reason: 'customer_vat_id' });
+  });
+
+  it('without such a code a line still takes no contact', () => {
+    for (const c of ['V21', 'V0']) expect(refusal(code(c), berlin)).toMatchObject({ reason: 'contact_on_wrong_account', line: 1 });
+    expect(sale(code('V0'))[1]).not.toHaveProperty('customerVatId');
+    expect(() => buildManualEntryLines([{ account: A.equity, amountCents: 100, contactId: 'c1', customer: berlin }, { account: A.revenue, amountCents: -100 }])).toThrow(expect.objectContaining({ code: 'contact_on_wrong_account', line: 0 }));
+  });
+
+  it('a person on the account for advances needs no VAT id, and none is kept', () => {
+    const advances = acc('1650', 'liability', 'advances_payable');
+    const [line] = buildManualEntryLines([{ account: advances, amountCents: -100, contactId: 'hanna', customer: { name: 'Hanna', countryCode: null, vatId: null } }, { account: A.office, amountCents: 100 }]);
+    expect(line).toMatchObject({ contactId: 'hanna' });
+    expect(line).not.toHaveProperty('customerVatId');
+  });
+});

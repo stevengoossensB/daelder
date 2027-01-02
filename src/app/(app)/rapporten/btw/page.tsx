@@ -103,14 +103,21 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
   const periods = (q: { year: number; quarter: number }) => `/rapporten/periodes${qs({ jaar: q.year })}#kwartaal-${q.quarter}`;
   const link = 'underline underline-offset-4 hover:decoration-2';
 
-  /** What corrections on earlier quarters add to the rubric above it (B256). */
-  function correctionsRow(r: Rubric) {
-    const { baseCents, vatCents } = report.parts[r].corrections;
+  /** What corrections on earlier quarters (B256) and an auditfile add to the rubric above it. */
+  const partRows = (r: Rubric) => (
+    <>
+      {partRow(r, 'corrections', 'Waarvan correcties op eerdere kwartalen')}
+      {partRow(r, 'imported', 'Waarvan uit de auditfile')}
+    </>
+  );
+
+  function partRow(r: Rubric, part: 'corrections' | 'imported', label: string) {
+    const { baseCents, vatCents } = report.parts[r][part];
     if (baseCents === 0 && vatCents === 0) return null;
     return (
-      <TableRow data-testid={`rubric-corrections-${r}`} className="text-muted-foreground">
+      <TableRow data-testid={`rubric-${part}-${r}`} className="text-muted-foreground">
         <TableCell className={narrow} />
-        <TableCell className={`${wrap} ${narrow}`}>Waarvan correcties op eerdere kwartalen</TableCell>
+        <TableCell className={`${wrap} ${narrow}`}>{label}</TableCell>
         <TableCell className={`text-right ${narrow}`}>{r !== '5b' && <Money cents={baseCents} bare dashZero />}</TableCell>
         <TableCell className={`text-right ${narrow}`}>
           <Money cents={vatCents} bare dashZero />
@@ -179,7 +186,7 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
                 <TableCell className={`text-right ${narrow}`}>{amountLink(r, 'base', report.rubrics[r].baseCents)}</TableCell>
                 <TableCell className={`text-right ${narrow}`}>{amountLink(r, 'vat', report.rubrics[r].vatCents)}</TableCell>
               </TableRow>
-              {correctionsRow(r)}
+              {partRows(r)}
             </Fragment>
           ))}
           <TableRow data-testid="rubric-row-5a" className="font-semibold">
@@ -200,7 +207,7 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
               {amountLink('5b', 'vat', report.input5bCents)}
             </TableCell>
           </TableRow>
-          {correctionsRow('5b')}
+          {partRows('5b')}
         </TableBody>
         <TableFooter>
           <TableRow>
@@ -213,6 +220,11 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
           </TableRow>
         </TableFooter>
       </Table>
+      {report.imported && (
+        <p className="mt-3 max-w-3xl text-sm text-muted-foreground" data-testid="vat-imported">
+          Van dit totaal komt {netVatText(report.imported.totalCents)} uit de auditfile. {report.imported.message}
+        </p>
+      )}
 
       {dd && (
         <section id="drilldown" className="mt-10 flex flex-col gap-3" aria-labelledby="drill-heading" data-testid="vat-drilldown">
@@ -304,7 +316,7 @@ export default async function BtwPage({ searchParams }: { searchParams: Promise<
               <h3 className="font-semibold">
                 Op {vatQuarterLabel(g)}: {bookings(g.entries.length)}, per saldo {netVatText(g.netVatCents)}
               </h3>
-              <CorrectionEntries entries={g.entries} />
+              <CorrectionEntries entries={g.entries} along />
             </div>
           ))}
         </section>

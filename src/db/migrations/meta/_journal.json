@@ -330,6 +330,27 @@
       "when": 1798531200000,
       "tag": "0046_correction_limit_by_rubric",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798534800000,
+      "tag": "0047_imported_periods",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798538400000,
+      "tag": "0048_correction_waits_for_its_quarter",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798542000000,
+      "tag": "0049_line_keeps_customer_vat_id",
+      "breakpoints": true
     }
   ]
 }

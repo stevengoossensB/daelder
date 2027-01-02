@@ -371,6 +371,42 @@ describe('corrections on a closed quarter in the VAT report (B256)', () => {
   });
 });
 
+describe('imported lines in the VAT report', () => {
+  const Q4 = quarterPeriod(2025, 4);
+  const sale = (vatDate: string, cents: number, extra: { imported?: boolean; vatCounting?: ReturnType<typeof vatCounting> } = {}) =>
+    entry(vatDate, [['1100', cents + Math.round(cents * 0.21)], ['8000', -cents, { vatRubric: '1a', vatComponent: 'base' }], ['1500', -Math.round(cents * 0.21), { vatRubric: '1a', vatComponent: 'vat' }]]).map((l) => ({ ...l, ...extra }));
+  const along = vatCounting('2025-12-20', { periodStart: '2025-07-01', declaredIn: { kind: 'return', periodStart: Q4.from, periodEnd: Q4.to } });
+  const file = [...sale('2025-10-10', 10000, { imported: true }), ...sale('2025-11-10', 20000, { imported: true })];
+  const own = sale('2025-12-10', 40000, { imported: false });
+  const corrections = sale('2025-12-20', 1000, { imported: false, vatCounting: along });
+
+  it.each([
+    ['a quarter that was imported', file, [0, 0, 6300]],
+    ['a quarter of which the first part was imported', [...file, ...own, ...corrections], [8400, 210, 6300]],
+    ['a quarter without an import', [...own, ...corrections], [8400, 210, 0]],
+  ] as const)('%s: own, corrections and imported add up to the total of every rubric', (_n, lines, expected) => {
+    const r = vatReport(lines, Q4);
+    expect([r.own.totalCents, r.corrections.totalCents, r.imported.totalCents]).toEqual(expected);
+    for (const rubric of RUBRICS) {
+      for (const c of ['baseCents', 'vatCents'] as const) expect(r.own.rubrics[rubric][c] + r.corrections.rubrics[rubric][c] + r.imported.rubrics[rubric][c]).toBe(r.rubrics[rubric][c]);
+    }
+    expect(r.own.totalCents + r.corrections.totalCents + r.imported.totalCents).toBe(r.totalCents);
+  });
+
+  it('an imported line is never a correction that went along, so the three parts exclude each other', () => {
+    const both = sale('2025-10-10', 10000, { imported: true, vatCounting: along });
+    const r = vatReport([...both, ...own], Q4);
+    expect([r.own.totalCents, r.corrections.totalCents, r.imported.totalCents, r.declared.totalCents, r.totalCents]).toEqual([8400, 0, 2100, 8400, 10500]);
+    expect(r.correctionEntryIds).toEqual([]);
+    expect(r.lines.filter((l) => l.imported).map((l) => l.countsOn)).toEqual(['2025-10-10', '2025-10-10']);
+  });
+
+  it('what Daelder declares is the own part and the corrections', () => {
+    const r = vatReport([...file, ...own, ...corrections], Q4);
+    expect(r.declared).toMatchObject({ rubrics: { '1a': { baseCents: 41000, vatCents: 8610 } }, due5aCents: 8610, totalCents: 8610 });
+  });
+});
+
 describe('ICP list (rubric 3b per customer)', () => {
   const customer = (vatId: string | null, name: string, contactId: string, countryCode = 'DE') => ({ vatId, name, contactId, countryCode });
   const l3b = (amountCents: number, vatDate: string, c: ReturnType<typeof customer> | null) => ({ amountCents, vatDate, vatRubric: '3b' as const, vatComponent: 'base' as const, customer: c });
@@ -506,6 +542,22 @@ describe('period status', () => {
       [],
     );
     expect(s.quarters.map((q) => q.vatLocked)).toEqual([false, true, false, false]);
+  });
+
+  it('says which quarters were imported, which can be closed, and which the year waits for', () => {
+    const status = (to: string) => periodStatus(2025, [], [], [], { imports: [{ from: '2025-01-01', to, format: 'xaf_4_0' }], start: '2025-01-01' });
+    const full = status('2025-12-31');
+    expect(full.quarters.map((q) => [q.state, q.vatLocked])).toEqual(Array(4).fill(['imported', false]));
+    expect(full.quartersToClose).toEqual([]);
+    const partial = status('2025-11-30');
+    expect(partial.quarters.map((q) => q.state)).toEqual(['imported', 'imported', 'imported', 'open']);
+    expect(partial.quartersToClose).toEqual([4]);
+  });
+
+  it('a year in which the bookkeeping started halfway waits only for the quarters from the start', () => {
+    const s = periodStatus(2026, [{ kind: 'vat', startDate: '2026-04-01', endDate: '2026-06-30' }], [], [], { imports: [], start: '2026-05-15' });
+    expect(s.quarters.map((q) => q.state)).toEqual(['before_start', 'closed', 'open', 'open']);
+    expect(s.quartersToClose).toEqual([3, 4]);
   });
 });
 

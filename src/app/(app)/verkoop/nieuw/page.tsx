@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/form-bits';
+import { customerLabel } from '@/lib/customer-label';
 import { allContacts } from '@/lib/lookups';
 import { requireSessionCtx, sessionCan } from '@/lib/session';
 import { RoleNotice } from '@/components/role-notice';
@@ -21,7 +22,7 @@ export default async function NieuweFactuurPage() {
   return (
     <div>
       <PageHeader title="Nieuwe factuur" description="Kies een klant. Daarna vul je de regels in." />
-      <NewInvoiceForm customers={items.map((c) => ({ id: c.id, name: c.customerNumber ? `${c.companyName} (${c.customerNumber})` : c.companyName }))} />
+      <NewInvoiceForm customers={items.map((c) => ({ id: c.id, name: customerLabel(c) }))} />
     </div>
   );
 }

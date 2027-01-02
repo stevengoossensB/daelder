@@ -54,7 +54,8 @@ describe.each(versions)('an installation of %s', (version) => {
     result: await query(`select a.code, extract(year from e.date)::int as year, sum(l.amount_cents)::text as cents from journal_lines l join journal_entries e on e.id = l.entry_id join ledger_accounts a on a.id = l.ledger_account_id where a.type in ('revenue', 'expense') and e.source_type <> 'year_close' group by 1, 2 order by 1, 2`),
     vat: await query(`select date_trunc('quarter', e.vat_date)::date::text as quarter, l.vat_rubric, l.vat_component, sum(l.amount_cents)::text as cents from journal_lines l join journal_entries e on e.id = l.entry_id where l.vat_rubric is not null group by 1, 2, 3 order by 1, 2, 3`),
     entries: await query('select to_jsonb(e) as row from journal_entries e order by id'),
-    lines: await query('select to_jsonb(l) as row from journal_lines l order by id'),
+    // Without the column of 0049, which is empty for every line from before it.
+    lines: await query(`select to_jsonb(l) - 'customer_vat_id' as row from journal_lines l order by id`),
     closings: await query('select to_jsonb(c) as row from fiscal_year_closings c order by id'),
     // Without the columns of 0042, which say of every return that it is not a supplement.
     returns: await query(`select to_jsonb(r) - '{kind,prior_payable_cents,supplement_no}'::text[] as row from vat_returns r order by id`),
@@ -105,10 +106,17 @@ describe.each(versions)('an installation of %s', (version) => {
     // They leave corrections on a closed quarter out of a return (0042), so that table is there too, empty.
     await query('create table vat_corrections (administration_id uuid, entry_id uuid, period_start date, rubric_3b_period_start date, declared_in_vat_return_id uuid)');
     await query('grant select on vat_corrections to frugalbird_app');
+    // And from which day each of them can go along (0048).
+    await query(`create function app.vat_correction_counts_from(uuid, uuid) returns date language sql as 'select null::date'`);
+    await query('grant execute on function app.vat_correction_counts_from(uuid, uuid) to frugalbird_app');
+    // The ICP list asks for the VAT id that a line keeps (0049).
+    await query('alter table journal_lines add column customer_vat_id text');
     const closings = (fixture.expected as { closings: Awaited<ReturnType<typeof services.listFiscalYearClosings>> }).closings;
     before = { figures: await figures(), view: await releaseView(ctx(), { ...services, listFiscalYearClosings: async () => closings }), accounts: await accounts() };
     await query('drop table read_only_administrations');
+    await query('drop function app.vat_correction_counts_from(uuid, uuid)');
     await query('drop table vat_corrections');
+    await query('alter table journal_lines drop column customer_vat_id');
     await query('alter table vat_returns drop column kind, drop column prior_payable_cents, drop column supplement_no');
     expect((await pendingMigrations(urls.ownerUrl))?.from).toBe(fixture.migration);
     await runMigrations(urls.ownerUrl);

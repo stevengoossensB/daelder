@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { formatEuro } from '@/core/money';
 import { formatDateNl } from '@/core/sales-invoice';
+import { rubricEffectText } from '@/core/vat-correction';
 import type { CorrectionGroup } from '@/services/vat-corrections';
 
 /** How the screens list the corrections on a VAT quarter and name their amounts (B250, B251, B256). */
@@ -22,10 +23,6 @@ function entryHref(e: CorrectionEntry): string | null {
   return null;
 }
 
-function effectText({ rubric, baseCents, vatCents }: CorrectionEntry['rubrics'][number]): string {
-  return `${rubric}: ${[baseCents !== 0 && `omzet ${formatEuro(baseCents)}`, vatCents !== 0 && `btw ${formatEuro(vatCents)}`].filter(Boolean).join(', ')}`;
-}
-
 /** What to ask first when the term for correcting the quarter has passed; the text comes from the service (B250). */
 export function TermNotice({ text }: { text: string | null }) {
   if (!text) return null;
@@ -36,8 +33,8 @@ export function TermNotice({ text }: { text: string | null }) {
   );
 }
 
-/** The bookings of a group: date, description and what each changes per rubric. */
-export function CorrectionEntries({ entries }: { entries: readonly CorrectionEntry[] }) {
+/** The bookings of a group: date, description and what each changes per rubric. `along`: in the return of a later quarter, which leaves 3b out (B253). */
+export function CorrectionEntries({ entries, along = false }: { entries: readonly CorrectionEntry[]; along?: boolean }) {
   return (
     <ul className="border-t text-sm">
       {entries.map((e) => {
@@ -55,7 +52,7 @@ export function CorrectionEntries({ entries }: { entries: readonly CorrectionEnt
             {e.rubrics.length === 0 && <span className="block text-muted-foreground">Geen effect op een rubriek</span>}
             {e.rubrics.map((r) => (
               <span key={r.rubric} className="block text-muted-foreground tabular-nums">
-                {effectText(r)}
+                {rubricEffectText(r, along ? e.countsFrom : undefined)}
               </span>
             ))}
           </li>

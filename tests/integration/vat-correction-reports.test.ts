@@ -8,12 +8,12 @@ import { updateAdministration } from '../../src/services/administration';
 import { closeVatQuarter, getVatQuarter, setVatReturnFiledOn } from '../../src/services/closing';
 import { createManualEntryDraft, postManualEntry, reverseManualEntry } from '../../src/services/manual-entries';
 import { type ReopenTarget, reopenPeriod } from '../../src/services/reopen';
-import { getDashboard, getIcpList, getPeriodStatus, getVatReport, getYearOverview } from '../../src/services/reports';
+import { getBalanceSheet, getDashboard, getIcpList, getPeriodStatus, getProfitAndLoss, getVatReport, getYearOverview } from '../../src/services/reports';
 import { finalizeSalesInvoice } from '../../src/services/sales-invoices';
 import { closeVatSupplement } from '../../src/services/vat-supplement';
 import { exportAuditfile } from '../helpers/auditfile-round-trip';
-import { accountId, createTenant, ownerUrl, vatCodeId } from '../helpers/db';
-import { completeSeller, draft, germanCustomer } from '../helpers/sales';
+import { accountId, asOwner, createTenant, ownerUrl, vatCodeId } from '../helpers/db';
+import { completeSeller, draft, euCustomerId, germanCustomer } from '../helpers/sales';
 
 // docs/voorstel-suppletie.md, points 5 and 6: how a correction on a closed VAT quarter counts in every report that shows
 // VAT per period (B256), and the lines for the ICP return (B253).
@@ -35,7 +35,7 @@ async function memo(t: Tenant, date: string, lines: Line[], correctsQuarter?: Qu
     date,
     description,
     correctsQuarter,
-    lines: await Promise.all(lines.map(async ([account, amountCents, code]) => ({ ledgerAccountId: await accountId(t.administrationId, account), amountCents, ...(code ? { vatCodeId: await vatCodeId(t.administrationId, code) } : {}) }))),
+    lines: await Promise.all(lines.map(async ([account, amountCents, code]) => ({ ledgerAccountId: await accountId(t.administrationId, account), amountCents, ...(code ? { vatCodeId: await vatCodeId(t.administrationId, code) } : {}), ...(code === 'VEUD' ? { contactId: await euCustomerId(t.ctx) } : {}) }))),
   });
   return postManualEntry(t.ctx, { id: d.id });
 }
@@ -91,8 +91,8 @@ describe('a small correction that goes along', () => {
     expect(await totals(t)).toEqual([160000, 0, 21600, 0]);
     const closed = await report(t, Q3);
     expect(closed).toMatchObject({ openCorrections: [], includedCorrections: [{ ...Q1, netVatCents: -8400, entries: [{ manualEntryId: m.id }] }] });
-    expect(closed.parts).toEqual((await getVatQuarter(t.ctx, Q3)).parts);
-    expect([closed.parts['1a']!.quarter.vatCents, closed.parts['5b']]).toEqual([30000, { quarter: { baseCents: 0, vatCents: 0 }, corrections: { baseCents: 0, vatCents: 8400 } }]);
+    expect(closed.parts).toMatchObject((await getVatQuarter(t.ctx, Q3)).parts!);
+    expect([closed.parts['1a']!.quarter.vatCents, closed.parts['5b']]).toEqual([30000, { quarter: { baseCents: 0, vatCents: 0 }, corrections: { baseCents: 0, vatCents: 8400 }, imported: { baseCents: 0, vatCents: 0 } }]);
     // A month and the year count it once.
     const month = async (n: string, last: string) => (await report(t, { from: `2026-${n}-01`, to: `2026-${n}-${last}` })).input5bCents;
     expect([await month('02', '28'), await month('07', '31'), await month('08', '31'), await month('09', '30')]).toEqual([50000, 0, 8400, 0]);
@@ -181,10 +181,10 @@ describe('rubric 3b and the ICP return (B253)', () => {
   it('a minus keeps its sign, and a correction with its reversal gives no line', async () => {
     const t = await books('Rapport ICP min');
     const m = await memo(t, '2026-08-01', euService(-15000), Q1);
-    const corrections = async () => (await getIcpList(t.ctx, Q3)).corrections.map((c) => [c.quarter, c.servicesCents]);
-    expect(await corrections()).toEqual([[1, -15000]]);
-    // Without a VAT id of the customer the report asks for it.
-    expect((await report(t, Q3)).notices.map((n) => n.code)).toEqual(['icp_missing_vat_id']);
+    const corrections = async () => (await getIcpList(t.ctx, Q3)).corrections.map((c) => [c.quarter, c.vatId, c.servicesCents]);
+    expect(await corrections()).toEqual([[1, 'DE123456789', -15000]]);
+    // An entry without a customer, from before they were asked for, is in manual-entry-customer.test.ts.
+    expect((await report(t, Q3)).notices.map((n) => n.code)).toEqual([]);
     await reverseManualEntry(t.ctx, { id: m.id, date: '2026-08-02', vatCorrection: true });
     expect(await corrections()).toEqual([]);
     expect(await totals(t)).toEqual([160000, 0, 30000, 0]);
@@ -276,6 +276,266 @@ it('corrections on a quarter that is reopened count nowhere until it is closed a
   expect((await report(t, Q3)).openCorrections).toMatchObject([{ ...Q2, netVatCents: -8400 }]);
 });
 
+describe('a quarter that is closed again while a correction has a later VAT date (B251)', () => {
+  /** The accounts and amounts of an entry. */
+  const settled = async (t: Tenant, q: Quarter) => {
+    const { journalEntryId } = await getVatQuarter(t.ctx, q);
+    if (!journalEntryId) return [];
+    const { rows } = await asOwner<{ code: string; cents: string }>('select a.code, l.amount_cents::text as cents from journal_lines l join ledger_accounts a on a.administration_id = l.administration_id and a.id = l.ledger_account_id where l.administration_id = $1 and l.entry_id = $2 order by 1', [t.administrationId, journalEntryId]);
+    return rows.map((r) => [r.code, Number(r.cents)]);
+  };
+
+  it('its return leaves the correction for the return of the quarter of the VAT date', async () => {
+    const t = await books('Opnieuw gesloten');
+    await memo(t, '2026-08-10', input(8400), Q1);
+    await reopen(t, { kind: 'quarter', ...Q2 });
+    expect((await getVatQuarter(t.ctx, Q2)).waitingCorrections).toEqual([]);
+    // The quarter that is corrected names the return that can take it along, and not the one that is closed first.
+    expect((await getVatQuarter(t.ctx, Q1)).openCorrections).toMatchObject({ netVatCents: -8400, verdict: 'may_join', joinsQuarter: Q3 });
+    await expect(closeVatQuarter(t.ctx, { ...Q2, corrections: [{ ...Q1, include: true }] })).rejects.toThrow('Er staan geen correcties op Q1 2026 open die mee kunnen in deze aangifte.');
+    expect(await closeVatQuarter(t.ctx, Q2)).toMatchObject({ payableCents: 0, journalEntryId: null, includedCorrections: [] });
+    expect(await totals(t)).toEqual([160000, 0, 30000, 0]);
+
+    expect((await getVatQuarter(t.ctx, Q3)).waitingCorrections).toMatchObject([{ ...Q1, netVatCents: -8400, choiceNeeded: true, joinsQuarter: Q3 }]);
+    await closeVatQuarter(t.ctx, { ...Q3, corrections: [{ ...Q1, include: true }] });
+    expect(await totals(t)).toEqual([160000, 0, 21600, 0]);
+    expect(await settled(t, Q3)).toEqual([['1400', -8400], ['1500', 30000], ['1550', -21600]]);
+  });
+
+  it('takes none of the corrections on a quarter when one of them counts from a later quarter', async () => {
+    const t = await books('Opnieuw gesloten, twee data', 1);
+    await memo(t, '2026-05-10', input(8400), Q1);
+    await closeVatQuarter(t.ctx, { ...Q2, corrections: [{ ...Q1, include: false }] });
+    await memo(t, '2026-08-05', due(110000), Q1);
+    await reopen(t, { kind: 'quarter', ...Q2 });
+    expect((await getVatQuarter(t.ctx, Q1)).openCorrections).toMatchObject({ netVatCents: 101600, verdict: 'supplement', joinsQuarter: null });
+    expect((await getVatQuarter(t.ctx, Q2)).waitingCorrections).toEqual([]);
+    await expect(closeVatQuarter(t.ctx, { ...Q2, corrections: [{ ...Q1, include: true }] })).rejects.toThrow('Er staan geen correcties op Q1 2026 open die mee kunnen in deze aangifte.');
+    expect(await closeVatQuarter(t.ctx, Q2)).toMatchObject({ payableCents: 0, includedCorrections: [] });
+    expect((await getVatQuarter(t.ctx, Q3)).waitingCorrections).toMatchObject([{ ...Q1, netVatCents: 101600, verdict: 'supplement', choiceNeeded: false, entries: [{ vatDate: '2026-05-10' }, { vatDate: '2026-08-05' }] }]);
+    expect(await totals(t)).toEqual([160000, 0, 30000, 0]);
+  });
+
+  /** Both on Q1: the first booked while Q2 is closed, the second while it is reopened, so with a VAT date in Q2. */
+  const both = async (name: string, first: number, second: number) => {
+    const t = await books(name);
+    await memo(t, '2026-08-10', due(first), Q1);
+    await reopen(t, { kind: 'quarter', ...Q2 });
+    await memo(t, '2026-08-20', due(second), Q1);
+    expect((await getVatQuarter(t.ctx, Q1)).openCorrections!.entries.map((e) => [e.vatDate, e.countsFrom])).toEqual([['2026-08-10', '2026-08-10'], ['2026-06-30', '2026-06-30']]);
+    expect((await getVatQuarter(t.ctx, Q2)).waitingCorrections).toEqual([]);
+    expect(await closeVatQuarter(t.ctx, Q2)).toMatchObject({ payableCents: 0, includedCorrections: [] });
+    return t;
+  };
+
+  it('together above the limit they take a supplement, also when each of them is below it', async () => {
+    const t = await both('Samen boven de grens', 70000, 60000);
+    expect((await getVatQuarter(t.ctx, Q3)).waitingCorrections).toMatchObject([{ ...Q1, netVatCents: 130000, verdict: 'supplement', choiceNeeded: false, joinsQuarter: null }]);
+    expect((await getVatQuarter(t.ctx, Q1)).openCorrections).toMatchObject({ netVatCents: 130000, verdict: 'supplement' });
+    expect(await closeVatQuarter(t.ctx, Q3)).toMatchObject({ includedCorrections: [], vatReturn: { total: { exactCents: 30000 } } });
+    expect(await closeVatSupplement(t.ctx, Q1)).toMatchObject({ payableCents: 130000 });
+  });
+
+  it('together below it they go along in the return of the later quarter', async () => {
+    const t = await both('Samen onder de grens', 30000, 20000);
+    const waiting = { ...Q1, netVatCents: 50000, verdict: 'may_join', joinsQuarter: Q3 };
+    expect((await getVatQuarter(t.ctx, Q1)).openCorrections).toMatchObject(waiting);
+    expect((await getVatQuarter(t.ctx, Q3)).waitingCorrections).toMatchObject([{ ...waiting, choiceNeeded: true }]);
+    await expect(closeVatQuarter(t.ctx, Q3)).rejects.toMatchObject({ code: 'validation', details: { correctionChoices: [Q1] } });
+    expect(await closeVatQuarter(t.ctx, { ...Q3, corrections: [{ ...Q1, include: true }] })).toMatchObject({ includedCorrections: [{ ...Q1, netVatCents: 50000, entries: [{}, {}] }], vatReturn: { total: { exactCents: 80000 } } });
+    expect(await totals(t)).toEqual([160000, 0, 80000, 0]);
+  });
+
+  it('corrections on another quarter that can all go along do not wait for them', async () => {
+    const t = await createTenant('Twee verbeterde kwartalen');
+    await updateAdministration(t.ctx, { bookkeepingStartDate: `${YEAR - 1}-10-01` });
+    const before = { year: YEAR - 1, quarter: 4 };
+    for (const q of [before, Q1]) await closeVatQuarter(t.ctx, q);
+    await memo(t, '2026-05-10', input(8400), before);
+    await closeVatQuarter(t.ctx, { ...Q2, corrections: [{ ...before, include: false }] });
+    await memo(t, '2026-08-10', input(2100), Q1);
+    await reopen(t, { kind: 'quarter', ...Q2 });
+    expect((await getVatQuarter(t.ctx, Q2)).waitingCorrections).toMatchObject([{ ...before, netVatCents: -8400, joinsQuarter: Q2 }]);
+    expect(await closeVatQuarter(t.ctx, { ...Q2, corrections: [{ ...before, include: true }] })).toMatchObject({ payableCents: -8400, includedCorrections: [before] });
+  });
+
+  it('a correction and its reversal stay together, also when the reversal is booked while the quarter is reopened (B254)', async () => {
+    const t = await books('Opnieuw gesloten, tegengeboekt');
+    const m = await memo(t, '2026-08-10', input(8400), Q1);
+    await reopen(t, { kind: 'quarter', ...Q2 });
+    await reverseManualEntry(t.ctx, { id: m.id, date: '2026-08-12', vatCorrection: true });
+    expect((await getVatQuarter(t.ctx, Q2)).waitingCorrections).toEqual([]);
+    expect((await getVatQuarter(t.ctx, Q1)).openCorrections).toMatchObject({ netVatCents: 0, verdict: 'nothing_to_declare', joinsQuarter: Q3, entries: [{}, {}] });
+    expect(await closeVatQuarter(t.ctx, Q2)).toMatchObject({ payableCents: 0, includedCorrections: [] });
+    await closeVatQuarter(t.ctx, Q3);
+    expect(await totals(t)).toEqual([160000, 0, 30000, 0]);
+    expect((await getVatQuarter(t.ctx, Q1)).openCorrections).toBeNull();
+  });
+});
+
+/** The bases of 3b for rubric 2a on the ICP list, per corrected quarter. */
+const icpLines = async (t: Tenant, q: Quarter) => (await getIcpList(t.ctx, q)).corrections.map((c) => [c.quarter, c.servicesCents]);
+
+it('the ICP list of the VAT date keeps the line while the corrected quarter is reopened, and after it is closed again', async () => {
+  const t = await books('ICP heropend kwartaal');
+  await memo(t, '2026-08-01', euService(12500), Q2);
+  const lists = () => Promise.all([icpLines(t, Q2), icpLines(t, Q3), icpLines(t, Q4)]);
+  const expected = [[], [[2, 12500]], []];
+  expect(await lists()).toEqual(expected);
+  await reopen(t, { kind: 'quarter', ...Q2 });
+  expect(await lists()).toEqual(expected);
+  await closeVatQuarter(t.ctx, Q2);
+  expect(await lists()).toEqual(expected);
+});
+
+it('the reversal of a correction is on the ICP list of that correction, also with a VAT date in an earlier, reopened quarter', async () => {
+  const t = await books('ICP tegengeboekt');
+  const m = await memo(t, '2026-08-10', euService(1250000), Q1);
+  await reopen(t, { kind: 'quarter', ...Q2 });
+  await reverseManualEntry(t.ctx, { id: m.id, date: '2026-08-20', vatCorrection: true });
+  const { entries } = (await getVatQuarter(t.ctx, Q1)).openCorrections!;
+  expect(entries.map((e) => [e.vatDate, e.countsFrom, e.rubrics])).toEqual([['2026-08-10', '2026-08-10', [{ rubric: '3b', baseCents: 1250000, vatCents: 0 }]], ['2026-06-30', '2026-08-10', [{ rubric: '3b', baseCents: -1250000, vatCents: 0 }]]]);
+  // The two cancel each other out on one list, so neither list has a line.
+  expect([await icpLines(t, Q2), await icpLines(t, Q3)]).toEqual([[], []]);
+  // As open corrections they stand together too, at the quarter from which they count.
+  expect([(await report(t, Q2)).openCorrections, (await report(t, Q3)).openCorrections]).toMatchObject([[], [{ ...Q1, entries: [{}, {}], rubrics: [] }]]);
+  await memo(t, '2026-08-21', euService(5000), Q1);
+  expect([await icpLines(t, Q2), await icpLines(t, Q3)]).toEqual([[[1, 5000]], []]);
+});
+
+describe('a closing that is undone', () => {
+  const dashboard = (t: Tenant) => getDashboard(t.ctx, { date: '2026-09-15' });
+
+  it('a reopened return gives back what it took along', async () => {
+    const t = await books('Heropende aangifte met correctie');
+    await memo(t, '2026-08-10', [...input(8400), ...euService(5000)], Q1);
+    const check = async () => {
+      expect(await totals(t)).toEqual([160000, 0, 30000, 0]);
+      expect(await report(t, Q3)).toMatchObject({ includedCorrections: [], openCorrections: [{ ...Q1, netVatCents: -8400, onQuarter: { verdict: 'may_join', joinsQuarter: Q3 } }] });
+      expect(await report(t, Q1)).toMatchObject({ rubrics: { '3b': { baseCents: 400000 } }, includedCorrections: [], openCorrections: [] });
+      expect(await getYearOverview(t.ctx, { year: YEAR })).toMatchObject({ openCorrections: [{ ...Q1, netVatCents: -8400 }], laterCorrections: [], vatQuarters: [{}, {}, { correctionsTotalCents: 0 }, {}] });
+      expect(await dashboard(t)).toMatchObject({ vat: { state: 'open', totalCents: 30000 }, vatCorrections: [{ ...Q1, netVatCents: -8400 }] });
+      expect([await icpLines(t, Q1), await icpLines(t, Q3)]).toEqual([[], [[1, 5000]]]);
+    };
+    await check();
+    await closeVatQuarter(t.ctx, { ...Q3, corrections: [{ ...Q1, include: true }] });
+    expect(await totals(t)).toEqual([160000, 0, 21600, 0]);
+    expect(await dashboard(t)).toMatchObject({ vat: { state: 'closed', totalCents: 21600 }, vatCorrections: [] });
+    expect(await icpLines(t, Q3)).toEqual([[1, 5000]]);
+    await reopen(t, { kind: 'quarter', ...Q3 });
+    await check();
+  });
+
+  it('a reopened supplement gives back its corrections, and 3b of it is on the ICP list of the VAT date all along', async () => {
+    const t = await books('Heropende suppletie');
+    await memo(t, '2026-08-10', [...due(105000), ...euService(9000)], Q1);
+    const same = async () => {
+      expect(await totals(t)).toEqual([160000, 0, 30000, 0]);
+      expect((await report(t, Q1)).rubrics['3b']).toEqual({ baseCents: 400000, vatCents: 0 });
+      expect([await icpLines(t, Q1), await icpLines(t, Q3)]).toEqual([[], [[1, 9000]]]);
+      expect((await getIcpList(t.ctx, Q1)).totalCents).toBe(400000);
+    };
+    const open = async () => {
+      await same();
+      expect(await getYearOverview(t.ctx, { year: YEAR })).toMatchObject({ supplements: [], openCorrections: [{ ...Q1, netVatCents: 105000 }] });
+      expect(await dashboard(t)).toMatchObject({ vat: { totalCents: 30000 }, vatCorrections: [{ ...Q1, netVatCents: 105000, verdict: 'supplement' }] });
+    };
+    await open();
+    const s = await closeVatSupplement(t.ctx, Q1);
+    // The supplement itself holds the whole quarter, with the corrected 3b.
+    expect(s).toMatchObject({ payableCents: 105000, vatReturn: { rubrics: { '3b': { exact: { baseCents: 409000 } } } } });
+    await same();
+    expect(await getYearOverview(t.ctx, { year: YEAR })).toMatchObject({ supplements: [{ ...Q1, payableCents: 105000 }], openCorrections: [] });
+    await reopen(t, { kind: 'supplement', ...Q1 });
+    await open();
+  });
+});
+
+it('a correction that lowers the VAT due goes along as a minus in its rubric', async () => {
+  const t = await books('Minder btw verschuldigd');
+  await memo(t, '2026-08-10', due(-8400), Q1);
+  await closeVatQuarter(t.ctx, { ...Q3, corrections: [{ ...Q1, include: true }] });
+  expect(await totals(t)).toEqual([160000, 0, 21600, 0]);
+  const r = await report(t, Q3);
+  expect(r).toMatchObject({ due5aCents: 21600, input5bCents: 0, includedCorrections: [{ ...Q1, netVatCents: -8400 }] });
+  expect(r.parts['1a']).toEqual({ quarter: { baseCents: 142857, vatCents: 30000 }, corrections: { baseCents: -40000, vatCents: -8400 }, imported: { baseCents: 0, vatCents: 0 } });
+});
+
+describe('a correction on the last quarter of a year with a VAT date in the next one', () => {
+  const setClock = (day: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${day}T11:00:00Z`) });
+  afterEach(() => void vi.useRealTimers());
+  const next = { year: YEAR + 1, quarter: 1 };
+  const overview = (t: Tenant, year: number) => getYearOverview(t.ctx, { year });
+  const html = async (t: Tenant, year: number) => renderYearOverviewHtml({ ...(await overview(t, year)), generatedOn: '2027-02-05' });
+  /** A forgotten invoice of 15 December: EUR 400 with EUR 84 VAT, booked on 5 February. */
+  const invoice: Line[] = [['4200', 40000], ['1400', 8400, 'I21'], ['0510', -48400]];
+  const closedYear = async (name: string) => {
+    setClock('2027-01-20');
+    const t = await books(name);
+    await closeVatQuarter(t.ctx, Q3);
+    await closeVatQuarter(t.ctx, { ...Q4, filedOn: '2027-01-20' });
+    setClock('2027-02-05');
+    return t;
+  };
+
+  it('the overview of both years names it: for information in the corrected year, as open in the year of its VAT date', async () => {
+    const t = await closedYear('Jaaroverzicht over de jaargrens');
+    const before = await overview(t, YEAR);
+    await memo(t, '2026-12-15', invoice, Q4, 'Vergeten factuur');
+    const after = await overview(t, YEAR);
+    expect(after.profitAndLoss.expenseTotalCents - before.profitAndLoss.expenseTotalCents).toBe(40000);
+    expect(after.vatQuarters).toEqual(before.vatQuarters);
+    expect(after).toMatchObject({ openCorrections: [], laterCorrections: [{ ...Q4, netVatCents: -8400, onQuarter: { verdict: 'may_join', joinsQuarter: next } }] });
+    expect(await html(t, YEAR)).toMatch(/Later geboekt op kwartalen van 2026, nog niet aangegeven.*Op kwartaal 4 van 2026 \(1 boeking\).*kan mee in de aangifte over kwartaal 1 van 2027.*EUR 84,00 terug.*tellen in geen btw-bedrag van dit overzicht mee/s);
+    expect(await overview(t, YEAR + 1)).toMatchObject({ openCorrections: [{ ...Q4, netVatCents: -8400 }], laterCorrections: [] });
+    expect(await html(t, YEAR + 1)).toMatch(/Correcties die nog niet zijn aangegeven.*Op kwartaal 4 van 2026/s);
+
+    // One line per corrected quarter, and above the limit it waits for a supplement.
+    await memo(t, '2026-12-16', due(120000), Q4);
+    await memo(t, '2026-08-16', input(2100), Q3);
+    expect((await overview(t, YEAR)).laterCorrections.map((c) => [c.quarter, c.netVatCents, c.onQuarter.verdict])).toEqual([[3, -2100, 'may_join'], [4, 111600, 'supplement']]);
+    expect(await html(t, YEAR)).toMatch(/Op kwartaal 4 van 2026 \(2 boekingen\).*suppletie nodig, uiterlijk .*EUR 1\.116,00 te betalen/s);
+    await closeVatSupplement(t.ctx, Q4);
+    expect((await overview(t, YEAR)).laterCorrections.map((c) => c.quarter)).toEqual([3]);
+  });
+
+  it('taken along, it counts in the first quarter of the next year only', async () => {
+    const t = await closedYear('Meegenomen over de jaargrens');
+    await memo(t, '2026-12-15', invoice, Q4);
+    setClock('2027-04-05');
+    await closeVatQuarter(t.ctx, { ...next, corrections: [{ ...Q4, include: true }] });
+    expect(await totals(t)).toEqual([160000, 0, 30000, 0]);
+    expect(await report(t, next)).toMatchObject({ totalCents: -8400, input5bCents: 8400, includedCorrections: [{ ...Q4, netVatCents: -8400 }] });
+    expect((await report(t, { year: YEAR + 1 })).totalCents).toBe(-8400);
+    expect(await overview(t, YEAR)).toMatchObject({ openCorrections: [], laterCorrections: [] });
+    expect((await overview(t, YEAR + 1)).vatQuarters.map((q) => [q.totalCents, q.correctionsTotalCents])).toEqual([[-8400, -8400], [0, 0], [0, 0], [0, 0]]);
+    expect(await getDashboard(t.ctx, { date: '2027-04-05' })).toMatchObject({ previousQuarterVat: { ...next, state: 'closed', totalCents: -8400 }, vatCorrections: [] });
+  });
+});
+
+it('the balance sheet and the result are those of the bookings: only the return settles VAT', async () => {
+  const t = await books('Balans met correcties');
+  const at = async () => {
+    const [b, pl] = [await getBalanceSheet(t.ctx, { date: '2027-12-31' }), await getProfitAndLoss(t.ctx, { year: YEAR })];
+    expect(b.balanced).toBe(true);
+    const on = (code: string) => b.balances[code] ?? 0;
+    return { result: pl.resultCents, receivable: on('1400'), payable: on('1500'), settlement: on('1550') };
+  };
+  // The VAT of the third quarter is still on its account; what is owed over the first is on Btw-afdracht.
+  const start = await at();
+  expect(start).toMatchObject({ receivable: 0, payable: -30000, settlement: -160000 });
+  await memo(t, '2026-08-10', [['4200', 40000], ['1400', 8400, 'I21'], ['0510', -48400]], Q1);
+  await memo(t, '2026-08-11', due(105000, 500000), Q2);
+  const booked = { result: start.result - 40000 + 500000, receivable: 8400, payable: -135000, settlement: -160000 };
+  expect(await at()).toEqual(booked);
+  // The supplement over the second quarter settles its own correction only.
+  await setVatReturnFiledOn(t.ctx, { vatReturnId: (await getVatQuarter(t.ctx, Q2)).vatReturnId!, filedOn: '2026-07-20' });
+  await closeVatSupplement(t.ctx, Q2);
+  expect(await at()).toEqual({ ...booked, payable: -30000, settlement: -265000 });
+  await closeVatQuarter(t.ctx, { ...Q3, corrections: [{ ...Q1, include: true }] });
+  expect(await at()).toEqual({ ...booked, receivable: 0, payable: 0, settlement: -286600 });
+});
+
 it('the auditfile has every correction on its booking date, whatever happened to it', async () => {
   const t = await books('Auditfile correcties');
   await completeSeller(t.ctx);
@@ -294,6 +554,32 @@ it('the auditfile has every correction on its booking date, whatever happened to
   expect(before.map((x) => /<trDt>(.*?)<\/trDt>/.exec(x)?.[1])).toEqual(['2026-03-05', '2026-08-11']);
   await closeVatQuarter(t.ctx, { ...Q3, corrections: [{ ...Q1, include: true }, { ...Q2, include: false }] });
   expect(await transactions()).toEqual(before);
+});
+
+it('the auditfile has the entry of a supplement, and after reopening its reversal too', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-15T11:00:00Z') });
+  try {
+    const t = await books('Auditfile aangevuld');
+    await completeSeller(t.ctx);
+    await memo(t, '2026-08-10', due(105000, 500000), Q1, 'Vergeten omzet');
+    /** Per transaction about the correction or the supplement: its date, and its amounts per account. */
+    const transactions = async () => {
+      const { xml } = await exportAuditfile(t.ctx, YEAR);
+      return xml.match(/<transaction>.*?<\/transaction>/gs)!.filter((x) => /Vergeten omzet|suppletie/.test(x)).map((x) => [
+        /<trDt>(.*?)<\/trDt>/.exec(x)![1],
+        Object.fromEntries([...x.matchAll(/<trLine>.*?<accID>(.*?)<\/accID>.*?<amnt>(.*?)<\/amnt>\s*<amntTp>(.)<\/amntTp>.*?<\/trLine>/gs)].map((m) => [m[1], `${m[2]} ${m[3]}`])),
+      ]);
+    };
+    const correction = ['2026-08-10', { '0510': '6050.00 D', '8000': '5000.00 C', '1500': '1050.00 C' }];
+    const supplement = ['2026-10-15', { '1500': '1050.00 D', '1550': '1050.00 C' }];
+    expect(await transactions()).toEqual([correction]);
+    await closeVatSupplement(t.ctx, Q1);
+    expect(await transactions()).toEqual([correction, supplement]);
+    await reopen(t, { kind: 'supplement', ...Q1 });
+    expect(await transactions()).toEqual([correction, supplement, ['2026-10-15', { '1500': '1050.00 C', '1550': '1050.00 D' }]]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('another administration sees none of it', async () => {

@@ -27,6 +27,11 @@ export async function germanCustomer(ctx: Ctx) {
   return createContact(ctx, { companyName: 'Kunde GmbH', addressLine1: 'Hauptstraße 5', postalCode: '10115', city: 'Berlin', countryCode: 'DE', vatId: 'DE123456789' });
 }
 
+const europeans = new Map<string, Promise<string>>();
+/** One German customer per administration, for a manual entry with the code for EU services. */
+export const euCustomerId = (ctx: Ctx): Promise<string> =>
+  europeans.get(ctx.administrationId) ?? europeans.set(ctx.administrationId, germanCustomer(ctx).then((c) => c.id)).get(ctx.administrationId)!;
+
 /** A draft with one line of `amountCents` excl. VAT at `code`. */
 export async function draft(ctx: Ctx, contactId: string, opts: { code?: string; amountCents?: number; invoiceDate?: string; deliveryDate?: string | null; quantityMilli?: number } = {}) {
   return createSalesInvoiceDraft(ctx, {

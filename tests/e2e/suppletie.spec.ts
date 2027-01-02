@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { today as todayNl } from '../../src/core/today';
 import { ownerDb } from '../../src/db/admin';
 import { reopenPeriod } from '../../src/services/reopen';
-import { bookInvoice, draftInvoice, prepareInvoicing } from './bookkeeping';
+import { bookInvoice, createEuCustomer, draftInvoice, prepareInvoicing } from './bookkeeping';
 import { addVirtualAuthenticator, createUserWithAdministration, ownerQuery, registerAndSignIn } from './helpers';
 import { shot } from './mail/helpers';
 import { type Page, expect, test } from './test';
@@ -28,17 +28,18 @@ async function confirmClosing(page: Page, quarter: number) {
   await expect(page.getByTestId(`quarter-status-${quarter}`)).toHaveText('Btw afgesloten', { timeout: 20_000 });
 }
 
-/** Lines: account, side, amount and VAT code. */
-async function postMemoriaal(page: Page, date: string, lines: [account: string, side: 'Debet' | 'Credit', amount: string, code?: string][], corrects?: string) {
+/** Lines: account, side, amount, VAT code and customer. */
+async function postMemoriaal(page: Page, date: string, lines: [account: string, side: 'Debet' | 'Credit', amount: string, code?: string, customer?: RegExp][], corrects?: string) {
   await page.goto('/memoriaal/nieuw');
   await page.getByLabel('Datum', { exact: true }).fill(date);
   await page.getByLabel('Omschrijving', { exact: true }).fill('Btw kwartaal');
-  for (const [i, [account, side, amount, code]] of lines.entries()) {
+  for (const [i, [account, side, amount, code, customer]] of lines.entries()) {
     const n = i + 1;
     if (n > 2) await page.getByRole('button', { name: 'Regel toevoegen' }).click();
     await page.getByLabel(`Rekening regel ${n}`).selectOption({ label: account });
     await page.getByLabel(`${side} regel ${n}`).fill(amount);
     if (code) await page.getByLabel(`Btw-code regel ${n}`).selectOption({ label: code });
+    if (customer) await page.getByLabel(`Klant regel ${n}`).selectOption(await page.getByLabel(`Klant regel ${n}`).locator('option', { hasText: customer }).getAttribute('value'));
   }
   if (corrects) await page.getByLabel('Verbetert de btw-aangifte over').selectOption(corrects);
   await page.getByRole('button', { name: 'Definitief maken' }).click();
@@ -269,9 +270,10 @@ test('a forgotten invoice above EUR 1.000 takes a supplement, once the return ha
 test('a correction on rubric 3b alone gives the amounts for the letter and a line for the ICP return, and no question', async ({ page }) => {
   test.setTimeout(90_000);
   await signUp(page);
+  await createEuCustomer(page);
   await page.goto(periods);
   await confirmClosing(page, 1);
-  await postMemoriaal(page, `${YEAR}-05-10`, [['0510 - Privéstortingen', 'Debet', '125,00'], ['8000 - Omzet', 'Credit', '125,00', 'VEUD - Verkoop diensten EU, btw verlegd']], Q1);
+  await postMemoriaal(page, `${YEAR}-05-10`, [['0510 - Privéstortingen', 'Debet', '125,00'], ['8000 - Omzet', 'Credit', '125,00', 'VEUD - Verkoop diensten EU, btw verlegd', /^Kunde GmbH/]], Q1);
 
   await page.goto(periods);
   await expect(page.getByTestId('rubric-3b-filed')).toHaveText('EUR 0,00');
@@ -288,6 +290,7 @@ test('a correction on rubric 3b alone gives the amounts for the letter and a lin
   const line = page.getByTestId('icp-correction');
   await expect(line).toHaveCount(1);
   await expect(line).toContainText(Q1);
+  await expect(line).toContainText('DE123456789');
   await expect(line.getByRole('cell').last()).toHaveText('+EUR 125,00');
   await bothWidths(page, 'opgaaf-icp');
 });

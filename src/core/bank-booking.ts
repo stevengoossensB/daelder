@@ -5,7 +5,7 @@ import { type JournalLineDraft, assertValidJournalLines, mergeLines } from './jo
 import { type RuleDirection } from './booking-rules';
 import { type Cents, assertCents, formatEuro } from './money';
 import { buildBankDirectEntry, buildPrivateBankEntry, buildSettlementEntry } from './postings';
-import { type VatCodeDef } from './vat';
+import { type VatCodeDef, needsCustomerVatId } from './vat';
 
 /**
  * Booking a bank transaction (PLAN.md fase 5): against one or more open invoices or purchase
@@ -167,7 +167,7 @@ const INVOICE_FOR: Record<RuleDirection, string> = {
  * `money` is the direction of the transaction, or of the booking rule.
  */
 export function directCodeRefusal(def: Pick<VatCodeDef, 'code' | 'direction' | 'baseRubric' | 'requiresCustomerVatId'>, money: RuleDirection): string | null {
-  if (def.direction !== 'sales' || !(def.requiresCustomerVatId || def.baseRubric === '3b')) return null;
+  if (!needsCustomerVatId(def)) return null;
   return `Btw-code ${def.code} vraagt het btw-id van de klant, en een banktransactie heeft geen klant. Maak een ${INVOICE_FOR[money]} en koppel de transactie daaraan.`;
 }
 

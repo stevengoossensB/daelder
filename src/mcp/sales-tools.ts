@@ -168,7 +168,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
     'get_sales_invoice',
     {
       title: 'Verkoopfactuur',
-      description: 'Een verkoopfactuur met regels, journaalpost-id en pdf-document-id (na de eerste keer renderen). vatDate is de btw-datum. Is lateInvoice gevuld, dan is de factuur te laat voor het kwartaal van de levering. Geef elke tekst in notices door aan de gebruiker, bij een concept voordat die hem in de app definitief maakt.',
+      description: 'Een verkoopfactuur met regels, journaalpost-id en pdf-document-id (zodra de pdf is gemaakt, kort na het definitief maken; een geïmporteerde factuur krijgt er geen). vatDate is de btw-datum. Is lateInvoice gevuld, dan is de factuur te laat voor het kwartaal van de levering. Geef elke tekst in notices door aan de gebruiker, bij een concept voordat die hem in de app definitief maakt.',
       inputSchema: z.object({ id: uuid }).strict(),
       outputSchema: salesInvoiceSchema,
       annotations: readOnly,

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { PageHeader } from '@/components/form-bits';
+import { customerLabel } from '@/lib/customer-label';
 import { requireSessionCtx } from '@/lib/session';
 import { getContact } from '@/services/contacts';
 import { ServiceError } from '@/services/context';
@@ -18,12 +19,13 @@ export default async function MemoriaalDetailPage({ params }: { params: Promise<
     throw e;
   });
   const options = await loadFormOptions();
-  // A person who is archived by now and owed nothing is not in the list, but the entry still names them.
-  if (options.people) {
-    const known = new Set(options.people.map((p) => p.id));
-    for (const contactId of new Set(entry.lines.flatMap((l) => (l.contactId && !known.has(l.contactId) ? [l.contactId] : [])))) {
-      options.people.push({ id: contactId, label: (await getContact(ctx, contactId)).companyName });
-    }
+  // A contact who is archived by now, or no customer any more, is not in the list, but the entry still names them.
+  const asksCustomer = new Set(options.vatCodes.filter((c) => c.needsCustomer).map((c) => c.id));
+  for (const l of entry.lines) {
+    const list = l.vatCodeId && asksCustomer.has(l.vatCodeId) ? options.customers : options.people;
+    if (!l.contactId || !list || list.some((c) => c.id === l.contactId)) continue;
+    const contact = await getContact(ctx, l.contactId);
+    list.push({ id: l.contactId, label: list === options.customers ? customerLabel(contact) : contact.companyName });
   }
   return (
     <div className="max-w-6xl">

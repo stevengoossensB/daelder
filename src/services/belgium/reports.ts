@@ -122,7 +122,7 @@ async function loadListingLines(tx: Tx, administrationId: string, p: Period): Pr
     select l.amount_cents, e.vat_date, l.vat_rubric, l.vat_component, vc.base_rubric as code_base_rubric,
            coalesce(s.contact_id, lc.id) as contact_id,
            coalesce(s.buyer_snapshot->>'companyName', lc.company_name) as name,
-           case when s.id is not null then s.buyer_snapshot->>'vatId' else lc.vat_id end as vat_id,
+           case when s.id is not null then s.buyer_snapshot->>'vatId' else coalesce(l.customer_vat_id, lc.vat_id) end as vat_id,
            coalesce(s.buyer_snapshot->>'countryCode', lc.country_code) as country_code
       from journal_lines l
       join journal_entries e on e.administration_id = l.administration_id and e.id = l.entry_id
